@@ -211,7 +211,7 @@ fn feed_line(width: u16, row: &DailyFeedRow) -> Line<'static> {
     let age_w = text_layout::width(&row.age);
     let game = format!("{} ", row.game);
     let fixed = 2 + text_layout::width(&game) + age_w + 1;
-    let who = truncate_chars(&row.who, (width as usize).saturating_sub(fixed));
+    let who = text_layout::ellipsize(&row.who, (width as usize).saturating_sub(fixed));
     let pad = (width as usize)
         .saturating_sub(2 + text_layout::width(&game) + text_layout::width(&who) + age_w)
         .max(1);
@@ -243,14 +243,10 @@ fn status_line(width: u16, props: &DailyPanelProps) -> Line<'static> {
     Line::from(vec![
         Span::styled(open_text, open_style),
         Span::styled(
-            truncate_chars(&entries_text, budget),
+            text_layout::ellipsize(&entries_text, budget),
             Style::default().fg(theme::TEXT_FAINT()),
         ),
     ])
-}
-
-fn truncate_chars(text: &str, max_chars: usize) -> String {
-    text_layout::ellipsize(text, max_chars)
 }
 
 #[cfg(test)]

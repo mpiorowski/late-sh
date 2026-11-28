@@ -168,7 +168,7 @@ fn pinned_line(slots: RadioSlots, width: usize) -> Line<'static> {
             None => Style::default().fg(theme::TEXT_FAINT()),
         };
         spans.push(Span::styled(
-            truncate_to_width(label(slot), label_room),
+            text_layout::ellipsize(label(slot), label_room),
             style,
         ));
     }
@@ -257,7 +257,7 @@ fn station_line(
     let track_budget = width.saturating_sub(fixed);
     let (track_text, track_style) = match &row.now_playing {
         Some(track) => (
-            truncate_to_width(track, track_budget),
+            text_layout::ellipsize(track, track_budget),
             Style::default().fg(if highlighted {
                 theme::TEXT()
             } else {
@@ -265,7 +265,7 @@ fn station_line(
             }),
         ),
         None => (
-            truncate_to_width("no signal", track_budget),
+            text_layout::ellipsize("no signal", track_budget),
             Style::default()
                 .fg(theme::TEXT_FAINT())
                 .add_modifier(Modifier::ITALIC),
@@ -324,13 +324,9 @@ fn centered_rect(area: Rect, width: u16, height: u16) -> Rect {
 }
 
 fn pad_right(text: &str, width: usize) -> String {
-    let text = truncate_to_width(text, width.saturating_sub(1));
+    let text = text_layout::ellipsize(text, width.saturating_sub(1));
     let pad = width.saturating_sub(text_layout::width(&text));
     format!("{text}{}", " ".repeat(pad))
-}
-
-fn truncate_to_width(text: &str, width: usize) -> String {
-    text_layout::ellipsize(text, width)
 }
 
 #[cfg(test)]

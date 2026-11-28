@@ -237,7 +237,7 @@ and 27 `Palette` fields:
 - Accents: `amber`, `amber_dim`, `amber_glow`
 - Chat/social: `chat_body`, `chat_author`, `mention`
 - State: `success`, `error`, `bot`
-- Domain colors: `bonsai_sprout`, `bonsai_leaf`, `bonsai_canopy`, `bonsai_bloom`, `badge_bronze`, `badge_silver`, `badge_gold`
+- Domain colors: `bonsai_sprout`, `bonsai_leaf`, `bonsai_canopy`, `badge_bronze`, `badge_silver`, `badge_gold`
 
 **Suggested:** use semantic accessors for interface chrome and UI state, so the
 treatment follows the session's theme. User artwork, content colors, and

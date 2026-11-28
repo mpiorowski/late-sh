@@ -257,7 +257,10 @@ fn item_line(item: &QuestItem, width: usize) -> Line<'static> {
         Span::raw("    "),
         Span::styled(format!("{mark} "), mark_style),
         Span::styled(
-            text_layout::pad_right(&truncate(&item.title, title_budget), title_budget),
+            text_layout::pad_right(
+                &text_layout::ellipsize(&item.title, title_budget),
+                title_budget,
+            ),
             title_style,
         ),
         Span::raw("  "),
@@ -310,10 +313,6 @@ fn difficulty_color(difficulty: &str) -> Style {
         "hard" => Style::default().fg(theme::ERROR()),
         _ => Style::default().fg(theme::TEXT_DIM()),
     }
-}
-
-fn truncate(value: &str, max_chars: usize) -> String {
-    text_layout::clip(value, max_chars)
 }
 
 #[cfg(test)]

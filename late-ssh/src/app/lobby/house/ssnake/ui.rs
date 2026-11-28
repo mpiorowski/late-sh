@@ -43,12 +43,6 @@ const SIDEBAR_WIDTH: u16 = 28;
 /// which is what lets `sidebar_height` count rows exactly.
 const SIDEBAR_TEXT_WIDTH: usize = SIDEBAR_WIDTH as usize - 2;
 
-/// Truncate to `width` columns, marking the cut so a clipped name does not
-/// read as someone's actual handle.
-fn fit(text: &str, width: usize) -> String {
-    text_layout::ellipsize(text, width)
-}
-
 // ── Arena palette ──────────────────────────────────────────────
 // Very block, up to five snakes. Walls keep the DOS brick-brown of the
 // original; warp tunnels hint in dim blue.
@@ -427,7 +421,7 @@ fn info_lines(state: &State, usernames: &UsernameLookup<'_>) -> Vec<Line<'static
     lines.push(Line::raw(""));
     lines.push(info_label_value(
         "Arena",
-        fit(
+        text_layout::ellipsize(
             snapshot
                 .level
                 .as_ref()
@@ -576,7 +570,7 @@ fn player_lines(seat: usize, state: &State, usernames: &UsernameLookup<'_>) -> V
     // Row 1 spends 2 cols on the self marker and 7 on the colour, so a long
     // handle has to be cut: letting it wrap would silently add a row and
     // push the bottom of the sidebar off the pane.
-    let name = fit(
+    let name = text_layout::ellipsize(
         &match user {
             Some(uid) => usernames
                 .get(&uid)

@@ -17,7 +17,7 @@ use crate::app::{
     common::theme,
     live::{
         pick::{LiveCandidate, LiveSource},
-        ui::{HintPart, PICTURE_COLS, PICTURE_ROWS, StripBody, key_hint_spans, truncate_chars},
+        ui::{HintPart, PICTURE_COLS, PICTURE_ROWS, StripBody, key_hint_spans},
     },
 };
 
@@ -94,12 +94,12 @@ pub(crate) fn glow() -> bool {
 pub(crate) fn compact_spans(rest: u16, strip: &DoorGameStripView) -> Vec<Span<'static>> {
     let rest = usize::from(rest);
     let lead = format!("{} {} · ", strip.key.game().slug(), strip.player);
-    let lead = truncate_chars(&lead, rest);
+    let lead = text_layout::ellipsize(&lead, rest);
     let left = rest.saturating_sub(text_layout::width(&lead));
     vec![
         Span::styled(lead, Style::default().fg(theme::TEXT_DIM())),
         Span::styled(
-            truncate_chars(&whereabouts(&strip.entry), left),
+            text_layout::ellipsize(&whereabouts(&strip.entry), left),
             Style::default().fg(theme::TEXT()),
         ),
     ]
@@ -248,7 +248,7 @@ fn word_rows(budget: usize, strip: &DoorGameStripView) -> Vec<Vec<Span<'static>>
         return rows;
     }
     rows[1] = vec![Span::styled(
-        truncate_chars(strip.key.game().label(), budget),
+        text_layout::ellipsize(strip.key.game().label(), budget),
         Style::default()
             .fg(theme::TEXT())
             .add_modifier(Modifier::BOLD),
@@ -258,7 +258,7 @@ fn word_rows(budget: usize, strip: &DoorGameStripView) -> Vec<Vec<Span<'static>>
         watching => format!(" · {watching} watching"),
     };
     rows[2] = vec![Span::styled(
-        truncate_chars(&format!("{}{watching}", whereabouts(&strip.entry)), budget),
+        text_layout::ellipsize(&format!("{}{watching}", whereabouts(&strip.entry)), budget),
         Style::default().fg(theme::TEXT_DIM()),
     )];
     rows[3] = player_spans(budget, strip);
@@ -267,7 +267,7 @@ fn word_rows(budget: usize, strip: &DoorGameStripView) -> Vec<Vec<Span<'static>>
 
 /// `mat is playing`, the player in amber.
 fn player_spans(budget: usize, strip: &DoorGameStripView) -> Vec<Span<'static>> {
-    let name = truncate_chars(&strip.player, budget);
+    let name = text_layout::ellipsize(&strip.player, budget);
     let left = budget.saturating_sub(text_layout::width(&name));
     vec![
         Span::styled(
@@ -277,7 +277,7 @@ fn player_spans(budget: usize, strip: &DoorGameStripView) -> Vec<Span<'static>> 
                 .add_modifier(Modifier::BOLD),
         ),
         Span::styled(
-            truncate_chars(" is playing", left),
+            text_layout::ellipsize(" is playing", left),
             Style::default().fg(theme::TEXT()),
         ),
     ]

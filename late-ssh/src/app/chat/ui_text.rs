@@ -14,7 +14,10 @@ use crate::app::chat::news::ui::lounge_card_lines;
 use crate::app::chat::state::TranslationDisplay;
 use crate::app::chat::svc::ReportKind;
 use crate::app::common::username_effect::{NameStyle, char_color};
-use crate::app::common::{markdown::render_body_to_lines, theme};
+use crate::app::common::{
+    markdown::{render_body_to_lines, wrap_plain_line},
+    theme,
+};
 use late_core::models::{
     article::ArticleFeedItem,
     chat_message_gild::{ChatMessageGildSummary, GildTier},
@@ -368,7 +371,7 @@ fn translation_lines(
         TranslationDisplay::Ready(text) => {
             // pad + " ↳ " prefix on the first row, matching indent after.
             let budget = width.saturating_sub(5).max(8);
-            wrap_plain_display_width(text, budget)
+            wrap_plain_line(text, budget)
                 .into_iter()
                 .enumerate()
                 .map(|(i, segment)| {
@@ -652,10 +655,6 @@ fn normalize_inline_text(text: &str) -> String {
         .map(|line| line.trim_start_matches('•').trim_start_matches('-').trim())
         .collect::<Vec<_>>()
         .join(" ")
-}
-
-fn wrap_plain_display_width(text: &str, width: usize) -> Vec<String> {
-    crate::app::common::markdown::wrap_plain_line(text, width)
 }
 
 #[cfg(test)]

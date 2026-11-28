@@ -1113,12 +1113,14 @@ fn bubble_text(body: &str) -> String {
 
 /// Fold user-controlled text down to one terminal cell per char so it lands
 /// cleanly in the tavern grid, which assumes single-width glyphs everywhere.
-/// Wide glyphs (emoji, CJK) and zero-width/combining marks would otherwise
-/// desync the row they draw into; each is replaced with a `·` placeholder.
+/// Wide glyphs (emoji, CJK), zero-width/combining marks and control
+/// characters (Ratatui measures one as a cell and then drops it when it
+/// paints) would otherwise desync the row they draw into; each is replaced
+/// with a `·` placeholder.
 fn to_single_width(text: &str) -> String {
     text.chars()
         .map(|ch| {
-            if text_layout::char_width(ch) == 1 {
+            if !ch.is_control() && text_layout::char_width(ch) == 1 {
                 ch
             } else {
                 '·'

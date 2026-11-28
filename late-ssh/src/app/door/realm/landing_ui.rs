@@ -15,13 +15,12 @@ use ratatui::{
     widgets::{Paragraph, Wrap},
 };
 
-use crate::app::common::theme;
+use crate::app::common::{text_layout, theme};
 use crate::app::door::landing;
 
 use super::resolver::{RealmNewsKind, RealmPlayerStatus, WinKind};
 use super::state::{PLAYER_PALETTES, RealmState};
 use super::svc::{RealmGameItem, countdown_label, muster_left, reset_hour_label};
-use super::ui::truncate;
 
 const LABEL_PAD: usize = 8;
 
@@ -287,7 +286,7 @@ fn world_lines(realm: &RealmState, game: &RealmGameItem, width: usize) -> Vec<Li
         n => {
             let names = alive.join(", ");
             let room = width.saturating_sub(LABEL_PAD + 2 + 12);
-            format!("{n} alive · {}", truncate(&names, room))
+            format!("{n} alive · {}", text_layout::ellipsize(&names, room))
         }
     };
     lines.push(landing::stat("roster", &roster, LABEL_PAD));

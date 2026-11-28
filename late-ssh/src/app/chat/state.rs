@@ -5307,14 +5307,10 @@ impl ChatState {
     /// row + display column into a logical `(line, char)` cursor for `Jump`,
     /// which clamps anything past the end of the text.
     ///
-    /// Known limitation: `build_composer_rows` wraps by char count and
-    /// hard-splits long words, while the widget's `WrapMode::Word` wraps by
-    /// display width and never splits a word wider than the bar. The two
-    /// models agree on typical ASCII prose, but for multi-row CJK/emoji
-    /// drafts or a pasted token longer than the composer width (e.g. a URL)
-    /// the row boundaries diverge and the caret can land on a neighboring
-    /// row. The same mismatch already affects composer height estimation;
-    /// the real fix is a screen-to-cursor API on `ratatui-textarea` itself.
+    /// Known limitation: `build_composer_rows` mirrors the widget's
+    /// `WrapMode::Word` rows except for tabs, which the widget pads to a tab
+    /// stop, so a draft with a tab can put the caret on a neighboring row.
+    /// The real fix is a screen-to-cursor API on `ratatui-textarea` itself.
     pub(crate) fn composer_click_to_cursor(&mut self, rect: Rect, x: u16, y: u16) {
         let text_x = rect.x.saturating_add(1);
         let text_y = rect.y.saturating_add(1);
@@ -9540,8 +9536,8 @@ pub(crate) fn new_chat_textarea() -> TextArea<'static> {
 
 /// Number of characters in `text` whose display cells all sit left of
 /// `target_col`, i.e. the char index at the start of the glyph under a click.
-/// Mirrors ratatui-textarea's own screen→char mapping so wide glyphs (CJK,
-/// emoji) line up with the rendered cursor.
+/// Walks whole graphemes at the cell width Ratatui paints them, so wide
+/// glyphs (CJK, emoji) line up with the rendered row.
 fn char_offset_for_display_col(text: &str, target_col: usize) -> usize {
     let mut col = 0usize;
     let mut chars = 0usize;

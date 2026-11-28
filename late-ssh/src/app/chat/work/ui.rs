@@ -118,7 +118,7 @@ pub fn draw_work_list(frame: &mut Frame, area: Rect, view: &WorkListView<'_>) {
                 .collect::<Vec<_>>()
                 .join(" ");
             lines.push(Line::from(Span::styled(
-                truncate_to_width(&skills_text, inner_w),
+                text_layout::ellipsize(&skills_text, inner_w),
                 Style::default().fg(theme::AMBER_DIM()),
             )));
         }
@@ -134,7 +134,7 @@ pub fn draw_work_list(frame: &mut Frame, area: Rect, view: &WorkListView<'_>) {
             lines.push(Line::from(vec![
                 Span::styled("↗ ", Style::default().fg(theme::TEXT_DIM())),
                 Span::styled(
-                    truncate_to_width(&links_text, inner_w.saturating_sub(2)),
+                    text_layout::ellipsize(&links_text, inner_w.saturating_sub(2)),
                     Style::default()
                         .fg(theme::TEXT_FAINT())
                         .add_modifier(Modifier::ITALIC),
@@ -146,7 +146,7 @@ pub fn draw_work_list(frame: &mut Frame, area: Rect, view: &WorkListView<'_>) {
         if !p.contact.trim().is_empty() {
             let contact_text = format!("contact: {}", p.contact.trim());
             lines.push(Line::from(Span::styled(
-                truncate_to_width(&contact_text, inner_w),
+                text_layout::ellipsize(&contact_text, inner_w),
                 Style::default().fg(theme::TEXT_FAINT()),
             )));
         }
@@ -155,7 +155,7 @@ pub fn draw_work_list(frame: &mut Frame, area: Rect, view: &WorkListView<'_>) {
         let share_url = super::state::profile_url(view.profile_base_url, &p.slug);
         let share_display = display_link(&share_url);
         lines.push(Line::from(Span::styled(
-            truncate_to_width(&share_display, inner_w),
+            text_layout::ellipsize(&share_display, inner_w),
             Style::default()
                 .fg(theme::AMBER_DIM())
                 .add_modifier(Modifier::BOLD),
@@ -183,7 +183,7 @@ fn build_title_line(headline: &str, owner: bool, is_unread: bool, width: usize) 
     } else {
         width.saturating_sub(unread_w).max(4)
     };
-    let truncated = truncate_to_width(headline, headline_budget);
+    let truncated = text_layout::ellipsize(headline, headline_budget);
     let truncated_w = text_layout::width(truncated.as_str());
 
     let mut spans: Vec<Span<'static>> = Vec::with_capacity(4);
@@ -233,7 +233,7 @@ fn build_meta_line(
     let prefix = format!("@{username}");
     let prefix_w = text_layout::width(prefix.as_str());
     let trailing_budget = width.saturating_sub(prefix_w);
-    let trailing_truncated = truncate_to_width(&trailing, trailing_budget);
+    let trailing_truncated = text_layout::ellipsize(&trailing, trailing_budget);
 
     Line::from(vec![
         Span::styled(
@@ -254,12 +254,8 @@ fn display_link(url: &str) -> String {
     stripped.trim_end_matches('/').to_string()
 }
 
-fn truncate_to_width(text: &str, width: usize) -> String {
-    text_layout::ellipsize(text, width)
-}
-
 fn apply_inline_ellipsis(line: &mut String, width: usize) {
-    *line = format!("{}.", text_layout::clip(line, width.saturating_sub(1)));
+    *line = format!("{}…", text_layout::clip(line, width.saturating_sub(1)));
     if width == 0 {
         line.clear();
     }
@@ -269,12 +265,7 @@ fn summary_lines(summary: &str, width: usize, max_lines: usize) -> (Vec<String>,
     let mut out = Vec::new();
     let mut truncated = false;
     for paragraph in summary.lines().filter(|line| !line.trim().is_empty()) {
-        let wrapped = composer::build_composer_rows(paragraph.trim(), width.max(1));
-        let rows: Vec<String> = if wrapped.is_empty() {
-            vec![String::new()]
-        } else {
-            wrapped.into_iter().map(|row| row.text).collect()
-        };
+        let rows = composer::wrap_read_only(paragraph.trim(), width.max(1));
         for row in rows {
             if out.len() == max_lines {
                 truncated = true;

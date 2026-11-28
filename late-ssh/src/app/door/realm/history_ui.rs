@@ -412,7 +412,7 @@ fn draw_rail(
                 Style::default().fg(ratatui::style::Color::Rgb(r, g, b)),
             ),
             Span::styled(
-                text_layout::pad_right(&short(&player.username, 14), 14),
+                text_layout::pad_right(&text_layout::ellipsize(&player.username, 14), 14),
                 text,
             ),
             Span::styled(format!("{held:>3}"), text),
@@ -438,10 +438,6 @@ fn draw_rail(
         Paragraph::new(lines).wrap(ratatui::widgets::Wrap { trim: false }),
         area,
     );
-}
-
-fn short(name: &str, width: usize) -> String {
-    text_layout::ellipsize(name, width)
 }
 
 #[cfg(test)]

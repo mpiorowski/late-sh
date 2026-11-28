@@ -191,17 +191,12 @@ impl fmt::Display for CraftSkill {
 /// made with a standing companion at heel (see `taming.rs`). It levels
 /// 1..=SKILL_MAX_LEVEL on the very same shared curve, and its xp lives as a single value on
 /// `PlayerState` (there is only one taming trade, so no enum of variants is
-/// needed). This zero-sized marker just carries the stable key/label so the
-/// Trades block and persistence read consistently with the other trades.
+/// needed). This zero-sized marker just carries the label so the Trades block
+/// reads consistently with the other trades.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TamingSkill;
 
 impl TamingSkill {
-    /// Stable persistence key (never change once shipped).
-    pub const fn key() -> &'static str {
-        "animal_taming"
-    }
-
     /// Display name for the Trades block and log lines.
     pub const fn label() -> &'static str {
         "Animal Taming"

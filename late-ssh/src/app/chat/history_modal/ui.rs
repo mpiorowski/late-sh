@@ -132,7 +132,7 @@ fn draw_messages(frame: &mut Frame, area: Rect, state: &ChatHistoryModalState) {
                 break;
             }
             let gutter = if row == 0 {
-                pad_right(&time, TIME_WIDTH)
+                text_layout::pad_right(&time, TIME_WIDTH)
             } else {
                 " ".repeat(TIME_WIDTH)
             };
@@ -272,15 +272,6 @@ fn draw_footer(frame: &mut Frame, area: Rect, state: &ChatHistoryModalState) {
         ));
     }
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
-}
-
-fn pad_right(text: &str, width: usize) -> String {
-    let mut out = text.to_string();
-    let text_width = text_layout::width(text);
-    if text_width < width {
-        out.push_str(&" ".repeat(width - text_width));
-    }
-    out
 }
 
 fn centered_rect(area: Rect, width: u16, height: u16) -> Rect {

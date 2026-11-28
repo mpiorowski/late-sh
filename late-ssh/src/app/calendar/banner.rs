@@ -17,7 +17,7 @@ use ratatui::{
     text::Span,
 };
 
-use crate::app::common::{primitives::truncate_cells, theme};
+use crate::app::common::theme;
 
 /// What the row opens with: the board's mark.
 const LEAD: &str = "\u{1F4C5} ";
@@ -171,7 +171,7 @@ pub(crate) fn day_spans(posts: &[DayPost], width: usize) -> Vec<Span<'static>> {
         spans.push(Span::styled(
             format!(
                 "{}{}",
-                truncate_cells(&post.title, rooms[index]),
+                text_layout::ellipsize(&post.title, rooms[index]),
                 tails[index]
             ),
             style,

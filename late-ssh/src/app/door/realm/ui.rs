@@ -365,12 +365,6 @@ pub(crate) fn draw(
     );
 }
 
-/// `text` cut to `width` display columns, an ellipsis standing in for the rest.
-/// Every realm renderer cuts names and labels the same way.
-pub(crate) fn truncate(text: &str, width: usize) -> String {
-    text_layout::ellipsize(text, width)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

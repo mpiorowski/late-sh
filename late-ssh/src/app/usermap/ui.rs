@@ -140,7 +140,7 @@ pub fn hints(state: &UserMapState) -> &'static [(&'static str, &'static str)] {
 /// A country's row: the cursor, its shade, its name and how many are there.
 fn country_row(tally: &CountryTally, selected: bool, state: &UserMapState) -> Line<'static> {
     let (r, g, b) = HEAT[state.heat_index(tally.count)];
-    let name = ellipsize(&tally.name, 18);
+    let name = text_layout::ellipsize(&tally.name, 18);
     Line::from(vec![
         Span::styled(
             if selected { " ▸" } else { "  " },
@@ -163,11 +163,6 @@ fn country_row(tally: &CountryTally, selected: bool, state: &UserMapState) -> Li
             Style::default().fg(theme::TEXT_DIM()),
         ),
     ])
-}
-
-/// Cut to `max` characters, the last of them an ellipsis.
-fn ellipsize(text: &str, max: usize) -> String {
-    text_layout::ellipsize(text, max)
 }
 
 fn draw_list(frame: &mut Frame, area: Rect, state: &UserMapState) {
@@ -230,7 +225,7 @@ fn draw_list(frame: &mut Frame, area: Rect, state: &UserMapState) {
             ListLine::Person(_, person) => Line::from(Span::styled(
                 format!(
                     "     {}",
-                    ellipsize(&format!("@{}", tally.people[person]), 24)
+                    text_layout::ellipsize(&format!("@{}", tally.people[person]), 24)
                 ),
                 Style::default().fg(theme::TEXT_DIM()),
             )),

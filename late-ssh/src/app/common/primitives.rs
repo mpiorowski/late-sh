@@ -373,21 +373,6 @@ pub(crate) fn hint_line(hints: &[(&str, &str)]) -> Line<'static> {
     Line::from(spans)
 }
 
-/// `text` in at most `max_width` terminal cells: whole when it fits, else
-/// cut with an ellipsis as its last cell.
-pub(crate) fn truncate_cells(text: &str, max_width: usize) -> String {
-    super::text_layout::ellipsize(text, max_width)
-}
-
-/// `spans` cut to `width` columns: a card's meta row on a narrow chat (a
-/// News share's, a hung piece's). A row that runs over keeps `width - 1`
-/// columns and ends with an ellipsis in the style of the span it cuts
-/// into, even when the cut falls between two spans, so a cut row always
-/// reads as cut.
-pub(crate) fn clip_spans(spans: Vec<Span<'static>>, width: usize) -> Vec<Span<'static>> {
-    super::text_layout::clip_spans(spans, width)
-}
-
 /// Group digits with commas: `10000` → `"10,000"`. The shared formatter for
 /// every chip, score, and progress figure, so numbers read the same on all
 /// surfaces.

@@ -15,7 +15,6 @@ use ratatui::{
 use crate::app::common::theme;
 
 use super::state::{PLAYER_PALETTES, RealmJoinDraft};
-use super::ui::truncate;
 
 pub(crate) fn draw_join_overlay(frame: &mut Frame, area: Rect, draft: &RealmJoinDraft) {
     let width = 58u16.min(area.width);
@@ -24,7 +23,7 @@ pub(crate) fn draw_join_overlay(frame: &mut Frame, area: Rect, draft: &RealmJoin
     lines.push(Line::from(Span::styled(
         format!(
             "   {}",
-            truncate(&draft.game_name, text_width.saturating_sub(3))
+            text_layout::ellipsize(&draft.game_name, text_width.saturating_sub(3))
         ),
         Style::default()
             .fg(theme::TEXT_BRIGHT())
@@ -123,7 +122,7 @@ fn color_cell(
     // rest of the cell.
     let room = width.saturating_sub(15);
     let worn = match held {
-        Some((_, who)) => truncate(who, room),
+        Some((_, who)) => text_layout::ellipsize(who, room),
         None => String::new(),
     };
     spans.push(Span::styled(

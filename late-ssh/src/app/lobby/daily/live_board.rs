@@ -45,7 +45,7 @@ pub(crate) fn live_compact_line(width: u16, view: &LiveView<'_>) -> Line<'static
             &item.challenger_username
         };
         return Line::from(Span::styled(
-            truncate_chars(&format!("{} is aiming", name(shooter)), width as usize),
+            text_layout::ellipsize(&format!("{} is aiming", name(shooter)), width as usize),
             Style::default()
                 .fg(theme::AMBER_GLOW())
                 .add_modifier(Modifier::BOLD),
@@ -61,7 +61,7 @@ pub(crate) fn live_compact_line(width: u16, view: &LiveView<'_>) -> Line<'static
         } else {
             Style::default().fg(theme::TEXT_DIM())
         };
-        Span::styled(truncate_chars(&name(username), budget), style)
+        Span::styled(text_layout::ellipsize(&name(username), budget), style)
     };
     Line::from(vec![
         Span::styled(format!("{label} "), Style::default().fg(theme::AMBER_DIM())),
@@ -515,10 +515,6 @@ fn pool_lines(
     canvas.to_lines()
 }
 
-fn truncate_chars(text: &str, max_chars: usize) -> String {
-    text_layout::ellipsize(text, max_chars)
-}
-
 // ── Backgammon ────────────────────────────────────────────────
 
 const BG_FRAME: Color = Color::Rgb(66, 42, 26);
@@ -767,7 +763,11 @@ fn battleship_lines(
             label.push(Span::raw(" "));
         }
         label.push(Span::styled(
-            format!("{:^1$}", truncate_chars(&name(username), grid), grid),
+            format!(
+                "{:^1$}",
+                text_layout::ellipsize(&name(username), grid),
+                grid
+            ),
             Style::default().fg(theme::TEXT_DIM()),
         ));
     }

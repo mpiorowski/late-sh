@@ -18,7 +18,6 @@ use crate::app::common::theme;
 use super::map_ui::compact;
 use super::resolver::{ActionRejected, OrderRejected};
 use super::state::{Lock, RealmState, Route, TargetRow, points_left};
-use super::ui::truncate;
 
 /// Which columns fit, and how wide the name gets. A table cannot wrap
 /// without losing its alignment, so instead it sheds what it can afford to:
@@ -262,7 +261,10 @@ fn target_line(row: &TargetRow, selected: bool, columns: Columns, width: usize) 
         Span::styled(marker, Style::default().fg(theme::AMBER())),
         Span::styled(format!("{glyph} "), hop_style),
         Span::styled(
-            text_layout::pad_right(&truncate(&row.name, columns.name), columns.name),
+            text_layout::pad_right(
+                &text_layout::ellipsize(&row.name, columns.name),
+                columns.name,
+            ),
             name_style,
         ),
     ];
@@ -273,7 +275,7 @@ fn target_line(row: &TargetRow, selected: bool, columns: Columns, width: usize) 
                 Style::default().fg(theme::AMBER()),
             ),
             (Some(name), Some((r, g, b))) => Span::styled(
-                text_layout::pad_right(&truncate(name, width), width),
+                text_layout::pad_right(&text_layout::ellipsize(name, width), width),
                 Style::default().fg(Color::Rgb(r, g, b)),
             ),
             _ => Span::styled(

@@ -110,14 +110,6 @@ fn the_pinned_row_shortens_long_labels_to_fit_every_slot() {
 }
 
 #[test]
-fn long_tracks_are_truncated_with_an_ellipsis_to_the_budget() {
-    assert_eq!(truncate_to_width("abcdef", 6), "abcdef");
-    assert_eq!(truncate_to_width("abcdefg", 6), "abcde…");
-    assert_eq!(truncate_to_width("abc", 1), "…");
-    assert_eq!(truncate_to_width("abc", 0), "");
-}
-
-#[test]
 fn the_list_groups_stations_under_one_heading_per_section() {
     let rows: Vec<StationRow> = ["chillsynth", "ebsm", "plaza", "swissjazz", "fipjazz"]
         .into_iter()

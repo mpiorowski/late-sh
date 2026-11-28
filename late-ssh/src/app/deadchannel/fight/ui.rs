@@ -285,12 +285,6 @@ fn pad(mut spans: Vec<Span<'static>>, width: usize, left: bool) -> Vec<Span<'sta
     spans
 }
 
-/// `spans` cut to `width` columns, the last one an ellipsis when cut, the
-/// way [`truncate`] cuts a string.
-fn truncate_spans(spans: Vec<Span<'static>>, width: usize) -> Vec<Span<'static>> {
-    text_layout::clip_spans(spans, width)
-}
-
 /// The carried weapon's name, `bare hands` at tier 0.
 pub(crate) fn weapon_name(sheet: &Sheet) -> &'static str {
     sheet.gear_name(Slot::Weapon).unwrap_or("bare hands")
@@ -391,10 +385,6 @@ fn header(
             Line::from(spans)
         })
         .collect()
-}
-
-fn truncate(line: &str, width: usize) -> String {
-    text_layout::ellipsize(line, width)
 }
 
 /// One in this many border cells is static on the Old Signal's frame,
@@ -926,7 +916,7 @@ pub(crate) fn draw_scene(frame: &mut Frame, area: Rect, view: SceneView<'_>) {
             false => (Span::styled("    ", text), dim_text),
         };
         let mut spans = vec![lead];
-        spans.extend(truncate_spans(
+        spans.extend(text_layout::clip_spans(
             card_marked(line, style),
             inner.saturating_sub(6),
         ));
@@ -1098,14 +1088,14 @@ fn offer_lines(offer: &Offer, sheet: &Sheet) -> Vec<Line<'static>> {
         let mut row = head;
         let room = width.saturating_sub(spans_width(&row) + 3);
         row.push(Span::styled(
-            format!("   {}", truncate(offer.note, room)),
+            format!("   {}", text_layout::ellipsize(offer.note, room)),
             dim_text,
         ));
         row
     };
     let hit = data::RULES.hit(offer.tier.attack, sheet.defense(), sheet.level);
     let numbers = format!("signal {} · hits for {hit} · it ", offer.tier.signal);
-    let moves = truncate_spans(
+    let moves = text_layout::clip_spans(
         pattern_spans(offer.kind.pattern),
         width.saturating_sub(text_layout::width(&numbers)),
     );
@@ -1150,14 +1140,17 @@ fn rival_lines(prey: &Prey, threat: Option<Threat>, sheet: &Sheet) -> Vec<Line<'
         ];
         let room = width.saturating_sub(spans_width(&row) + 3);
         row.push(Span::styled(
-            format!("   {}", truncate("asleep on their feet", room)),
+            format!(
+                "   {}",
+                text_layout::ellipsize("asleep on their feet", room)
+            ),
             dim_text,
         ));
         row
     };
     let hit = data::RULES.hit(prey.attack, sheet.defense(), sheet.level);
     let numbers = format!("signal {} · hits for {hit} · it ", prey.signal);
-    let moves = truncate_spans(
+    let moves = text_layout::clip_spans(
         pattern_spans(data::RUNNER_PATTERN),
         width.saturating_sub(text_layout::width(&numbers)),
     );
@@ -1166,7 +1159,7 @@ fn rival_lines(prey: &Prey, threat: Option<Threat>, sheet: &Sheet) -> Vec<Line<'
         head,
         [vec![Span::styled(numbers, dim_text)], moves].concat(),
         vec![Span::styled(
-            truncate(&format!("{carrying} · a ration · fall, lose all"), width),
+            text_layout::ellipsize(&format!("{carrying} · a ration · fall, lose all"), width),
             text,
         )],
     ];
@@ -1239,7 +1232,7 @@ fn lookout_lines(lookout: &Lookout, picker: &Picker) -> [Line<'static>; 2] {
         Some(news) => Line::from(vec![
             Span::styled("    ", text),
             Span::styled(
-                truncate(&news_line(news), INNER.saturating_sub(6)),
+                text_layout::ellipsize(&news_line(news), INNER.saturating_sub(6)),
                 dim(Neon::Magenta),
             ),
         ]),
@@ -1254,7 +1247,7 @@ fn lookout_lines(lookout: &Lookout, picker: &Picker) -> [Line<'static>; 2] {
                         0 => "nothing to take".to_string(),
                         n => format!("{n} bits to take"),
                     };
-                    Line::from(truncate_spans(
+                    Line::from(text_layout::clip_spans(
                         vec![
                             Span::styled("    [r] ", key),
                             Span::styled("answer", action()),
@@ -1268,7 +1261,7 @@ fn lookout_lines(lookout: &Lookout, picker: &Picker) -> [Line<'static>; 2] {
                 None => Line::from(vec![
                     Span::styled("    ", text),
                     Span::styled(
-                        truncate(
+                        text_layout::ellipsize(
                             &format!(
                                 "you are owed an answer. {them} has gone dark. it keeps two days."
                             ),
@@ -1964,7 +1957,7 @@ pub(crate) fn draw_picker(frame: &mut Frame, area: Rect, view: PickerView<'_>) {
             lines.push(Line::from(match view.word {
                 Some(word) => [
                     vec![Span::styled("    ", text)],
-                    truncate_spans(card_marked(word, dim_text), INNER.saturating_sub(6)),
+                    text_layout::clip_spans(card_marked(word, dim_text), INNER.saturating_sub(6)),
                 ]
                 .concat(),
                 None => Vec::new(),

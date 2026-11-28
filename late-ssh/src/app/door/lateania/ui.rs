@@ -7042,7 +7042,7 @@ fn housing_panel(view: &PlayerView, cursor: usize) -> (Vec<Line<'static>>, Optio
             Span::styled(price, Style::default().fg(price_color)),
         ]));
         lines.push(Line::from(Span::styled(
-            format!("    {}", truncate(&e.detail, 46)),
+            format!("    {}", text_layout::ellipsize(&e.detail, 46)),
             Style::default().fg(theme::TEXT_DIM()),
         )));
     }
@@ -7050,11 +7050,6 @@ fn housing_panel(view: &PlayerView, cursor: usize) -> (Vec<Line<'static>>, Optio
     lines.push(hint("w/s", "select  Enter buy"));
     lines.push(hint("n", "close ledger"));
     (lines, sel_line)
-}
-
-/// Trim a string to `max` chars, adding an ellipsis when cut.
-fn truncate(s: &str, max: usize) -> String {
-    text_layout::ellipsize(s, max)
 }
 
 fn appearance_panel(view: &PlayerView, cursor: usize) -> Vec<Line<'static>> {
@@ -7291,7 +7286,7 @@ fn footer_hints(view: &PlayerView, width: usize) -> Vec<Line<'static>> {
         Some(zone) => {
             let room = "/ warp ";
             let budget = width.saturating_sub(RAIL_INDENT + text_layout::width(room));
-            format!("{room}{}", truncate(zone, budget))
+            format!("{room}{}", text_layout::ellipsize(zone, budget))
         }
         None => "/ warp".to_string(),
     };

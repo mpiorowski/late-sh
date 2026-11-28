@@ -477,15 +477,6 @@ impl AquariumState {
         Ok(app)
     }
 
-    #[cfg(test)]
-    #[allow(dead_code)]
-    fn min_height(&self) -> Option<u16> {
-        match &self.mode {
-            RuntimeMode::Tank(_) => None,
-            RuntimeMode::Reef(reef) => Some(reef.min_height),
-        }
-    }
-
     fn spawn_initial_entities(&mut self, launch_area: Rect, count_scale: f64) {
         let mut rng = rand::thread_rng();
 

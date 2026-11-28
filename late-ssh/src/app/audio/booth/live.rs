@@ -25,7 +25,7 @@ use crate::app::{
     files::inline_image::{InlineImageRenderSettings, render_rgba_preview},
     live::{
         pick::{LiveCandidate, LiveSource},
-        ui::{HintPart, PICTURE_COLS, PICTURE_ROWS, StripBody, key_hint_spans, truncate_chars},
+        ui::{HintPart, PICTURE_COLS, PICTURE_ROWS, StripBody, key_hint_spans},
     },
 };
 
@@ -139,12 +139,12 @@ pub(crate) fn glow(track: &TrackStripView) -> bool {
 pub(crate) fn compact_spans(rest: u16, track: &TrackStripView) -> Vec<Span<'static>> {
     let rest = usize::from(rest);
     let lead = format!("booth {} · ", submitter(track));
-    let lead = truncate_chars(&lead, rest);
+    let lead = text_layout::ellipsize(&lead, rest);
     let left = rest.saturating_sub(text_layout::width(&lead));
     vec![
         Span::styled(lead, Style::default().fg(theme::TEXT_DIM())),
         Span::styled(
-            truncate_chars(&title(track), left),
+            text_layout::ellipsize(&title(track), left),
             Style::default().fg(theme::TEXT()),
         ),
     ]
@@ -199,13 +199,13 @@ fn word_rows(budget: usize, track: &TrackStripView) -> Vec<Vec<Span<'static>>> {
         return rows;
     }
     rows[1] = vec![Span::styled(
-        truncate_chars(&title(track), budget),
+        text_layout::ellipsize(&title(track), budget),
         Style::default()
             .fg(theme::TEXT())
             .add_modifier(Modifier::BOLD),
     )];
     rows[2] = vec![Span::styled(
-        truncate_chars(&about(&track.item), budget),
+        text_layout::ellipsize(&about(&track.item), budget),
         Style::default().fg(theme::TEXT_DIM()),
     )];
     rows[3] = event_spans(budget, track);
@@ -255,7 +255,7 @@ fn event_spans(budget: usize, track: &TrackStripView) -> Vec<Span<'static>> {
         TrackPlace::UpNext => " queued it · up next".to_string(),
         TrackPlace::Behind(ahead) => format!(" queued it · #{} in line", ahead + 1),
     };
-    let name = truncate_chars(&submitter(track), budget);
+    let name = text_layout::ellipsize(&submitter(track), budget);
     let left = budget.saturating_sub(text_layout::width(&name));
     vec![
         Span::styled(
@@ -265,7 +265,7 @@ fn event_spans(budget: usize, track: &TrackStripView) -> Vec<Span<'static>> {
                 .add_modifier(Modifier::BOLD),
         ),
         Span::styled(
-            truncate_chars(&standing, left),
+            text_layout::ellipsize(&standing, left),
             Style::default().fg(theme::TEXT()),
         ),
     ]

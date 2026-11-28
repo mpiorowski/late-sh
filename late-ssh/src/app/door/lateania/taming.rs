@@ -20,7 +20,7 @@
 // maths live here.
 
 use super::pets::{PetSource, PetSpecies};
-use super::skills::{TamingSkill, skill_level_for_xp};
+use super::skills::skill_level_for_xp;
 use super::world::{BROCELIANDE_BASE, BROCELIANDE_ZONE_COUNT, BROCELIANDE_ZONE_STRIDE, RoomId};
 
 /// The tameable beasts of Broceliande, ordered smallest to largest. The
@@ -1046,11 +1046,6 @@ pub fn beast_species(index: usize) -> &'static PetSpecies {
         .get(index)
         .or_else(|| AELUNOR_TAMEABLE.get(index - TAMEABLE.len()))
         .expect("WildBeast.species always indexes TAMEABLE then AELUNOR_TAMEABLE")
-}
-
-/// The Animal Taming trade's stable key (for persistence/display parity).
-pub fn taming_key() -> &'static str {
-    TamingSkill::key()
 }
 
 #[cfg(test)]

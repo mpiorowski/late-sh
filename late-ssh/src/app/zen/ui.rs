@@ -81,7 +81,7 @@ pub(crate) fn chat_tile_title(label: &str, stream_badge: Option<&str>, width: u1
                 + 1
                 + text_layout::width(badge);
             let budget = (width as usize).saturating_sub(4 + fixed);
-            let label = crate::app::common::primitives::truncate_cells(label, budget);
+            let label = text_layout::ellipsize(label, budget);
             format!("{kind} · {label} {badge}")
         }
     }
@@ -1000,7 +1000,7 @@ fn draw_attention_tile(
             let head = format!("{} ", item.glyph());
             let budget =
                 width.saturating_sub(text_layout::width(&head) + text_layout::width(act) + 1);
-            let words = crate::app::common::primitives::truncate_cells(&item.label(), budget);
+            let words = text_layout::ellipsize(&item.label(), budget);
             let pad = width.saturating_sub(
                 text_layout::width(&head) + text_layout::width(&words) + text_layout::width(act),
             );

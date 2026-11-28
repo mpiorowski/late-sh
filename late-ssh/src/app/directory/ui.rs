@@ -618,7 +618,7 @@ fn person_row_lines(
         Span::raw(" "),
         Span::styled(second_prefix, Style::default().fg(theme::TEXT_DIM())),
         Span::styled(
-            truncate_to_width(
+            text_layout::ellipsize(
                 &person.second,
                 width.saturating_sub(1 + Span::raw(second_prefix).width()),
             ),
@@ -646,7 +646,7 @@ fn person_row_lines(
         let tags = vec![
             Span::raw(" "),
             Span::styled(
-                truncate_to_width(&person.tags.join(" · "), tags_budget),
+                text_layout::ellipsize(&person.tags.join(" · "), tags_budget),
                 Style::default().fg(theme::AMBER_DIM()),
             ),
         ];
@@ -1079,7 +1079,7 @@ fn late_fetch_cell(
             text_layout::pad_right(label, LATE_FETCH_LABEL_WIDTH),
             Style::default().fg(theme::TEXT_FAINT()),
         ),
-        Span::styled(truncate_to_width(value, budget), *style),
+        Span::styled(text_layout::ellipsize(value, budget), *style),
     ]
 }
 
@@ -1089,10 +1089,6 @@ fn display_link(url: &str) -> String {
         .or_else(|| url.strip_prefix("http://"))
         .unwrap_or(url);
     stripped.trim_end_matches('/').to_string()
-}
-
-fn truncate_to_width(text: &str, width: usize) -> String {
-    text_layout::ellipsize(text, width)
 }
 
 #[cfg(test)]

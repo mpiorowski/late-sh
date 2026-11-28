@@ -671,7 +671,7 @@ fn aquarium_preview_lines(item: &ShopCatalogItem, width: u16) -> Vec<Line<'stati
         Line::from(vec![
             Span::raw("  "),
             Span::styled(
-                truncate_display_width(line, preview_width),
+                text_layout::clip(line, preview_width),
                 Style::default().fg(theme::BORDER_ACTIVE()),
             ),
         ])
@@ -690,10 +690,6 @@ fn aquarium_creature_def(name: &str) -> Option<&'static CreatureDef> {
         })
         .iter()
         .find(|def| def.name == name)
-}
-
-fn truncate_display_width(value: &str, max_width: usize) -> String {
-    text_layout::clip(value, max_width)
 }
 
 fn draw_footer(frame: &mut Frame, area: Rect, state: &ShopState) {
@@ -1141,7 +1137,7 @@ fn item_row(
             format!("  {marker} "),
             Style::default().fg(theme::AMBER_DIM()),
         ),
-        Span::styled(pad_display_width(&display_name, 22), name_style),
+        Span::styled(text_layout::pad_right(&display_name, 22), name_style),
         Span::styled(status, status_style),
         Span::styled(
             if item.is_sprout() {
@@ -1313,10 +1309,6 @@ fn section_row(label: &'static str) -> Line<'static> {
                 .add_modifier(Modifier::BOLD),
         ),
     ])
-}
-
-fn pad_display_width(value: &str, width: usize) -> String {
-    text_layout::pad_right(value, width)
 }
 
 fn centered_rect(width: u16, height: u16, area: Rect) -> Rect {

@@ -30,7 +30,7 @@ use crate::app::common::{
     composer::composer_line_count,
     mentions::mentions_user,
     overlay::{Overlay, draw_overlay},
-    primitives::{draw_centered_note, format_relative_time_short, row_with_hint, truncate_cells},
+    primitives::{draw_centered_note, format_relative_time_short, row_with_hint},
     theme,
     username_effect::ResolvedName,
 };
@@ -953,10 +953,10 @@ fn poll_title_parts(
     let with_byline =
         inner_width.saturating_sub(chrome_width + text_layout::width(byline.as_str()));
     if !byline.is_empty() && with_byline >= MIN_POLL_QUESTION_CELLS {
-        return (truncate_cells(question, with_byline), byline);
+        return (text_layout::ellipsize(question, with_byline), byline);
     }
     let budget = inner_width.saturating_sub(chrome_width).max(4);
-    (truncate_cells(question, budget), String::new())
+    (text_layout::ellipsize(question, budget), String::new())
 }
 
 fn poll_stat_text(count: i64, total: i64) -> String {
@@ -1037,8 +1037,11 @@ fn poll_option_row(
         Span::raw(" ")
     };
 
-    let label = pad_to_width(&truncate_cells(&option.label, label_width), label_width);
-    let stat_cell = pad_left_to_width(stat, stats_width);
+    let label = text_layout::pad_right(
+        &text_layout::ellipsize(&option.label, label_width),
+        label_width,
+    );
+    let stat_cell = text_layout::pad_left(stat, stats_width);
 
     Line::from(vec![
         Span::raw(" "),
@@ -1065,24 +1068,6 @@ fn poll_option_key(position: i32) -> String {
         3 => "vc".to_string(),
         4 => "vd".to_string(),
         _ => format!("v{position}"),
-    }
-}
-
-fn pad_to_width(text: &str, width: usize) -> String {
-    let used = text_layout::width(text);
-    if used >= width {
-        text.to_string()
-    } else {
-        format!("{text}{}", " ".repeat(width - used))
-    }
-}
-
-fn pad_left_to_width(text: &str, width: usize) -> String {
-    let used = text_layout::width(text);
-    if used >= width {
-        text.to_string()
-    } else {
-        format!("{}{text}", " ".repeat(width - used))
     }
 }
 
@@ -1647,7 +1632,7 @@ fn with_watch_hint(picture: &InlineImagePreview, title: Option<&str>) -> InlineI
     if let Some(title) = title {
         let picture_width = picture.iter().map(Line::width).max().unwrap_or(0);
         lines.push(Line::from(Span::styled(
-            truncate_cells(title, picture_width),
+            text_layout::ellipsize(title, picture_width),
             Style::default()
                 .fg(theme::AMBER())
                 .add_modifier(Modifier::BOLD),
@@ -3497,24 +3482,6 @@ pub fn draw_embedded_room_chat(
     composer_area
 }
 
-/// An embedded room drawn to be read and nothing else: its messages fill
-/// `area`, and there is no composer, selection, overlay or click target.
-/// The door watch chat as the player being watched sees it
-/// (`app/door/spectate`): every key they press belongs to their game.
-pub fn draw_embedded_room_messages(
-    frame: &mut Frame,
-    area: Rect,
-    mut view: EmbeddedRoomChatView<'_>,
-    terminal_images: &mut TerminalImageFrame,
-) {
-    view.overlay = None;
-    view.image_modal = None;
-    view.chat_hit_slot = None;
-    view.selected_message_id = None;
-    view.highlighted_message_id = None;
-    draw_embedded_messages(frame, area, &mut view, terminal_images);
-}
-
 /// The message half of an embedded room chat: the voice strip when the room
 /// has one, then the message rows, the overlay and the image modal.
 fn draw_embedded_messages(
@@ -4626,7 +4593,7 @@ fn stream_rail_label(
     let count = stream_count_badge(stream);
     // The marker and a space before the name, one space before the count.
     let name_budget = max_width.saturating_sub(3 + text_layout::width(count.as_str()));
-    let name = truncate_cells(&stream.username, name_budget);
+    let name = text_layout::ellipsize(&stream.username, name_budget);
     let marker = match playing_here {
         true => '♪',
         false => '▶',
@@ -4913,7 +4880,7 @@ fn stream_header_line(
     let title = stream.title.trim();
     if !title.is_empty() && title_budget > 0 {
         left.push(Span::styled(
-            truncate_cells(title, title_budget),
+            text_layout::ellipsize(title, title_budget),
             Style::default().fg(theme::TEXT()),
         ));
     }
@@ -4989,7 +4956,7 @@ fn draw_room_header(frame: &mut Frame, area: Rect, header: RoomHeader<'_>) -> Re
         let room_for_topic = width.saturating_sub(if has_rules { 8 } else { 0 });
         lines.push(padded(row_with_hint(
             vec![Span::styled(
-                truncate_cells(text, room_for_topic),
+                text_layout::ellipsize(text, room_for_topic),
                 Style::default().fg(theme::TEXT_DIM()),
             )],
             hint,
@@ -5680,7 +5647,7 @@ fn stamped_row(spans: Vec<Span<'static>>, stamp: String, width: usize) -> Line<'
         if room == 0 {
             break;
         }
-        let text = truncate_cells(&span.content, room);
+        let text = text_layout::ellipsize(&span.content, room);
         used += text_layout::width(&text);
         out.push(Span::styled(text, span.style));
     }

@@ -3,10 +3,6 @@
 
 use crate::app::common::text_layout;
 
-/// Render `text` into a `width`-column window. Text that fits is returned
-/// unchanged; longer text scrolls back and forth so the whole thing can be
-/// read in place. `tick` advances once per world tick (~66ms); the window
-/// holds briefly at each end before reversing so both edges stay readable.
 /// Ticks per marquee step (~1s per step). Deliberately coarse: marquees are
 /// ambience, not content. Every marquee output transition (including sweep
 /// starts and reversals) lands on a tick that is a multiple of this because
@@ -24,6 +20,10 @@ pub(crate) fn marquee_scrolls(text: &str, width: usize) -> bool {
     width > 0 && text_layout::width(text) > width
 }
 
+/// Render `text` into a `width`-column window. Text that fits is returned
+/// unchanged; longer text scrolls back and forth so the whole thing can be
+/// read in place. `tick` advances once per world tick (~66ms); the window
+/// holds briefly at each end before reversing so both edges stay readable.
 pub(crate) fn marquee_text(text: &str, width: usize, tick: usize) -> String {
     let columns = text_layout::width(text);
     if width == 0 {
@@ -48,13 +48,5 @@ pub(crate) fn marquee_text(text: &str, width: usize, tick: usize) -> String {
         travel.saturating_sub((t - 2 * hold - sweep) / step * MARQUEE_STEP_COLUMNS)
     }
     .min(travel);
-    column_window(text, offset, width)
-}
-
-/// The `width` display columns of `text` starting at column `offset`. A wide
-/// glyph cut by either edge of the window becomes a space, so the result is
-/// always exactly `width` columns and never drifts the row past its rail.
-/// Zero-width characters ride along with the glyph before them.
-fn column_window(text: &str, offset: usize, width: usize) -> String {
-    super::text_layout::window(text, offset, width)
+    text_layout::window(text, offset, width)
 }

@@ -259,7 +259,7 @@ fn station_heading_line(width: u16, station: RadioStation) -> Line<'static> {
         ),
         Span::styled(" · ".to_string(), faint),
         Span::styled(
-            truncate_columns(station.provider().label(), credit_room),
+            text_layout::ellipsize(station.provider().label(), credit_room),
             faint,
         ),
     ])
@@ -283,7 +283,7 @@ fn selector_row_line(width: u16, name: &str, key: &str, selected: bool) -> Line<
     };
     let key_w = text_layout::width(key);
     let name_budget = (width as usize).saturating_sub(2 + key_w + 1);
-    let name_text = truncate_columns(name, name_budget);
+    let name_text = text_layout::ellipsize(name, name_budget);
     let pad = (width as usize)
         .saturating_sub(2 + text_layout::width(&name_text) + key_w)
         .max(1);
@@ -688,10 +688,6 @@ pub(crate) fn current_track_text(
             .unwrap_or_else(|| station.label().to_string()),
         AudioSource::Youtube => youtube_track_text(queue),
     }
-}
-
-fn truncate_columns(text: &str, max_chars: usize) -> String {
-    text_layout::ellipsize(text, max_chars)
 }
 
 /// The narrowest tile the music dock reads in: the station rows with

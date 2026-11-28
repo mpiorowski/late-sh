@@ -386,7 +386,7 @@ fn push_article(rows: &mut Vec<ReaderRow>, lines: &[ReaderLine], links: &[String
                     rows.push(vec![
                         ReaderSegment::new("│ ", ReaderInk::Gutter),
                         ReaderSegment::new(
-                            clip_to_width(code, width.saturating_sub(2)),
+                            text_layout::clip(code, width.saturating_sub(2)),
                             ReaderInk::Code,
                         ),
                     ]);
@@ -417,7 +417,7 @@ fn push_article(rows: &mut Vec<ReaderRow>, lines: &[ReaderLine], links: &[String
             let room = width.saturating_sub(text_layout::width(mark.as_str()));
             rows.push(vec![
                 ReaderSegment::new(mark, ReaderInk::LinkMark),
-                ReaderSegment::new(clip_to_width(href, room), ReaderInk::LinkUrl),
+                ReaderSegment::new(text_layout::clip(href, room), ReaderInk::LinkUrl),
             ]);
         }
     }
@@ -550,10 +550,6 @@ fn append(row: &mut ReaderRow, text: &str, ink: ReaderInk) {
         Some(last) if last.ink == ink => last.text.push_str(text),
         _ => row.push(ReaderSegment::new(text, ink)),
     }
-}
-
-fn clip_to_width(text: &str, width: usize) -> String {
-    text_layout::clip(text, width)
 }
 
 #[cfg(test)]

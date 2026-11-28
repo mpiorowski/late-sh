@@ -25,7 +25,7 @@ use late_core::api_types::NowPlaying;
 use late_core::models::chat_message::ChatMessage;
 use late_core::models::drinks::drunk_label_word;
 
-use crate::app::common::composer::build_composer_rows;
+use crate::app::common::composer::wrap_read_only;
 use crate::app::common::primitives::thousands;
 use crate::app::common::theme;
 use crate::usernames::UsernameLookup;
@@ -340,7 +340,7 @@ fn draw_lines(frame: &mut Frame, area: Rect, view: &NightcapView<'_>) {
             .max(1);
         // `||spoilers||` stay bars: the wall has no selection to reveal one.
         let body = crate::app::common::spoiler::mask_spoilers(&message.body);
-        let rows = build_composer_rows(body.trim_end(), body_width);
+        let rows = wrap_read_only(body.trim_end(), body_width);
         if used + rows.len() > budget {
             break;
         }
@@ -354,7 +354,7 @@ fn draw_lines(frame: &mut Frame, area: Rect, view: &NightcapView<'_>) {
                 } else {
                     Span::raw(indent.clone())
                 };
-                Line::from(vec![lead, Span::styled(row.text, body_style)])
+                Line::from(vec![lead, Span::styled(row, body_style)])
             })
             .collect();
         blocks.push(block);

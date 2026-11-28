@@ -243,17 +243,20 @@ fn result_item_line(
     Line::from(vec![
         Span::styled(format!("{marker} "), style),
         Span::styled(
-            pad_right(&truncate_to_width(&item.label, label_width), label_width),
+            text_layout::pad_right(
+                &text_layout::ellipsize(&item.label, label_width),
+                label_width,
+            ),
             style,
         ),
         Span::styled(" ", style),
         Span::styled(
-            pad_right(&truncate_to_width(&item.meta, meta_width), meta_width),
+            text_layout::pad_right(&text_layout::ellipsize(&item.meta, meta_width), meta_width),
             meta_style,
         ),
         Span::styled(" ", style),
         Span::styled(
-            pad_left(&truncate_to_width(&unread, unread_width), unread_width),
+            text_layout::pad_left(&text_layout::ellipsize(&unread, unread_width), unread_width),
             unread_style,
         ),
     ])
@@ -384,17 +387,17 @@ fn message_hit_line(
     let mut spans = vec![
         Span::styled(format!("{marker} "), room_style),
         Span::styled(
-            pad_right(&truncate_to_width(&room, room_width), room_width),
+            text_layout::pad_right(&text_layout::ellipsize(&room, room_width), room_width),
             room_style,
         ),
         Span::styled(" ", base_bg),
         Span::styled(
-            pad_right(&truncate_to_width(&author, author_width), author_width),
+            text_layout::pad_right(&text_layout::ellipsize(&author, author_width), author_width),
             author_style,
         ),
         Span::styled(" ", base_bg),
         Span::styled(
-            pad_right(&truncate_to_width(&time, time_width), time_width),
+            text_layout::pad_right(&text_layout::ellipsize(&time, time_width), time_width),
             time_style,
         ),
         Span::styled(" ", base_bg),
@@ -403,11 +406,11 @@ fn message_hit_line(
     // Budget the snippet across its three parts so the highlighted match
     // stays visible: the match gets first claim on the row, then the prefix
     // (its tail, for lead-in context), then the suffix.
-    let match_text = truncate_to_width(&hit.snippet_match, snippet_width);
+    let match_text = text_layout::ellipsize(&hit.snippet_match, snippet_width);
     let mut remaining = snippet_width.saturating_sub(text_layout::width(match_text.as_str()));
-    let prefix_text = truncate_tail_to_width(&hit.snippet_prefix, remaining.min(24));
+    let prefix_text = text_layout::ellipsize_tail(&hit.snippet_prefix, remaining.min(24));
     remaining = remaining.saturating_sub(text_layout::width(prefix_text.as_str()));
-    let suffix_text = truncate_to_width(&hit.snippet_suffix, remaining);
+    let suffix_text = text_layout::ellipsize(&hit.snippet_suffix, remaining);
 
     spans.push(Span::styled(prefix_text, snippet_style));
     spans.push(Span::styled(match_text, match_style));
@@ -545,7 +548,7 @@ fn context_line(
     let body = crate::app::common::spoiler::mask_spoilers(&message.body).replace(['\n', '\r'], " ");
     let text = format!("  {author}: {body}");
     Line::from(Span::styled(
-        truncate_to_width(&text, width),
+        text_layout::ellipsize(&text, width),
         Style::default().fg(theme::TEXT_DIM()),
     ))
 }
@@ -597,12 +600,6 @@ fn wrap_plain(text: &str, width: usize) -> Vec<String> {
     rows
 }
 
-/// Truncate from the left, keeping the tail (used for snippet lead-in so the
-/// text immediately before the match survives).
-fn truncate_tail_to_width(text: &str, width: usize) -> String {
-    text_layout::ellipsize_tail(text, width)
-}
-
 fn draw_footer(frame: &mut Frame, area: Rect, message_mode: bool) {
     let mut spans = vec![
         Span::styled("Enter", Style::default().fg(theme::AMBER_DIM())),
@@ -642,18 +639,6 @@ fn centered_rect(area: Rect, width: u16, height: u16) -> Rect {
         .flex(Flex::Center)
         .split(vertical[0]);
     horizontal[0]
-}
-
-fn pad_right(text: &str, width: usize) -> String {
-    text_layout::pad_right(text, width)
-}
-
-fn pad_left(text: &str, width: usize) -> String {
-    text_layout::pad_left(text, width)
-}
-
-fn truncate_to_width(text: &str, width: usize) -> String {
-    text_layout::ellipsize(text, width)
 }
 
 #[cfg(test)]

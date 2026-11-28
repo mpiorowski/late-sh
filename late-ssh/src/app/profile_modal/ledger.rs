@@ -244,7 +244,10 @@ pub(crate) fn row_line(row: &LedgerRow, width: usize) -> Line<'static> {
         let room = width.saturating_sub(used + 2);
         if room > 0 {
             spans.push(Span::raw("  "));
-            spans.push(Span::styled(clip(&detail, room), text_style));
+            spans.push(Span::styled(
+                text_layout::ellipsize(&detail, room),
+                text_style,
+            ));
         }
     }
     Line::from(spans)
@@ -252,10 +255,6 @@ pub(crate) fn row_line(row: &LedgerRow, width: usize) -> Line<'static> {
 
 fn short_date(at: DateTime<Utc>) -> String {
     at.format("%b %d").to_string()
-}
-
-fn clip(text: &str, width: usize) -> String {
-    text_layout::ellipsize(text, width)
 }
 
 #[cfg(test)]

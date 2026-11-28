@@ -42,7 +42,6 @@ use ratatui::{
 };
 use uuid::Uuid;
 
-use super::ui::truncate_chars;
 use crate::app::chat::news::state::{Reads, is_unread_at};
 use crate::app::common::theme;
 use crate::app::door::spectate::{
@@ -360,7 +359,7 @@ fn row_line(width: usize, number: usize, row: &LivePanelRow, now: DateTime<Utc>)
         Edge::Unread(false) => String::new(),
     };
     let room = width.saturating_sub(KIND_COLS + 1 + text_layout::width(&edge) + KEY_COLS);
-    let middle = truncate_chars(&middle, room);
+    let middle = text_layout::ellipsize(&middle, room);
     Line::from(vec![
         Span::styled(
             format!("{} ", text_layout::pad_right(kind, KIND_COLS)),

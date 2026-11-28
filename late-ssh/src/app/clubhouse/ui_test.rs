@@ -70,6 +70,13 @@ fn bubble_text_drops_reply_quotes_and_flattens_lines() {
 }
 
 #[test]
+fn bubble_text_folds_control_characters_into_one_visible_cell() {
+    // IRC bold and colour codes: Ratatui drops them at paint time, so a
+    // control character left in the grid shifts the rest of its row.
+    assert_eq!(bubble_text("a\u{2}b\u{3}4c"), "a·b·4c");
+}
+
+#[test]
 fn bubble_text_keeps_spoilers_hidden() {
     assert_eq!(bubble_text("today is ||CRANE||"), "today is ▒▒▒▒▒");
 }

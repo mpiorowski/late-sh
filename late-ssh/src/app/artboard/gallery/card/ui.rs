@@ -16,7 +16,7 @@ use crate::app::artboard::gallery::svc::{GalleryPiece, applause_label};
 use crate::app::artboard::gallery::ui::{
     caption_line, credits_line, draw_piece_canvas, key_hint_line, notice_line,
 };
-use crate::app::common::primitives::{clip_spans, truncate_cells};
+use crate::app::common::text_layout;
 use crate::app::common::theme;
 
 /// How many rows of a piece its card shows. A taller piece is cut here
@@ -48,7 +48,7 @@ pub(crate) fn lounge_card_lines(
     let faint = Style::default().fg(theme::TEXT_FAINT());
     let dim = Style::default().fg(theme::TEXT_DIM());
     let mut rows = vec![Line::from(Span::styled(
-        truncate_cells(&format!("🎨 \"{}\"", piece.title.trim()), width),
+        text_layout::ellipsize(&format!("🎨 \"{}\"", piece.title.trim()), width),
         Style::default()
             .fg(theme::AMBER())
             .add_modifier(Modifier::BOLD),
@@ -56,7 +56,7 @@ pub(crate) fn lounge_card_lines(
 
     if gated {
         rows.push(Line::from(Span::styled(
-            truncate_cells(
+            text_layout::ellipsize(
                 "Artboard content disclaimer is on · Enter to view on the Artboard",
                 width,
             ),
@@ -91,7 +91,7 @@ pub(crate) fn lounge_card_lines(
         true => "all their own work".to_string(),
         false => format!("with {}", others.join(", ")),
     };
-    rows.push(Line::from(clip_spans(
+    rows.push(Line::from(text_layout::clip_spans(
         vec![
             Span::styled(size, faint),
             Span::styled(" · ", faint),
@@ -102,7 +102,7 @@ pub(crate) fn lounge_card_lines(
         ],
         width,
     )));
-    rows.push(Line::from(clip_spans(
+    rows.push(Line::from(text_layout::clip_spans(
         vec![
             Span::styled("hang a piece on Artboard (page 4) · ", faint),
             Span::styled(

@@ -30,6 +30,16 @@ fn quest_item(title: &str, difficulty: &str, target: i32, progress: i32) -> Ques
 }
 
 #[test]
+fn a_title_too_long_for_its_column_ends_in_an_ellipsis() {
+    let item = quest_item("Win three games of anything at all today", "easy", 1, 0);
+    let line = text(&item_line(&item, 60));
+    assert!(
+        line.contains("Win three games of anything a…  easy"),
+        "{line:?}"
+    );
+}
+
+#[test]
 fn heading_shows_the_streak_day_and_what_keeps_it() {
     let today = NaiveDate::from_ymd_opt(2026, 8, 2).unwrap();
     let kept_yesterday = DailyStreakSnapshot {

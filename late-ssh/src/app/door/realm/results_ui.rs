@@ -24,7 +24,6 @@ use super::map_ui::compact;
 use super::resolver::{RealmPlayerStatus, WinKind};
 use super::state::{RealmState, player_color};
 use super::svc::{FinalPlace, final_table};
-use super::ui::truncate;
 
 /// Rendered over the board, so the map stays visible around the edges — the
 /// world you were just fighting over is the right backdrop for the result.
@@ -213,7 +212,7 @@ fn place_line(
         Span::styled("■ ", Style::default().fg(Color::Rgb(r, g, b))),
         Span::styled(
             text_layout::pad_right(
-                &truncate(
+                &text_layout::ellipsize(
                     &format!("{}{}", place.username, if you { " (you)" } else { "" }),
                     13,
                 ),
@@ -240,7 +239,7 @@ fn place_line(
         .sum();
     let room = text_width.saturating_sub(used + 2);
     spans.push(Span::styled(
-        format!("  {}", truncate(&ending, room)),
+        format!("  {}", text_layout::ellipsize(&ending, room)),
         Style::default().fg(theme::TEXT_FAINT()),
     ));
     Line::from(spans)

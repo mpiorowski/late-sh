@@ -628,7 +628,7 @@ fn live_row_line(row: LiveSectionRow, width: usize, view: &HubView) -> Line<'sta
         LiveSectionRow::Nobody => Line::from(Span::styled("  nobody playing", faint)),
         LiveSectionRow::Name(i) => {
             let pad = width.saturating_sub(2);
-            let name = fit(view.live[i].player(), pad);
+            let name = text_layout::ellipsize(view.live[i].player(), pad);
             let style = match view.live_selected == Some(i) {
                 true => selected_row_style(),
                 false => Style::default().fg(theme::TEXT_DIM()),
@@ -641,7 +641,7 @@ fn live_row_line(row: LiveSectionRow, width: usize, view: &HubView) -> Line<'sta
         LiveSectionRow::Status(i) => Line::from(Span::styled(
             format!(
                 "   {}",
-                fit(&live_status(&view.live[i]), width.saturating_sub(3))
+                text_layout::ellipsize(&live_status(&view.live[i]), width.saturating_sub(3))
             ),
             faint,
         )),
@@ -660,12 +660,6 @@ fn live_status(row: &LiveRow) -> String {
     } else {
         row.entry.status.clone()
     }
-}
-
-/// `text` cut to `width` cells, ending in an ellipsis when it was cut. Rail
-/// text is ASCII (arcade handles, the hosts' place names).
-fn fit(text: &str, width: usize) -> String {
-    text_layout::ellipsize(text, width)
 }
 
 /// The footer while a live game is previewed: the landing keys are gone

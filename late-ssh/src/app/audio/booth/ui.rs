@@ -497,28 +497,28 @@ fn queue_line(item: &QueueItemView, active: bool, width: usize) -> Line<'static>
     Line::from(vec![
         Span::styled(prefix, prefix_style),
         Span::styled(
-            pad_right(&truncate_to_width(&label, label_width), label_width),
+            text_layout::pad_right(&text_layout::ellipsize(&label, label_width), label_width),
             label_style,
         ),
         Span::styled(" ", trailing_style),
         Span::styled(
-            pad_left(
-                &truncate_to_width(&duration_text, duration_width),
+            text_layout::pad_left(
+                &text_layout::ellipsize(&duration_text, duration_width),
                 duration_width,
             ),
             meta_style,
         ),
         Span::styled(" ", trailing_style),
         Span::styled(
-            pad_right(
-                &truncate_to_width(&item.submitter, submitter_width),
+            text_layout::pad_right(
+                &text_layout::ellipsize(&item.submitter, submitter_width),
                 submitter_width,
             ),
             meta_style,
         ),
         Span::styled(" ", trailing_style),
         Span::styled(
-            pad_left(&truncate_to_width(&score, score_width), score_width),
+            text_layout::pad_left(&text_layout::ellipsize(&score, score_width), score_width),
             score_style,
         ),
         Span::styled(" ".repeat(RIGHT_PAD), trailing_style),
@@ -598,20 +598,20 @@ fn history_line(
     Line::from(vec![
         Span::styled(prefix, prefix_style),
         Span::styled(
-            pad_right(&truncate_to_width(&title, label_width), label_width),
+            text_layout::pad_right(&text_layout::ellipsize(&title, label_width), label_width),
             label_style,
         ),
         Span::styled(" ", trailing_style),
         Span::styled(
-            pad_left(
-                &truncate_to_width(&duration_text, duration_width),
+            text_layout::pad_left(
+                &text_layout::ellipsize(&duration_text, duration_width),
                 duration_width,
             ),
             meta_style,
         ),
         Span::styled(" ", trailing_style),
         Span::styled(
-            pad_left(&truncate_to_width(&plays, plays_width), plays_width),
+            text_layout::pad_left(&text_layout::ellipsize(&plays, plays_width), plays_width),
             meta_style,
         ),
         Span::styled(" ".repeat(RIGHT_PAD), trailing_style),
@@ -789,18 +789,6 @@ fn centered_rect(area: Rect, width: u16, height: u16) -> Rect {
         .flex(Flex::Center)
         .split(vertical[0]);
     horizontal[0]
-}
-
-fn pad_right(text: &str, width: usize) -> String {
-    text_layout::pad_right(text, width)
-}
-
-fn pad_left(text: &str, width: usize) -> String {
-    text_layout::pad_left(text, width)
-}
-
-fn truncate_to_width(text: &str, width: usize) -> String {
-    text_layout::ellipsize(text, width)
 }
 
 #[cfg(test)]

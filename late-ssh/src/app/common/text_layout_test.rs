@@ -27,6 +27,25 @@ fn cell_budgets_preserve_complete_graphemes() {
 }
 
 #[test]
+fn ellipsize_keeps_text_that_fits_and_marks_a_cut() {
+    assert_eq!(ellipsize("bob", 10), "bob");
+    assert_eq!(ellipsize("0123456789", 10), "0123456789");
+    assert_eq!(ellipsize("01234567890", 10), "012345678…");
+    assert_eq!(ellipsize("abcdef", 6), "abcdef");
+    assert_eq!(ellipsize("abcdefg", 6), "abcde…");
+    assert_eq!(ellipsize("abc", 1), "…");
+    assert_eq!(ellipsize("abc", 0), "");
+}
+
+#[test]
+fn ellipsize_tail_keeps_the_end() {
+    assert_eq!(ellipsize_tail("short", 10), "short");
+    assert_eq!(ellipsize_tail("abcdefgh", 5), "…efgh");
+    assert_eq!(ellipsize_tail("abc", 0), "");
+    assert_eq!(ellipsize_tail("abc", 1), "…");
+}
+
+#[test]
 fn scrolling_clips_wide_glyphs_to_spaces() {
     assert_eq!(window("☀️ABC", 0, 2), "☀️");
     assert_eq!(window("☀️ABC", 1, 2), " A");

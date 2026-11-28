@@ -535,7 +535,7 @@ pub(crate) fn draw_mini_tank(
         let style = Style::new().fg(entity.color);
         if def.is_floor_bound() {
             let glyph = &def.mini.right;
-            let travel = width.saturating_sub(glyph_width(glyph)) + 1;
+            let travel = width.saturating_sub(text_layout::width(glyph)) + 1;
             let x = (plants * 7 + 3) % travel;
             buf.set_string(band.x + x as u16, bottom_row, glyph, style);
             plants += 1;
@@ -551,7 +551,8 @@ pub(crate) fn draw_mini_tank(
                 MINI_STEP_TICKS * (1 + ordinal % 3),
             )
         };
-        let glyph_cells = glyph_width(&def.mini.right).max(glyph_width(&def.mini.left));
+        let glyph_cells =
+            text_layout::width(&def.mini.right).max(text_layout::width(&def.mini.left));
         let travel = width.saturating_sub(glyph_cells);
         let (x, glyph) = match travel {
             0 => (0, &def.mini.right),
@@ -567,10 +568,6 @@ pub(crate) fn draw_mini_tank(
         };
         buf.set_string(band.x + x as u16, row, glyph, style);
     }
-}
-
-fn glyph_width(glyph: &str) -> usize {
-    text_layout::width(glyph)
 }
 
 /// The tank and its care, as Home's reef and tank tiles read them.

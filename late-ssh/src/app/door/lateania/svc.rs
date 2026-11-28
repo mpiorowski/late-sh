@@ -2200,10 +2200,6 @@ impl LateaniaService {
         self.mutate(user_id, move |s| s.retreat_to_haven(user_id));
     }
 
-    pub fn follow_task(&self, user_id: Uuid) {
-        self.mutate(user_id, move |s| s.follow_toggle(user_id));
-    }
-
     pub fn follow_to_task(&self, user_id: Uuid, target: Uuid) {
         self.mutate(user_id, move |s| s.follow_to(user_id, target));
     }
@@ -5241,52 +5237,6 @@ impl WorldState {
         );
         self.describe_room(user_id);
         self.apply_critter_perks(user_id);
-        self.dirty = true;
-    }
-
-    /// Toggle auto-following: with no companion set, begin following another
-    /// adventurer in this room; otherwise stop following.
-    fn follow_toggle(&mut self, user_id: Uuid) {
-        if !self.is_classed(user_id) {
-            return;
-        }
-        let Some(player) = self.players.get(&user_id) else {
-            return;
-        };
-        if player.following.is_some() {
-            if let Some(p) = self.players.get_mut(&user_id) {
-                p.following = None;
-            }
-            self.log_to(user_id, LogKind::Normal, "You stop following.".to_string());
-            self.dirty = true;
-            return;
-        }
-        let room = player.room;
-        let target = self
-            .players
-            .values()
-            .find(|other| other.user_id != user_id && other.room == room && other.class.is_some())
-            .map(|other| other.user_id);
-        match target {
-            Some(t) => {
-                if let Some(p) = self.players.get_mut(&user_id) {
-                    p.following = Some(t);
-                }
-                self.log_to(
-                    user_id,
-                    LogKind::Normal,
-                    "You fall into step behind a companion - you move with them now (f to stop)."
-                        .to_string(),
-                );
-            }
-            None => {
-                self.log_to(
-                    user_id,
-                    LogKind::Normal,
-                    "There's no one here to follow.".to_string(),
-                );
-            }
-        }
         self.dirty = true;
     }
 

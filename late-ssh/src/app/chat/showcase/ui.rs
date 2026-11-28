@@ -177,12 +177,7 @@ fn description_summary_lines(
     let mut truncated = false;
 
     for paragraph in description.lines().filter(|line| !line.trim().is_empty()) {
-        let wrapped = composer::build_composer_rows(paragraph.trim(), width.max(1));
-        let rows: Vec<String> = if wrapped.is_empty() {
-            vec![String::new()]
-        } else {
-            wrapped.into_iter().map(|row| row.text).collect()
-        };
+        let rows = composer::wrap_read_only(paragraph.trim(), width.max(1));
 
         for row in rows {
             if out.len() == max_lines {

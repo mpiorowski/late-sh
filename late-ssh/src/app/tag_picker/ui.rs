@@ -162,7 +162,7 @@ fn draw_list(frame: &mut Frame, area: Rect, state: &TagPickerState) {
                     text.push_str("   ");
                     text.push_str(&aliases.join(", "));
                 }
-                let text = pad(&text, width);
+                let text = text_layout::fit(&text, width);
                 let mut style = Style::default().fg(if chosen {
                     theme::AMBER_DIM()
                 } else {
@@ -185,10 +185,6 @@ fn draw_list(frame: &mut Frame, area: Rect, state: &TagPickerState) {
         )));
     }
     frame.render_widget(Paragraph::new(lines), area);
-}
-
-fn pad(text: &str, width: usize) -> String {
-    text_layout::fit(text, width)
 }
 
 fn centered(area: Rect, width: u16, height: u16) -> Rect {

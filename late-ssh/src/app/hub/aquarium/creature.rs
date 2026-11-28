@@ -2,13 +2,12 @@ use crate::app::common::text_layout;
 
 use std::{
     collections::HashMap,
-    fs,
     path::Path,
     str::FromStr,
     time::{Duration, Instant},
 };
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Result, anyhow};
 use kdl::{KdlDocument, KdlNode, KdlValue};
 use rand::{Rng, rngs::ThreadRng};
 use ratatui::{layout::Rect, style::Color};
@@ -867,47 +866,6 @@ impl KindomDefaults {
     }
 }
 
-fn load_kindom_defaults(creature_dir: &Path) -> Result<KindomDefaults> {
-    let defaults_dir = creature_dir.join("defaults");
-    let entries = match fs::read_dir(&defaults_dir) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(KindomDefaults::default());
-        }
-        Err(error) => {
-            return Err(error)
-                .with_context(|| format!("reading kindom defaults {}", defaults_dir.display()));
-        }
-    };
-
-    let mut defaults = KindomDefaults::default();
-    for entry in entries {
-        let path = entry?.path();
-        if !is_kindom_default_file(&path) {
-            continue;
-        }
-
-        let doc = load_kdl_document(&path)?;
-        let kindom = default_file_kindom(&path)?;
-        if let Some(doc_kindom) = doc_kindom(&doc, &path)?
-            && doc_kindom != kindom
-        {
-            return Err(anyhow!(
-                "{} declares kindom {}, but its filename is for kindom {}",
-                path.display(),
-                doc_kindom.as_str(),
-                kindom.as_str()
-            ));
-        }
-
-        let mut template = CreatureTemplate::new(kindom);
-        template.apply_doc(&doc, &path)?;
-        defaults.templates.insert(kindom, template);
-    }
-
-    Ok(defaults)
-}
-
 fn load_embedded_kindom_defaults() -> Result<KindomDefaults> {
     let mut defaults = KindomDefaults::default();
     for source in DEFAULT_KINDOM_SOURCES {
@@ -947,28 +905,6 @@ pub(crate) fn load_default_creatures() -> Result<Vec<CreatureDef>> {
     }
 }
 
-#[allow(dead_code)]
-pub(crate) fn load_creatures(dir: &Path) -> Result<Vec<CreatureDef>> {
-    let defaults = load_kindom_defaults(dir)?;
-    let mut paths = fs::read_dir(dir)
-        .with_context(|| format!("reading creature directory {}", dir.display()))?
-        .map(|entry| entry.map(|entry| entry.path()))
-        .collect::<std::io::Result<Vec<_>>>()?;
-    paths.sort();
-
-    let creatures = paths
-        .into_iter()
-        .filter(|path| is_loadable_creature_file(path))
-        .map(|path| load_creature_with_defaults(&path, &defaults))
-        .collect::<Result<Vec<_>>>()?;
-
-    if creatures.is_empty() {
-        Err(anyhow!("no .kdl creatures found in {}", dir.display()))
-    } else {
-        Ok(creatures)
-    }
-}
-
 fn load_creature_from_source(
     path: &'static str,
     source: &'static str,
@@ -976,22 +912,6 @@ fn load_creature_from_source(
 ) -> Result<CreatureDef> {
     let path = Path::new(path);
     let doc = kdl_parse::parse_document(path, source)?;
-    build_creature_from_doc(path, doc, defaults)
-}
-
-#[allow(dead_code)]
-pub(crate) fn load_creature(path: &Path) -> Result<CreatureDef> {
-    let defaults = path
-        .parent()
-        .map(load_kindom_defaults)
-        .transpose()?
-        .unwrap_or_default();
-
-    load_creature_with_defaults(path, &defaults)
-}
-
-fn load_creature_with_defaults(path: &Path, defaults: &KindomDefaults) -> Result<CreatureDef> {
-    let doc = load_kdl_document(path)?;
     build_creature_from_doc(path, doc, defaults)
 }
 
@@ -1117,26 +1037,6 @@ fn pose_matches(pose: &str, wanted: &str) -> bool {
 
     pose.strip_prefix(wanted)
         .is_some_and(|suffix| !suffix.is_empty() && suffix.chars().all(|ch| ch.is_ascii_digit()))
-}
-
-#[allow(dead_code)]
-fn is_loadable_creature_file(path: &Path) -> bool {
-    path.extension().is_some_and(|extension| extension == "kdl")
-        && !path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| name.ends_with(".noload.kdl"))
-}
-
-fn is_kindom_default_file(path: &Path) -> bool {
-    path.file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| name.ends_with(".kindom.kdl") && !name.ends_with(".noload.kdl"))
-}
-
-fn load_kdl_document(path: &Path) -> Result<KdlDocument> {
-    let source = fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-    kdl_parse::parse_document(path, &source)
 }
 
 fn default_file_kindom(path: &Path) -> Result<Kindom> {

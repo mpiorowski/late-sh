@@ -176,7 +176,7 @@ fn frame_lines(width: u16, host: StripHost, body: StripBody) -> Vec<Line<'static
     }
 
     for (row, words) in rows.into_iter().zip(words) {
-        let mut spans = clip_spans(row.spans, usize::from(PICTURE_COLS));
+        let mut spans = text_layout::clip_spans_plain(row.spans, usize::from(PICTURE_COLS));
         let drawn: usize = spans.iter().map(|span| span.width()).sum();
         let pad = usize::from(PICTURE_COLS + GAP).saturating_sub(drawn);
         spans.push(Span::raw(" ".repeat(pad)));
@@ -188,12 +188,6 @@ fn frame_lines(width: u16, host: StripHost, body: StripBody) -> Vec<Line<'static
         StripHost::Tile => {}
     }
     lines
-}
-
-/// A picture row cut to its column, so nothing a source draws can run into
-/// the gap or the words.
-fn clip_spans(spans: Vec<Span<'static>>, max: usize) -> Vec<Span<'static>> {
-    text_layout::clip_spans_plain(spans, max)
 }
 
 /// `── now ────`, the label lit while the source says so. The strip is
@@ -288,7 +282,7 @@ pub(crate) fn key_hint_spans(budget: usize, parts: &[HintPart<'_>]) -> Vec<Span<
         })
         .collect();
     if text_layout::width(&full) > budget {
-        return vec![Span::styled(truncate_chars(&full, budget), faint)];
+        return vec![Span::styled(text_layout::ellipsize(&full, budget), faint)];
     }
     parts
         .iter()
@@ -302,10 +296,6 @@ pub(crate) fn key_hint_spans(budget: usize, parts: &[HintPart<'_>]) -> Vec<Span<
             HintPart::Text(text) => Span::styled(text.to_string(), faint),
         })
         .collect()
-}
-
-pub(crate) fn truncate_chars(text: &str, max_chars: usize) -> String {
-    text_layout::ellipsize(text, max_chars)
 }
 
 #[cfg(test)]

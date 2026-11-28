@@ -110,7 +110,7 @@ fn entry_lines(item: &RssEntryView, width: usize) -> Vec<Line<'static>> {
     } else {
         width.max(4)
     };
-    let title = truncate_to_width(&item.entry.title, title_budget);
+    let title = text_layout::ellipsize(&item.entry.title, title_budget);
     let title_w = text_layout::width(title.as_str());
     title_spans.push(Span::styled(
         title,
@@ -183,10 +183,6 @@ fn truncate_summary(text: &str, max_chars: usize) -> String {
         .to_string();
     out.push('…');
     out
-}
-
-fn truncate_to_width(s: &str, max_width: usize) -> String {
-    text_layout::ellipsize(s, max_width)
 }
 
 fn display_feed_title(item: &RssEntryView) -> String {

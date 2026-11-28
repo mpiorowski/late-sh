@@ -1,5 +1,3 @@
-use crate::app::common::text_layout;
-
 use super::*;
 use crate::app::hub::shop::catalog::CompanionSection;
 
@@ -13,14 +11,6 @@ fn visible_window_start_keeps_selected_item_visible() {
     assert_eq!(visible_window_start(0, 20, 5), 0);
     assert_eq!(visible_window_start(3, 20, 5), 1);
     assert_eq!(visible_window_start(19, 20, 5), 15);
-}
-
-#[test]
-fn pad_display_width_handles_variation_selector_emoji() {
-    let padded = pad_display_width("☀️", 6);
-    assert_eq!(text_layout::width(padded.as_str()), 6);
-    let padded = pad_display_width("🐱", 6);
-    assert_eq!(text_layout::width(padded.as_str()), 6);
 }
 
 #[test]

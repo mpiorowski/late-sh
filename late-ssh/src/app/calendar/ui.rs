@@ -3,7 +3,7 @@ use super::{
     navigation::Selection,
     state::{Action, CalendarState, Hit, Modal, Pane, ScrollPane, month_start},
 };
-use crate::app::common::{primitives::hint_line, theme};
+use crate::app::common::{primitives::hint_line, text_layout, theme};
 use chrono::{DateTime, Datelike, Duration, LocalResult, NaiveDate, TimeZone, Utc};
 use late_core::models::calendar::{CalendarEvent, CalendarView, EventTiming, event_access};
 use ratatui::{
@@ -186,21 +186,7 @@ pub(super) fn clipped_title(line: Line<'static>, width: u16) -> Line<'static> {
     if width < 3 || line.width() <= width as usize {
         return line;
     }
-    let limit = width as usize - 1;
-    let mut used = 0;
-    let mut spans = Vec::new();
-    'title: for span in &line.spans {
-        for grapheme in span.styled_graphemes(line.style) {
-            let cells = Span::raw(grapheme.symbol).width();
-            if used + cells > limit {
-                break 'title;
-            }
-            spans.push(Span::styled(grapheme.symbol.to_owned(), grapheme.style));
-            used += cells;
-        }
-    }
-    spans.push(Span::styled("…", line.style));
-    Line::from(spans).style(line.style)
+    Line::from(text_layout::clip_spans(line.spans, width as usize)).style(line.style)
 }
 fn button_line(label: &str) -> Line<'static> {
     let mut line = if let Some((key, description)) = label.split_once(' ')
@@ -253,27 +239,6 @@ pub(super) fn button(
     styled_row(frame, rect, line);
     hit(s, rect, action);
     *x += w;
-}
-pub fn timing_label(e: &CalendarEvent, tz: chrono_tz::Tz) -> String {
-    match e.timing {
-        EventTiming::AllDay {
-            start,
-            end_exclusive,
-        } => {
-            let last = end_exclusive - Duration::days(1);
-            if start == last {
-                format!("{start} · all day")
-            } else {
-                format!("{start} – {last} · all day")
-            }
-        }
-        EventTiming::Timed { start, end } => format!(
-            "{}{}",
-            local_time_label(start, tz, true),
-            end.map(|e| format!(" – {}", local_time_label(e, tz, true)))
-                .unwrap_or_default()
-        ),
-    }
 }
 pub(super) fn local_time_label(instant: DateTime<Utc>, tz: chrono_tz::Tz, date: bool) -> String {
     let local = instant.with_timezone(&tz);

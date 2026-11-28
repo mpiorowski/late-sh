@@ -205,12 +205,6 @@ fn render_body_to_lines_respects_display_width() {
 }
 
 #[test]
-fn pad_to_width_respects_display_width() {
-    let padded = pad_to_width("ab｀", 4);
-    assert_eq!(text_layout::width(padded.as_str()), 4);
-}
-
-#[test]
 fn wrap_plain_line_empty_returns_empty() {
     let result = wrap_plain_line("", 40);
     assert!(result.is_empty());

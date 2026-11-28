@@ -123,7 +123,7 @@ fn render_code_block(rows: &[&str], width: usize, pad: &Span<'static>) -> Vec<Li
         };
         for chunk in wrapped {
             let mut padded = " ".repeat(left_pad_width);
-            padded.push_str(&pad_to_width(&chunk, text_width));
+            padded.push_str(&text_layout::fit(&chunk, text_width));
             lines.push(Line::from(vec![
                 pad.clone(),
                 Span::styled(padded, code_style),
@@ -204,7 +204,10 @@ fn render_block(
                 content,
                 width,
                 vec![pad.clone(), marker.clone()],
-                vec![pad.clone(), Span::raw(" ".repeat(str_width(glyph)))],
+                vec![
+                    pad.clone(),
+                    Span::raw(" ".repeat(text_layout::width(glyph))),
+                ],
             )
         }
         MarkdownBlock::Quote(text) => {
@@ -237,7 +240,7 @@ fn render_block(
                 .fg(theme::AMBER())
                 .add_modifier(Modifier::BOLD);
             let marker_text = format!("{marker} ");
-            let indent = " ".repeat(str_width(&marker_text));
+            let indent = " ".repeat(text_layout::width(&marker_text));
             let content = inline_spans(text, body_style);
             render_wrapped(
                 content,
@@ -461,10 +464,6 @@ fn spans_width(spans: &[Span<'static>]) -> usize {
     spans.iter().map(Span::width).sum()
 }
 
-fn str_width(text: &str) -> usize {
-    text_layout::width(text)
-}
-
 /// Soft-wrap styled spans into rows, breaking at spaces when possible:
 /// the first row `first_width` wide, the rest `continuation_width`.
 pub(crate) fn wrap_spans(
@@ -506,10 +505,4 @@ pub(crate) fn wrap_plain_line(text: &str, width: usize) -> Vec<String> {
         .into_iter()
         .map(|range| text[range].to_string())
         .collect()
-}
-
-/// Pad `text` with spaces on the right to exactly `width` display cells,
-/// truncating if too wide.
-pub(crate) fn pad_to_width(text: &str, width: usize) -> String {
-    super::text_layout::fit(text, width)
 }

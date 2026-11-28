@@ -461,7 +461,7 @@ fn draw_project_list(
             .join(" · ");
         let left = vec![
             Span::styled("\u{258f} ", marker_style),
-            Span::styled(truncate(&project.title, 32), title_style),
+            Span::styled(text_layout::ellipsize(&project.title, 32), title_style),
             Span::styled(format!("  {tags}"), Style::default().fg(theme::AMBER_DIM())),
         ];
         let right = vec![Span::styled(
@@ -574,8 +574,4 @@ fn centered_rect(area: Rect, width: u16, height: u16) -> Rect {
         width,
         height,
     }
-}
-
-fn truncate(text: &str, width: usize) -> String {
-    text_layout::ellipsize(text, width)
 }

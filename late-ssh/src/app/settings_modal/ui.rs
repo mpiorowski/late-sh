@@ -1843,7 +1843,7 @@ fn draw_picker(frame: &mut Surface<'_>, area: Rect, state: &SettingsModalState) 
             style = style.bg(bg);
         }
         let content = format!(" {marker} {entry}");
-        let padded = pad_to_width(&content, list_width, bg.is_some());
+        let padded = text_layout::pad_right(&content, list_width);
         lines.push(Line::from(Span::styled(padded, style)));
     }
     if lines.is_empty() {
@@ -1969,7 +1969,7 @@ fn draw_statusline_list(frame: &mut Surface<'_>, area: Rect, state: &SettingsMod
         );
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
-                pad_to_width(&text, label_area.width as usize, selected),
+                text_layout::pad_right(&text, label_area.width as usize),
                 style,
             ))),
             label_area,
@@ -2216,7 +2216,7 @@ fn draw_chat_badges_dialog(frame: &mut Surface<'_>, area: Rect, state: &Settings
             } else {
                 Style::default().fg(theme::TEXT_FAINT())
             };
-            Line::from(Span::styled(pad_to_width(&text, width, selected), style))
+            Line::from(Span::styled(text_layout::pad_right(&text, width), style))
         })
         .collect();
     frame.render_widget(Paragraph::new(lines), layout[2]);
@@ -2522,7 +2522,7 @@ fn link_account_choice_line(
     } else {
         Style::default().fg(theme::TEXT_DIM())
     };
-    Line::from(Span::styled(pad_to_width(&content, width, selected), style))
+    Line::from(Span::styled(text_layout::pad_right(&content, width), style))
 }
 
 fn created_label(created: Option<chrono::DateTime<chrono::Utc>>) -> String {
@@ -3647,16 +3647,6 @@ fn choice_hits(
             target,
         );
     }
-}
-
-fn pad_to_width(text: &str, width: usize, _has_bg: bool) -> String {
-    let len = Span::raw(text).width();
-    if len >= width {
-        return text.to_string();
-    }
-    let mut out = String::from(text);
-    out.push_str(&" ".repeat(width - len));
-    out
 }
 
 fn has_kind(state: &SettingsModalState, kind: &str) -> bool {

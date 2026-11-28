@@ -58,7 +58,7 @@ pub(crate) fn draw_modal(frame: &mut Frame, area: Rect, state: &GildModalState, 
     );
     frame.render_widget(
         Paragraph::new(Line::from(Span::styled(
-            truncate(&target.preview, inner.width as usize),
+            text_layout::ellipsize(&target.preview, inner.width as usize),
             Style::default()
                 .fg(theme::TEXT_DIM())
                 .add_modifier(Modifier::ITALIC),
@@ -156,10 +156,6 @@ fn draw_tier_row(
         Style::default().bg(theme::BG_CANVAS())
     };
     frame.render_widget(Paragraph::new(line).style(style), area);
-}
-
-fn truncate(text: &str, width: usize) -> String {
-    text_layout::ellipsize(text, width)
 }
 
 fn centered_rect(area: Rect, width: u16, height: u16) -> Rect {
