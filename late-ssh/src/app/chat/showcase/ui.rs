@@ -1,3 +1,5 @@
+use crate::app::common::text_layout;
+
 use crate::app::chat::list_ui::{draw_mine_only_status, filtered_list_areas};
 use crate::app::common::theme;
 use crate::app::common::{composer, primitives::format_relative_time};
@@ -160,14 +162,10 @@ pub fn draw_showcase_list(frame: &mut Frame, area: Rect, view: &ShowcaseListView
 }
 
 fn apply_inline_ellipsis(line: &mut String, width: usize) {
-    let width = width.max(1);
-    let char_count = line.chars().count();
-    if char_count < width {
-        line.push('…');
-        return;
+    *line = format!("{}…", text_layout::clip(line, width.saturating_sub(1)));
+    if width == 0 {
+        line.clear();
     }
-    line.pop();
-    line.push('…');
 }
 
 fn description_summary_lines(
@@ -179,12 +177,7 @@ fn description_summary_lines(
     let mut truncated = false;
 
     for paragraph in description.lines().filter(|line| !line.trim().is_empty()) {
-        let wrapped = composer::build_composer_rows(paragraph.trim(), width.max(1));
-        let rows: Vec<String> = if wrapped.is_empty() {
-            vec![String::new()]
-        } else {
-            wrapped.into_iter().map(|row| row.text).collect()
-        };
+        let rows = composer::wrap_read_only(paragraph.trim(), width.max(1));
 
         for row in rows {
             if out.len() == max_lines {

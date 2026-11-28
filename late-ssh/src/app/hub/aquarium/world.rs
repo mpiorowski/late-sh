@@ -61,12 +61,6 @@ impl WorldLayer {
 
         None
     }
-
-    #[cfg(test)]
-    #[allow(dead_code)]
-    pub(crate) fn chunk_count(&self) -> usize {
-        self.chunks.len()
-    }
 }
 
 #[derive(Debug, Clone)]

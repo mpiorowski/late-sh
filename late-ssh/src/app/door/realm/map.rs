@@ -41,10 +41,6 @@ pub const MAPS: &[RealmMapInfo] = &[
     },
 ];
 
-pub fn map_info_by_id(id: &str) -> Option<&'static RealmMapInfo> {
-    MAPS.iter().find(|m| m.id == id)
-}
-
 /// The real Earth, the house's odd-season world.
 pub const EARTH_MAP_ID: &str = "earth";
 

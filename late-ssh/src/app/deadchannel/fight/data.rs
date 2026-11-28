@@ -866,12 +866,6 @@ pub const SEVER_PERCENT: i32 = 250;
 /// gains four cards on the way up, and the glyphs' noise keeps pace.
 pub const NOISE_LEVEL_STEP: i32 = 5;
 
-/// Static cards a noise turn puts into the deck for a runner of `level`,
-/// under the live rules.
-pub fn noise_cards_for_level(level: i32) -> usize {
-    RULES.noise_cards(level)
-}
-
 /// What a cache on the road holds, as a percentage of what the glyph of
 /// your level pays.
 pub const CACHE_PERCENT: i64 = 60;

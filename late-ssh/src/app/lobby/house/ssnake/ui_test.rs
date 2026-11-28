@@ -213,13 +213,6 @@ fn sidebar_lines_never_wrap() {
 }
 
 #[test]
-fn long_names_are_cut_rather_than_wrapped() {
-    assert_eq!(fit("bob", 10), "bob");
-    assert_eq!(fit("0123456789", 10), "0123456789");
-    assert_eq!(fit("01234567890", 10), "012345678…");
-}
-
-#[test]
 fn the_title_prices_the_food_on_the_board_not_an_average() {
     let mut snapshot = snapshot_with_level(open_test_arena(30, 20));
     snapshot.points_left = 10;

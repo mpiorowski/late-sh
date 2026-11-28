@@ -1,3 +1,5 @@
+use crate::app::common::text_layout;
+
 use super::*;
 
 fn key(key: &str) -> RadioStation {
@@ -96,19 +98,15 @@ fn the_pinned_row_shortens_long_labels_to_fit_every_slot() {
         slots.pin(index, key(station));
     }
     let text = line_text(&pinned_line(slots, 74));
-    assert!(text.width() <= 74, "{} wide: {text}", text.width());
+    assert!(
+        text_layout::width(&text) <= 74,
+        "{} wide: {text}",
+        text_layout::width(&text)
+    );
     for slot in 1..=RADIO_SLOTS {
         assert!(text.contains(&format!("v{slot} ")), "{text}");
     }
     assert!(text.contains("swiss c…"), "{text}");
-}
-
-#[test]
-fn long_tracks_are_truncated_with_an_ellipsis_to_the_budget() {
-    assert_eq!(truncate_to_width("abcdef", 6), "abcdef");
-    assert_eq!(truncate_to_width("abcdefg", 6), "abcde…");
-    assert_eq!(truncate_to_width("abc", 1), "…");
-    assert_eq!(truncate_to_width("abc", 0), "");
 }
 
 #[test]

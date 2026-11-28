@@ -144,7 +144,7 @@ Unused so far: their `?type=` filter on the notifications list (comma-separated,
 - No guild surface; cIRC's and C-Mail's own gaps are listed at the end of `CIRC.md`.
 - The unread-entry count saturates at the probe page of 10, so a user back from a long absence sees `10` rather than the true number. Raising it is one const, at the cost of a bigger recurring fetch.
 - `me()` parses the profile leniently (`userId`/`uid`/`id`) because their docs pin the endpoint but not the field names.
-- The thread view pre-wraps its text (`thread_lines` → `wrap_paragraph`, budgeted by display column via `unicode-width`, not char count) instead of handing `Wrap` to the paragraph, so one `Line` is one rendered row. The renderer writes the resulting ceiling into `State::thread_max_scroll` (a `Cell`, same pattern as the composer viewport slot) and `move_selection` clamps against it. Counting unwrapped lines instead put the ceiling at zero for the normal shape of a markdown entry (a few long paragraphs), which made the replies unreachable; wrapping by char count truncated CJK/emoji rows at the pane edge.
+- The thread view pre-wraps its text (`thread_lines` → `wrap_paragraph`, budgeted by display column via `common::text_layout`, not char count) instead of handing `Wrap` to the paragraph, so one `Line` is one rendered row. The renderer writes the resulting ceiling into `State::thread_max_scroll` (a `Cell`, same pattern as the composer viewport slot) and `move_selection` clamps against it. Counting unwrapped lines instead put the ceiling at zero for the normal shape of a markdown entry (a few long paragraphs), which made the replies unreachable; wrapping by char count truncated CJK/emoji rows at the pane edge.
 
 ## 9. cIRC: Their Chat As A Rail Section
 

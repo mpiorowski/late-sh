@@ -7,6 +7,8 @@
 //! Orders are secret until the night, and this is where that is kept: a
 //! viewer only ever sees their own. A visitor gets the last night whole.
 
+use crate::app::common::text_layout;
+
 use ratatui::{
     Frame,
     layout::Rect,
@@ -28,7 +30,6 @@ use super::state::{
     RealmState, ViewerRole, dispatch_line, player_color, points_label, points_left,
 };
 use super::targets_ui::pad_to;
-use super::ui::truncate;
 
 pub fn draw_orders_view(frame: &mut Frame, area: Rect, realm: &RealmState) {
     let Some(board) = realm.board.as_ref() else {
@@ -185,7 +186,10 @@ fn order_line(
             Style::default().fg(theme::AMBER()),
         ),
         Span::styled(format!("{glyph} "), dim),
-        Span::styled(format!("{:<24}", truncate(&name, 24)), name_style),
+        Span::styled(
+            text_layout::pad_right(&text_layout::ellipsize(&name, 24), 24),
+            name_style,
+        ),
         Span::styled(format!("{size:>10}"), dim),
         Span::styled(format!("{odds:>6}"), odds_style(projection)),
         Span::styled(
@@ -388,7 +392,7 @@ pub fn draw_prompt(frame: &mut Frame, body: Rect, realm: &RealmState) {
                 None => "claim",
             };
             lines.push(Line::from(Span::styled(
-                truncate(
+                text_layout::ellipsize(
                     &format!("{verb} {name}"),
                     usize::from(width).saturating_sub(2),
                 ),
@@ -443,7 +447,7 @@ pub fn draw_prompt(frame: &mut Frame, body: Rect, realm: &RealmState) {
         }
         Order::Fortify { levels, target } => {
             lines.push(Line::from(Span::styled(
-                truncate(
+                text_layout::ellipsize(
                     &format!("walls on {name}"),
                     usize::from(width).saturating_sub(2),
                 ),

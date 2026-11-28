@@ -1,3 +1,5 @@
+use crate::app::common::text_layout;
+
 use std::collections::HashMap;
 
 use chrono::NaiveDate;
@@ -395,7 +397,7 @@ fn render_clipped_text(
     text: &str,
     style: Style,
 ) {
-    let text_width = text.chars().count() as i32;
+    let text_width = text_layout::width(text) as i32;
     if text_width == 0 || raw_x >= area.right() as i32 || raw_x + text_width <= area.x as i32 {
         return;
     }
@@ -424,7 +426,7 @@ fn render_creature_name(
     name: &str,
     viewport_x: i32,
 ) {
-    let name_width = name.chars().count() as i32;
+    let name_width = text_layout::width(name) as i32;
     if name_width == 0 {
         return;
     }
@@ -534,7 +536,7 @@ pub(crate) fn draw_mini_tank(
         let style = Style::new().fg(entity.color);
         if def.is_floor_bound() {
             let glyph = &def.mini.right;
-            let travel = width.saturating_sub(glyph_width(glyph)) + 1;
+            let travel = width.saturating_sub(text_layout::width(glyph)) + 1;
             let x = (plants * 7 + 3) % travel;
             buf.set_string(band.x + x as u16, bottom_row, glyph, style);
             plants += 1;
@@ -550,7 +552,8 @@ pub(crate) fn draw_mini_tank(
                 MINI_STEP_TICKS * (1 + ordinal % 3),
             )
         };
-        let glyph_cells = glyph_width(&def.mini.right).max(glyph_width(&def.mini.left));
+        let glyph_cells =
+            text_layout::width(&def.mini.right).max(text_layout::width(&def.mini.left));
         let travel = width.saturating_sub(glyph_cells);
         let (x, glyph) = match travel {
             0 => (0, &def.mini.right),
@@ -566,10 +569,6 @@ pub(crate) fn draw_mini_tank(
         };
         buf.set_string(band.x + x as u16, row, glyph, style);
     }
-}
-
-fn glyph_width(glyph: &str) -> usize {
-    unicode_width::UnicodeWidthStr::width(glyph)
 }
 
 /// The tank and its care, as Home's reef and tank tiles read them.

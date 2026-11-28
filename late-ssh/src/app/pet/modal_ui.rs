@@ -19,7 +19,7 @@ use ratatui::{
 use super::session::PetState;
 use super::state::{Need, TRICK_DAYS, hatch_wait, treat_title, treat_wait};
 use super::ui::{Neighbours, PetView, draw_pet_box, guest_label, pick_name, still_rows};
-use crate::app::common::{primitives::clip_spans, theme};
+use crate::app::common::{text_layout::clip_spans, theme};
 
 const MODAL_WIDTH: u16 = 76;
 const PEN_ROWS: u16 = 6;

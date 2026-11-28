@@ -1,9 +1,6 @@
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Result, anyhow};
 use kdl::{KdlDocument, KdlNode, KdlValue};
 use ratatui::style::Color;
 
@@ -52,14 +49,6 @@ pub(crate) struct CreatureBehaviorConfig {
 pub(crate) struct TankConfig {
     pub width: u16,
     pub height: u16,
-}
-
-#[allow(dead_code)]
-pub(crate) fn load_config(path: &Path) -> Result<AppConfig> {
-    let source = fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-    let doc = kdl_parse::parse_document(path, &source)?;
-
-    parse_config(&doc)
 }
 
 pub(crate) fn default_config() -> Result<AppConfig> {

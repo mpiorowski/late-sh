@@ -9,11 +9,9 @@ use ratatui::{
 };
 use uuid::Uuid;
 
-use crate::app::common::theme;
+use crate::app::common::{text_layout, theme};
 use crate::app::games::pool_core::{canvas::Rgb, rules::PoolRules};
-use crate::app::live::ui::{
-    HintPart, PICTURE_COLS, PICTURE_ROWS, StripBody, key_hint_spans, truncate_chars,
-};
+use crate::app::live::ui::{HintPart, PICTURE_COLS, PICTURE_ROWS, StripBody, key_hint_spans};
 
 use super::{
     backgammon, battleship, checkers, connect4,
@@ -44,7 +42,7 @@ pub(crate) fn glow(strip: &MatchStripView<'_>) -> bool {
 pub(crate) fn compact_spans(rest: u16, strip: &MatchStripView<'_>) -> Vec<Span<'static>> {
     match strip.finish {
         Some(headline) => vec![Span::styled(
-            truncate_chars(headline, usize::from(rest)),
+            text_layout::ellipsize(headline, usize::from(rest)),
             Style::default()
                 .fg(theme::SUCCESS())
                 .add_modifier(Modifier::BOLD),
@@ -63,7 +61,7 @@ fn word_rows(budget: usize, strip: &MatchStripView<'_>) -> Vec<Vec<Span<'static>
     }
     rows[1] = players_spans(budget, view);
     rows[2] = vec![Span::styled(
-        truncate_chars(&standing_text(view), budget),
+        text_layout::ellipsize(&standing_text(view), budget),
         Style::default().fg(theme::TEXT_DIM()),
     )];
     rows[3] = vec![event_span(budget, strip)];
@@ -113,7 +111,7 @@ fn players_spans(budget: usize, view: &LiveView<'_>) -> Vec<Span<'static>> {
         } else {
             Style::default().fg(theme::TEXT())
         };
-        Span::styled(truncate_chars(&name(username), each), style)
+        Span::styled(text_layout::ellipsize(&name(username), each), style)
     };
     let challenger = styled(item.challenger_id, &item.challenger_username);
     let opponent = styled(item.opponent_id, &item.opponent_username);
@@ -203,7 +201,7 @@ fn standing_text(view: &LiveView<'_>) -> String {
 fn event_span(budget: usize, strip: &MatchStripView<'_>) -> Span<'static> {
     if let Some(headline) = strip.finish {
         return Span::styled(
-            truncate_chars(headline, budget),
+            text_layout::ellipsize(headline, budget),
             Style::default()
                 .fg(theme::SUCCESS())
                 .add_modifier(Modifier::BOLD),
@@ -212,7 +210,7 @@ fn event_span(budget: usize, strip: &MatchStripView<'_>) -> Span<'static> {
     let view = &strip.view;
     if view.aim.is_some() {
         return Span::styled(
-            truncate_chars(
+            text_layout::ellipsize(
                 &format!("{} is lining up a shot", name(on_turn(view))),
                 budget,
             ),
@@ -222,7 +220,7 @@ fn event_span(budget: usize, strip: &MatchStripView<'_>) -> Span<'static> {
         );
     }
     Span::styled(
-        truncate_chars(&last_event_text(view), budget),
+        text_layout::ellipsize(&last_event_text(view), budget),
         Style::default().fg(theme::TEXT()),
     )
 }

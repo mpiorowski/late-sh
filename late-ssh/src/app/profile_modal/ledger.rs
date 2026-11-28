@@ -7,6 +7,8 @@
 //! cannot ship without words. What a ref points at is decided in
 //! `profile::ledger`; this module only says it.
 
+use crate::app::common::text_layout;
+
 use chrono::{DateTime, Utc};
 use late_core::models::chips::{ChipMove, MonthChips};
 use ratatui::{
@@ -242,7 +244,10 @@ pub(crate) fn row_line(row: &LedgerRow, width: usize) -> Line<'static> {
         let room = width.saturating_sub(used + 2);
         if room > 0 {
             spans.push(Span::raw("  "));
-            spans.push(Span::styled(clip(&detail, room), text_style));
+            spans.push(Span::styled(
+                text_layout::ellipsize(&detail, room),
+                text_style,
+            ));
         }
     }
     Line::from(spans)
@@ -250,17 +255,6 @@ pub(crate) fn row_line(row: &LedgerRow, width: usize) -> Line<'static> {
 
 fn short_date(at: DateTime<Utc>) -> String {
     at.format("%b %d").to_string()
-}
-
-fn clip(text: &str, width: usize) -> String {
-    let count = text.chars().count();
-    if count <= width {
-        return text.to_string();
-    }
-    let keep = width.saturating_sub(1);
-    let mut out: String = text.chars().take(keep).collect();
-    out.push('…');
-    out
 }
 
 #[cfg(test)]
