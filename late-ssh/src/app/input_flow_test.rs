@@ -2637,7 +2637,7 @@ async fn chat_reaction_leader_routes_cancel_digits_and_wave() {
     assert!(!app.chat.is_reaction_leader_active());
     assert!(
         !app.show_bonsai_modal,
-        "reaction leader owns w before the global Bonsai shortcut"
+        "reaction leader owns w before Home's Bonsai key"
     );
     wait_until(
         || async {
@@ -4857,8 +4857,8 @@ async fn artboard_archives_time_travel_from_the_rail() {
     wait_for_render_contains(&mut app, "ARCHIVES").await;
     wait_for_render_contains(&mut app, "Daily").await;
 
-    // Down the rail past Board, four gallery rows, and Hang a piece.
-    for _ in 0..6 {
+    // Down the rail past Board, five gallery rows, and Hang a piece.
+    for _ in 0..7 {
         app.handle_input(b"j");
     }
     app.handle_input(b"\r");
@@ -4871,7 +4871,7 @@ async fn artboard_archives_time_travel_from_the_rail() {
     // Tab back to the rail, up to Board, Enter: live again.
     app.handle_input(b"\t");
     wait_for_render_contains(&mut app, "archive").await;
-    for _ in 0..6 {
+    for _ in 0..7 {
         app.handle_input(b"k");
     }
     app.handle_input(b"\r");
@@ -4935,7 +4935,7 @@ async fn a_refused_hang_raises_one_banner() {
     wait_for_render_contains(&mut app, "Mode       view").await;
     app.handle_input(b"\x1b");
     wait_for_render_contains(&mut app, "rail j/k").await;
-    for _ in 0..5 {
+    for _ in 0..6 {
         app.handle_input(b"j");
     }
     app.handle_input(b"\r");
@@ -4988,10 +4988,10 @@ async fn artboard_gallery_hangs_a_framed_piece_from_the_rail() {
     wait_for_render_contains(&mut app, "Mode       view").await;
 
     // Esc on the board unfolds the rail; down it to Hang a piece: Board,
-    // four gallery rows, then it.
+    // five gallery rows, then it.
     app.handle_input(b"\x1b");
     wait_for_render_contains(&mut app, "rail j/k").await;
-    for _ in 0..5 {
+    for _ in 0..6 {
         app.handle_input(b"j");
     }
     app.handle_input(b"\r");
@@ -6429,6 +6429,74 @@ async fn arranging_home_lets_the_keys_the_titles_name_through() {
         app.show_bonsai_modal,
         "w opens the care modal while arranging"
     );
+    app.handle_input(b"q");
+    app.handle_input(b"p");
+    assert!(app.show_pet_modal, "p opens the care box while arranging");
+    app.handle_input(b"q");
+    app.handle_input(b"a");
+    assert!(app.show_aquarium_modal, "a opens the reef while arranging");
+}
+
+/// The keepsakes' keys are Home's: `w` the bonsai, `p` the pet's care
+/// box, `a` the reef full screen, which `f` feeds and `q` closes. On
+/// another page the three open nothing.
+#[tokio::test]
+async fn the_keepsake_keys_open_their_boxes_on_home_only() {
+    let test_db = new_test_db().await;
+    let viewer = create_test_user(&test_db.db, "keepsake-keys-viewer").await;
+    let client = test_db.db.get().await.expect("db client");
+    let lounge = ChatRoom::ensure_lounge(&client)
+        .await
+        .expect("ensure lounge room");
+    ChatRoomMember::join(&client, lounge.id, viewer.id)
+        .await
+        .expect("join lounge");
+    let mut app = make_app(test_db.db.clone(), viewer.id, "keepsake-keys-flow-it");
+    app.resize(160, 40).expect("resize test terminal");
+    wait_for_render_contains(&mut app, "lounge").await;
+
+    app.handle_input(b"6");
+    app.handle_input(b"wpa");
+    assert!(
+        !app.show_bonsai_modal && !app.show_pet_modal && !app.show_aquarium_modal,
+        "off Home the keys are the page's"
+    );
+
+    app.handle_input(b"1");
+    // The tiles name their keys the way the bonsai names `w care`.
+    wait_for_render_contains(&mut app, "a reef").await;
+    wait_for_render_contains(&mut app, "p care").await;
+    app.handle_input(b"a");
+    assert!(app.show_aquarium_modal);
+    wait_for_render_contains(&mut app, "not fed today · f feed · s more fish · q close").await;
+    app.handle_input(b"f");
+    assert!(
+        app.aquarium_care
+            .fed_on_day(chrono::Utc::now().date_naive()),
+        "f feeds the tank from the full view"
+    );
+    wait_for_render_contains(&mut app, "fed today · next fry in").await;
+    app.handle_input(b"q");
+    assert!(!app.show_aquarium_modal);
+    let plain = render_plain(&mut app);
+    assert!(!plain.contains("s more fish"), "{plain}");
+
+    // `s` in the view is the Shop on the tab that sells the tank's stock.
+    app.handle_input(b"as");
+    assert!(!app.show_aquarium_modal && app.show_hub_modal);
+    assert_eq!(
+        app.shop_state.selected_category(),
+        crate::app::hub::shop::catalog::ShopCategory::Companions
+    );
+    app.handle_input(b"\x1b");
+    wait_for_render_not_contains(&mut app, "-- Shop --").await;
+    assert!(!app.show_hub_modal);
+
+    app.handle_input(b"p");
+    assert!(app.show_pet_modal, "p opens the care box");
+    app.handle_input(b"q");
+    app.handle_input(b"w");
+    assert!(app.show_bonsai_modal, "w opens the bonsai");
 }
 
 #[tokio::test]
