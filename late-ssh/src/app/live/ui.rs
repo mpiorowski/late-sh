@@ -11,6 +11,8 @@
 //! (`audio/booth/live.rs`), a stream a drawn screen (`stream/live.rs`), a
 //! door game its own door's dungeon in ASCII (`door/spectate/live.rs`).
 
+use crate::app::common::text_layout;
+
 use std::cell::Cell;
 
 use ratatui::{
@@ -174,7 +176,7 @@ fn frame_lines(width: u16, host: StripHost, body: StripBody) -> Vec<Line<'static
     }
 
     for (row, words) in rows.into_iter().zip(words) {
-        let mut spans = clip_spans(row.spans, usize::from(PICTURE_COLS));
+        let mut spans = text_layout::clip_spans_plain(row.spans, usize::from(PICTURE_COLS));
         let drawn: usize = spans.iter().map(|span| span.width()).sum();
         let pad = usize::from(PICTURE_COLS + GAP).saturating_sub(drawn);
         spans.push(Span::raw(" ".repeat(pad)));
@@ -186,32 +188,6 @@ fn frame_lines(width: u16, host: StripHost, body: StripBody) -> Vec<Line<'static
         StripHost::Tile => {}
     }
     lines
-}
-
-/// A picture row cut to its column, so nothing a source draws can run into
-/// the gap or the words.
-fn clip_spans(spans: Vec<Span<'static>>, max: usize) -> Vec<Span<'static>> {
-    let mut left = max;
-    let mut out = Vec::with_capacity(spans.len());
-    for span in spans {
-        if span.width() <= left {
-            left -= span.width();
-            out.push(span);
-            continue;
-        }
-        let mut kept = String::new();
-        for ch in span.content.chars() {
-            let w = unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0);
-            if w > left {
-                break;
-            }
-            left -= w;
-            kept.push(ch);
-        }
-        out.push(Span::styled(kept, span.style));
-        break;
-    }
-    out
 }
 
 /// `── now ────`, the label lit while the source says so. The strip is
@@ -228,7 +204,7 @@ fn rule_line(width: u16, glow: bool) -> Line<'static> {
             .add_modifier(Modifier::ITALIC)
     };
     let label = "now";
-    let used = 3 + label.chars().count() + 1;
+    let used = 3 + text_layout::width(label) + 1;
     let trail = usize::from(width).saturating_sub(used).max(1);
     Line::from(vec![
         Span::styled("── ".to_string(), Style::default().fg(theme::BORDER_DIM())),
@@ -305,8 +281,8 @@ pub(crate) fn key_hint_spans(budget: usize, parts: &[HintPart<'_>]) -> Vec<Span<
             HintPart::Key(text) | HintPart::Text(text) => *text,
         })
         .collect();
-    if full.chars().count() > budget {
-        return vec![Span::styled(truncate_chars(&full, budget), faint)];
+    if text_layout::width(&full) > budget {
+        return vec![Span::styled(text_layout::ellipsize(&full, budget), faint)];
     }
     parts
         .iter()
@@ -320,22 +296,6 @@ pub(crate) fn key_hint_spans(budget: usize, parts: &[HintPart<'_>]) -> Vec<Span<
             HintPart::Text(text) => Span::styled(text.to_string(), faint),
         })
         .collect()
-}
-
-pub(crate) fn truncate_chars(text: &str, max_chars: usize) -> String {
-    if max_chars == 0 {
-        return String::new();
-    }
-    let chars: Vec<char> = text.chars().collect();
-    if chars.len() <= max_chars {
-        return text.to_string();
-    }
-    if max_chars == 1 {
-        return "…".to_string();
-    }
-    let mut out: String = chars.into_iter().take(max_chars - 1).collect();
-    out.push('…');
-    out
 }
 
 #[cfg(test)]

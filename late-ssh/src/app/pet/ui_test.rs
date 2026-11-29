@@ -12,6 +12,7 @@ use super::{
     WatchSide, WatchTarget, draw_pet_box, frame_changed, guest_label, pick_name, portrait_lines,
     portrait_with_guests, status_line, still_rows,
 };
+use crate::app::common::text_layout;
 use crate::app::pet::session::{
     Ambient, Body, Look, PET_WIDTH, Perch, PetFrameInputs, PetState, PetTick, PetTravel,
 };
@@ -331,6 +332,41 @@ fn draw_at(
         pet_rect.get().expect("the box drew the pet"),
         frame_slot.get().expect("the box recorded its frame"),
     )
+}
+
+/// `p care` keeps its room on the status row: a tile too narrow for every
+/// segment loses the ones before it, not the key, and only a tile without
+/// room for the name and the key drops it (what fits is still shown).
+#[tokio::test]
+async fn the_status_row_keeps_room_for_its_key() {
+    let test_db = new_test_db().await;
+    let user = create_test_user(&test_db.db, "pet-status-key").await;
+    let svc = crate::app::pet::svc::PetService::new(
+        test_db.db.clone(),
+        tokio::sync::broadcast::channel::<crate::app::activity::event::ActivityEvent>(16).0,
+    );
+    let pet = svc.bootstrap(user.id).await.expect("bootstrap");
+    let mut state = PetState::new(
+        user.id,
+        svc,
+        Some(crate::test_helpers::pet_grown_to(pet, ADULT)),
+    );
+    state.name = Some("Biscuit".to_string());
+
+    let wide = status_line(&state, ALONE, 80).to_string();
+    // The details (its age among them) are the care box's.
+    assert!(wide.starts_with("Biscuit · adult · "), "{wide}");
+    assert!(!wide.contains("day "), "{wide}");
+    assert!(wide.ends_with(" · p care"), "{wide}");
+
+    let narrow = status_line(&state, ALONE, 24).to_string();
+    assert_eq!(narrow, "Biscuit · adult · p care");
+
+    let name_and_key = status_line(&state, ALONE, 16).to_string();
+    assert_eq!(name_and_key, "Biscuit · p care");
+
+    let no_key = status_line(&state, ALONE, 15).to_string();
+    assert_eq!(no_key, "Biscuit · adult");
 }
 
 #[tokio::test]
@@ -655,7 +691,6 @@ fn a_birds_eyes_change_around_its_beak() {
 /// and the thing it carries on the floor beside its feet.
 #[test]
 fn no_body_outgrows_its_eight_columns() {
-    use unicode_width::UnicodeWidthStr;
     for species in PetSpecies::ALL {
         for form in all_forms() {
             for carries in TreatKind::ALL.into_iter().map(Some).chain([None]) {
@@ -664,7 +699,7 @@ fn no_body_outgrows_its_eight_columns() {
                 assert_eq!(rows.len(), usize::from(PET_BOX_MIN_ROWS));
                 for row in rows {
                     assert!(
-                        row.width() <= PET_WIDTH,
+                        text_layout::width(row) <= PET_WIDTH,
                         "{species:?} {form:?} {carries:?}: {row:?}"
                     );
                 }

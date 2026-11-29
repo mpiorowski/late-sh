@@ -9,6 +9,22 @@ notify, presence, the help modal, the ghost bots). Root
 
 ## 1. File map
 
+### Text geometry
+
+UI widths are terminal cells measured by Ratatui (`Span::width`, `Line::width`,
+`Text::width`); `common::text_layout` supplies that measurement for raw strings
+and shared grapheme-safe clipping, ellipses, padding, wrapping ranges and scrolling
+windows. Keep emoji selectors, combining marks and ZWJ sequences together, even
+when styles meet inside one grapheme: the base character's style owns the cluster.
+Wrapped heights and hit targets use the same `Paragraph` configuration and width
+as rendering; `Text::height` counts explicit rows only. Character limits, source
+indices, protocol byte counts and intentional artwork grids retain their own units.
+
+App-owned rental badge displays use `common::emoji::badge_presentation` before
+measurement. It selects fully qualified emoji supported by the existing `emojis`
+data, preserves unknown symbols and explicit text presentation, and never changes
+stored rental payloads or user-authored messages.
+
 ```text
 late-ssh/src/
   main.rs              starts SSH + API + background loops; subscribes LISTEN channels
@@ -459,11 +475,13 @@ interaction mode ignores mouse reports.
 | `Ctrl+S` | Shop (active games and editors keep their own `Ctrl+S`) |
 | `Ctrl+R` | Full repaint (redo inside the chat composer) |
 | `m`, `+`/`=`, `-`/`_` | Paired client mute and volume |
-| `w` | Bonsai care modal |
 | `` ` `` | Workspace cycle (`app/workspace/CONTEXT.md`) |
 | `/settings` `/lobby` `/edit` `/redraw` `/guide` `/picker` `/shop` | Composer fallbacks for chords a terminal swallows; each runs the key's function |
 | `/layout` | Home's layouts from any composer, Home first: `/layout` lists them, `/layout <name or 1-9>` loads one, `/layout save <name>` saves the page as one |
 | `Esc` | Close the top modal |
+
+`w` (Bonsai Care), `p` (the pet's care box) and `a` (the reef full screen)
+are Home's keys, not global: `app/zen/CONTEXT.md`.
 
 `Ctrl+O/G/F/S` are ignored while a Settings text field is being edited.
 `Ctrl+Q` and bare `g` are unbound on purpose.

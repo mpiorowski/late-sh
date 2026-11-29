@@ -127,7 +127,6 @@ Your palette should keep these states clearly distinguishable:
   - `bonsai_sprout`
   - `bonsai_leaf`
   - `bonsai_canopy`
-  - `bonsai_bloom`
   - `badge_bronze`
   - `badge_silver`
   - `badge_gold`

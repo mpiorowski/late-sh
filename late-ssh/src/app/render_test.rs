@@ -10,14 +10,15 @@ fn line_text(line: &ratatui::text::Line<'_>) -> String {
 }
 
 #[test]
-fn toast_banners_are_centered_within_the_content_area() {
+fn toast_banners_use_cell_width_and_are_centered() {
     use super::{DIRECT_DRAIN_TOAST_MESSAGE, DRAIN_TOAST_MESSAGE, draw_toast_banner};
     use crate::app::common::primitives::{Banner, BannerKind};
-    use ratatui::{Terminal, backend::TestBackend, layout::Rect};
+    use ratatui::{Terminal, backend::TestBackend, layout::Rect, text::Line};
 
     for (message, width) in [
         ("Saved", 90),
         ("Saved ☕", 90),
+        ("こんにちは、世界！", 90),
         (DRAIN_TOAST_MESSAGE, 90),
         (DIRECT_DRAIN_TOAST_MESSAGE, 36),
     ] {
@@ -38,6 +39,8 @@ fn toast_banners_are_centered_within_the_content_area() {
         let right = (area.x..area.right())
             .find(|&x| buffer[(x, area.y)].symbol() == "┐")
             .expect("right border");
+        let expected_width = (Line::raw(message).width() + 7).clamp(20, usize::from(width));
+        assert_eq!(usize::from(right - left + 1), expected_width, "{message:?}");
         let left_margin = left - area.x;
         let right_margin = area.right() - right - 1;
         assert!(

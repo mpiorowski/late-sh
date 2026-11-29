@@ -1,14 +1,16 @@
-//! Legacy word-wrap helpers used for composer-height estimation and for
-//! rendering read-only wrapped text (e.g. the profile bio). The interactive
-//! composer/editor state lives in `ratatui_textarea::TextArea`, but common
-//! theme styling for those text areas belongs here so every composer can
-//! refresh after the active theme changes.
+//! Two word-wrap models: `build_composer_rows` is the rows the composer's
+//! `ratatui_textarea::TextArea` paints, for height estimation and click
+//! mapping, and `wrap_read_only` wraps text that is only shown (a feed card,
+//! the nightcap wall). The interactive composer/editor state lives in the
+//! `TextArea`, but common theme styling for those text areas belongs here so
+//! every composer can refresh after the active theme changes.
 
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui_textarea::{TextArea, WrapMode};
+use unicode_segmentation::UnicodeSegmentation;
 
-use super::theme;
+use super::{text_layout, theme};
 
 #[derive(Clone, Debug)]
 pub struct ComposerRow {
@@ -17,6 +19,8 @@ pub struct ComposerRow {
     pub end: usize,
 }
 
+/// The rows a `WrapMode::Word` textarea paints for `text`, with each row's
+/// character range. Newlines count as one character.
 pub fn build_composer_rows(text: &str, width: usize) -> Vec<ComposerRow> {
     let mut rows = Vec::new();
     let mut offset = 0;
@@ -44,6 +48,11 @@ pub fn build_composer_rows(text: &str, width: usize) -> Vec<ComposerRow> {
     rows
 }
 
+/// Mirrors ratatui-textarea's `WrapMode::Word`: the chunks are UAX 29 word
+/// segments (a run of spaces is one), measured per character as the widget
+/// measures them. A chunk that does not fit starts the next row, spaces
+/// included, and a chunk wider than the row keeps a row to itself, unsplit.
+/// Tabs are the one difference: the widget pads them to a tab stop.
 fn wrap_composer_paragraph(paragraph: &str, width: usize) -> Vec<(String, usize, usize)> {
     if paragraph.is_empty() {
         return Vec::new();
@@ -51,36 +60,47 @@ fn wrap_composer_paragraph(paragraph: &str, width: usize) -> Vec<(String, usize,
     if width == 0 {
         return vec![(String::new(), 0, 0)];
     }
-
-    let chars: Vec<char> = paragraph.chars().collect();
-    let mut out = Vec::new();
+    let mut rows = Vec::new();
+    let mut row = String::new();
+    let mut row_width = 0;
     let mut start = 0;
-
-    while start < chars.len() {
-        let end = (start + width).min(chars.len());
-        if end == chars.len() {
-            out.push((chars[start..end].iter().collect(), start, end));
-            break;
+    for chunk in paragraph.split_word_bounds() {
+        let chunk_width: usize = chunk.chars().map(text_layout::char_width).sum();
+        if !row.is_empty() && row_width + chunk_width > width {
+            let end = start + row.chars().count();
+            rows.push((std::mem::take(&mut row), start, end));
+            start = end;
+            row_width = 0;
         }
-
-        let break_at = chars[start..end]
-            .iter()
-            .rposition(|ch| ch.is_whitespace())
-            .map(|idx| start + idx);
-
-        match break_at {
-            Some(split) if split > start => {
-                out.push((chars[start..split].iter().collect(), start, split));
-                start = split + 1;
-            }
-            _ => {
-                out.push((chars[start..end].iter().collect(), start, end));
-                start = end;
-            }
-        }
+        row.push_str(chunk);
+        row_width += chunk_width;
     }
+    let end = start + row.chars().count();
+    rows.push((row, start, end));
+    rows
+}
 
-    out
+/// Wrap text that is only shown: rows break at spaces, start at a word and
+/// carry no trailing spaces, and a word wider than the row is split. One
+/// entry per row, an empty one for an empty line.
+pub fn wrap_read_only(text: &str, width: usize) -> Vec<String> {
+    let mut rows = Vec::new();
+    for paragraph in text.split('\n') {
+        if paragraph.is_empty() || width == 0 {
+            rows.push(String::new());
+            continue;
+        }
+        rows.extend(
+            text_layout::wrap_ranges(paragraph, width, width, true)
+                .into_iter()
+                .map(|range| {
+                    paragraph[range]
+                        .trim_end_matches(char::is_whitespace)
+                        .to_string()
+                }),
+        );
+    }
+    rows
 }
 
 pub fn composer_line_count(text: &str, width: usize) -> usize {

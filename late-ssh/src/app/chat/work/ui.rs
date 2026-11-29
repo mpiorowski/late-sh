@@ -1,3 +1,5 @@
+use crate::app::common::text_layout;
+
 use crate::app::chat::list_ui::{draw_mine_only_status, filtered_list_areas};
 use crate::app::common::theme;
 use crate::app::common::{composer, primitives::format_relative_time};
@@ -9,7 +11,6 @@ use ratatui::{
     text::{Line, Span, Text},
     widgets::{Block, Borders, Paragraph, Wrap},
 };
-use unicode_width::UnicodeWidthStr;
 
 use super::svc::WorkFeedItem;
 
@@ -117,7 +118,7 @@ pub fn draw_work_list(frame: &mut Frame, area: Rect, view: &WorkListView<'_>) {
                 .collect::<Vec<_>>()
                 .join(" ");
             lines.push(Line::from(Span::styled(
-                truncate_to_width(&skills_text, inner_w),
+                text_layout::ellipsize(&skills_text, inner_w),
                 Style::default().fg(theme::AMBER_DIM()),
             )));
         }
@@ -133,7 +134,7 @@ pub fn draw_work_list(frame: &mut Frame, area: Rect, view: &WorkListView<'_>) {
             lines.push(Line::from(vec![
                 Span::styled("↗ ", Style::default().fg(theme::TEXT_DIM())),
                 Span::styled(
-                    truncate_to_width(&links_text, inner_w.saturating_sub(2)),
+                    text_layout::ellipsize(&links_text, inner_w.saturating_sub(2)),
                     Style::default()
                         .fg(theme::TEXT_FAINT())
                         .add_modifier(Modifier::ITALIC),
@@ -145,7 +146,7 @@ pub fn draw_work_list(frame: &mut Frame, area: Rect, view: &WorkListView<'_>) {
         if !p.contact.trim().is_empty() {
             let contact_text = format!("contact: {}", p.contact.trim());
             lines.push(Line::from(Span::styled(
-                truncate_to_width(&contact_text, inner_w),
+                text_layout::ellipsize(&contact_text, inner_w),
                 Style::default().fg(theme::TEXT_FAINT()),
             )));
         }
@@ -154,7 +155,7 @@ pub fn draw_work_list(frame: &mut Frame, area: Rect, view: &WorkListView<'_>) {
         let share_url = super::state::profile_url(view.profile_base_url, &p.slug);
         let share_display = display_link(&share_url);
         lines.push(Line::from(Span::styled(
-            truncate_to_width(&share_display, inner_w),
+            text_layout::ellipsize(&share_display, inner_w),
             Style::default()
                 .fg(theme::AMBER_DIM())
                 .add_modifier(Modifier::BOLD),
@@ -169,9 +170,9 @@ pub fn draw_work_list(frame: &mut Frame, area: Rect, view: &WorkListView<'_>) {
 
 fn build_title_line(headline: &str, owner: bool, is_unread: bool, width: usize) -> Line<'static> {
     let unread_prefix = if is_unread { "● " } else { "" };
-    let unread_w = UnicodeWidthStr::width(unread_prefix);
+    let unread_w = text_layout::width(unread_prefix);
     let badge = if owner { "(yours)" } else { "" };
-    let badge_w = UnicodeWidthStr::width(badge);
+    let badge_w = text_layout::width(badge);
     // Keep at least one space between headline and badge; if width is so tight
     // we can't fit the badge, drop it rather than crowd the headline.
     let headline_budget = if owner {
@@ -182,8 +183,8 @@ fn build_title_line(headline: &str, owner: bool, is_unread: bool, width: usize) 
     } else {
         width.saturating_sub(unread_w).max(4)
     };
-    let truncated = truncate_to_width(headline, headline_budget);
-    let truncated_w = UnicodeWidthStr::width(truncated.as_str());
+    let truncated = text_layout::ellipsize(headline, headline_budget);
+    let truncated_w = text_layout::width(truncated.as_str());
 
     let mut spans: Vec<Span<'static>> = Vec::with_capacity(4);
     if is_unread {
@@ -230,9 +231,9 @@ fn build_meta_line(
         time = relative_time,
     );
     let prefix = format!("@{username}");
-    let prefix_w = UnicodeWidthStr::width(prefix.as_str());
+    let prefix_w = text_layout::width(prefix.as_str());
     let trailing_budget = width.saturating_sub(prefix_w);
-    let trailing_truncated = truncate_to_width(&trailing, trailing_budget);
+    let trailing_truncated = text_layout::ellipsize(&trailing, trailing_budget);
 
     Line::from(vec![
         Span::styled(
@@ -253,51 +254,18 @@ fn display_link(url: &str) -> String {
     stripped.trim_end_matches('/').to_string()
 }
 
-fn truncate_to_width(text: &str, width: usize) -> String {
-    if width == 0 {
-        return String::new();
-    }
-    if UnicodeWidthStr::width(text) <= width {
-        return text.to_string();
-    }
-    if width == 1 {
-        return "…".to_string();
-    }
-    let budget = width - 1; // reserve one cell for the ellipsis
-    let mut out = String::new();
-    let mut used = 0usize;
-    for ch in text.chars() {
-        let cw = unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0);
-        if used + cw > budget {
-            break;
-        }
-        out.push(ch);
-        used += cw;
-    }
-    out.push('…');
-    out
-}
-
 fn apply_inline_ellipsis(line: &mut String, width: usize) {
-    let width = width.max(1);
-    if line.chars().count() < width {
-        line.push_str("...");
-        return;
+    *line = format!("{}…", text_layout::clip(line, width.saturating_sub(1)));
+    if width == 0 {
+        line.clear();
     }
-    line.pop();
-    line.push('.');
 }
 
 fn summary_lines(summary: &str, width: usize, max_lines: usize) -> (Vec<String>, bool) {
     let mut out = Vec::new();
     let mut truncated = false;
     for paragraph in summary.lines().filter(|line| !line.trim().is_empty()) {
-        let wrapped = composer::build_composer_rows(paragraph.trim(), width.max(1));
-        let rows: Vec<String> = if wrapped.is_empty() {
-            vec![String::new()]
-        } else {
-            wrapped.into_iter().map(|row| row.text).collect()
-        };
+        let rows = composer::wrap_read_only(paragraph.trim(), width.max(1));
         for row in rows {
             if out.len() == max_lines {
                 truncated = true;

@@ -20,7 +20,7 @@ use super::{
     chat::{mod_modal, room_info_modal, room_search_modal, sheet_modal},
     common::{
         primitives::{Banner, BannerKind, Screen, draw_banner},
-        terminal_colors, theme,
+        terminal_colors, text_layout, theme,
         time::clock_text,
     },
     help_modal, icon_picker, profile_modal, quit_confirm, settings_modal,
@@ -318,6 +318,8 @@ struct DrawContext<'a> {
     show_bonsai_modal: bool,
     /// The care box's pen, `Some` while the box is up.
     pet_care: Option<crate::app::pet::ui::PetView<'a>>,
+    /// The reef full screen, `Some` while it is up.
+    reef_view: Option<crate::app::hub::aquarium::ui::TankView<'a>>,
     show_lobby_modal: bool,
     lobby: &'a crate::app::lobby::state::LobbyState,
     daily: &'a crate::app::lobby::daily::state::DailyState,
@@ -1637,6 +1639,7 @@ impl App {
             || self.chat.cyberspace.modal_active()
             || self.show_bonsai_modal
             || self.show_pet_modal
+            || self.show_aquarium_modal
             || self.show_lobby_modal
             || self.paper.modal_visible()
             || self.comeback.is_open()
@@ -1663,6 +1666,7 @@ impl App {
             || self.chat.cyberspace.modal_active()
             || self.show_bonsai_modal
             || self.show_pet_modal
+            || self.show_aquarium_modal
             || self.show_lobby_modal
             || self.paper.modal_visible()
             || self.comeback.is_open()
@@ -1904,6 +1908,12 @@ impl App {
                             pet_rect_slot: Some(&self.last_pet_rect),
                             frame_slot: Some(&self.last_pet_frame),
                         }),
+                        reef_view: self.show_aquarium_modal.then_some(
+                            crate::app::hub::aquarium::ui::TankView {
+                                state: &self.aquarium_state,
+                                care: &self.aquarium_care,
+                            },
+                        ),
                         show_lobby_modal: self.show_lobby_modal,
                         lobby: &self.lobby,
                         daily: &self.daily,
@@ -2892,6 +2902,15 @@ impl App {
             crate::app::pet::modal_ui::draw(frame, inner, pet_care);
         }
 
+        if let Some(reef_view) = &ctx.reef_view {
+            crate::app::hub::aquarium::ui::draw_full_view(
+                frame,
+                inner,
+                reef_view,
+                chrono::Utc::now().date_naive(),
+            );
+        }
+
         if ctx.show_lobby_modal {
             crate::app::lobby::modal_ui::draw(
                 frame,
@@ -3175,8 +3194,7 @@ fn draw_toast_banner(frame: &mut Frame, area: Rect, banner: &Banner) {
         BannerKind::Info => theme::AMBER_GLOW(),
     };
     // leading space (1) + icon (2) + message + border padding (4)
-    let msg_w = Line::raw(banner.message.as_str())
-        .width()
+    let msg_w = text_layout::width(&banner.message)
         .saturating_add(7)
         .min(usize::from(u16::MAX)) as u16;
     let toast_w = msg_w.max(20).min(area.width);

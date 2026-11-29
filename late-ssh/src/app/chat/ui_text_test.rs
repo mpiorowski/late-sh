@@ -1,5 +1,4 @@
 use super::*;
-use crate::app::common::composer::build_composer_rows;
 use late_core::models::chat_message_reaction::ChatMessageReactionSummary;
 use ratatui::style::Color;
 
@@ -515,13 +514,6 @@ fn wrap_message_omits_drunk_word_when_absent() {
     // pad + tinted-username + " 12:04" — no aside.
     assert_eq!(lines[0].spans.len(), 3);
     assert_eq!(lines[0].spans[2].content.as_ref(), " 12:04");
-}
-
-#[test]
-fn composer_rows_soft_wrap_words() {
-    let rows = build_composer_rows("hello wide world", 8);
-    let texts: Vec<&str> = rows.iter().map(|row| row.text.as_str()).collect();
-    assert_eq!(texts, vec!["hello", "wide", "world"]);
 }
 
 #[test]

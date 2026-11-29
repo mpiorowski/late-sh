@@ -6,6 +6,8 @@
 //! what the pot paid. It shows itself once when you open a finished game and
 //! can be called back with `r`.
 
+use crate::app::common::text_layout;
+
 use ratatui::{
     Frame,
     layout::Rect,
@@ -22,7 +24,6 @@ use super::map_ui::compact;
 use super::resolver::{RealmPlayerStatus, WinKind};
 use super::state::{RealmState, player_color};
 use super::svc::{FinalPlace, final_table};
-use super::ui::truncate;
 
 /// Rendered over the board, so the map stays visible around the edges — the
 /// world you were just fighting over is the right backdrop for the result.
@@ -204,15 +205,18 @@ fn place_line(
     // Measured rather than counted, because a glyph's width is not something
     // to be confident about from a source file.
     let mut spans = vec![
-        Span::styled(format!("  {medal:<3}"), Style::default().fg(theme::AMBER())),
+        Span::styled(
+            format!("  {}", text_layout::pad_right(medal, 3)),
+            Style::default().fg(theme::AMBER()),
+        ),
         Span::styled("■ ", Style::default().fg(Color::Rgb(r, g, b))),
         Span::styled(
-            format!(
-                "{:<14}",
-                truncate(
+            text_layout::pad_right(
+                &text_layout::ellipsize(
                     &format!("{}{}", place.username, if you { " (you)" } else { "" }),
-                    13
-                )
+                    13,
+                ),
+                14,
             ),
             name_style,
         ),
@@ -231,11 +235,11 @@ fn place_line(
     ];
     let used: usize = spans
         .iter()
-        .map(|s| unicode_width::UnicodeWidthStr::width(s.content.as_ref()))
+        .map(|s| text_layout::width(s.content.as_ref()))
         .sum();
     let room = text_width.saturating_sub(used + 2);
     spans.push(Span::styled(
-        format!("  {}", truncate(&ending, room)),
+        format!("  {}", text_layout::ellipsize(&ending, room)),
         Style::default().fg(theme::TEXT_FAINT()),
     ));
     Line::from(spans)
@@ -253,7 +257,6 @@ mod tests {
     use crate::app::door::realm::resolver::{RealmGameState, RealmPlayer};
     use crate::app::door::realm::rulesets::STANDARD;
     use std::collections::BTreeMap;
-    use unicode_width::UnicodeWidthStr;
     use uuid::Uuid;
 
     fn state_with(players: &[(u128, &str, RealmPlayerStatus, u16)]) -> RealmGameState {
@@ -312,9 +315,9 @@ mod tests {
             let line = place_line(place, Uuid::from_u128(1), &state, text_width);
             let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
             assert!(
-                text.width() <= text_width,
+                text_layout::width(&text) <= text_width,
                 "{text:?} is {} wide, past {text_width}",
-                text.width()
+                text_layout::width(&text)
             );
         }
     }
