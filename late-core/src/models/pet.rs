@@ -40,7 +40,7 @@ crate::user_scoped_model! {
         pub last_practice: Option<NaiveDate>,
         // Treats given to it, ever: what grows a hatched pet.
         pub treats_eaten: i32,
-        // `days_together` at its last play: the restless clock.
+        // The count of days together its last play was on: the restless clock.
         pub played_day: i32,
         // Visits made after this are the ones the owner has not looked at.
         pub visits_seen_at: DateTime<Utc>,

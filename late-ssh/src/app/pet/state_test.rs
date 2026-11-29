@@ -70,7 +70,10 @@ fn an_egg_hatches_by_its_days_and_grows_by_its_treats_into_its_owners_picks() {
     assert_eq!(hatch_wait(2), "in 2 days");
     live(&mut growth, 0..1);
     assert!(!growth.ready_to_hatch(), "the arrival day");
-    assert!(!growth.hatch(), "an egg without its days stays an egg");
+    assert!(
+        !growth.hatch(day(0)),
+        "an egg without its days stays an egg"
+    );
     assert_eq!(growth.still_needs(), Some((Stage::Baby, Need::Days(1))));
     assert_eq!(growth.days_to_hatch(), Some(1));
     assert_eq!(hatch_wait(1), "tomorrow");
@@ -84,8 +87,8 @@ fn an_egg_hatches_by_its_days_and_grows_by_its_treats_into_its_owners_picks() {
         "an egg is offered animals, not drawings"
     );
     assert_eq!(growth.grow(one), None);
-    assert!(growth.hatch());
-    assert!(!growth.hatch(), "once");
+    assert!(growth.hatch(day(4)));
+    assert!(!growth.hatch(day(4)), "once");
     assert_eq!(growth.still_needs(), Some((Stage::Young, Need::Treats(5))));
     assert_eq!(
         growth.days_to_hatch(),
@@ -177,7 +180,7 @@ fn the_hatch_asks_for_days_and_every_stage_after_for_treats() {
 fn a_reset_starts_over_as_an_egg_on_its_first_day() {
     let mut growth = egg();
     live(&mut growth, 0..10);
-    growth.hatch();
+    growth.hatch(day(9));
     feed(&mut growth, 5);
     growth.bond(day(9));
     assert_eq!(growth.grow(Pick::Two), Some(Stage::Young));
@@ -201,7 +204,7 @@ fn days_together_without_play_make_it_restless_and_a_play_settles_it() {
     let mut growth = egg();
     live(&mut growth, 0..9);
     assert_eq!(growth.unplayed_days(), None, "an egg is never restless");
-    assert!(growth.hatch());
+    assert!(growth.hatch(day(8)));
     assert_eq!(growth.played_day, 9, "the clock starts at the hatch");
 
     live(&mut growth, 9..11);
@@ -210,7 +213,7 @@ fn days_together_without_play_make_it_restless_and_a_play_settles_it() {
     live(&mut growth, 40..41);
     assert_eq!(growth.unplayed_days(), Some(RESTLESS_DAYS));
 
-    growth.play();
+    growth.play(day(40));
     assert_eq!(growth.unplayed_days(), None, "one play settles it");
 
     live(&mut growth, 41..44);
@@ -229,6 +232,34 @@ fn days_together_without_play_make_it_restless_and_a_play_settles_it() {
         (15, 15),
         "a play moves nothing but the clock"
     );
+}
+
+/// A play and the day's count are separate commands, so the play can reach
+/// the row first: it is that day's play all the same, and the pet has its
+/// three days after it.
+#[test]
+fn a_play_ahead_of_the_days_count_is_still_that_days_play() {
+    let mut growth = egg();
+    live(&mut growth, 0..9);
+    // The hatch lands before day 9 is counted.
+    assert!(growth.hatch(day(9)));
+    live(&mut growth, 9..10);
+    assert_eq!((growth.days_together, growth.played_day), (10, 10));
+
+    live(&mut growth, 10..13);
+    assert_eq!(growth.unplayed_days(), Some(3));
+    // The practice lands before day 13 is counted.
+    assert_eq!(
+        growth.practice(Trick::Hop, day(13)),
+        Practiced::Progress { days: 1 }
+    );
+    assert_eq!(growth.unplayed_days(), None);
+    live(&mut growth, 13..14);
+    assert_eq!((growth.days_together, growth.played_day), (14, 14));
+    live(&mut growth, 14..16);
+    assert_eq!(growth.unplayed_days(), None, "two days after the play");
+    live(&mut growth, 16..17);
+    assert_eq!(growth.unplayed_days(), Some(RESTLESS_DAYS));
 }
 
 #[test]

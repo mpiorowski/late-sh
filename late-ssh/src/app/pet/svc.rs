@@ -148,6 +148,8 @@ pub(crate) enum Did {
     NothingToGive,
     Played {
         bonded: bool,
+        /// It was restless, and this play settled it.
+        settled: bool,
     },
     Practiced {
         trick: Trick,
@@ -519,7 +521,7 @@ impl PetService {
                 Some(counted) => (Did::DayCounted(counted), false),
                 None => (Did::DayAlreadyCounted, false),
             },
-            PetCommand::Hatch(species) => match growth.hatch() {
+            PetCommand::Hatch(species) => match growth.hatch(today) {
                 true => {
                     PetCompanion::set_species(&*tx, user_id, species).await?;
                     (Did::Hatched(species), false)
@@ -557,10 +559,12 @@ impl PetService {
             PetCommand::Play => match hatched {
                 false => (Did::Refused(Refusal::Egg), false),
                 true => {
-                    growth.play();
+                    let settled = growth.unplayed_days().is_some();
+                    growth.play(today);
                     (
                         Did::Played {
                             bonded: growth.bond(today),
+                            settled,
                         },
                         false,
                     )

@@ -16,14 +16,16 @@
 ## 1. The rules, in one place
 
 Nothing about the pet ever goes down. No hunger, no decay, no streak to
-break: an owner who stays away finds it asleep and glad they are back.
+break: an owner who stays away finds it asleep, or as restless as they
+left it, and glad they are back.
 
 - **Every account has one.** `PetCompanion::ensure` makes the row at the
   first sign in: an egg, out. The migration that added growth reset the
   pets that existed to eggs too (name and last pat kept).
 - **Days together.** One per UTC day on which the owner pressed a key
   with the pet out. The count only rises. It is not calendar age. It
-  hatches the egg and is the `day N` in the care box, and does nothing after.
+  hatches the egg, is the `day N` in the care box, and after the hatch
+  is the restless clock (below).
 - **Treats eaten** (`treats_eaten`). One per treat given. A treat is
   earned one a UTC day at most, so nothing is ground; one left waiting
   overnight and the next day's can both be eaten on that day. The count
@@ -76,11 +78,16 @@ break: an owner who stays away finds it asleep and glad they are back.
   `o.O` eyes, never sleeps, and its owner's profile shows it to everyone
   with the reason (`no play in 3 days`). A play settles it: the
   `FETCHES_A_PLAY`th (5) toy fetched in a UTC day in one session
-  (`PetCommand::Play`), or a day's practice of a trick. The clock is
-  `played_day`, the count of days together at the last play, which the
-  hatch starts and the reset zeroes. Days together, not calendar days: an
-  owner who stays away comes back to a pet that missed them, not to a
-  restless one. It is a mood; nothing goes down.
+  (`PetCommand::Play`), or a day's practice of a trick it does not know
+  yet. The clock is `played_day`, the count of days together its last
+  play was on, which the hatch starts and the reset zeroes. A play that
+  reaches the row before the day's first key is counted takes the count
+  that day will have (`Growth::play`), so the order of the two commands
+  never costs a day. Days together, not calendar days: staying away never
+  makes it restless, and an owner who does comes back to a pet that
+  missed them. It is a mood; nothing goes down. The service says when a
+  play settled it (`Did::Played { settled }`), and the session's banner
+  follows that.
 - **Tricks**: `spin`, `bow`, `hop`, `dance`. Three separate UTC days of
   practice each, one practice a day, and switching trick starts over.
 - **Visits.** Anyone can pet someone else's pet from its owner's profile
@@ -337,7 +344,8 @@ hands the order to `input::handle_order`.
 
 - `state_test.rs`: the rules, whole-state from egg to elder by days, then
   treats, and picks, the reset, today's title, the hour of a stay,
-  restless by days together and settled by a play, the mood laid over.
+  restless by days together and settled by a play, a play ahead of the
+  day's count, the mood laid over.
 - `svc_test.rs`: every claim against a real database, two sessions
   racing, a pet put away, the hatch pick, the grow pick, a change of
   species, a reset, visits and calls, a restless pet on its profile, the guest a call leaves and the
@@ -347,7 +355,8 @@ hands the order to `input::handle_order`.
   the door clock, five fetches settling a restless pet, snapshot ordering, the portrait, a stay from the call
   to the end of its hour.
 - `modal_ui_test.rs`: long care rows wrap under their label inside the
-  care box.
+  care box, a restless pet's play row with and without a trick left to
+  practise.
 - `ui_test.rs`: both drawings of every part of every species, whole;
   the eight elders a species; the eight columns; what the care box
   offers; guests in the box and beside a portrait; poses and the frame

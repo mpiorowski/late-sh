@@ -247,22 +247,25 @@ fn care_lines(state: &PetState, width: usize) -> Vec<Line<'static>> {
         part(vec![key("m"), text(" toy mouse")]),
     ];
     play.extend(words(dot(), "or click the floor"));
-    // Why it is restless, and how far the fetches have got.
+    let teaching = state.teaching();
+    // Why it is restless, and how far the fetches have got. A practice is
+    // offered only while there is a trick left to practise.
     if let Some(days) = growth.unplayed_days() {
         let left = FETCHES_A_PLAY.saturating_sub(state.fetched_today());
         play.push(part(vec![glow("restless")]));
         play.extend(words(gap(), &format!("no play in {days} days,")));
         play.extend(words(
             gap(),
-            &match left {
-                1 => "1 more fetch or a practice settles it".to_string(),
-                left => format!("{left} more fetches or a practice settle it"),
+            &match (left, teaching) {
+                (1, Some(_)) => "1 more fetch or a practice settles it".to_string(),
+                (left, Some(_)) => format!("{left} more fetches or a practice settle it"),
+                (1, None) => "1 more fetch settles it".to_string(),
+                (left, None) => format!("{left} more fetches settle it"),
             },
         ));
     }
     rows.extend(flow("play", play, width));
 
-    let teaching = state.teaching();
     let tricks = Trick::ALL
         .into_iter()
         .map(|trick| {

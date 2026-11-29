@@ -867,17 +867,8 @@ impl PetState {
                     if self.busy == Some(command) {
                         self.busy = None;
                     }
-                    let restless = self.growth.unplayed_days().is_some();
                     self.install(*pet);
-                    let settled = restless && self.growth.unplayed_days().is_none();
-                    match (self.acted(did, now), settled) {
-                        (Some(banner), _) => Some(banner),
-                        (None, true) => Some(Banner::success(&format!(
-                            "{} played and settled down",
-                            self.display_name()
-                        ))),
-                        (None, false) => None,
-                    }
+                    self.acted(did, now)
                 }
                 PetOutcome::Reloaded { pet } => {
                     let came = self.install(*pet);
@@ -994,8 +985,11 @@ impl PetState {
             | Did::DayAlreadyCounted
             | Did::NotEarned(_)
             | Did::NothingToGive
-            | Did::Played { .. }
+            | Did::Played { settled: false, .. }
             | Did::VisitsSeen => None,
+            Did::Played { settled: true, .. } => {
+                Some(Banner::success(&format!("{name} played and settled down")))
+            }
             Did::Refused(refusal) => match refusal {
                 Refusal::Away | Refusal::NotReady => None,
                 Refusal::Egg => Some(Banner::info("It is still an egg")),

@@ -227,7 +227,7 @@ pub struct Growth {
     pub learning_days: i32,
     pub last_practice: Option<NaiveDate>,
     pub treats_eaten: i32,
-    /// `days_together` at its last play.
+    /// The count of days together its last play was on.
     pub played_day: i32,
 }
 
@@ -321,12 +321,12 @@ impl Growth {
 
     /// Hatch an egg that has its days. False for anything else. What comes
     /// out of it (cat, dog, bird) is the owner's pick, stored beside this.
-    /// The restless clock starts at the hatch.
-    pub fn hatch(&mut self) -> bool {
+    /// The restless clock starts at the hatch, on `today`.
+    pub fn hatch(&mut self, today: NaiveDate) -> bool {
         match self.ready_to_hatch() {
             true => {
                 self.form = Form::Baby;
-                self.played_day = self.days_together;
+                self.play(today);
                 true
             }
             false => false,
@@ -374,10 +374,16 @@ impl Growth {
         }
     }
 
-    /// A play: five toys fetched, or a day's practice. It settles a
-    /// restless pet.
-    pub fn play(&mut self) {
-        self.played_day = self.days_together;
+    /// A play on `today`: five toys fetched, or a day's practice. It
+    /// settles a restless pet. The stamp is the count `today` has as a day
+    /// together, which is one more than the row holds when the play lands
+    /// before the day's first key is counted (`count_day` is a command of
+    /// its own, and the two race).
+    pub fn play(&mut self, today: NaiveDate) {
+        self.played_day = match self.last_day == Some(today) {
+            true => self.days_together,
+            false => self.days_together + 1,
+        };
     }
 
     /// Stamp `today` as a bond day: the first treat or toy play of a UTC
@@ -405,7 +411,7 @@ impl Growth {
             return Practiced::AlreadyToday;
         }
         // A practice is play.
-        self.play();
+        self.play(today);
         let days = match self.learning == Some(trick) {
             true => self.learning_days + 1,
             false => 1,

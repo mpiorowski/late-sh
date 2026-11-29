@@ -378,7 +378,10 @@ async fn one_treat_a_day_from_any_game_waits_alone_and_bonds_once_a_day() {
     );
     assert_eq!(
         did(&svc, user_id, PetCommand::Play, today).await,
-        Did::Played { bonded: false },
+        Did::Played {
+            bonded: false,
+            settled: false
+        },
         "play shares the day's bond with the treat"
     );
 
@@ -463,7 +466,13 @@ async fn a_pet_nobody_plays_with_is_restless_on_its_profile_until_a_play() {
         .act(user_id, PetCommand::Play, day(30))
         .await
         .expect("play");
-    assert_eq!(played.did, Did::Played { bonded: true });
+    assert_eq!(
+        played.did,
+        Did::Played {
+            bonded: true,
+            settled: true
+        }
+    );
     assert_eq!(played.pet.row.played_day, played.pet.row.days_together);
     let after = profile(&test_db, user_id).await;
     assert_eq!((after.mood, after.restless_why()), (PetMood::Asleep, None));
