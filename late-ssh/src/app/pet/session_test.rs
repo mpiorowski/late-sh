@@ -439,6 +439,63 @@ async fn the_first_key_of_a_day_counts_it_and_a_long_silence_gets_a_welcome() {
     );
 }
 
+/// Three days together without play and the pet is restless; the fifth
+/// toy it fetches is a play, which settles it and says so.
+#[tokio::test]
+async fn five_fetches_settle_a_restless_pet() {
+    let (_test_db, svc, user_id) = owner("pet-state-restless").await;
+    let today = chrono::Utc::now().date_naive();
+    let ago = |days| today - chrono::Duration::days(days);
+    for days_ago in [5, 4] {
+        svc.act(user_id, PetCommand::CountDay, ago(days_ago))
+            .await
+            .expect("an egg's day");
+    }
+    svc.act(user_id, PetCommand::Hatch(PetSpecies::Cat), ago(4))
+        .await
+        .expect("hatch");
+    for days_ago in [3, 2, 1] {
+        svc.act(user_id, PetCommand::CountDay, ago(days_ago))
+            .await
+            .expect("a day without play");
+    }
+    let mut state = session(&svc, user_id).await;
+    let key = Instant::now();
+    state.tick(tick_after_key(1, key));
+    assert_eq!(state.growth().unplayed_days(), Some(3));
+    assert_eq!(state.mood(), PetMood::Restless);
+
+    // Each ball lands where the pet stands, so it is fetched on the tick.
+    let mut wall = state.animation_ticks();
+    for fetched in 1..=4 {
+        wall += 1;
+        state.throw(Toy::Ball, 3, 0);
+        state.tick(PetTick {
+            frame: Some(frame((0, 5))),
+            ..tick_after_key(wall, key)
+        });
+        assert_eq!(state.fetched_today(), fetched);
+    }
+    assert_eq!(
+        state.growth().unplayed_days(),
+        Some(3),
+        "four fetches are not a play yet"
+    );
+    wall += 1;
+    state.throw(Toy::Ball, 3, 0);
+    state.tick(PetTick {
+        frame: Some(frame((0, 5))),
+        ..tick_after_key(wall, key)
+    });
+    let banner = tick_until(&mut state, key, "the play", |state| {
+        state.growth().unplayed_days().is_none()
+    })
+    .await
+    .expect("settling says so");
+    assert_eq!(banner.message, "cat played and settled down");
+    assert_ne!(state.mood(), PetMood::Restless);
+}
+
 /// An egg on its first day has nothing to show for a pat but the chips, so
 /// the pat names the wait.
 #[tokio::test]

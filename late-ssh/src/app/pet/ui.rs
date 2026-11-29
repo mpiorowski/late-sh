@@ -115,7 +115,7 @@ impl PetPose {
             PetMood::Sulking => PetPose::Sulk,
             PetMood::Asleep => PetPose::Sleep,
             // Wound up: it paces rather than watches.
-            PetMood::Purring | PetMood::Proud => PetPose::Stroll,
+            PetMood::Purring | PetMood::Proud | PetMood::Restless => PetPose::Stroll,
             PetMood::Chatty | PetMood::Vibing | PetMood::Idle => {
                 let phase = tick % (2 * LEG_TICKS);
                 let window = phase % LEG_TICKS >= STROLL_TICKS;
@@ -532,9 +532,12 @@ pub fn portrait_lines(portrait: Portrait<'_>, tick: usize) -> Vec<Line<'static>>
     let began = round * PORTRAIT_TRICK_EVERY;
     let awake = match portrait.mood {
         PetMood::Sulking | PetMood::Asleep => false,
-        PetMood::Purring | PetMood::Proud | PetMood::Chatty | PetMood::Vibing | PetMood::Idle => {
-            true
-        }
+        PetMood::Purring
+        | PetMood::Proud
+        | PetMood::Chatty
+        | PetMood::Restless
+        | PetMood::Vibing
+        | PetMood::Idle => true,
     };
     let moment = match (awake, portrait.tricks.is_empty()) {
         (true, false) => {
@@ -557,7 +560,12 @@ pub fn portrait_lines(portrait: Portrait<'_>, tick: usize) -> Vec<Line<'static>>
         (_, PetMood::Asleep) => PetPose::Sleep,
         (
             _,
-            PetMood::Purring | PetMood::Proud | PetMood::Chatty | PetMood::Vibing | PetMood::Idle,
+            PetMood::Purring
+            | PetMood::Proud
+            | PetMood::Chatty
+            | PetMood::Restless
+            | PetMood::Vibing
+            | PetMood::Idle,
         ) => PetPose::At(Perch {
             x: 0,
             y: 0,
@@ -1055,7 +1063,8 @@ fn pet_activity(mood: PetMood, pose: PetPose) -> u8 {
         PetPose::Sulk => 1,
         PetPose::Watch(..) => 1,
         PetPose::Stroll | PetPose::At(_) => match mood {
-            PetMood::Proud => 3,
+            // Fidgety: the tail never stops.
+            PetMood::Proud | PetMood::Restless => 3,
             PetMood::Purring | PetMood::Chatty | PetMood::Vibing => 2,
             PetMood::Idle => 1,
             // Never strolls or perches in these; listed so a new mood has
@@ -1089,6 +1098,7 @@ fn mood_eyes(mood: PetMood) -> &'static str {
         PetMood::Proud => "*.*",
         PetMood::Sulking => "T_T",
         PetMood::Chatty => "o.o",
+        PetMood::Restless => "o.O",
         PetMood::Vibing => "~.~",
         PetMood::Asleep => "-.-",
         PetMood::Idle => "o.o",
@@ -1107,6 +1117,7 @@ fn mouth(mouth: Mouth, species: PetSpecies) -> char {
         Mouth::Mood(PetMood::Purring | PetMood::Proud | PetMood::Vibing) | Mouth::Grin => smile,
         Mouth::Mood(PetMood::Chatty) | Mouth::Gasp | Mouth::Chew(true) => 'o',
         Mouth::Mood(PetMood::Sulking) => '_',
+        Mouth::Mood(PetMood::Restless) => '~',
         Mouth::Mood(PetMood::Asleep) => 'z',
         Mouth::Mood(PetMood::Idle) | Mouth::Hush => '.',
         Mouth::Sniff => 'v',
@@ -1117,7 +1128,7 @@ fn mouth(mouth: Mouth, species: PetSpecies) -> char {
 fn mood_color(mood: PetMood) -> Color {
     match mood {
         PetMood::Purring | PetMood::Proud => theme::AMBER_GLOW(),
-        PetMood::Chatty | PetMood::Vibing | PetMood::Idle => theme::AMBER(),
+        PetMood::Chatty | PetMood::Restless | PetMood::Vibing | PetMood::Idle => theme::AMBER(),
         PetMood::Sulking => theme::TEXT_DIM(),
         PetMood::Asleep => theme::TEXT_FAINT(),
     }

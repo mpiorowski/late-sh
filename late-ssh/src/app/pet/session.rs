@@ -58,7 +58,8 @@ pub struct Ambient {
 
 /// The one reading: precedence top to bottom (`PetMood::ALL`). Event moods
 /// hold for their window; sleep beats the music, since a pet dozing beside
-/// a radio is the honest picture of an owner who walked off.
+/// a radio is the honest picture of an owner who walked off. `restless`
+/// never comes from here: `state::unsettled` lays it over this reading.
 pub fn mood_at(signals: MoodSignals, ambient: Ambient, now: Instant) -> PetMood {
     let within = |at: Option<Instant>, window: Duration| {
         at.is_some_and(|at| now.saturating_duration_since(at) < window)
@@ -312,6 +313,9 @@ pub struct PetState {
 
     moment: Option<(Moment, usize)>,
     plaything: Option<Plaything>,
+    /// Toys fetched on a UTC day in this session: the
+    /// `state::FETCHES_A_PLAY`th is a play.
+    fetched: Option<(NaiveDate, u32)>,
     pub care: Care,
 }
 
@@ -344,6 +348,7 @@ impl PetState {
                 learning_days: 0,
                 last_practice: None,
                 treats_eaten: 0,
+                played_day: 0,
             },
             revision: -1,
             waiting: None,
@@ -366,6 +371,7 @@ impl PetState {
             today: None,
             moment: None,
             plaything: None,
+            fetched: None,
             care: Care::default(),
         };
         if let Some(pet) = pet {
@@ -544,6 +550,14 @@ impl PetState {
 
     pub fn plaything(&self) -> Option<Plaything> {
         self.plaything
+    }
+
+    /// Toys it fetched today in this session.
+    pub fn fetched_today(&self) -> u32 {
+        match (self.fetched, self.today) {
+            (Some((on, count)), Some(today)) if on == today => count,
+            (Some(_), _) | (None, _) => 0,
+        }
     }
 
     /// What the name goes by on a status line: the name, or what it is
@@ -853,8 +867,17 @@ impl PetState {
                     if self.busy == Some(command) {
                         self.busy = None;
                     }
+                    let restless = self.growth.unplayed_days().is_some();
                     self.install(*pet);
-                    self.acted(did, now)
+                    let settled = restless && self.growth.unplayed_days().is_none();
+                    match (self.acted(did, now), settled) {
+                        (Some(banner), _) => Some(banner),
+                        (None, true) => Some(Banner::success(&format!(
+                            "{} played and settled down",
+                            self.display_name()
+                        ))),
+                        (None, false) => None,
+                    }
                 }
                 PetOutcome::Reloaded { pet } => {
                     let came = self.install(*pet);
@@ -998,10 +1021,14 @@ impl PetState {
                 Some(Banner::error("The pet is unreachable; try again"))
             }
             PetCommand::SeenVisits => None,
+            PetCommand::Play => {
+                // Fetch the five again.
+                self.fetched = None;
+                Some(Banner::error("The pet is unreachable; try again"))
+            }
             PetCommand::Hatch(_)
             | PetCommand::Grow(_)
             | PetCommand::Give
-            | PetCommand::Play
             | PetCommand::Practice(_)
             | PetCommand::Species(_)
             | PetCommand::Reset => Some(Banner::error("The pet is unreachable; try again")),
@@ -1069,7 +1096,10 @@ impl PetState {
             changed = true;
         }
 
-        let mood = mood_at(self.signals, input.ambient, input.now);
+        let mood = state::unsettled(
+            mood_at(self.signals, input.ambient, input.now),
+            self.growth.unplayed_days().is_some(),
+        );
         if mood != self.mood {
             self.mood = mood;
             changed = true;
@@ -1147,8 +1177,9 @@ impl PetState {
             self.perch = perch;
             changed = true;
         }
-        // Fetched: the pet stands on the toy. The first play of the UTC
-        // day is a bond day, claimed by the service.
+        // Fetched: the pet stands on the toy. The fifth of the UTC day in
+        // this session is a play, which the service stores: it settles a
+        // restless pet, and the first of the day is a bond day.
         if let (Some(toy), Some(at)) = (toy_target, self.perch)
             && at.x == toy.x
             && at.y == toy.y
@@ -1156,7 +1187,9 @@ impl PetState {
             self.plaything = None;
             self.note_petted(input.now);
             changed = true;
-            if self.growth.last_bond_day != Some(input.today) {
+            let fetched = self.fetched_today() + 1;
+            self.fetched = Some((input.today, fetched));
+            if fetched == state::FETCHES_A_PLAY {
                 self.raise(PetCommand::Play);
             }
         }
@@ -1222,9 +1255,12 @@ fn visited_banner(visited: Visited) -> Option<Banner> {
 /// A sulking or sleeping pet does not come when called.
 fn mood_follows(mood: PetMood) -> bool {
     match mood {
-        PetMood::Purring | PetMood::Proud | PetMood::Chatty | PetMood::Vibing | PetMood::Idle => {
-            true
-        }
+        PetMood::Purring
+        | PetMood::Proud
+        | PetMood::Chatty
+        | PetMood::Restless
+        | PetMood::Vibing
+        | PetMood::Idle => true,
         PetMood::Sulking | PetMood::Asleep => false,
     }
 }

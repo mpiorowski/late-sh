@@ -106,6 +106,7 @@ pub(crate) fn handle_modal_input(app: &mut App, event: ParsedInput) {
                 .open(crate::app::help_modal::data::HelpTopic::Bonsai);
             app.show_help = true;
         }
+        ParsedInput::Byte(b' ' | b'\r') | ParsedInput::Char(' ') => pet_it(app),
         ParsedInput::Byte(b'f' | b'F') | ParsedInput::Char('f' | 'F') => {
             app.pet_state.give();
         }
@@ -138,6 +139,21 @@ pub(crate) fn handle_modal_input(app: &mut App, event: ParsedInput) {
             handle_click(app, mouse.x.saturating_sub(1), mouse.y.saturating_sub(1));
         }
         _ => {}
+    }
+}
+
+/// `space` or Enter in the care box: what a click on the pet does (the
+/// day's pat, a waiting treat, a purr and a trick).
+fn pet_it(app: &mut App) {
+    let clicked = app.pet_state.click(
+        std::time::Instant::now(),
+        chrono::Utc::now().date_naive(),
+        true,
+    );
+    match clicked {
+        Clicked::Done => {}
+        // Only a click from outside the care box asks for it.
+        Clicked::OpenCare => unreachable!("the care box is open"),
     }
 }
 

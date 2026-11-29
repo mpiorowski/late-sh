@@ -4,7 +4,7 @@ use tokio_postgres::{Client, GenericClient};
 use uuid::Uuid;
 
 // `species` is one of [`PetSpecies`] and `mood` one of [`PetMood`], both as
-// their `as_str` and both checked by the database (migration 181); read
+// their `as_str` and both checked by the database (migrations 181, 293); read
 // them through the typed accessors. The mood is the one the owner's session
 // last inferred, written on every change so a profile can show it while
 // the owner is away.
@@ -40,6 +40,8 @@ crate::user_scoped_model! {
         pub last_practice: Option<NaiveDate>,
         // Treats given to it, ever: what grows a hatched pet.
         pub treats_eaten: i32,
+        // `days_together` at its last play: the restless clock.
+        pub played_day: i32,
         // Visits made after this are the ones the owner has not looked at.
         pub visits_seen_at: DateTime<Utc>,
         pub revision: i64,
@@ -105,6 +107,10 @@ pub enum PetMood {
     Sulking,
     /// Its owner said something lately.
     Chatty,
+    /// Days together have gone by with nobody playing with it. Read from
+    /// the row (`played_day`), not from the session, so a profile shows it
+    /// while the owner is away.
+    Restless,
     /// No key from its owner in a long while, or no owner online at all.
     Asleep,
     /// Music is on and nothing else is happening.
@@ -114,11 +120,12 @@ pub enum PetMood {
 }
 
 impl PetMood {
-    pub const ALL: [PetMood; 7] = [
+    pub const ALL: [PetMood; 8] = [
         PetMood::Purring,
         PetMood::Proud,
         PetMood::Sulking,
         PetMood::Chatty,
+        PetMood::Restless,
         PetMood::Asleep,
         PetMood::Vibing,
         PetMood::Idle,
@@ -130,6 +137,7 @@ impl PetMood {
             PetMood::Proud => "proud",
             PetMood::Sulking => "sulking",
             PetMood::Chatty => "chatty",
+            PetMood::Restless => "restless",
             PetMood::Vibing => "vibing",
             PetMood::Asleep => "asleep",
             PetMood::Idle => "idle",
@@ -142,6 +150,7 @@ impl PetMood {
             "proud" => Some(PetMood::Proud),
             "sulking" => Some(PetMood::Sulking),
             "chatty" => Some(PetMood::Chatty),
+            "restless" => Some(PetMood::Restless),
             "vibing" => Some(PetMood::Vibing),
             "asleep" => Some(PetMood::Asleep),
             "idle" => Some(PetMood::Idle),
@@ -397,6 +406,7 @@ pub struct PetGrowthWrite {
     pub learning_days: i32,
     pub last_practice: Option<NaiveDate>,
     pub treats_eaten: i32,
+    pub played_day: i32,
 }
 
 /// The last treat the pet was given, and the UTC day it ate it. The day it
@@ -647,6 +657,7 @@ impl PetCompanion {
                      last_practice = $10,
                      looks = $11,
                      treats_eaten = $12,
+                     played_day = $13,
                      revision = revision + 1,
                      updated = current_timestamp
                  WHERE user_id = $1
@@ -664,6 +675,7 @@ impl PetCompanion {
                     &write.last_practice,
                     &looks,
                     &write.treats_eaten,
+                    &write.played_day,
                 ],
             )
             .await

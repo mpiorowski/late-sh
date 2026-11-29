@@ -19,7 +19,9 @@ actions, and "day 40 is day 4". So nothing here is upkeep.
 - **The pet only goes up.** Nothing decays, dies or is lost by staying
   away. An owner who was gone finds it asleep, and glad.
 - **Play, never upkeep.** Everything the owner can do gives something;
-  skipping all of it costs nothing.
+  skipping all of it costs nothing but a mood: three days together with
+  no play and the pet reads restless, on its owner's profile too, until
+  one play settles it. Nothing is lost by it.
 - **Play is clicks and keys on the tile and in the care box.** What an
   owner rarely changes (the name, the animal, away and out, the reset)
   is a slash command, so no key in the care box can undo a pet.

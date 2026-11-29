@@ -87,6 +87,14 @@ async fn a_right_click_or_the_status_row_opens_the_care_box_and_q_closes_it() {
         !plain.contains("/pet reset"),
         "an egg has nothing to change yet:\n{plain}"
     );
+    assert!(plain.contains("space pet it"), "{plain}");
+
+    // Space is a click on the pet: the day's pat, with the box still up.
+    let today = chrono::Utc::now().date_naive();
+    assert!(!app.pet_state.petted_on(today));
+    app.handle_input(b" ");
+    assert!(app.pet_state.petted_on(today));
+    assert!(app.show_pet_modal);
 
     app.handle_input(b"q");
     assert!(!app.show_pet_modal);

@@ -1,10 +1,10 @@
 use chrono::NaiveDate;
-use late_core::models::pet::{Fed, Form, Pick, Stage, TreatKind, Trick};
+use late_core::models::pet::{Fed, Form, PetMood, Pick, Stage, TreatKind, Trick};
 
 use super::{
-    DayCounted, Growth, HATCH_DAYS, Need, Practiced, STAY_MINUTES, TRICK_DAYS, call_line,
-    fed_today, hatch_wait, need_for, stay_left, stays_since, treat_for_win, treat_title,
-    treat_wait,
+    DayCounted, Growth, HATCH_DAYS, Need, Practiced, RESTLESS_DAYS, STAY_MINUTES, TRICK_DAYS,
+    call_line, fed_today, hatch_wait, need_for, stay_left, stays_since, treat_for_win, treat_title,
+    treat_wait, unsettled,
 };
 use crate::app::activity::event::GameFamily;
 
@@ -24,6 +24,7 @@ fn egg() -> Growth {
         learning_days: 0,
         last_practice: None,
         treats_eaten: 0,
+        played_day: 0,
     }
 }
 
@@ -150,6 +151,7 @@ fn an_egg_hatches_by_its_days_and_grows_by_its_treats_into_its_owners_picks() {
             learning_days: 0,
             last_practice: None,
             treats_eaten: 60,
+            played_day: 5,
         }
     );
     feed(&mut growth, 20);
@@ -191,6 +193,59 @@ fn a_reset_starts_over_as_an_egg_on_its_first_day() {
         growth.count_day(day(21)),
         Some(DayCounted { days_away: 0 }),
         "its first day again, and it missed nobody"
+    );
+}
+
+#[test]
+fn days_together_without_play_make_it_restless_and_a_play_settles_it() {
+    let mut growth = egg();
+    live(&mut growth, 0..9);
+    assert_eq!(growth.unplayed_days(), None, "an egg is never restless");
+    assert!(growth.hatch());
+    assert_eq!(growth.played_day, 9, "the clock starts at the hatch");
+
+    live(&mut growth, 9..11);
+    assert_eq!(growth.unplayed_days(), None, "two days without play");
+    // Calendar days away are not days together.
+    live(&mut growth, 40..41);
+    assert_eq!(growth.unplayed_days(), Some(RESTLESS_DAYS));
+
+    growth.play();
+    assert_eq!(growth.unplayed_days(), None, "one play settles it");
+
+    live(&mut growth, 41..44);
+    assert_eq!(growth.unplayed_days(), Some(3));
+    assert_eq!(
+        growth.practice(Trick::Hop, day(43)),
+        Practiced::Progress { days: 1 }
+    );
+    assert_eq!(growth.unplayed_days(), None, "a practice is play");
+    assert_eq!(
+        growth.practice(Trick::Hop, day(43)),
+        Practiced::AlreadyToday
+    );
+    assert_eq!(
+        (growth.days_together, growth.played_day),
+        (15, 15),
+        "a play moves nothing but the clock"
+    );
+}
+
+#[test]
+fn a_restless_pet_still_shows_what_just_happened_and_never_sleeps() {
+    let shown = PetMood::ALL.map(|mood| (unsettled(mood, true), unsettled(mood, false)));
+    assert_eq!(
+        shown,
+        [
+            (PetMood::Purring, PetMood::Purring),
+            (PetMood::Proud, PetMood::Proud),
+            (PetMood::Sulking, PetMood::Sulking),
+            (PetMood::Chatty, PetMood::Chatty),
+            (PetMood::Restless, PetMood::Idle),
+            (PetMood::Restless, PetMood::Asleep),
+            (PetMood::Restless, PetMood::Vibing),
+            (PetMood::Restless, PetMood::Idle),
+        ]
     );
 }
 

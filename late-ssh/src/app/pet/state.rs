@@ -4,7 +4,9 @@
 //!
 //! Nothing here goes down. Days together and treats eaten are counted,
 //! never lost; a stage is entered and never left; a trick and a bond day
-//! are kept. Only the owner's own `reset` starts a pet over.
+//! are kept. Only the owner's own `reset` starts a pet over. A pet nobody
+//! plays with grows restless (`unplayed_days`): a mood, which one play
+//! settles, never a loss.
 //!
 //! The days make an egg ready to hatch, and treats eaten make a hatched pet
 //! ready for each stage after (`need_for`). Its owner's pick enters the
@@ -13,7 +15,7 @@
 
 use chrono::{DateTime, NaiveDate, Utc};
 use late_core::models::pet::{
-    Fed, Form, PetCompanion, PetGrowthWrite, Pick, Stage, TreatKind, Trick,
+    Fed, Form, PetCompanion, PetGrowthWrite, PetMood, Pick, Stage, TreatKind, Trick,
 };
 use uuid::Uuid;
 
@@ -22,6 +24,29 @@ use crate::app::common::primitives::Screen;
 
 /// Separate UTC days of practice that teach a trick.
 pub const TRICK_DAYS: i32 = 3;
+
+/// Days together past the last play that make a hatched pet restless.
+pub const RESTLESS_DAYS: i32 = 3;
+
+/// Toys fetched in a UTC day that make a play: about half a minute of it.
+pub const FETCHES_A_PLAY: u32 = 5;
+
+/// The mood a pet shows, `restless` or not: what just happened (a pat, a
+/// win, a loss, a message) still shows; a restless pet neither sleeps nor
+/// settles into music or idling. The session's reading and the profile's
+/// stored mood both go through here.
+pub fn unsettled(mood: PetMood, restless: bool) -> PetMood {
+    match (mood, restless) {
+        (PetMood::Purring | PetMood::Proud | PetMood::Sulking | PetMood::Chatty, _) => mood,
+        (PetMood::Restless | PetMood::Asleep | PetMood::Vibing | PetMood::Idle, true) => {
+            PetMood::Restless
+        }
+        // A stored `restless` its session has not rewritten yet, after a
+        // play from another session.
+        (PetMood::Restless, false) => PetMood::Idle,
+        (PetMood::Asleep | PetMood::Vibing | PetMood::Idle, false) => mood,
+    }
+}
 
 /// Active seconds in one door, in a UTC day, that earn the day's treat.
 pub const DOOR_TREAT_SECONDS: u64 = 600;
@@ -202,6 +227,8 @@ pub struct Growth {
     pub learning_days: i32,
     pub last_practice: Option<NaiveDate>,
     pub treats_eaten: i32,
+    /// `days_together` at its last play.
+    pub played_day: i32,
 }
 
 impl Growth {
@@ -217,6 +244,7 @@ impl Growth {
             learning_days: row.learning_days,
             last_practice: row.last_practice,
             treats_eaten: row.treats_eaten,
+            played_day: row.played_day,
         }
     }
 
@@ -233,6 +261,7 @@ impl Growth {
             learning_days: self.learning_days,
             last_practice: self.last_practice,
             treats_eaten: self.treats_eaten,
+            played_day: self.played_day,
         }
     }
 
@@ -292,10 +321,12 @@ impl Growth {
 
     /// Hatch an egg that has its days. False for anything else. What comes
     /// out of it (cat, dog, bird) is the owner's pick, stored beside this.
+    /// The restless clock starts at the hatch.
     pub fn hatch(&mut self) -> bool {
         match self.ready_to_hatch() {
             true => {
                 self.form = Form::Baby;
+                self.played_day = self.days_together;
                 true
             }
             false => false,
@@ -327,7 +358,26 @@ impl Growth {
             learning_days: 0,
             last_practice: None,
             treats_eaten: 0,
+            played_day: 0,
         };
+    }
+
+    /// The days together since its last play, once they make it restless.
+    /// `None` for a pet played with lately, and for an egg.
+    pub fn unplayed_days(&self) -> Option<i32> {
+        match self.form {
+            Form::Egg => None,
+            Form::Baby | Form::Young { .. } | Form::Adult { .. } | Form::Elder { .. } => {
+                let days = self.days_together - self.played_day;
+                (days >= RESTLESS_DAYS).then_some(days)
+            }
+        }
+    }
+
+    /// A play: five toys fetched, or a day's practice. It settles a
+    /// restless pet.
+    pub fn play(&mut self) {
+        self.played_day = self.days_together;
     }
 
     /// Stamp `today` as a bond day: the first treat or play of a UTC day.
@@ -353,6 +403,8 @@ impl Growth {
         if self.last_practice == Some(today) {
             return Practiced::AlreadyToday;
         }
+        // A practice is play.
+        self.play();
         let days = match self.learning == Some(trick) {
             true => self.learning_days + 1,
             false => 1,
