@@ -214,6 +214,7 @@ async fn a_fresh_row_is_an_egg_and_a_stored_growth_bumps_the_revision() {
             learning_days: 2,
             last_practice: Some(today),
             treats_eaten: 21,
+            played_day: 7,
         },
     )
     .await
@@ -237,9 +238,10 @@ async fn a_fresh_row_is_an_egg_and_a_stored_growth_bumps_the_revision() {
             stored.days_together,
             stored.bond_days,
             stored.learning_days,
-            stored.treats_eaten
+            stored.treats_eaten,
+            stored.played_day
         ),
-        (8, 3, 2, 21)
+        (8, 3, 2, 21, 7)
     );
     assert_eq!(
         stored.name.as_deref(),
@@ -500,6 +502,7 @@ async fn a_calling_pet_is_its_hosts_guest_as_it_looks_now() {
         learning_days: 0,
         last_practice: None,
         treats_eaten: 20,
+        played_day: 30,
     };
     let adult = Form::Adult {
         top: Pick::Two,

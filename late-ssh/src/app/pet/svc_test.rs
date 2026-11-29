@@ -7,7 +7,7 @@ use late_core::test_utils::{TestDb, create_test_user};
 use tokio::sync::{broadcast, mpsc};
 use uuid::Uuid;
 
-use super::{Did, PET_CHIP_BONUS, PetCommand, PetService, Refusal, Visited};
+use super::{Did, PET_CHIP_BONUS, PetCommand, PetService, ProfilePet, Refusal, Visited};
 use crate::app::activity::event::{ActivityEvent, ActivityKind};
 use crate::app::pet::state::{DayCounted, Practiced, TRICK_DAYS};
 use crate::pg_listener::{Channel, PgListener, Signal};
@@ -378,7 +378,10 @@ async fn one_treat_a_day_from_any_game_waits_alone_and_bonds_once_a_day() {
     );
     assert_eq!(
         did(&svc, user_id, PetCommand::Play, today).await,
-        Did::Played { bonded: false },
+        Did::Played {
+            bonded: false,
+            settled: false
+        },
         "play shares the day's bond with the treat"
     );
 
@@ -422,6 +425,57 @@ async fn one_treat_a_day_from_any_game_waits_alone_and_bonds_once_a_day() {
         }),
         "the last one eaten names it"
     );
+}
+
+/// What `user_id`'s profile shows of their pet.
+async fn profile(test_db: &TestDb, user_id: Uuid) -> ProfilePet {
+    let client = test_db.db.get().await.expect("db client");
+    PetService::profile_pet(&**client, user_id)
+        .await
+        .expect("profile read")
+        .expect("a pet out")
+}
+
+/// Three days together with no play and its profile says so, to anyone,
+/// with the owner away; one play (five fetches) settles it.
+#[tokio::test]
+async fn a_pet_nobody_plays_with_is_restless_on_its_profile_until_a_play() {
+    let test_db = new_test_db().await;
+    let (svc, _feed) = service(&test_db);
+    let user_id = hatched(&test_db, &svc, "restless", PetSpecies::Dog).await;
+
+    // The owner signs off: the stored mood is asleep.
+    svc.set_mood(user_id, PetMood::Asleep).await.expect("mood");
+    live(&svc, user_id, 2..4).await;
+    let settled = profile(&test_db, user_id).await;
+    assert_eq!(
+        (settled.mood, settled.restless_why()),
+        (PetMood::Asleep, None),
+        "two days together without play"
+    );
+
+    // Calendar days away count for nothing; days together do.
+    live(&svc, user_id, 30..31).await;
+    let restless = profile(&test_db, user_id).await;
+    assert_eq!(
+        (restless.mood, restless.restless_why()),
+        (PetMood::Restless, Some("no play in 3 days".to_string()))
+    );
+
+    let played = svc
+        .act(user_id, PetCommand::Play, day(30))
+        .await
+        .expect("play");
+    assert_eq!(
+        played.did,
+        Did::Played {
+            bonded: true,
+            settled: true
+        }
+    );
+    assert_eq!(played.pet.row.played_day, played.pet.row.days_together);
+    let after = profile(&test_db, user_id).await;
+    assert_eq!((after.mood, after.restless_why()), (PetMood::Asleep, None));
 }
 
 #[tokio::test]

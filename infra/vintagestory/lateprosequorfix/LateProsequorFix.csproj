@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>LateProsequorFix</AssemblyName>
+    <RootNamespace>LateProsequorFix</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- build.sh passes the path of the VintagestoryAPI.dll it copied out of the pinned server image. -->
+    <Reference Include="VintagestoryAPI">
+      <HintPath>$(VintagestoryApiDll)</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+</Project>

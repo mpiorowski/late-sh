@@ -16,14 +16,16 @@
 ## 1. The rules, in one place
 
 Nothing about the pet ever goes down. No hunger, no decay, no streak to
-break: an owner who stays away finds it asleep and glad they are back.
+break: an owner who stays away finds it asleep, or as restless as they
+left it, and glad they are back.
 
 - **Every account has one.** `PetCompanion::ensure` makes the row at the
   first sign in: an egg, out. The migration that added growth reset the
   pets that existed to eggs too (name and last pat kept).
 - **Days together.** One per UTC day on which the owner pressed a key
   with the pet out. The count only rises. It is not calendar age. It
-  hatches the egg and is the `day N` in the care box, and does nothing after.
+  hatches the egg, is the `day N` in the care box, and after the hatch
+  is the restless clock (below).
 - **Treats eaten** (`treats_eaten`). One per treat given. A treat is
   earned one a UTC day at most, so nothing is ground; one left waiting
   overnight and the next day's can both be eaten on that day. The count
@@ -68,8 +70,24 @@ break: an owner who stays away finds it asleep and glad they are back.
   (`# * & $ !`), and it picks the line a call brings back. Both are gone
   at the day's end. A baby shows the title only (its tail has that cell);
   an egg shows neither. It is looks, never power.
-- **The bond.** The first treat given or toy fetched of a UTC day is a
-  bond day. A count, shown in the care box; nothing reads it yet.
+- **The bond.** The first treat given or toy play (five fetches) of a
+  UTC day is a bond day; a practice is a play but bonds nothing. A
+  count, shown in the care box; nothing reads it yet.
+- **Restless.** A hatched pet `RESTLESS_DAYS` (3) days together past its
+  last play reads `restless` (`Growth::unplayed_days`): it paces with
+  `o.O` eyes, never sleeps, and its owner's profile shows it to everyone
+  with the reason (`no play in 3 days`). A play settles it: the
+  `FETCHES_A_PLAY`th (5) toy fetched in a UTC day in one session
+  (`PetCommand::Play`), or a day's practice of a trick it does not know
+  yet. The clock is `played_day`, the count of days together its last
+  play was on, which the hatch starts and the reset zeroes. A play that
+  reaches the row before the day's first key is counted takes the count
+  that day will have (`Growth::play`), so the order of the two commands
+  never costs a day. Days together, not calendar days: staying away never
+  makes it restless, and an owner who does comes back to a pet that
+  missed them. It is a mood; nothing goes down. The service says when a
+  play settled it (`Did::Played { settled }`), and the session's banner
+  follows that.
 - **Tricks**: `spin`, `bow`, `hop`, `dance`. Three separate UTC days of
   practice each, one practice a day, and switching trick starts over.
 - **Visits.** Anyone can pet someone else's pet from its owner's profile
@@ -83,7 +101,8 @@ break: an owner who stays away finds it asleep and glad they are back.
   put away or reset to an egg is no guest, and its hosts are told when
   it changes (below). The stay is the `pet_visits` row's `created`;
   nothing is written when it ends.
-- **Toys.** A ball and a toy mouse, both free.
+- **Toys.** A ball and a toy mouse, both free. Five fetches in a UTC day
+  are a play.
 - **The daily pat.** The first click of a UTC day pays 100 chips
   (`PET_CHIP_BONUS`), as it always did.
 - **Slash commands** (`input::Order`, typed in chat): `/pet cat|dog|bird`
@@ -105,7 +124,7 @@ break: an owner who stays away finds it asleep and glad they are back.
 
 ```text
 state.rs     the rules, pure: days, stages and their picks, the bond,
-             tricks, the reset,
+             restless and the mood laid over it, tricks, the reset,
              GameFamily -> TreatKind, today's title, which screens are
              doors, call lines, the hour of a stay
 svc.rs       the one writer: lock the row, apply one rule, store, notify;
@@ -190,7 +209,10 @@ mirror that never decides.
   is out at a time (`busy`), so a held key queues nothing.
 - **The mood is still read, not stored state**: `mood_at` from the
   session's signals (a win, a loss, a message, music, a pat, quiet). The
-  row keeps the last one for the profile.
+  row keeps the last one for the profile. `state::unsettled` lays
+  `restless` over both, the session's reading and the profile's stored
+  mood, from the row's `played_day`, so a profile shows it while the owner
+  is away.
 
 Glue outside this folder, each a delegation: `app/tick.rs` hands the tick
 its facts (`PetTick`: the last key, whether the pet is out, the UTC day)
@@ -243,9 +265,11 @@ hands the order to `input::handle_order`.
   where it is staying while it is out calling (`visiting`), play, tricks
   and their keys, who came by and who is staying now (`here now`), three
   by name and the rest counted, and for a hatched pet the slash
-  commands that change it. A row too long for the box flows on under
+  commands that change it. A restless pet's play row says why and how
+  many fetches are left. A row too long for the box flows on under
   its own value column (`modal_ui::flow`), so nothing is cut at the
-  border, and the box is as tall as its rows. Keys: `f` give, `1` `2` `3` hatch a ready egg as a cat,
+  border, and the box is as tall as its rows. Keys: `space` or Enter
+  pet it (what a click on it does), `f` give, `1` `2` `3` hatch a ready egg as a cat,
   a dog or a bird, `1` `2` grow into the first or second drawing, `b`
   ball, `m` toy mouse, `t` next trick, `p` practise,
   `r` perform, `?` guide, `q`/Esc close.
@@ -254,7 +278,8 @@ hands the order to `input::handle_order`.
   a pet put away gets a banner saying `/pet out` instead).
 - **The profile** (`profile_modal`, through `ui::Portrait` and
   `portrait_lines`): the body in its form, the title, `stage · day N`,
-  the mood, and a known trick every twenty seconds. A visitor gets `p`
+  the mood (a restless one with `ProfilePet::restless_why`), and a known
+  trick every twenty seconds. A visitor gets `p`
   (pet it) and `v` (send yours). Today's treat rides `ProfilePet.fed_today`.
   The pets staying with it (`ProfilePet.guests`, as of the load) stand
   beside it (`ui::portrait_with_guests`) over a `with owner's Name` row.
@@ -318,22 +343,25 @@ hands the order to `input::handle_order`.
 ## 7. Tests
 
 - `state_test.rs`: the rules, whole-state from egg to elder by days, then
-  treats, and picks, the reset, today's title, the hour of a stay.
+  treats, and picks, the reset, today's title, the hour of a stay,
+  restless by days together and settled by a play, a play ahead of the
+  day's count, the mood laid over.
 - `svc_test.rs`: every claim against a real database, two sessions
   racing, a pet put away, the hatch pick, the grow pick, a change of
-  species, a reset, visits and calls, the guest a call leaves and the
+  species, a reset, visits and calls, a restless pet on its profile, the guest a call leaves and the
   rows it moves, a guest that changes telling its host.
 - `session_test.rs`: the mood reading, the walk, the first key of a day,
   the day counted after the pet is brought back out, the click chain,
-  the door clock, snapshot ordering, the portrait, a stay from the call
+  the door clock, five fetches settling a restless pet, snapshot ordering, the portrait, a stay from the call
   to the end of its hour.
 - `modal_ui_test.rs`: long care rows wrap under their label inside the
-  care box.
+  care box, a restless pet's play row with and without a trick left to
+  practise.
 - `ui_test.rs`: both drawings of every part of every species, whole;
   the eight elders a species; the eight columns; what the care box
   offers; guests in the box and beside a portrait; poses and the frame
   gate.
-- `input_test.rs`: the care box through a rendered app, the hatch pick,
+- `input_test.rs`: the care box through a rendered app, space as a pat, the hatch pick,
   the grow pick, a guest in the care box and on the tile, the `/pet`
   and `/petname` words and what each order does.
 - `late-core/src/models/pet_test.rs`: the rows and their claims.

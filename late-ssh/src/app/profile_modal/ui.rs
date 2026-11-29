@@ -334,6 +334,9 @@ fn build_segments(
             }
             right.push(Line::from(Span::styled(pet_stage_text(pet), dim)));
             right.push(Line::from(Span::styled(pet.mood.as_str(), dim)));
+            if let Some(why) = pet.restless_why() {
+                right.push(Line::from(Span::styled(why, dim)));
+            }
             if let Some(with) = pet_guests_text(pet) {
                 right.push(Line::from(Span::styled(with, dim)));
             }
@@ -358,6 +361,9 @@ fn build_segments(
                 format!(" · {} · {}", pet_stage_text(pet), pet.mood.as_str()),
                 dim,
             ));
+            if let Some(why) = pet.restless_why() {
+                caption.push(Span::styled(format!(", {why}"), dim));
+            }
             lines.push(Line::from(caption));
             if let Some(with) = pet_guests_text(pet) {
                 lines.push(Line::from(Span::styled(with, dim)));

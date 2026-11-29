@@ -11,7 +11,9 @@ use tracing::{Instrument, info_span};
 use uuid::Uuid;
 
 use crate::app::activity::event::ActivityEvent;
-use crate::app::pet::state::{DayCounted, Growth, Practiced, call_line, fed_today, stays_since};
+use crate::app::pet::state::{
+    DayCounted, Growth, Practiced, call_line, fed_today, stays_since, unsettled,
+};
 use crate::app::pet::ui::Portrait;
 use crate::pg_listener::{Channel, Signal};
 
@@ -34,7 +36,8 @@ pub(crate) enum PetCommand {
     Earn(TreatKind),
     /// Give the treat that waits.
     Give,
-    /// A toy or a ball: the first play of the day is a bond day.
+    /// Toys fetched (`state::FETCHES_A_PLAY`): a play, which settles a
+    /// restless pet. The first of the UTC day is a bond day.
     Play,
     Practice(Trick),
     /// The owner looked at who came by.
@@ -145,6 +148,8 @@ pub(crate) enum Did {
     NothingToGive,
     Played {
         bonded: bool,
+        /// It was restless, and this play settled it.
+        settled: bool,
     },
     Practiced {
         trick: Trick,
@@ -227,7 +232,11 @@ pub(crate) enum PetOutcome {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProfilePet {
     species: PetSpecies,
+    /// The stored mood, `restless` over it when nobody plays with it
+    /// (`state::unsettled`).
     pub mood: PetMood,
+    /// Days together since its last play, once they make it restless.
+    unplayed_days: Option<i32>,
     pub name: Option<String>,
     pub form: Form,
     pub days_together: i32,
@@ -245,6 +254,22 @@ impl ProfilePet {
     /// whatever species its row still holds.
     pub fn animal(&self) -> Option<PetSpecies> {
         self.portrait().animal()
+    }
+
+    /// Why it is restless, for the profile, while it shows it.
+    pub fn restless_why(&self) -> Option<String> {
+        match self.mood {
+            PetMood::Restless => self
+                .unplayed_days
+                .map(|days| format!("no play in {days} days")),
+            PetMood::Purring
+            | PetMood::Proud
+            | PetMood::Sulking
+            | PetMood::Chatty
+            | PetMood::Asleep
+            | PetMood::Vibing
+            | PetMood::Idle => None,
+        }
     }
 
     /// Its body in its form and stored mood, carrying what it ate today.
@@ -365,9 +390,11 @@ impl PetService {
                 now.date_naive(),
             ),
         };
+        let unplayed_days = Growth::from_row(&row).unplayed_days();
         Ok(Some(ProfilePet {
             species: row.species(),
-            mood: row.mood(),
+            mood: unsettled(row.mood(), unplayed_days.is_some()),
+            unplayed_days,
             name: row.name.clone(),
             form: row.form(),
             days_together: row.days_together,
@@ -494,7 +521,7 @@ impl PetService {
                 Some(counted) => (Did::DayCounted(counted), false),
                 None => (Did::DayAlreadyCounted, false),
             },
-            PetCommand::Hatch(species) => match growth.hatch() {
+            PetCommand::Hatch(species) => match growth.hatch(today) {
                 true => {
                     PetCompanion::set_species(&*tx, user_id, species).await?;
                     (Did::Hatched(species), false)
@@ -531,12 +558,17 @@ impl PetService {
             },
             PetCommand::Play => match hatched {
                 false => (Did::Refused(Refusal::Egg), false),
-                true => (
-                    Did::Played {
-                        bonded: growth.bond(today),
-                    },
-                    false,
-                ),
+                true => {
+                    let settled = growth.unplayed_days().is_some();
+                    growth.play(today);
+                    (
+                        Did::Played {
+                            bonded: growth.bond(today),
+                            settled,
+                        },
+                        false,
+                    )
+                }
             },
             PetCommand::Practice(trick) => (
                 Did::Practiced {

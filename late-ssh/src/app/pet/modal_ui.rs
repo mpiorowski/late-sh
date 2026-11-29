@@ -17,7 +17,7 @@ use ratatui::{
 };
 
 use super::session::PetState;
-use super::state::{Need, TRICK_DAYS, hatch_wait, treat_title, treat_wait};
+use super::state::{FETCHES_A_PLAY, Need, TRICK_DAYS, hatch_wait, treat_title, treat_wait};
 use super::ui::{Neighbours, PetView, draw_pet_box, guest_label, pick_name, still_rows};
 use crate::app::common::{text_layout::clip_spans, theme};
 
@@ -247,9 +247,25 @@ fn care_lines(state: &PetState, width: usize) -> Vec<Line<'static>> {
         part(vec![key("m"), text(" toy mouse")]),
     ];
     play.extend(words(dot(), "or click the floor"));
+    let teaching = state.teaching();
+    // Why it is restless, and how far the fetches have got. A practice is
+    // offered only while there is a trick left to practise.
+    if let Some(days) = growth.unplayed_days() {
+        let left = FETCHES_A_PLAY.saturating_sub(state.fetched_today());
+        play.push(part(vec![glow("restless")]));
+        play.extend(words(gap(), &format!("no play in {days} days,")));
+        play.extend(words(
+            gap(),
+            &match (left, teaching) {
+                (1, Some(_)) => "1 more fetch or a practice settles it".to_string(),
+                (left, Some(_)) => format!("{left} more fetches or a practice settle it"),
+                (1, None) => "1 more fetch settles it".to_string(),
+                (left, None) => format!("{left} more fetches settle it"),
+            },
+        ));
+    }
     rows.extend(flow("play", play, width));
 
-    let teaching = state.teaching();
     let tricks = Trick::ALL
         .into_iter()
         .map(|trick| {
@@ -396,7 +412,8 @@ fn grow_lines(species: PetSpecies, offers: [Form; 2]) -> Vec<Line<'static>> {
 
 fn footer_line() -> Line<'static> {
     Line::from(vec![
-        text("click it to pet it"),
+        key("space"),
+        text(" pet it"),
         dot(),
         key("?"),
         text(" guide"),
