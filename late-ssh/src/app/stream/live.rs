@@ -3,6 +3,8 @@
 //! with the on-air mark sits in the picture column; the words beside it are
 //! the title, the room and how many are watching, and who went live.
 
+use crate::app::common::text_layout;
+
 use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},
@@ -13,7 +15,7 @@ use crate::app::{
     common::theme,
     live::{
         pick::{LiveCandidate, LiveSource},
-        ui::{HintPart, PICTURE_COLS, PICTURE_ROWS, StripBody, key_hint_spans, truncate_chars},
+        ui::{HintPart, PICTURE_COLS, PICTURE_ROWS, StripBody, key_hint_spans},
     },
 };
 
@@ -79,12 +81,12 @@ pub(crate) fn glow() -> bool {
 pub(crate) fn compact_spans(rest: u16, strip: &StreamStripView) -> Vec<Span<'static>> {
     let rest = usize::from(rest);
     let lead = format!("stream {} · ", strip.stream.username);
-    let lead = truncate_chars(&lead, rest);
-    let left = rest.saturating_sub(lead.chars().count());
+    let lead = text_layout::ellipsize(&lead, rest);
+    let left = rest.saturating_sub(text_layout::width(&lead));
     vec![
         Span::styled(lead, Style::default().fg(theme::TEXT_DIM())),
         Span::styled(
-            truncate_chars(&title(strip), left),
+            text_layout::ellipsize(&title(strip), left),
             Style::default().fg(theme::TEXT()),
         ),
     ]
@@ -101,7 +103,7 @@ fn screen_lines() -> Vec<Line<'static>> {
             frame,
         ))
     };
-    let mark_width = ON_AIR.chars().count();
+    let mark_width = text_layout::width(ON_AIR);
     let lead = (inner - mark_width) / 2;
     let mut lines = vec![edge("╭", "╮")];
     for row in 1..SCREEN_ROWS - 1 {
@@ -139,13 +141,13 @@ fn word_rows(budget: usize, strip: &StreamStripView) -> Vec<Vec<Span<'static>>> 
         return rows;
     }
     rows[1] = vec![Span::styled(
-        truncate_chars(&title(strip), budget),
+        text_layout::ellipsize(&title(strip), budget),
         Style::default()
             .fg(theme::TEXT())
             .add_modifier(Modifier::BOLD),
     )];
     rows[2] = vec![Span::styled(
-        truncate_chars(&format!("{} watching", strip.stream.watching), budget),
+        text_layout::ellipsize(&format!("{} watching", strip.stream.watching), budget),
         Style::default().fg(theme::TEXT_DIM()),
     )];
     rows[3] = event_spans(budget, strip);
@@ -162,8 +164,8 @@ fn title(strip: &StreamStripView) -> String {
 
 /// `mat went live`, the streamer in amber.
 fn event_spans(budget: usize, strip: &StreamStripView) -> Vec<Span<'static>> {
-    let name = truncate_chars(&strip.stream.username, budget);
-    let left = budget.saturating_sub(name.chars().count());
+    let name = text_layout::ellipsize(&strip.stream.username, budget);
+    let left = budget.saturating_sub(text_layout::width(&name));
     vec![
         Span::styled(
             name,
@@ -172,7 +174,7 @@ fn event_spans(budget: usize, strip: &StreamStripView) -> Vec<Span<'static>> {
                 .add_modifier(Modifier::BOLD),
         ),
         Span::styled(
-            truncate_chars(" went live", left),
+            text_layout::ellipsize(" went live", left),
             Style::default().fg(theme::TEXT()),
         ),
     ]

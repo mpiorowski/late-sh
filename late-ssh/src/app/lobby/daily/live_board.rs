@@ -3,6 +3,8 @@
 //! half-block table (`fit_cloth`) with the shooter's guide and cue stick
 //! while an aim is fresh.
 
+use crate::app::common::text_layout;
+
 use ratatui::{
     style::{Color, Modifier, Style},
     text::{Line, Span},
@@ -43,14 +45,14 @@ pub(crate) fn live_compact_line(width: u16, view: &LiveView<'_>) -> Line<'static
             &item.challenger_username
         };
         return Line::from(Span::styled(
-            truncate_chars(&format!("{} is aiming", name(shooter)), width as usize),
+            text_layout::ellipsize(&format!("{} is aiming", name(shooter)), width as usize),
             Style::default()
                 .fg(theme::AMBER_GLOW())
                 .add_modifier(Modifier::BOLD),
         ));
     }
     let label = item.game.label();
-    let budget = (width as usize).saturating_sub(label.chars().count() + 1 + 3) / 2;
+    let budget = (width as usize).saturating_sub(text_layout::width(label) + 1 + 3) / 2;
     let styled = |user_id: uuid::Uuid, username: &Option<String>| {
         let style = if item.turn_user_id == Some(user_id) {
             Style::default()
@@ -59,7 +61,7 @@ pub(crate) fn live_compact_line(width: u16, view: &LiveView<'_>) -> Line<'static
         } else {
             Style::default().fg(theme::TEXT_DIM())
         };
-        Span::styled(truncate_chars(&name(username), budget), style)
+        Span::styled(text_layout::ellipsize(&name(username), budget), style)
     };
     Line::from(vec![
         Span::styled(format!("{label} "), Style::default().fg(theme::AMBER_DIM())),
@@ -513,22 +515,6 @@ fn pool_lines(
     canvas.to_lines()
 }
 
-fn truncate_chars(text: &str, max_chars: usize) -> String {
-    if max_chars == 0 {
-        return String::new();
-    }
-    let chars: Vec<char> = text.chars().collect();
-    if chars.len() <= max_chars {
-        return text.to_string();
-    }
-    if max_chars == 1 {
-        return "…".to_string();
-    }
-    let mut out: String = chars.into_iter().take(max_chars - 1).collect();
-    out.push('…');
-    out
-}
-
 // ── Backgammon ────────────────────────────────────────────────
 
 const BG_FRAME: Color = Color::Rgb(66, 42, 26);
@@ -777,7 +763,11 @@ fn battleship_lines(
             label.push(Span::raw(" "));
         }
         label.push(Span::styled(
-            format!("{:^1$}", truncate_chars(&name(username), grid), grid),
+            format!(
+                "{:^1$}",
+                text_layout::ellipsize(&name(username), grid),
+                grid
+            ),
             Style::default().fg(theme::TEXT_DIM()),
         ));
     }

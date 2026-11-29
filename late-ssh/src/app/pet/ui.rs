@@ -8,17 +8,13 @@ use ratatui::{
     text::{Line, Span},
     widgets::Paragraph,
 };
-use unicode_width::UnicodeWidthStr;
 
 use super::session::{
     Body, Look, Moment, PET_HEIGHT, PET_WIDTH, Perch, PetFrameInputs, PetState, PetTravel,
     Plaything, Toy, visit_line,
 };
 use super::state::hatch_wait;
-use crate::app::common::{
-    primitives::{draw_centered_note, truncate_cells},
-    theme,
-};
+use crate::app::common::{primitives::draw_centered_note, text_layout, theme};
 
 /// The pet's box at its smallest: the three art rows.
 pub const PET_BOX_MIN_ROWS: u16 = PET_HEIGHT as u16;
@@ -246,7 +242,7 @@ fn draw_guests(frame: &mut Frame, strip: Rect, guests: &[PetGuest], tick: usize,
             continue;
         }
         // A cell short of the cell's width, so two names never touch.
-        let name = truncate_cells(&guest_label(guest), GUEST_CELL - 1);
+        let name = text_layout::ellipsize(&guest_label(guest), GUEST_CELL - 1);
         frame.render_widget(
             Paragraph::new(
                 Line::from(Span::styled(name, Style::default().fg(theme::TEXT_DIM()))).centered(),
@@ -406,13 +402,13 @@ pub fn status_line(state: &PetState, neighbours: Neighbours, width: u16) -> Line
         Span::styled(" care", dim.add_modifier(Modifier::ITALIC)),
     ];
     let key_cost: usize = key.iter().map(Span::width).sum();
-    let with_key = name.width() + key_cost <= usize::from(width);
+    let with_key = text_layout::width(&name) + key_cost <= usize::from(width);
     let room = match with_key {
         true => usize::from(width) - key_cost,
         false => usize::from(width),
     };
 
-    let mut used = name.width();
+    let mut used = text_layout::width(&name);
     let mut spans = vec![Span::styled(
         name,
         Style::default()
@@ -420,7 +416,7 @@ pub fn status_line(state: &PetState, neighbours: Neighbours, width: u16) -> Line
             .add_modifier(Modifier::BOLD),
     )];
     for (text, style) in segments {
-        let cost = text.width() + 3;
+        let cost = text_layout::width(&text) + 3;
         if used + cost > room {
             break;
         }
@@ -459,9 +455,10 @@ fn pouch_row(state: &PetState, width: u16) -> Option<(Line<'static>, Option<(u16
     };
     let lead = "treat ";
     let chip = format!("[{}]", kind.as_str());
-    let chip_width = chip.width();
+    let lead_width = text_layout::width(lead);
+    let chip_width = text_layout::width(&chip);
     // The row is drawn centred: the target is an offset from its left edge.
-    let x = usize::from(width).saturating_sub(lead.width() + chip_width) / 2 + lead.width();
+    let x = usize::from(width).saturating_sub(lead_width + chip_width) / 2 + lead_width;
     let target = (x + chip_width <= usize::from(width)).then_some((x as u16, chip_width as u16));
     Some((
         Line::from(vec![Span::styled(lead, dim), Span::styled(chip, glow)]),

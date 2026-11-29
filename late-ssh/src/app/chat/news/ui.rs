@@ -9,7 +9,7 @@ use crate::app::chat::news::state::is_unread;
 use crate::app::chat::ui_text::format_news_ascii_art_for_display;
 use crate::app::common::markdown::wrap_plain_line;
 use crate::app::common::primitives::format_relative_time_short;
-use crate::app::common::primitives::{clip_spans, truncate_cells};
+use crate::app::common::text_layout;
 use crate::app::common::theme;
 use crate::app::video::state::{is_watchable, position_label};
 use ratatui::{
@@ -22,7 +22,6 @@ use ratatui::{
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
-use unicode_width::UnicodeWidthStr;
 use uuid::Uuid;
 
 use late_core::models::article::{Article, ArticleFeedItem, NEWS_SHARE_REWARD_CHIPS};
@@ -251,11 +250,11 @@ fn compact_row(
         domain_label(&article.url),
         format_relative_time_short(article.created)
     );
-    let title_width = width.saturating_sub(GUTTER + UnicodeWidthStr::width(tail.as_str()));
+    let title_width = width.saturating_sub(GUTTER + text_layout::width(tail.as_str()));
     Line::from(vec![
         dot,
         Span::styled(
-            truncate_cells(article.title.trim(), title_width),
+            text_layout::ellipsize(article.title.trim(), title_width),
             Style::default()
                 .fg(theme::TEXT_BRIGHT())
                 .add_modifier(Modifier::BOLD),
@@ -270,7 +269,7 @@ fn detail_rows(article: &Article, text_width: usize) -> Vec<Line<'static>> {
     let mut lines = vec![Line::from(vec![
         Span::raw(" ".repeat(GUTTER)),
         Span::styled(
-            truncate_cells(&article.url, text_width),
+            text_layout::ellipsize(&article.url, text_width),
             Style::default()
                 .fg(theme::TEXT_FAINT())
                 .add_modifier(Modifier::ITALIC),
@@ -314,7 +313,7 @@ fn story_rows(
     let title = Line::from(vec![
         dot,
         Span::styled(
-            truncate_cells(article.title.trim(), text_width),
+            text_layout::ellipsize(article.title.trim(), text_width),
             Style::default()
                 .fg(theme::TEXT_BRIGHT())
                 .add_modifier(Modifier::BOLD),
@@ -362,7 +361,7 @@ fn story_rows(
 /// News list's own colours (a bold dim amber label on `BORDER`).
 fn section_rule(label: &str, width: usize) -> ListRow {
     let lead = "━━ ";
-    let used = UnicodeWidthStr::width(lead) + UnicodeWidthStr::width(label) + 1;
+    let used = text_layout::width(lead) + text_layout::width(label) + 1;
     let tail = "━".repeat(width.saturating_sub(used));
     ListRow {
         line: Line::from(vec![
@@ -400,7 +399,7 @@ fn bullet_rows(point: &str, width: usize) -> Vec<String> {
     if wrapped.len() > BULLET_ROWS {
         wrapped.truncate(BULLET_ROWS);
         if let Some(last) = wrapped.last_mut() {
-            *last = truncate_cells(&format!("{last} …"), text_width);
+            *last = text_layout::ellipsize(&format!("{last} …"), text_width);
         }
     }
     let mut rows = Vec::new();
@@ -429,7 +428,7 @@ pub(crate) fn lounge_card_lines(item: &ArticleFeedItem, width: usize) -> Vec<Lin
     let faint = Style::default().fg(theme::TEXT_FAINT());
 
     let mut rows: Vec<Vec<Span<'static>>> = vec![vec![Span::styled(
-        truncate_cells(&format!("📰 {}", article.title.trim()), text_width),
+        text_layout::ellipsize(&format!("📰 {}", article.title.trim()), text_width),
         Style::default()
             .fg(theme::AMBER())
             .add_modifier(Modifier::BOLD),
@@ -439,7 +438,7 @@ pub(crate) fn lounge_card_lines(item: &ArticleFeedItem, width: usize) -> Vec<Lin
         .take(SUMMARY_BULLETS)
     {
         rows.push(vec![Span::styled(
-            truncate_cells(&format!("• {point}"), text_width),
+            text_layout::ellipsize(&format!("• {point}"), text_width),
             Style::default().fg(theme::CHAT_BODY()),
         )]);
     }
@@ -476,7 +475,7 @@ pub(crate) fn lounge_card_lines(item: &ArticleFeedItem, width: usize) -> Vec<Lin
     let mut art = art.into_iter();
     rows.into_iter()
         .map(|spans| {
-            let spans = clip_spans(spans, text_width);
+            let spans = text_layout::clip_spans(spans, text_width);
             match art.next() {
                 Some(piece) => {
                     let used: usize = spans.iter().map(Span::width).sum();
@@ -548,7 +547,7 @@ fn ascii_preview_if_fit(ascii_art: &str, target_width: usize, max_lines: usize) 
 
     let max_line_width = lines
         .iter()
-        .map(|line| UnicodeWidthStr::width(line.as_str()))
+        .map(|line| text_layout::width(line.as_str()))
         .max()
         .unwrap_or(0);
     if max_line_width > target_width {

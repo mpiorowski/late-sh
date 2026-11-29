@@ -2294,15 +2294,15 @@ fn following_pulls_a_companion_along() {
     s.choose_class(uid(1), Class::Warrior);
     s.join(uid(2));
     s.choose_class(uid(2), Class::Mage);
-    // uid(1) follows the only other adventurer in the square.
-    s.follow_toggle(uid(1));
+    // uid(1) follows uid(2), who is in the same square.
+    s.follow_to(uid(1), uid(2));
     assert_eq!(s.players[&uid(1)].following, Some(uid(2)));
     // When uid(2) walks north, uid(1) is dragged along to the same room.
     s.move_player(uid(2), Dir::North);
     let dest = s.players[&uid(2)].room;
     assert_eq!(s.players[&uid(1)].room, dest);
-    // Toggling again stops the follow.
-    s.follow_toggle(uid(1));
+    // Stopping clears the follow.
+    s.stop_follow(uid(1));
     assert_eq!(s.players[&uid(1)].following, None);
 }
 
