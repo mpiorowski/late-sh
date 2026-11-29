@@ -96,8 +96,7 @@ public sealed class LateProsequorFixSystem : ModSystem
 
             if (hooked.TryAdd(inventory, new object()))
             {
-                IInventory captured = inventory;
-                inventory.SlotModified += slotId => Strip(captured[slotId]);
+                inventory.SlotModified += slotId => Strip(inventory[slotId]);
             }
         }
 

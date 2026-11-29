@@ -68,8 +68,9 @@ break: an owner who stays away finds it asleep and glad they are back.
   (`# * & $ !`), and it picks the line a call brings back. Both are gone
   at the day's end. A baby shows the title only (its tail has that cell);
   an egg shows neither. It is looks, never power.
-- **The bond.** The first treat given or play of a UTC day is a bond
-  day. A count, shown in the care box; nothing reads it yet.
+- **The bond.** The first treat given or toy play (five fetches) of a
+  UTC day is a bond day; a practice is a play but bonds nothing. A
+  count, shown in the care box; nothing reads it yet.
 - **Restless.** A hatched pet `RESTLESS_DAYS` (3) days together past its
   last play reads `restless` (`Growth::unplayed_days`): it paces with
   `o.O` eyes, never sleeps, and its owner's profile shows it to everyone
@@ -116,7 +117,7 @@ break: an owner who stays away finds it asleep and glad they are back.
 
 ```text
 state.rs     the rules, pure: days, stages and their picks, the bond,
-             tricks, the reset,
+             restless and the mood laid over it, tricks, the reset,
              GameFamily -> TreatKind, today's title, which screens are
              doors, call lines, the hour of a stay
 svc.rs       the one writer: lock the row, apply one rule, store, notify;

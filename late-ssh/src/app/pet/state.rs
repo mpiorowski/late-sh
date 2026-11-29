@@ -380,7 +380,8 @@ impl Growth {
         self.played_day = self.days_together;
     }
 
-    /// Stamp `today` as a bond day: the first treat or play of a UTC day.
+    /// Stamp `today` as a bond day: the first treat or toy play of a UTC
+    /// day (a practice is a play but does not bond).
     /// False when the day already has one.
     pub fn bond(&mut self, today: NaiveDate) -> bool {
         if self.last_bond_day == Some(today) {
