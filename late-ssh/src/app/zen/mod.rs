@@ -10,6 +10,8 @@ pub mod attention;
 pub mod bigclock;
 pub mod input;
 pub mod layout;
+pub mod now;
+pub mod now_ui;
 pub mod presets;
 pub mod state;
 pub mod ui;

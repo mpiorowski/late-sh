@@ -1,7 +1,6 @@
-//! The key and the click that open what the live strip shows.
-
-use late_core::models::user::AudioSource;
-use ratatui::layout::Position;
+//! What opening a strip source or a Live row does: the status line's Live
+//! click, and the `now` tile's rows (`../zen/input.rs` records which row is
+//! where and calls in here for the house's live things).
 
 use crate::app::{
     chat::state::RoomSlot,
@@ -9,71 +8,27 @@ use crate::app::{
     lobby::{daily::state::BoardEntry, modal_input::return_screen_for_opening},
     state::App,
 };
+use late_core::models::user::AudioSource;
 
 use super::panel::PanelTarget;
 use super::pick::LiveSource;
 
-/// `o` on the #lounge card opens what the strip is showing. With nothing
-/// to open (no strip up, or a result holding it) the key falls through
-/// untouched.
-pub fn open_from_key(app: &mut App) -> bool {
+/// A click on the status line's Live segment, from any page, opens what
+/// the strip is showing. With nothing to open (no strip up, or a result
+/// holding it) the click falls through untouched.
+pub fn open_from_status_line(app: &mut App) -> bool {
     match app.live.opens() {
-        Some(source) => open(app, source),
+        Some(source) => open_source(app, source),
         None => false,
     }
 }
 
-/// A left-click on the strip, the mouse twin of the key. A rect is only
-/// recorded on frames where the strip drew something that opens.
-pub fn open_from_click(app: &mut App, x: u16, y: u16) -> bool {
-    match app.live.hit.get() {
-        Some((rect, source)) if rect.contains(Position { x, y }) => open(app, source),
-        Some(_) | None => false,
-    }
-}
-
-/// A left-click on a row of a Live tile opens what the row
-/// lists, as the strip's click does. A blank slot or the `+N more` row
-/// opens nothing.
-pub fn open_from_panel_click(app: &mut App, x: u16, y: u16) -> bool {
-    let Some((rect, targets)) = app.live.panel_hit.get() else {
-        return false;
-    };
-    if !rect.contains(Position { x, y }) {
-        return false;
-    }
-    match targets.get(usize::from(y - rect.y)) {
-        Some(Some(target)) => open_panel(app, *target),
-        Some(None) | None => false,
-    }
-}
-
-/// `s` then `1`-`4` on Home with a Live panel or tile on the page, opens
-/// that row of the Live panel (the tile's, which draws
-/// the same rows), by the number the row shows: the targets are the ones
-/// the last frame drew, so the key and the eye agree. Nothing opens for a
-/// blank slot, the `+N more` row, a panel that is not drawn, or any other
-/// suffix.
-pub fn open_from_prefix(app: &mut App, byte: u8) -> bool {
-    let slot = match byte {
-        b'1'..=b'4' => usize::from(byte - b'1'),
-        _ => return false,
-    };
-    let Some((_, targets)) = app.live.panel_hit.get() else {
-        return false;
-    };
-    match targets[slot] {
-        Some(target) => open_panel(app, target),
-        None => false,
-    }
-}
-
-/// A panel row's open: a stream or a game the way the strip opens it, a
+/// A Live row's open: a stream or a game the way the strip opens it, a
 /// News share in the reader.
-fn open_panel(app: &mut App, target: PanelTarget) -> bool {
+pub(crate) fn open_panel_target(app: &mut App, target: PanelTarget) -> bool {
     match target {
-        PanelTarget::Stream(streamer_id) => open(app, LiveSource::Stream(streamer_id)),
-        PanelTarget::DoorGame(key) => open(app, LiveSource::DoorGame(key)),
+        PanelTarget::Stream(streamer_id) => open_source(app, LiveSource::Stream(streamer_id)),
+        PanelTarget::DoorGame(key) => open_source(app, LiveSource::DoorGame(key)),
         // The News reader on the story, or the player straight away for a
         // video this session can play. Gone between the frame and the key
         // (deleted): nothing to open.
@@ -83,7 +38,9 @@ fn open_panel(app: &mut App, target: PanelTarget) -> bool {
     }
 }
 
-fn open(app: &mut App, source: LiveSource) -> bool {
+/// What the strip's source opens: its board, the booth, the stream's room,
+/// the watch, the realm. `false` when it is gone or nothing opens.
+pub(crate) fn open_source(app: &mut App, source: LiveSource) -> bool {
     match source {
         // Never offered (`LiveState::opens`): the board left the lobby.
         LiveSource::DailyResult(_) => false,

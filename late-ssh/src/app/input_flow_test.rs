@@ -5817,8 +5817,9 @@ async fn landing_page_tweak_picks_the_first_screen_except_for_new_users() {
     }
 }
 
-/// A watch opened from Home (`s1` on the row its Live tile lists the game
-/// on) is a trip into the games like any other stop: backtick comes home.
+/// A watch opened from Home (`s` and the digit on the row the `now` tile
+/// lists the game on) is a trip into the games like any other stop:
+/// backtick comes home.
 #[tokio::test]
 async fn a_watch_opened_from_home_comes_home_on_backtick() {
     use crate::app::common::primitives::Screen;
@@ -5843,6 +5844,17 @@ async fn a_watch_opened_from_home_comes_home_on_backtick() {
         .expect("wall clock after the unix epoch")
         .as_secs()
         - 30;
+    // The older game heads the tile (`s1`); the newer is its first live
+    // row (`s2`).
+    app.live_games.publish_roster_for_tests(
+        SpectateGame::Nethack,
+        vec![LiveGame {
+            playname: "veteran".to_string(),
+            started_unix: started_unix - 60,
+            watchers: 0,
+            status: String::new(),
+        }],
+    );
     app.live_games.publish_roster_for_tests(
         SpectateGame::Dcss,
         vec![LiveGame {
@@ -5853,20 +5865,23 @@ async fn a_watch_opened_from_home_comes_home_on_backtick() {
         }],
     );
 
-    // The zen layout's Live tile lists the game on its first row, with its
-    // key.
     load_zen_fixture(&mut app);
     assert_eq!(app.screen, Screen::Dashboard);
-    wait_for_render_contains(&mut app, "dcss").await;
-    wait_for_render_contains(&mut app, "s1").await;
+    wait_for_render_contains(&mut app, "nethack veteran").await;
+    wait_for_render_contains(&mut app, "dcss    ").await;
 
     // No render runs from here: the test door host is unreachable, so a
     // tick would see the stream end and drop the watch.
-    app.handle_input(b"s1");
-    assert_eq!(app.screen, Screen::Games, "s1 opens the watch");
+    app.handle_input(b"s2");
+    assert_eq!(app.screen, Screen::Games, "s2 opens the watch");
     assert_eq!(
-        app.spectate_state.as_ref().map(|state| state.mode()),
-        Some(WatchMode::Open)
+        app.spectate_state.as_ref().map(|state| (
+            state.game(),
+            state.playname().to_string(),
+            state.mode()
+        )),
+        Some((SpectateGame::Dcss, "crawler".to_string(), WatchMode::Open)),
+        "on the game its row lists"
     );
 
     app.handle_input(b"`");
@@ -6500,7 +6515,7 @@ async fn the_keepsake_keys_open_their_boxes_on_home_only() {
 }
 
 #[tokio::test]
-async fn home_s_then_a_digit_opens_the_live_tiles_row() {
+async fn home_s_then_a_digit_opens_the_now_tiles_row() {
     use crate::app::zen::state::TileKind;
     use late_core::models::article::{Article, ArticleParams};
 
@@ -6534,9 +6549,10 @@ async fn home_s_then_a_digit_opens_the_live_tiles_row() {
     load_zen_fixture(&mut app);
     wait_for_render_contains(&mut app, "bonsai").await;
 
-    // The zen layout's Live tile shows the shared link.
-    assert!(app.home.shows(TileKind::Live));
-    wait_for_render_contains(&mut app, "news    The terminal renaissance").await;
+    // The zen layout's `now` tile lists the shared link under the care
+    // row a fresh account wears, which names its chores' keys, no digit.
+    assert!(app.home.shows(TileKind::Now));
+    wait_for_render_contains(&mut app, "news    The terminal").await;
 
     app.handle_input(b"sx");
     assert_eq!(
@@ -6594,25 +6610,31 @@ async fn home_clicks_under_the_open_tile_picker_reach_nothing() {
     assert!(app.home.arrange);
     app.home.focus = app
         .home
-        .first_tile_of(TileKind::Live)
-        .expect("the default has a live tile");
-    wait_for_render_contains(&mut app, "Under the picker").await;
+        .first_tile_of(TileKind::Now)
+        .expect("the default has a now tile");
+    wait_for_render_contains(&mut app, "Under the").await;
     let live = app.home.focus;
+    // Where the article's row is, before the picker covers the page.
+    app.tick();
+    app.reset_render();
+    let mut terminal = vt100::Parser::new(40, 160, 0);
+    terminal.process(&app.render().expect("render"));
+    let screen = terminal.screen().contents();
+    let (row, line) = screen
+        .lines()
+        .enumerate()
+        .find(|(_, line)| line.contains("Under the"))
+        .expect("the article's row");
+    let col = text_layout::width(&line[..line.find("Under the").expect("on the line")]);
+    let click = format!("\x1b[<0;{};{}M", col + 1, row + 1);
 
-    // The picker is up over the page. The Live tile under it still records
-    // its rows' click rect, but a click there belongs to the picker:
-    // nothing opens and the focus stays put, so the picker converts the
-    // tile it opened on.
+    // The picker is up over the page. The `now` tile under it still
+    // records its rows, but a click there belongs to the picker: nothing
+    // opens and the focus stays put, so the picker converts the tile it
+    // opened on.
     app.handle_input(b" ");
     assert!(app.home.kind_picker.is_some(), "space opens the picker");
     render_plain(&mut app);
-    let (rows, _) = app
-        .live
-        .panel_hit
-        .get()
-        .expect("the live tile drew its rows");
-    // The first row, where the article is.
-    let click = format!("\x1b[<0;{};{}M", rows.x + 2, rows.y + 1);
     app.handle_input(click.as_bytes());
     assert_eq!(
         app.chat.reader().map(|reader| reader.url()),
@@ -6932,7 +6954,7 @@ async fn home_pet_tile_is_petted_without_moving_the_focus() {
 #[tokio::test]
 async fn a_pet_put_away_leaves_its_tile_and_stops_asking_for_care() {
     use crate::app::zen::attention::{Chore, Item};
-    use crate::app::zen::state::{Dir, Guest, Look, Node, RiceLayout, TileKind, ZenState};
+    use crate::app::zen::state::{Dir, Look, Node, RiceLayout, TileKind, ZenState};
 
     let test_db = new_test_db().await;
     let viewer = create_test_user(&test_db.db, "pet-away-viewer").await;
@@ -6941,7 +6963,7 @@ async fn a_pet_put_away_leaves_its_tile_and_stops_asking_for_care() {
         root: Node::split_second(
             Dir::Row,
             23,
-            Node::hosting(TileKind::Chat, &[Guest::Attention]),
+            Node::leaf(TileKind::Chat),
             Node::leaf(TileKind::Pet),
         ),
         look: Look::default(),
@@ -8620,12 +8642,12 @@ async fn a_runner_paints_a_poster_at_prints_and_finds_it_hung() {
 }
 
 /// The whole of `O`, on the stock reef that keeps to #lounge: it frees and
-/// keeps again. In another room the reef goes down, the chat takes its cells
-/// and the page stops hosting the strip; back on #lounge it returns. Arrange
+/// keeps again. In another room the reef goes down and the chat takes its
+/// cells, while the `now` tile stays up; back on #lounge it returns. Arrange
 /// mode shows it from any room, named, and the binding is saved with the page.
 #[tokio::test]
 async fn a_tile_kept_to_lounge_goes_down_in_other_rooms_and_comes_back() {
-    use crate::app::zen::state::{Guest, RiceLayout, TileKind};
+    use crate::app::zen::state::{RiceLayout, TileKind};
 
     let test_db = new_test_db().await;
     let user = create_test_user(&test_db.db, "only-here-it").await;
@@ -8695,10 +8717,9 @@ async fn a_tile_kept_to_lounge_goes_down_in_other_rooms_and_comes_back() {
 
     // Still on #lounge, nothing moved.
     assert_eq!(rect_of(&app, TileKind::Aquarium), reef_up);
-    assert!(app.home.hosts(Guest::Now));
 
     // Another room: the reef's rows are the chat's, and nothing is left of
-    // the reef to host the strip, step the simulation or take a click.
+    // the reef to step the simulation or take a click.
     app.handle_input(b"\x1f");
     app.handle_input(b"announcements\r");
     assert_eq!(app.chat.selected_room_id, Some(announcements.id));
@@ -8706,8 +8727,7 @@ async fn a_tile_kept_to_lounge_goes_down_in_other_rooms_and_comes_back() {
     let chat_alone = rect_of(&app, TileKind::Chat);
     assert_eq!(chat_alone.y, reef_up.y);
     assert_eq!(chat_alone.bottom(), chat_up.bottom());
-    assert!(!app.home.hosts(Guest::Now));
-    assert!(!app.home_strip_hosted());
+    assert!(app.home_shows_now(), "the now tile is up in every room");
     assert_eq!(app.reef_tile_inner(), None);
 
     // Arranging from there brings it up so it can be reached, and leaving
@@ -8723,7 +8743,6 @@ async fn a_tile_kept_to_lounge_goes_down_in_other_rooms_and_comes_back() {
     app.handle_input(b"lounge\r");
     assert_eq!(rect_of(&app, TileKind::Aquarium), reef_up);
     assert_eq!(rect_of(&app, TileKind::Chat), chat_up);
-    assert!(app.home.hosts(Guest::Now));
     assert!(app.reef_tile_inner().is_some());
 
     // The binding is the layout's: it reads back from what is stored.
@@ -8801,17 +8820,18 @@ async fn the_care_click_lands_in_the_lounge_while_the_tank_or_the_pet_is_due() {
 
     app.handle_input(b"\x1f");
     app.handle_input(b"announcements\r");
-    crate::app::input::pet_the_pet_globally(&mut app);
+    app.pet_state
+        .pat(std::time::Instant::now(), chrono::Utc::now().date_naive());
     crate::app::zen::input::open_care(&mut app);
     assert_eq!(app.chat.selected_room_id, Some(announcements.id));
 }
 
-/// Enter on a mention always opens what it stamps read. A page with no chat
+/// A mention's row always opens what it stamps read. A page with no chat
 /// tile reads the message in the history modal, so the row never clears for a
 /// message nobody saw.
 #[tokio::test]
 async fn a_mention_answered_with_no_chat_tile_opens_in_history_and_clears() {
-    use crate::app::zen::state::{Guest, Look, Node, RiceLayout, TileKind, ZenState};
+    use crate::app::zen::state::{Look, Node, RiceLayout, TileKind, ZenState};
     use late_core::models::notification::Notification;
 
     let test_db = new_test_db().await;
@@ -8842,16 +8862,14 @@ async fn a_mention_answered_with_no_chat_tile_opens_in_history_and_clears() {
     app.resize(200, 50).expect("resize test terminal");
     app.home = ZenState::new(
         RiceLayout {
-            root: Node::hosting(TileKind::Clock, &[Guest::Attention]),
+            root: Node::leaf(TileKind::Now),
             look: Look::default(),
         },
         None,
     );
-    app.handle_input(b"\x05");
-    assert!(app.home.arrange);
-    wait_for_render_contains(&mut app, "mentioned you in #lounge").await;
+    wait_for_render_contains(&mut app, "@attend-actor in #lounge").await;
 
-    app.handle_input(b"\r");
+    app.handle_input(b"s1");
     assert!(
         app.chat.history_modal.is_open(),
         "the mention opened nothing, banner: {:?}",
@@ -8859,7 +8877,7 @@ async fn a_mention_answered_with_no_chat_tile_opens_in_history_and_clears() {
     );
 
     app.handle_input(b"\x1b");
-    wait_for_render_not_contains(&mut app, "mentioned you in #lounge").await;
+    wait_for_render_not_contains(&mut app, "@attend-actor in #lounge").await;
 }
 
 /// `/` in the guide types a query (its `?` a letter, not the close key),

@@ -1,12 +1,11 @@
 //! What the live strip shows this session, decided on the tick so a change
-//! of height is a change of frame. `refresh` is the pure rule; `tick` and
-//! `view` are the glue that reads the sources.
+//! of what is drawn is a change of frame. `refresh` is the pure rule; `tick`
+//! and `view` are the glue that reads the sources.
 
-use std::{cell::Cell, time::Instant};
+use std::time::Instant;
 
 use chrono::{DateTime, Utc};
-use late_core::models::user::AudioSource;
-use ratatui::{layout::Rect, text::Line};
+use ratatui::text::Line;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -34,7 +33,9 @@ use crate::app::{
     },
 };
 
-use super::pick::{Featured, LiveCandidate, LiveSource, aim_overlay, pick_queued};
+use super::pick::{
+    Featured, LiveCandidate, LiveSource, Viewer, aim_overlay, pick_queued, within_minimum,
+};
 use crate::app::door::spectate::svc::LiveGamesService;
 
 /// What the strip paints, by source.
@@ -71,7 +72,7 @@ struct TrackPicture {
     thumbnail: Thumbnail,
     settings: InlineImageRenderSettings,
     /// `None` when the thumbnail would not render; the strip then keeps
-    /// the drawn screen.
+    /// the play mark.
     lines: Option<Vec<Line<'static>>>,
 }
 
@@ -80,19 +81,14 @@ pub struct LiveState {
     /// What the queue has up (`pick_queued`), kept for its minimum.
     queued: Option<Featured>,
     /// What the strip shows: the aim overlay, else what the queue has up.
-    /// Going from nothing to something or back changes the card's height.
     shown: Option<LiveSource>,
     /// Whether the strip is showing something being acted on right now, so
     /// the frame that draws it rides the half-tick.
     aiming: bool,
+    /// Whether what the strip shows just went up: inside its minimum, or
+    /// aimed at right now. The tile draws its picture while it is.
+    fresh: bool,
     track_picture: Option<TrackPicture>,
-    /// Where the strip drew this frame and what it showed, for the click
-    /// that opens it. Render-recorded, cleared before every draw.
-    pub hit: Cell<Option<(Rect, LiveSource)>>,
-    /// Where the Live panel drew this frame and what is on each
-    /// of its rows, for the click that opens one. Render-recorded, cleared
-    /// before every draw.
-    pub panel_hit: super::panel::LivePanelHit,
 }
 
 impl LiveState {
@@ -103,10 +99,10 @@ impl LiveState {
     /// Read the sources and decide what the strip shows. `streams` is the
     /// session's copy of the stream registry (`ChatState::live_streams`).
     /// `door_games` are the live games on the watchable doors
-    /// (`LiveGamesService::live_rows`). `reading` is whether the viewer has
-    /// a message selected in the card: the strip then holds its height. `picture_settings` is how
-    /// this session's terminal paints an image. True when what the strip
-    /// draws changed.
+    /// (`LiveGamesService::live_rows`). `picture_settings` is how this
+    /// session's terminal paints an image. The `viewer`'s own stream and
+    /// door game are never offered (`Viewer::owns`). True when what the
+    /// strip draws changed.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn tick(
         &mut self,
@@ -115,8 +111,8 @@ impl LiveState {
         streams: &[LiveStreamView],
         door_games: &[LiveRow],
         realm: &RealmState,
-        reading: bool,
         picture_settings: InlineImageRenderSettings,
+        viewer: Viewer<'_>,
     ) -> bool {
         let now_utc = Utc::now();
         let mut candidates = daily.live_candidates();
@@ -124,7 +120,8 @@ impl LiveState {
         candidates.extend(audio.live_candidates());
         candidates.extend(stream_live::candidates(streams));
         candidates.extend(door_live::candidates(door_games));
-        let changed = self.refresh(&candidates, Instant::now(), now_utc, reading);
+        candidates.retain(|candidate| !viewer.owns(candidate.source, door_games));
+        let changed = self.refresh(&candidates, Instant::now(), now_utc);
         let thumbnail = match self.showing() {
             Some(LiveSource::BoothTrack(item_id)) => audio
                 .queue_thumbnail(item_id)
@@ -174,17 +171,15 @@ impl LiveState {
         true
     }
 
-    /// Re-run the queue (`pick_queued`) and lay the aim over it
-    /// (`aim_overlay`). Going up or coming down waits while the viewer is
-    /// reading, so the messages never shift under a selection, unless what
-    /// the strip was showing is gone. True when what the strip draws
-    /// changed.
+    /// Re-run the queue (`pick_queued`), lay the aim over it
+    /// (`aim_overlay`), and note whether what is shown just went up. True
+    /// when what the strip draws changed, its picture coming or going
+    /// included.
     pub fn refresh(
         &mut self,
         candidates: &[LiveCandidate],
         now: Instant,
         now_utc: DateTime<Utc>,
-        reading: bool,
     ) -> bool {
         self.queued = pick_queued(self.queued, candidates, now_utc);
         let overlay = aim_overlay(candidates, now);
@@ -192,30 +187,16 @@ impl LiveState {
             Some(source) => Some(source),
             None => self.queued.map(|queued| queued.source),
         };
-        let changed = self.show(next, candidates, reading);
-        self.aiming = overlay.is_some() && self.shown == overlay;
-        changed
-    }
-
-    fn show(
-        &mut self,
-        next: Option<LiveSource>,
-        candidates: &[LiveCandidate],
-        reading: bool,
-    ) -> bool {
-        if next == self.shown {
-            return false;
-        }
-        let height_changes = next.is_none() != self.shown.is_none();
-        let still_showable = match self.shown {
-            Some(shown) => candidates.iter().any(|candidate| candidate.source == shown),
-            None => true,
-        };
-        if reading && height_changes && still_showable {
-            return false;
-        }
+        let changed = next != self.shown;
         self.shown = next;
-        true
+        self.aiming = overlay.is_some() && self.shown == overlay;
+        let fresh = self.aiming
+            || self.queued.is_some_and(|queued| {
+                Some(queued.source) == self.shown && within_minimum(queued, now_utc)
+            });
+        let fresh_changed = fresh != self.fresh;
+        self.fresh = fresh;
+        changed || fresh_changed
     }
 
     /// The source the strip is showing, if it is up.
@@ -228,16 +209,20 @@ impl LiveState {
         self.aiming
     }
 
-    /// What the strip paints, if it is up. `listening_on` is the viewer's
-    /// audio source, which decides what opening a booth track does;
-    /// `streams` is the session's copy of the stream registry and
-    /// `door_games` the live games on the watchable doors.
-    #[allow(clippy::too_many_arguments)]
+    /// Whether what the strip shows just went up (inside its minimum) or
+    /// is being aimed at: the tile draws its picture while it is, and its
+    /// one row after.
+    pub fn fresh(&self) -> bool {
+        self.fresh
+    }
+
+    /// What the strip paints, if it is up. `streams` is the session's copy
+    /// of the stream registry and `door_games` the live games on the
+    /// watchable doors.
     pub fn view<'a>(
         &self,
         daily: &'a DailyState,
         audio: &AudioState,
-        listening_on: AudioSource,
         streams: &[LiveStreamView],
         door_games: &[LiveRow],
         live_games: &LiveGamesService,
@@ -256,7 +241,7 @@ impl LiveState {
                     .as_ref()
                     .filter(|picture| picture.item_id == item_id)
                     .and_then(|picture| picture.lines.clone());
-                booth_live::view(&audio.queue_snapshot(), item_id, listening_on, picture)
+                booth_live::view(&audio.queue_snapshot(), item_id, picture)
                     .map(LiveStripView::Track)
             }
             LiveSource::Stream(streamer_id) => {

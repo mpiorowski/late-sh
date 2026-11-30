@@ -53,6 +53,8 @@
   "Walk up to the Clubhouse dog and press Enter. Everyone sees the pet",
   "Press n in the Clubhouse for Nightcap, the quiet bar out back: take a stool to talk",
   "Press ` on Home to hop through games waiting on you: your-move boards, seated tables, unfinished daily puzzles, live door games",
+  "Home's now tile lists what waits on you: ` hops to the rows marked with it, s1 to s9 open the numbered ones",
+  "Press @ on Home to jump straight to your Mentions",
   "Type /search in chat to find old messages across all your rooms",
   "Made a private room? /roominfo sets what it is about and its rules",
   "Lost in Lateania? Press m for the overhead map: it fills in only where you have walked",

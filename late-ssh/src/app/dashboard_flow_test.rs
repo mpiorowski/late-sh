@@ -164,18 +164,17 @@ async fn c_on_dashboard_copies_selected_message() {
     wait_for_render_contains(&mut app, "Message copied to clipboard!").await;
 }
 
-/// `o` on the #lounge card opens the match the live strip is showing, and
-/// does nothing while no strip is up.
+/// The headline's `s` digit on Home opens the match the live strip is
+/// showing; no strip up, no row wears it and it opens nothing.
 #[tokio::test]
-async fn o_opens_the_live_strip_match_from_the_lounge_card() {
+async fn the_headline_digit_opens_the_live_strip_match_from_home() {
     use crate::app::activity::{event::ActivityEvent, publisher::ActivityPublisher};
     use crate::app::common::primitives::Screen;
     use crate::app::games::chips::svc::ChipService;
     use crate::app::lobby::daily::{games::DailyGame, svc::DailyService};
 
     let test_db = new_test_db().await;
-    // Short names: on the test terminal the strip's one line names each
-    // player in ten cells.
+    // The `now` tile's headline row names each player in three cells.
     let me = create_test_user(&test_db.db, "key-me").await;
     let them = create_test_user(&test_db.db, "key-them").await;
     let client = test_db.db.get().await.expect("db client");
@@ -186,9 +185,11 @@ async fn o_opens_the_live_strip_match_from_the_lounge_card() {
         .await
         .expect("join lounge room");
     let mut app = make_app(test_db.db.clone(), me.id, "strip-key-flow-it");
+    app.resize(STRIP_CLICK_COLS, STRIP_CLICK_ROWS)
+        .expect("resize test terminal");
     wait_for_render_contains(&mut app, "lounge").await;
 
-    app.handle_input(b"o");
+    app.handle_input(b"s1");
     assert_eq!(app.screen, Screen::Dashboard, "no strip, nothing to open");
 
     // The challenge is posted by another service over the same database;
@@ -204,26 +205,29 @@ async fn o_opens_the_live_strip_match_from_the_lounge_card() {
         .await
         .expect("post");
     app.daily.claim_challenge(posted.id);
-    wait_for_render_contains(&mut app, "key-them v key-me").await;
+    wait_for_render_contains(&mut app, "ke\u{2026} v ke\u{2026}").await;
 
-    app.handle_input(b"o");
-    assert_eq!(app.screen, Screen::DailyMatch, "o opens the featured match");
+    app.handle_input(b"s1");
+    assert_eq!(
+        app.screen,
+        Screen::DailyMatch,
+        "s1 opens the featured match"
+    );
     wait_for_render_contains(&mut app, "Daily Match").await;
 }
 
-/// A board opened from the live strip closes back to the #lounge card: the
-/// viewer never opened the Lobby modal, so it stays shut and the challenge
+/// A board opened from the live strip closes back to Home: the viewer never
+/// opened the Lobby modal, so it stays shut and the challenge
 /// they have not looked at keeps its glow.
 #[tokio::test]
-async fn closing_a_board_opened_from_the_live_strip_returns_to_the_lounge_card() {
+async fn closing_a_board_opened_from_the_live_strip_returns_home() {
     use crate::app::activity::{event::ActivityEvent, publisher::ActivityPublisher};
     use crate::app::common::primitives::Screen;
     use crate::app::games::chips::svc::ChipService;
     use crate::app::lobby::daily::{games::DailyGame, svc::DailyService};
 
     let test_db = new_test_db().await;
-    // Short names: on the test terminal the strip's one line names each
-    // player in ten cells.
+    // The `now` tile's headline row names each player in three cells.
     let me = create_test_user(&test_db.db, "shut-me").await;
     let them = create_test_user(&test_db.db, "shut-them").await;
     let client = test_db.db.get().await.expect("db client");
@@ -234,6 +238,8 @@ async fn closing_a_board_opened_from_the_live_strip_returns_to_the_lounge_card()
         .await
         .expect("join lounge room");
     let mut app = make_app(test_db.db.clone(), me.id, "strip-close-flow-it");
+    app.resize(STRIP_CLICK_COLS, STRIP_CLICK_ROWS)
+        .expect("resize test terminal");
     wait_for_render_contains(&mut app, "lounge").await;
 
     let (activity_tx, _activity_rx) = tokio::sync::broadcast::channel::<ActivityEvent>(8);
@@ -252,10 +258,10 @@ async fn closing_a_board_opened_from_the_live_strip_returns_to_the_lounge_card()
         .await
         .expect("post the open one");
     app.daily.claim_challenge(posted.id);
-    wait_for_render_contains(&mut app, "shut-them v shut-me").await;
+    wait_for_render_contains(&mut app, "sh\u{2026} v sh\u{2026}").await;
     assert!(app.lobby.glow(), "the open challenge glows");
 
-    app.handle_input(b"o");
+    app.handle_input(b"s1");
     assert_eq!(app.screen, Screen::DailyMatch);
     wait_for_render_contains(&mut app, "Daily Match").await;
 
@@ -265,8 +271,10 @@ async fn closing_a_board_opened_from_the_live_strip_returns_to_the_lounge_card()
     assert!(app.lobby.glow(), "nothing looked at the lobby");
 }
 
+/// A page tall enough for the stock `now` tile, which takes what the right
+/// column leaves over the bonsai, to show its headline's picture and rows.
 const STRIP_CLICK_COLS: u16 = 160;
-const STRIP_CLICK_ROWS: u16 = 40;
+const STRIP_CLICK_ROWS: u16 = 60;
 
 /// A viewer on Home with a chess match of their own on the live strip, and
 /// the service and opponent to post more matches with. Returns the match on
@@ -310,7 +318,8 @@ async fn app_with_a_match_on_the_strip(
         .await
         .expect("post");
     app.daily.claim_challenge(posted.id);
-    wait_for_render_contains(&mut app, &format!("{name}-them · {name}-me")).await;
+    // The `now` tile's headline row: `• chess st… v st… s1`.
+    wait_for_render_contains(&mut app, &format!("{}\u{2026} v ", &name[..2])).await;
     (test_db, app, poster, them.id, posted.id)
 }
 
@@ -328,6 +337,25 @@ fn click_the_live_segment(app: &mut crate::app::state::App) {
     app.handle_input(format!("\x1b[<0;{};{STRIP_CLICK_ROWS}M", live_col + 1).as_bytes());
 }
 
+/// Click the frame where `needle` starts, as the test terminal shows it: the
+/// render records the `now` tile's rows, so the click lands on what is drawn.
+fn click_on(app: &mut crate::app::state::App, needle: &str) {
+    app.tick();
+    app.reset_render();
+    let mut terminal = vt100::Parser::new(STRIP_CLICK_ROWS, STRIP_CLICK_COLS, 0);
+    terminal.process(&app.render().expect("render"));
+    let screen = terminal.screen().contents();
+    let (row, line) = screen
+        .lines()
+        .enumerate()
+        .find(|(_, line)| line.contains(needle))
+        .unwrap_or_else(|| panic!("{needle:?} is not on the screen:\n{screen}"));
+    let byte = line.find(needle).expect("the line holds it");
+    let col = text_layout::width(&line[..byte]);
+    // SGR mouse coords are 1-indexed.
+    app.handle_input(format!("\x1b[<0;{};{}M", col + 1, row + 1).as_bytes());
+}
+
 /// The status line's Live segment is on every page, the board of the match
 /// it names included. Clicked there it has nothing to open: the board stays
 /// as the player left it, cursor and all, and still closes to the page it
@@ -338,7 +366,7 @@ async fn clicking_the_live_segment_on_its_own_board_leaves_the_board_alone() {
 
     let (_test_db, mut app, _poster, _them, _on_strip) =
         app_with_a_match_on_the_strip("strip-own").await;
-    app.handle_input(b"o");
+    app.handle_input(b"s1");
     assert_eq!(app.screen, Screen::DailyMatch);
     wait_for_render_contains(&mut app, "Daily Match").await;
 
@@ -421,7 +449,8 @@ async fn ctrl_e_on_a_board_walks_home_into_arrange_mode() {
         .await
         .expect("join lounge room");
     let mut app = make_app(test_db.db.clone(), me.id, "strip-zen-flow-it");
-    app.resize(160, 40).expect("resize test terminal");
+    app.resize(STRIP_CLICK_COLS, STRIP_CLICK_ROWS)
+        .expect("resize test terminal");
     wait_for_render_contains(&mut app, "lounge").await;
 
     let (activity_tx, _activity_rx) = tokio::sync::broadcast::channel::<ActivityEvent>(8);
@@ -435,9 +464,9 @@ async fn ctrl_e_on_a_board_walks_home_into_arrange_mode() {
         .await
         .expect("post");
     app.daily.claim_challenge(posted.id);
-    wait_for_render_contains(&mut app, "strip-zen-them · strip-zen-me").await;
+    wait_for_render_contains(&mut app, "st\u{2026} v st\u{2026}").await;
 
-    app.handle_input(b"o");
+    app.handle_input(b"s1");
     assert_eq!(app.screen, Screen::DailyMatch);
     app.handle_input(b"\x05");
     assert_eq!(
@@ -451,11 +480,11 @@ async fn ctrl_e_on_a_board_walks_home_into_arrange_mode() {
     assert_eq!(app.screen, Screen::Dashboard);
 }
 
-/// A track somebody queued in the booth goes up on the live strip, and `o`
-/// tunes a viewer on another source in to YouTube; once there, `o` opens
-/// the booth.
+/// A track somebody queued in the booth goes up on the live strip, and its
+/// row's digit tunes a viewer on another source in to YouTube; once there,
+/// the same digit opens the booth.
 #[tokio::test]
-async fn o_on_a_booth_track_tunes_in_then_opens_the_booth() {
+async fn the_headline_on_a_booth_track_tunes_in_then_opens_the_booth() {
     use crate::app::audio::youtube::YoutubeVideo;
     use late_core::models::user::AudioSource;
 
@@ -470,8 +499,8 @@ async fn o_on_a_booth_track_tunes_in_then_opens_the_booth() {
         .await
         .expect("join lounge room");
     let mut app = make_app(test_db.db.clone(), me.id, "strip-booth-flow-it");
-    app.resize(160, 40)
-        .expect("resize to a card the full strip fits");
+    app.resize(STRIP_CLICK_COLS, STRIP_CLICK_ROWS)
+        .expect("resize test terminal");
     wait_for_render_contains(&mut app, "lounge").await;
     app.set_paired_playback_source(AudioSource::Radio);
 
@@ -489,22 +518,22 @@ async fn o_on_a_booth_track_tunes_in_then_opens_the_booth() {
         )
         .await
         .expect("queue a track");
-    wait_for_render_contains(&mut app, "Late Night Tapes \u{b7} 3:45").await;
-    wait_for_render_contains(&mut app, "o or click to tune in").await;
+    // The `now` tile's headline row: `• booth strip-booth-… s1`.
+    wait_for_render_contains(&mut app, "booth strip-booth-").await;
 
-    app.handle_input(b"o");
-    assert_eq!(app.paired_source, AudioSource::Youtube, "o tunes in");
+    app.handle_input(b"s1");
+    assert_eq!(app.paired_source, AudioSource::Youtube, "s1 tunes in");
     assert!(!app.booth_modal_state.is_open());
-    wait_for_render_contains(&mut app, "o or click for the booth").await;
 
-    app.handle_input(b"o");
-    assert!(app.booth_modal_state.is_open(), "then o opens the booth");
+    app.handle_input(b"s1");
+    assert!(app.booth_modal_state.is_open(), "then s1 opens the booth");
 }
 
 /// A track that left the booth between the strip's last tick and the key
-/// has nothing to tune in to: `o` leaves the viewer's audio source alone.
+/// has nothing to tune in to: its digit leaves the viewer's audio source
+/// alone.
 #[tokio::test]
-async fn o_on_a_booth_track_that_left_the_booth_changes_nothing() {
+async fn the_headline_on_a_booth_track_that_left_the_booth_changes_nothing() {
     use crate::app::audio::youtube::YoutubeVideo;
     use late_core::models::user::AudioSource;
 
@@ -519,8 +548,7 @@ async fn o_on_a_booth_track_that_left_the_booth_changes_nothing() {
         .await
         .expect("join lounge room");
     let mut app = make_app(test_db.db.clone(), me.id, "strip-gone-flow-it");
-    app.resize(160, 40)
-        .expect("resize to a card the full strip fits");
+    app.resize(160, 40).expect("resize test terminal");
     wait_for_render_contains(&mut app, "lounge").await;
     app.set_paired_playback_source(AudioSource::Radio);
 
@@ -538,7 +566,7 @@ async fn o_on_a_booth_track_that_left_the_booth_changes_nothing() {
         )
         .await
         .expect("queue a track");
-    wait_for_render_contains(&mut app, "o or click to tune in").await;
+    wait_for_render_contains(&mut app, "booth strip-gone-").await;
 
     // The track is skipped, and the key lands before the next tick.
     app.audio
@@ -552,7 +580,7 @@ async fn o_on_a_booth_track_that_left_the_booth_changes_nothing() {
         "the track left the booth"
     );
 
-    app.handle_input(b"o");
+    app.handle_input(b"s1");
     assert_eq!(
         app.paired_source,
         AudioSource::Radio,
@@ -1074,7 +1102,7 @@ async fn r_on_a_news_story_replies_in_lounge_with_its_title_quoted() {
 }
 
 /// `s` in the News room saves the selected story: the room keeps the key on
-/// Home, where it is otherwise the Live panel's row prefix.
+/// Home, where it is otherwise the `now` tile's row prefix.
 #[tokio::test]
 async fn s_in_the_news_room_saves_the_selected_story() {
     use late_core::models::article::{Article, ArticleParams};
@@ -1128,15 +1156,15 @@ async fn s_in_the_news_room_saves_the_selected_story() {
     .await;
 }
 
-/// Somebody starts a DCSS game: it goes up on the live strip, `o` opens the
-/// watch on it (the game across the Games page, its chat beside it), and the
+/// Somebody starts a DCSS game: it goes up on the live strip, its digit
+/// opens the watch on it (the game across the Games page, its chat beside it), and the
 /// watch is a stop on the backtick cycle, so `` ` `` toggles between it and
 /// Home. Reaching the Games page by its number shows the hub's cards, and
 /// the watch is still on the cycle. No render runs between the keys: the
 /// test door host is unreachable, so a tick would see the stream end and
 /// drop the watch.
 #[tokio::test]
-async fn o_on_a_live_door_game_opens_the_watch_and_backtick_toggles_it_with_home() {
+async fn the_headline_on_a_live_door_game_opens_the_watch_and_backtick_toggles_it_with_home() {
     use crate::app::common::primitives::Screen;
     use crate::app::door::spectate::{
         proxy::LiveGame,
@@ -1153,8 +1181,8 @@ async fn o_on_a_live_door_game_opens_the_watch_and_backtick_toggles_it_with_home
         .await
         .expect("join lounge room");
     let mut app = make_app(test_db.db.clone(), me.id, "strip-door-flow-it");
-    app.resize(160, 40)
-        .expect("resize to a card the full strip fits");
+    app.resize(STRIP_CLICK_COLS, STRIP_CLICK_ROWS)
+        .expect("resize test terminal");
     let started_unix = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .expect("wall clock after the unix epoch")
@@ -1169,16 +1197,15 @@ async fn o_on_a_live_door_game_opens_the_watch_and_backtick_toggles_it_with_home
             status: "XL3 Lair:2".to_string(),
         }],
     );
-    wait_for_render_contains(&mut app, "crawler is playing").await;
-    wait_for_render_contains(&mut app, "o or click to watch").await;
+    wait_for_render_contains(&mut app, "dcss crawler").await;
 
-    app.handle_input(b"o");
+    app.handle_input(b"s1");
     let watch = |app: &crate::app::state::App| {
         app.spectate_state
             .as_ref()
             .map(|state| (state.game(), state.playname().to_string(), state.mode()))
     };
-    assert_eq!(app.screen, Screen::Games, "o opens the Games page");
+    assert_eq!(app.screen, Screen::Games, "s1 opens the Games page");
     assert_eq!(
         watch(&app),
         Some((SpectateGame::Dcss, "crawler".to_string(), WatchMode::Open)),
@@ -1461,11 +1488,11 @@ async fn f4_hides_and_shows_an_open_watchs_chat() {
     );
 }
 
-/// The Live panel lists the live door games under its rule, who
-/// and where, and a click on a row opens that game's watch, as the strip's
-/// click does. A click on a blank slot opens nothing.
+/// The `now` tile lists the live door games, who and where, under the care
+/// row a fresh account wears (its chores' keys, no digit), and a click on a
+/// row opens that game's watch, as the headline's click does.
 #[tokio::test]
-async fn a_click_on_a_live_panel_row_opens_the_watch() {
+async fn a_click_on_a_live_row_opens_the_watch() {
     use crate::app::common::primitives::Screen;
     use crate::app::door::spectate::{
         proxy::LiveGame,
@@ -1475,7 +1502,7 @@ async fn a_click_on_a_live_panel_row_opens_the_watch() {
     let test_db = new_test_db().await;
     let me = create_test_user(&test_db.db, "live-panel-me").await;
     let mut app = make_app(test_db.db.clone(), me.id, "live-panel-flow-it");
-    app.resize(160, 40)
+    app.resize(STRIP_CLICK_COLS, STRIP_CLICK_ROWS)
         .expect("resize to a width that shows the rail");
     app.live_games.publish_roster_for_tests(
         SpectateGame::Dcss,
@@ -1486,21 +1513,10 @@ async fn a_click_on_a_live_panel_row_opens_the_watch() {
             status: "XL3 Lair:2".to_string(),
         }],
     );
-    wait_for_render_contains(&mut app, "── live").await;
-    wait_for_render_contains(&mut app, "dcss    XL3 Lair:2 s1").await;
-    let (rect, _) = app
-        .live
-        .panel_hit
-        .get()
-        .expect("the panel recorded its rows");
-    let click = |app: &mut crate::app::state::App, row: u16| {
-        app.handle_input(format!("\x1b[<0;{};{}M", rect.x + 2, rect.y + row + 1).as_bytes());
-    };
+    wait_for_render_contains(&mut app, "── now").await;
+    wait_for_render_contains(&mut app, "dcss    XL3 Lai\u{2026} s1").await;
 
-    click(&mut app, 3);
-    assert_eq!(app.screen, Screen::Dashboard, "a blank slot opens nothing");
-
-    click(&mut app, 0);
+    click_on(&mut app, "dcss    XL3");
     assert_eq!(app.screen, Screen::Games, "the row opens the Games page");
     assert_eq!(
         app.spectate_state
@@ -1511,11 +1527,75 @@ async fn a_click_on_a_live_panel_row_opens_the_watch() {
     );
 }
 
-/// `s` then the row's number opens that Live panel row from the keyboard;
-/// a digit with no row under it opens nothing, and any other suffix is
-/// swallowed rather than read as a chat key.
+/// Your own stream is never on your `now` tile: a watch of yourself shows
+/// nothing you are not already doing. Yours went live first and is still
+/// inside its minimum, yet the headline is the other stream, and yours is
+/// no live row either.
 #[tokio::test]
-async fn s_then_a_digit_opens_the_live_panel_row() {
+async fn your_own_stream_is_never_on_your_now_tile() {
+    use crate::app::stream::registry::LiveStreamView;
+
+    let test_db = new_test_db().await;
+    let me = create_test_user(&test_db.db, "mat").await;
+    let other = create_test_user(&test_db.db, "dax").await;
+    let mut app = make_app(test_db.db.clone(), me.id, "own-stream-flow-it");
+    app.resize(STRIP_CLICK_COLS, STRIP_CLICK_ROWS)
+        .expect("resize to a width that shows the rail");
+    let stream = |user_id: uuid::Uuid, username: &str, seconds_ago: i64| LiveStreamView {
+        user_id,
+        username: username.to_string(),
+        title: format!("{username}'s show"),
+        room_id: uuid::Uuid::now_v7(),
+        voice_channel_id: uuid::Uuid::now_v7(),
+        stream_id: format!("stream-{username}"),
+        live: true,
+        went_live_at: Some(chrono::Utc::now() - chrono::Duration::seconds(seconds_ago)),
+        watching: 0,
+        watch_url: String::new(),
+    };
+    // After the registry's first snapshot, which would replace them.
+    wait_for_render_contains(&mut app, "── now").await;
+    app.chat
+        .set_live_streams(vec![stream(me.id, "mat", 60), stream(other.id, "dax", 30)]);
+
+    wait_for_render_contains(&mut app, "stream dax").await;
+    let screen = render_plain(&mut app);
+    assert!(
+        !screen.contains("stream mat") && !screen.contains("stream  mat"),
+        "my own stream is on my tile:\n{screen}"
+    );
+}
+
+/// The care row names each chore still due with the Home key that opens
+/// its companion (`tank a`, `tree w`, `pet p`), and a click on a chore's
+/// words opens that companion's box, as its key does, without doing the
+/// chore for the viewer.
+#[tokio::test]
+async fn a_click_on_a_care_chore_opens_its_companions_box() {
+    use crate::app::zen::attention::Chore;
+
+    let test_db = new_test_db().await;
+    let me = create_test_user(&test_db.db, "care-chore-me").await;
+    let mut app = make_app(test_db.db.clone(), me.id, "care-chore-flow-it");
+    app.resize(STRIP_CLICK_COLS, STRIP_CLICK_ROWS)
+        .expect("resize to a width that shows the rail");
+    wait_for_render_contains(&mut app, "── now").await;
+    assert_eq!(app.care_today().bonsai, Chore::Due, "a new tree is dry");
+
+    click_on(&mut app, "tree w");
+    assert!(app.show_bonsai_modal, "the tree's chore opens Bonsai Care");
+    assert_eq!(
+        app.care_today().bonsai,
+        Chore::Due,
+        "the watering is still the viewer's to do"
+    );
+}
+
+/// `s` then the row's number opens that `now` row from the keyboard; a
+/// digit no row wears opens nothing, and any other suffix is swallowed
+/// rather than read as a chat key.
+#[tokio::test]
+async fn s_then_a_digit_opens_the_now_row_wearing_it() {
     use crate::app::common::primitives::Screen;
     use crate::app::door::spectate::{
         proxy::LiveGame,
@@ -1525,7 +1605,7 @@ async fn s_then_a_digit_opens_the_live_panel_row() {
     let test_db = new_test_db().await;
     let me = create_test_user(&test_db.db, "live-prefix-me").await;
     let mut app = make_app(test_db.db.clone(), me.id, "live-prefix-flow-it");
-    app.resize(160, 40)
+    app.resize(STRIP_CLICK_COLS, STRIP_CLICK_ROWS)
         .expect("resize to a width that shows the rail");
     app.live_games.publish_roster_for_tests(
         SpectateGame::Dcss,
@@ -1536,7 +1616,7 @@ async fn s_then_a_digit_opens_the_live_panel_row() {
             status: "XL3 Lair:2".to_string(),
         }],
     );
-    wait_for_render_contains(&mut app, "dcss    XL3 Lair:2 s1").await;
+    wait_for_render_contains(&mut app, "dcss    XL3 Lai\u{2026} s1").await;
 
     app.handle_input(b"sl");
     assert_eq!(
@@ -1546,8 +1626,12 @@ async fn s_then_a_digit_opens_the_live_panel_row() {
     );
     assert!(!app.live_prefix_armed, "and disarms the prefix");
 
-    app.handle_input(b"s4");
-    assert_eq!(app.screen, Screen::Dashboard, "a blank slot opens nothing");
+    app.handle_input(b"s9");
+    assert_eq!(
+        app.screen,
+        Screen::Dashboard,
+        "a key no row wears opens nothing"
+    );
 
     app.handle_input(b"s1");
     assert_eq!(app.screen, Screen::Games, "the row opens the Games page");
@@ -1561,22 +1645,24 @@ async fn s_then_a_digit_opens_the_live_panel_row() {
 }
 
 /// Opening a share's article modal reads that article and no other: `s1`
-/// on the newer of two unread shares drops its dot on the Live panel while
-/// the older keeps its own, and a later session of the same reader still
-/// finds it read.
+/// on the newer of two unread shares (the care row a new account owes names
+/// its chores' keys, not a digit) drops its dot on the `now` tile while the
+/// older keeps its own, and a later session of the same reader still finds
+/// it read.
 #[tokio::test]
 async fn opening_a_shares_modal_marks_that_article_read() {
     use late_core::models::article::{Article, ArticleParams};
     use late_core::models::article_read::ArticleRead;
 
-    // The panel row carrying `key`, from its kind to the key: `news`, the
-    // title, the dot while unread. Rows sit between the rail's borders.
+    // The live row carrying `key`, from its mark to the key: `• news`,
+    // the title, the dot while unread. Rows sit between the rail's borders.
     fn news_row(frame: &str, key: &str) -> String {
         frame
             .split('\u{2502}')
             .find_map(|cell| {
                 let row = cell.strip_suffix(&format!(" {key}"))?;
-                row.starts_with("news    ").then(|| row.to_string())
+                row.starts_with("\u{2022} news    ")
+                    .then(|| row.to_string())
             })
             .unwrap_or_else(|| panic!("no news row for {key} in:\n{frame}"))
     }
@@ -1605,13 +1691,13 @@ async fn opening_a_shares_modal_marks_that_article_read() {
             .expect("share the newer article");
 
     let mut app = make_app(test_db.db.clone(), me.id, "news-read-flow-it");
-    app.resize(160, 40)
+    app.resize(STRIP_CLICK_COLS, STRIP_CLICK_ROWS)
         .expect("resize to a width that shows the rail");
     wait_for_render_contains(&mut app, "\u{25cf} s2").await;
     let frame = render_plain(&mut app);
     let (beta, alpha) = (news_row(&frame, "s1"), news_row(&frame, "s2"));
-    assert!(beta.starts_with("news    beta") && beta.ends_with('\u{25cf}'));
-    assert!(alpha.starts_with("news    alpha") && alpha.ends_with('\u{25cf}'));
+    assert!(beta.starts_with("\u{2022} news    beta") && beta.ends_with('\u{25cf}'));
+    assert!(alpha.starts_with("\u{2022} news    alpha") && alpha.ends_with('\u{25cf}'));
 
     app.handle_input(b"s1");
     assert_eq!(
@@ -1643,7 +1729,7 @@ async fn opening_a_shares_modal_marks_that_article_read() {
     .await;
     let mut later = make_app(test_db.db.clone(), me.id, "news-read-later-flow-it");
     later
-        .resize(160, 40)
+        .resize(STRIP_CLICK_COLS, STRIP_CLICK_ROWS)
         .expect("resize to a width that shows the rail");
     wait_for_render_contains(&mut later, "\u{25cf} s2").await;
     let frame = render_plain(&mut later);
@@ -1672,8 +1758,7 @@ async fn opening_a_watch_from_the_strip_drops_a_lounge_draft() {
         .await
         .expect("join lounge room");
     let mut app = make_app(test_db.db.clone(), me.id, "strip-draft-flow-it");
-    app.resize(160, 40)
-        .expect("resize to a card the full strip fits");
+    app.resize(160, 40).expect("resize test terminal");
     let started_unix = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .expect("wall clock after the unix epoch")
@@ -1688,9 +1773,9 @@ async fn opening_a_watch_from_the_strip_drops_a_lounge_draft() {
             status: String::new(),
         }],
     );
-    wait_for_render_contains(&mut app, "o or click to watch").await;
-    // The strip sits on the reef, up before the room list lands; the
-    // composer needs the rail's #lounge.
+    wait_for_render_contains(&mut app, "dcss crawler").await;
+    // The headline is up before the room list lands; the composer needs
+    // the rail's #lounge.
     wait_for_render_contains(&mut app, "lounge").await;
 
     app.handle_input(b"i");
@@ -1698,12 +1783,10 @@ async fn opening_a_watch_from_the_strip_drops_a_lounge_draft() {
     assert!(app.chat.is_composing(), "i opens the lounge composer");
     assert_eq!(app.chat.composer_room_id(), Some(lounge.id));
 
-    // The frame records where the strip is; the click lands on it. No
+    // The frame records where the headline is; the click lands on it. No
     // render runs after the click: the test door host is unreachable, so a
     // tick would see the stream end and drop the watch.
-    render_plain(&mut app);
-    let (strip, _) = app.live.hit.get().expect("the strip is on the card");
-    app.handle_input(format!("\x1b[<0;{};{}M", strip.x + 1, strip.y + 1).as_bytes());
+    click_on(&mut app, "dcss crawler");
     assert_eq!(app.screen, Screen::Games, "the click opens the watch");
     assert!(
         app.spectate_state

@@ -657,7 +657,7 @@ pub struct App {
     pub(crate) online_count: usize,
     pub(crate) active_friends: Vec<crate::app::chat::state::ActiveFriend>,
     /// The unread mention count the mentions list was last requested at
-    /// while Home hosts the attention guest (the list loads only on ask).
+    /// while Home shows the `now` tile (the list loads only on ask).
     pub(super) home_attention_listed_unread: Option<i64>,
     /// Last rendered clock text, compared on the ~1s tick so minute
     /// rollovers count as a render-visible change.
@@ -784,8 +784,8 @@ pub struct App {
 
     pub(crate) music_prefix_armed: bool,
     pub(crate) room_section_prefix_armed: bool,
-    /// `s` was pressed on Home: the next digit opens that row of the
-    /// Live panel (`live/input.rs::open_from_prefix`).
+    /// `s` was pressed on Home: the next digit opens the `now` tile's row
+    /// wearing it (`zen::input::open_now_key`).
     pub(crate) live_prefix_armed: bool,
 
     /// Profile
@@ -998,11 +998,11 @@ pub struct App {
     /// Lobby modal state spanning both game domains: cursor, claim-confirm,
     /// unseen-challenge glow.
     pub(crate) lobby: crate::app::lobby::state::LobbyState,
-    /// Daily correspondence games: lobby tile and board state.
+    /// Daily correspondence games: the `now` tile's tables and board state.
     pub(crate) daily: crate::app::lobby::daily::state::DailyState,
     /// Realm territory-conquest games: per-session snapshot + board state.
     pub(crate) realm: crate::app::door::realm::state::RealmState,
-    /// The live strip at the top of the #lounge card.
+    /// The live strip: what Home's `now` tile headlines.
     pub(crate) live: crate::app::live::state::LiveState,
     /// House tables: the fixed multiplayer tables behind the Lobby modal.
     pub(crate) house: crate::app::lobby::house::state::HouseState,
@@ -2307,7 +2307,7 @@ impl App {
         self.spectate_state = None;
     }
 
-    /// Enter on the previewed live row (or `o` on the live strip): the watch
+    /// Enter on the previewed live row (or the live strip's row): the watch
     /// takes the whole page and its chat docks beside it.
     pub(crate) fn open_watch(&mut self) {
         let Some(state) = self.spectate_state.as_mut() else {
@@ -2346,8 +2346,8 @@ impl App {
         }
     }
 
-    /// Back onto the kept watch of `key` (the backtick cycle, `o` on the
-    /// live strip), in place of whatever the hub held: an open watch there
+    /// Back onto the kept watch of `key` (the backtick cycle, the live
+    /// strip's row), in place of whatever the hub held: an open watch there
     /// steps away in turn. The caller puts the hub on screen.
     pub(crate) fn resume_watch(&mut self, key: crate::app::door::spectate::state::LiveGameKey) {
         let Some(index) = self.away_watches.iter().position(|away| away.key() == key) else {
@@ -2851,13 +2851,12 @@ impl App {
             self.step_away_from_watch();
         }
         // Leaving Home writes any layout edit the debounce still holds,
-        // closes arrange mode and its pickers, and drops the ascii tiles'
+        // closes arrange mode and its picker, and drops the ascii tiles'
         // playback.
         if screen_changed && self.screen == Screen::Dashboard {
             self.flush_home_layout();
             self.home.arrange = false;
             self.home.close_kind_picker();
-            self.home.close_guest_picker();
             self.home.leave();
         }
         self.screen = screen;
@@ -3637,15 +3636,10 @@ impl App {
             .collect()
     }
 
-    /// Whether Home's now strip shows this frame: the center hosts it and
-    /// the #lounge card is up (the strip is the lounge's), or furniture
-    /// hosts it, where it shows whatever the room. A Live tile is the
-    /// panel, which does not animate.
-    pub(crate) fn home_strip_hosted(&self) -> bool {
-        use crate::app::zen::state::Guest;
-        self.on_home()
-            && self.home.hosts(Guest::Now)
-            && (!self.home.active_chat_hosts(Guest::Now) || self.lounge_card_shown())
+    /// Whether Home's `now` tile is up this frame: what reads the strip,
+    /// what waits on you and the live rows only pays off while it is.
+    pub(crate) fn home_shows_now(&self) -> bool {
+        self.on_home() && self.home.shows(crate::app::zen::state::TileKind::Now)
     }
 
     /// The user's ordered status bar: the draft while the settings modal is
@@ -3717,8 +3711,8 @@ impl App {
         self.pet_state.enabled
     }
 
-    /// Today's care, the pet gated on `pet_out`: what the attention guest
-    /// and the status line's Care count read.
+    /// Today's care, the pet gated on `pet_out`: what the `now` tile's care
+    /// row and the status line's Care count read.
     pub(crate) fn care_today(&self) -> crate::app::zen::attention::Care {
         use crate::app::zen::attention::{Care, Chore};
         let today = chrono::Utc::now().date_naive();
@@ -3729,12 +3723,11 @@ impl App {
         }
     }
 
-    /// What waits on you, for the attention guest (`zen/attention.rs`): the
-    /// daily matches on your move and the results you have not looked at,
-    /// the unread DMs and mentions (chat's `unread_dms` and
-    /// `unread_mentions`), and today's care still
-    /// due. Read each frame while the page hosts the guest and on each of
-    /// its keys.
+    /// What waits on you, for the `now` tile (`zen/attention.rs`): the
+    /// results you have not looked at, the unread DMs and mentions (chat's
+    /// `unread_dms` and `unread_mentions`), and today's care still due.
+    /// Read each frame while the page shows the tile. A match on your move
+    /// is a backtick stop instead (`workspace::cycle::stop_rows`).
     pub(crate) fn attention_items(&self) -> Vec<crate::app::zen::attention::Item> {
         use crate::app::zen::attention::{Chore, Inputs, Item, Match, items};
         let other_player = |challenger_id: Uuid,
@@ -3747,19 +3740,6 @@ impl App {
             };
             name.clone().unwrap_or_else(|| "someone".to_string())
         };
-        let my_moves = self
-            .daily
-            .my_turn_matches()
-            .into_iter()
-            .map(|m| Match {
-                game: m.game.label(),
-                opponent: other_player(
-                    m.challenger_id,
-                    &m.challenger_username,
-                    &m.opponent_username,
-                ),
-            })
-            .collect();
         let results = self
             .daily
             .my_finished()
@@ -3791,7 +3771,6 @@ impl App {
         let unread = unread_dms.chain(unread_mentions).collect();
         let care = self.care_today();
         items(Inputs {
-            my_moves,
             results,
             unread,
             tank_due: care.tank == Chore::Due,

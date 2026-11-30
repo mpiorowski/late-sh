@@ -23,6 +23,9 @@ pub const STOCK_HOME_NAME: &str = "home";
 pub const STOCK_STREET_NAME: &str = "street";
 /// The `stock_seen` mark for the pass that kept a device's reefs to #lounge.
 const REEFS_IN_LOUNGE: &str = "reefs_in_lounge";
+/// The `stock_seen` mark for the pass that folded a device's `lobby` and
+/// `live` tiles into the one `now` tile.
+const NOW_TILE: &str = "now_tile";
 
 /// One saved layout: its name, as the list and `/layout <name>` know it,
 /// and the tree with its look.
@@ -104,9 +107,11 @@ impl Layouts {
 
     /// What a device gets once, on its next login. The stock `street`
     /// layout if it never had it, after its own layouts; one that deleted
-    /// it keeps it deleted, and a full set only records the seed. And its
+    /// it keeps it deleted, and a full set only records the seed. Its
     /// reefs kept to #lounge, as the stock one now is; `O` frees one and it
-    /// stays free. `true` when the set changed and wants writing.
+    /// stays free. And its `lobby` and `live` tiles folded into the one
+    /// `now` tile (`RiceLayout::fold_into_now`). `true` when the set
+    /// changed and wants writing.
     pub fn seed_stock(&mut self) -> bool {
         let street = self.first_seed(STOCK_STREET_NAME);
         if street && self.index_of(STOCK_STREET_NAME).is_none() && !self.is_full() {
@@ -121,7 +126,13 @@ impl Layouts {
                 item.layout.keep_reefs_to_lounge();
             }
         }
-        street || reefs
+        let now_tile = self.first_seed(NOW_TILE);
+        if now_tile {
+            for item in &mut self.items {
+                item.layout.fold_into_now();
+            }
+        }
+        street || reefs || now_tile
     }
 
     /// Record the seed `name`; `true` the first time.

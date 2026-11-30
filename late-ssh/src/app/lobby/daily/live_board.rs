@@ -72,7 +72,7 @@ pub(crate) fn live_compact_line(width: u16, view: &LiveView<'_>) -> Line<'static
 }
 
 /// The pool canvas paints every cell's background, so it borrows the
-/// theme's canvas colour to sit flush on the card. A theme without an RGB
+/// theme's canvas colour to sit flush on the tile. A theme without an RGB
 /// canvas gets the table's own surround.
 pub(crate) fn canvas_background() -> Rgb {
     match theme::BG_CANVAS() {

@@ -49,7 +49,7 @@ fn only_a_stream_that_went_live_is_offered_stamped_with_when() {
 }
 
 #[test]
-fn the_body_names_the_stream_the_streamer_and_the_key() {
+fn the_body_names_the_stream_and_the_streamer() {
     let streams = [stream(1, "mat", "late night rust", Some(went_live()))];
     let strip = view(&streams, Uuid::from_u128(1)).expect("a live stream has a view");
 
@@ -59,8 +59,7 @@ fn the_body_names_the_stream_the_streamer_and_the_key() {
     assert_eq!(words[1], "late night rust");
     assert_eq!(words[2], "3 watching");
     assert_eq!(words[3], "mat went live");
-    assert_eq!(text(&body.hint), "o or click for the room");
-    assert!(body.glow);
+    assert!(glow());
     assert_eq!(
         text(&compact_spans(60, &strip)),
         "stream mat · late night rust"

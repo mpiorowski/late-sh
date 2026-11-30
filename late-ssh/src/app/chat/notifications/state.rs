@@ -86,7 +86,7 @@ impl State {
 
     /// The Mentions entry was opened: stamps its unread mentions and loads the
     /// list. The badge moves when the stamp has committed, not before: a count
-    /// moved here would have the attention guest list the rows still unread.
+    /// moved here would have Home's `now` tile list the rows still unread.
     pub fn open_feed(&self) {
         self.service.open_feed_task(self.user_id);
     }

@@ -1,5 +1,5 @@
 //! Rendering for Home's tile tree: the chrome around every tile, the
-//! guests, the pickers and the layouts list. Each tile's own drawing is
+//! picker and the layouts list. Each tile's own drawing is
 //! its domain's (`bonsai::render::draw_tile`, `hub::aquarium::ui::draw_reef_tile`,
 //! `pet::ui::draw_tile`, ...): the `match` in `draw_rice` is the one wire
 //! between a kind and the drawer, and the clock, the blank tile and the
@@ -16,11 +16,11 @@ use ratatui::{
 };
 
 use super::{
-    attention::Item as AttentionItem,
     bigclock,
     layout::{self, Chrome},
+    now_ui::{NowView, draw_now_tile},
     presets::{LayoutList, Layouts, MAX_LAYOUT_NAME_CHARS},
-    state::{Guest, TileHint, TileKind, TileTitle, ZenState},
+    state::{TileHint, TileKind, TileTitle, ZenState},
 };
 
 use crate::app::{
@@ -38,8 +38,6 @@ use crate::app::{
     },
     files::terminal_image::TerminalImageFrame,
     hub::aquarium::ui::TankView,
-    live::panel::LivePanelProps,
-    lobby::daily::{panel::draw_daily_compact, state::DailyState},
     pet::ui::PetView,
     presence::ui::{PresenceView, draw_core_block},
 };
@@ -96,12 +94,6 @@ pub(crate) struct HomeView<'a> {
     pub home_selected: bool,
 }
 
-/// The now strip as a guest: what it shows and where its click lands.
-pub(crate) struct StripGuest<'a> {
-    pub strip: crate::app::live::state::LiveStripView<'a>,
-    pub hit: &'a std::cell::Cell<Option<(Rect, crate::app::live::pick::LiveSource)>>,
-}
-
 /// Everything Home's tiles read but its rail and chat, assembled once per
 /// frame in `render.rs`.
 pub(crate) struct ZenView<'a> {
@@ -113,13 +105,8 @@ pub(crate) struct ZenView<'a> {
     /// The music dock's inputs (`music_dock::draw_music_tile`): a tall music
     /// tile draws the dock, a short one the track over the station.
     pub music: MusicStageProps<'a>,
-    /// The now strip for the tile hosting it as a guest, while something
-    /// is up. The page's chat hosts it inside its card instead
-    /// (`dashboard_view`).
-    pub strip: Option<StripGuest<'a>>,
-    /// What waits on you (`App::attention_items`): the attention guest
-    /// takes its host while the list has rows.
-    pub attention: &'a [AttentionItem],
+    /// What the `now` tile lists, while the page holds one.
+    pub now: Option<NowView<'a>>,
     /// The room each tile keeps to, in layout order, for its rule in arrange
     /// mode (`ZenState::only_labels`); empty outside it.
     pub only_labels: &'a [Option<String>],
@@ -136,18 +123,11 @@ pub(crate) struct ZenView<'a> {
     pub presence: PresenceView<'a>,
     /// The date under the clock tile's digits.
     pub date: &'a str,
-    /// Daily correspondence games for the lobby tile, and whether the lobby
-    /// label glows (an open challenge you have not looked at).
-    pub daily: &'a DailyState,
-    pub lobby_glow: bool,
     /// The #lounge activity feed, newest first (`ChatState::activity_ticker`).
     pub activity: &'a [ActivityTickerEntry],
     /// Today's board posts (`calendar::banner::day_posts`), the banner
     /// across the top of every tile; empty on a day the board has none.
     pub board_day: &'a [crate::app::calendar::banner::DayPost],
-    /// The Live panel's rows, for the Live tile: it draws
-    /// them the same way and records the same click and key targets.
-    pub live_panel: LivePanelProps<'a>,
     pub wall_tick: usize,
     /// The shared clock the ascii tiles are drawn at
     /// (`ascii::piece::clock_now`).
@@ -192,7 +172,6 @@ pub(crate) fn draw_rice(
             paint_vertical_separator(frame, gutter.x, gutter.y, gutter.height);
         }
     }
-    let guests = zen.rice.root.leaf_guests();
     // Taken by the page's chat, the one tile that draws from it whole.
     let mut home = Some(home);
     // The active chat tile is the page's chat: it draws Home's card (the
@@ -222,40 +201,13 @@ pub(crate) fn draw_rice(
             (None, Some(label)) => format!("{} · {}", kind.label(), label),
             (None, None) => kind.label().to_string(),
         };
-        // The tile's guests, while they have something to say, are the
-        // tile: their labels in the rule and their panels in place of the
-        // host's (stacked when both are up). On the page's chat the strip
-        // inserts into the card instead.
-        let hosted: &[Guest] = guests.get(ordinal).copied().unwrap_or(&[]);
-        let up: Vec<Guest> = hosted
-            .iter()
-            .copied()
-            .filter(|guest| match guest {
-                Guest::Now => view.strip.is_some() && !is_page_chat,
-                Guest::Attention => !view.attention.is_empty(),
-            })
-            .collect();
-        let title = match (up.is_empty(), zen.arrange) {
-            (false, false) => up
-                .iter()
-                .map(|guest| guest.label())
-                .collect::<Vec<_>>()
-                .join(" · "),
-            (true, _) | (false, true) => title,
-        };
         let title_override = zen.rice.root.title_at(ordinal);
-        // Arranging, the tile names the guests it hosts (`+name`, as the
-        // key that gives it one), so a quiet guest is never a surprise, the
-        // one room it keeps to, since every tile is up in the mode whatever
-        // the room, and a tile that goes bare outside the mode says so in
-        // the rule it wears for the mode.
+        // Arranging, the tile names the one room it keeps to, since every
+        // tile is up in the mode whatever the room, and a tile that goes
+        // bare outside the mode says so in the rule it wears for the mode.
         let title = match zen.arrange {
             true => {
                 let mut title = title;
-                for guest in hosted {
-                    title.push_str(" +");
-                    title.push_str(guest.label());
-                }
                 if let Some(Some(room)) = view.only_labels.get(ordinal) {
                     title.push_str(" · only ");
                     title.push_str(room);
@@ -270,16 +222,11 @@ pub(crate) fn draw_rice(
             false => title,
         };
 
-        // The tile's keys, its guests' ahead of them while they are up
-        // here; the ones the tile takes show only where they work.
-        let mut hints: Vec<TileHint> = Vec::new();
-        for guest in &up {
-            hints.extend_from_slice(guest.hints());
-        }
-        hints.extend_from_slice(kind.hints());
-        let keys = hints_shown(&hints, zen.arrange, focused);
-        // The lobby's rule glows while an open challenge is unseen.
-        let glow = *kind == TileKind::Lobby && view.lobby_glow;
+        // The tile's keys; the ones the tile takes show only where they work.
+        let keys = hints_shown(kind.hints(), zen.arrange, focused);
+        // The `now` tile's rule glows while an open challenge is unseen or
+        // its headline asks to be lit.
+        let glow = *kind == TileKind::Now && view.now.as_ref().is_some_and(NowView::glows);
         let inner = draw_tile_chrome(
             frame,
             *rect,
@@ -293,10 +240,6 @@ pub(crate) fn draw_rice(
             &chrome,
         );
         if inner.width == 0 || inner.height == 0 {
-            continue;
-        }
-        if !up.is_empty() {
-            draw_guests(frame, inner, &up, focused, &view);
             continue;
         }
         // The rules chrome already set every tile but the page's chat and
@@ -353,8 +296,11 @@ pub(crate) fn draw_rice(
                 view.wall_tick,
                 view.eq_state,
             ),
-            // Top-aligned, so a short tile shows the games first.
-            TileKind::Lobby => draw_daily_compact(frame, padded, view.daily, view.lobby_glow),
+            TileKind::Now => {
+                if let Some(now) = &view.now {
+                    draw_now_tile(frame, padded, now, &zen.now_hits);
+                }
+            }
             TileKind::Presence => draw_core_block(
                 frame,
                 pad_right(inner),
@@ -382,9 +328,6 @@ pub(crate) fn draw_rice(
                 view.presence.online,
                 view.presence.history,
             ),
-            TileKind::Live => {
-                crate::app::live::panel::draw_live_inline(frame, padded, &view.live_panel)
-            }
             TileKind::Blank => draw_blank_tile(frame, inner, focused),
         }
     }
@@ -395,7 +338,6 @@ pub(crate) fn draw_rice(
         frame.render_widget(Paragraph::new(keys).right_aligned(), row);
     }
     draw_kind_picker(frame, area, zen);
-    draw_guest_picker(frame, area, zen);
     if let Some(list) = view.layout_list {
         draw_layout_list(frame, area, view.home_layouts, list);
     }
@@ -524,133 +466,6 @@ fn draw_popup(
     Some(inner)
 }
 
-/// Paint the guests that have taken their host's tile. One guest has the
-/// whole tile, the strip centred down it and attention's rows from its
-/// top; with both up the strip takes its picture rows at the top and
-/// attention the rest. Neither draws a title
-/// of its own: the tile's chrome names the guests up in place of the
-/// host's title, where the host wears one. The host draws nothing
-/// underneath, so the moment the last guest goes the host shows whole.
-fn draw_guests(frame: &mut Frame, area: Rect, up: &[Guest], focused: bool, view: &ZenView<'_>) {
-    let now = up.contains(&Guest::Now);
-    let attention = up.contains(&Guest::Attention);
-    match (now, attention) {
-        (true, true) => {
-            let (_, strip_height) = now_strip_size(area);
-            let top = Rect::new(area.x, area.y, area.width, strip_height);
-            draw_guest(frame, top, Guest::Now, focused, view);
-            let below = Rect::new(
-                area.x,
-                area.y + strip_height,
-                area.width,
-                area.height - strip_height,
-            );
-            draw_guest(frame, below, Guest::Attention, focused, view);
-        }
-        (true, false) => draw_guest(frame, area, Guest::Now, focused, view),
-        (false, true) => draw_guest(frame, area, Guest::Attention, focused, view),
-        (false, false) => {}
-    }
-}
-
-/// The strip's form in a tile of `area`: full where the tile is wide and
-/// tall enough for the picture, its one-row form otherwise, and the rows
-/// the form paints (the tile form has no rule, `StripHost::Tile`).
-fn now_strip_size(area: Rect) -> (crate::app::live::ui::StripSize, u16) {
-    use crate::app::live::ui::{
-        LIVE_STRIP_COMPACT_HEIGHT, MIN_FULL_WIDTH, PICTURE_ROWS, StripSize,
-    };
-    match area.width >= MIN_FULL_WIDTH && area.height >= PICTURE_ROWS {
-        true => (StripSize::Full, PICTURE_ROWS),
-        false => (
-            StripSize::Compact,
-            LIVE_STRIP_COMPACT_HEIGHT.min(area.height),
-        ),
-    }
-}
-
-/// Paint one guest into `area`: the strip's picture and words centred
-/// down it (the click lands on those rows), or attention's rows from its
-/// top, the selected one lit while the tile is focused.
-fn draw_guest(frame: &mut Frame, area: Rect, guest: Guest, focused: bool, view: &ZenView<'_>) {
-    match guest {
-        Guest::Now => {
-            let Some(strip) = &view.strip else {
-                return;
-            };
-            let (size, height) = now_strip_size(area);
-            let strip_area = Rect::new(
-                area.x,
-                area.y + (area.height - height) / 2,
-                area.width,
-                height,
-            );
-            crate::app::live::ui::draw_live_strip(
-                frame,
-                strip_area,
-                size,
-                crate::app::live::ui::StripHost::Tile,
-                &strip.strip,
-                strip.hit,
-            );
-        }
-        Guest::Attention => draw_attention_tile(
-            frame,
-            area,
-            view.attention,
-            view.zen.attention_selected,
-            focused,
-        ),
-    }
-}
-
-/// The guest picker `+` opens in arrange mode: one row per guest, a check
-/// beside each the focused tile hosts, `elsewhere` beside one another
-/// tile hosts (picking it moves it here). Space or Enter picks, or takes
-/// the tile's own off, and the picker stays up.
-fn draw_guest_picker(frame: &mut Frame, area: Rect, zen: &ZenState) {
-    let Some(selected) = zen.guest_picker else {
-        return;
-    };
-    let Some(inner) = draw_popup(frame, area, " guest ", 44, Guest::ALL.len() as u16 + 4) else {
-        return;
-    };
-    let here = zen.focused_guests();
-    let mut lines: Vec<Line<'static>> = Guest::ALL
-        .iter()
-        .enumerate()
-        .map(|(index, guest)| {
-            let picked = index == selected;
-            let on_tile = here.contains(guest);
-            let elsewhere = !on_tile && zen.hosts(*guest);
-            let label_style = if picked {
-                Style::default()
-                    .fg(theme::AMBER_GLOW())
-                    .add_modifier(Modifier::BOLD)
-            } else {
-                Style::default().fg(theme::TEXT())
-            };
-            let mark = if on_tile { "[x] " } else { "[ ] " };
-            let note = if elsewhere { "elsewhere" } else { guest.when() };
-            Line::from(vec![
-                Span::styled(
-                    if picked { "▌ " } else { "  " },
-                    Style::default().fg(theme::AMBER()),
-                ),
-                Span::styled(mark, Style::default().fg(theme::TEXT_DIM())),
-                Span::styled(format!("{:<10}", guest.label()), label_style),
-                Span::styled(note.to_string(), Style::default().fg(theme::TEXT_FAINT())),
-            ])
-        })
-        .collect();
-    lines.push(Line::from(""));
-    lines.push(hint_line_fitting(
-        &[("jk", "move"), ("space", "pick"), ("esc", "close")],
-        inner.width as usize,
-    ));
-    frame.render_widget(Paragraph::new(lines), inner);
-}
-
 /// The tile picker `space` opens: one row per kind, centered over the
 /// page, the picker's row marked, the tile's current kind named, and a
 /// row the page refuses (Chat past the cap) drawn faint.
@@ -719,7 +534,7 @@ fn draw_kind_picker(frame: &mut Frame, area: Rect, zen: &ZenState) {
     frame.render_widget(Paragraph::new(lines), inner);
 }
 
-/// The hints that show on a tile now (`TileKind::hints`, `Guest::hints`):
+/// The hints that show on a tile now (`TileKind::hints`):
 /// none outside arrange mode; in it, every house key the tile names, and
 /// the keys it takes itself where the focus is.
 fn hints_shown(
@@ -770,16 +585,15 @@ fn draw_tile_chrome(
                 TileTitle::Named => {}
             }
             // The title rule, the title italic and dim, lit amber while
-            // the focus is on it in arrange mode or the lobby glows, with
-            // the tile's keys on its right end.
+            // the focus is on it in arrange mode or the tile glows, with
+            // as many of the tile's keys as fit, whole, on its right end.
             draw_panel_rule(frame, row, title, glow || (*arrange && focused));
-            if !keys.is_empty() {
-                let mut right = hint_line(keys);
+            let used = 3 + text_layout::width(title) + 1;
+            let room = (row.width as usize).saturating_sub(used + 2);
+            let mut right = hint_line_fitting(keys, room);
+            if right.width() > 1 {
                 right.spans.push(Span::raw(" "));
-                let used = 3 + text_layout::width(title) + 1;
-                if right.width() + used < row.width as usize {
-                    frame.render_widget(Paragraph::new(right).right_aligned(), row);
-                }
+                frame.render_widget(Paragraph::new(right).right_aligned(), row);
             }
             return inner;
         }
@@ -956,63 +770,6 @@ fn draw_blank_tile(frame: &mut Frame, area: Rect, focused: bool) {
     if focused {
         draw_centered_note(frame, area, &["space picks what lives here"]);
     }
-}
-
-/// The attention guest's rows into `area`, scrolled so the selected one is in view.
-/// `selected` is clamped to the rows, since they come and go.
-fn draw_attention_tile(
-    frame: &mut Frame,
-    area: Rect,
-    items: &[AttentionItem],
-    selected: usize,
-    focused: bool,
-) {
-    if items.is_empty() || area.width == 0 || area.height == 0 {
-        return;
-    }
-    let width = area.width as usize;
-    let visible = area.height as usize;
-    let selected = selected.min(items.len() - 1);
-    let first = (selected + 1).saturating_sub(visible);
-    let amber = Style::default().fg(theme::AMBER());
-    let faint = Style::default().fg(theme::TEXT_FAINT());
-    let bright = Style::default().fg(theme::TEXT_BRIGHT());
-    let lines: Vec<Line<'static>> = items
-        .iter()
-        .enumerate()
-        .skip(first)
-        .take(visible)
-        .map(|(index, item)| {
-            // The rows start at the tile's edge, no marker column: the
-            // selected row is lit instead, its glyph glowing and its
-            // words bold.
-            let marked = focused && index == selected;
-            let (head_style, words_style) = match marked {
-                true => (
-                    Style::default()
-                        .fg(theme::AMBER_GLOW())
-                        .add_modifier(Modifier::BOLD),
-                    bright.add_modifier(Modifier::BOLD),
-                ),
-                false => (amber, bright),
-            };
-            let act = item.act();
-            let head = format!("{} ", item.glyph());
-            let budget =
-                width.saturating_sub(text_layout::width(&head) + text_layout::width(act) + 1);
-            let words = text_layout::ellipsize(&item.label(), budget);
-            let pad = width.saturating_sub(
-                text_layout::width(&head) + text_layout::width(&words) + text_layout::width(act),
-            );
-            Line::from(vec![
-                Span::styled(head, head_style),
-                Span::styled(words, words_style),
-                Span::raw(" ".repeat(pad)),
-                Span::styled(act.to_string(), faint),
-            ])
-        })
-        .collect();
-    frame.render_widget(Paragraph::new(lines), area);
 }
 
 /// `── label ────` title rule above a tile. `active` swaps the label to bold

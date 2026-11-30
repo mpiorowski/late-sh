@@ -118,16 +118,18 @@ connection. The token stays as long as the answer is owed.
 
 ## The wire and the beats
 
-Every runner on a line is an `@` mention, so it lands in their mentions
-too, and every line says who lost what to whom (a crossing moves bits
-on hand only; a fall also drops the signal). A fight can sit on the row
-until the next roll, so the rival is named as they go by when the line
-is posted (`wire_name`), not as the fight kept them; the scene's own
-lines keep the fight's name. The wording:
-"@<a> crossed @<d> at step S and won. @<d> never woke and lost N bits to
-@<a>.", "@<a> crossed @<d> at step S and went down. @<d> never woke. @<a>
-lost their signal and N bits to @<d>.", "@<a> answered @<d> and won. @<d>
-lost N bits to @<a>.", "@<a> answered @<d> and went down again. @<a> lost
+The runner who acted (`<a>`, the crosser or the one answering) is named;
+the rival (`<d>`) is an `@` mention, since it happened to them while
+they were away, so it lands in their mentions. Every line says who lost
+what to whom (a crossing moves bits on hand only; a fall also drops the
+signal). A fight can sit on the row until the next roll, so the rival
+is named as they go by when the line is posted (`wire_name`), not as
+the fight kept them; the scene's own lines keep the fight's name. The
+wording:
+"<a> crossed @<d> at step S and won. @<d> never woke and lost N bits to
+<a>.", "<a> crossed @<d> at step S and went down. @<d> never woke. <a>
+lost their signal and N bits to @<d>.", "<a> answered @<d> and won. @<d>
+lost N bits to <a>.", "<a> answered @<d> and went down again. <a> lost
 their signal and N bits to @<d>."; with nothing taken, the loser "lost
 nothing" (a win) or "lost their signal, with no bits on hand for @<d>"
 (a fall). Beats on the fight counter: `crossed`,

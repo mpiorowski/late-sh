@@ -81,7 +81,7 @@ pub struct AudioService {
 enum ThumbnailSlot {
     Fetching,
     Ready(Thumbnail),
-    /// The fetch failed; the track keeps the drawn screen and is not retried
+    /// The fetch failed; the track keeps the play mark and is not retried
     /// while it sits in the booth.
     Failed,
 }

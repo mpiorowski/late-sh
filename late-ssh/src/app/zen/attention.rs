@@ -1,25 +1,22 @@
-//! The attention guest's facts: what waits on you, as the list the guest
-//! shows and steps back from the moment it is empty. Every row is a thing
-//! the session already knows about (a daily match on your move or with a
-//! result you have not looked at, a DM or a mention unread, a companion
-//! uncared for today), and each row clears on the act that answers it:
-//! the care rows on the UTC day, so they come back each morning, the rest
-//! on the read or the move. Nothing here fetches or decides what is
-//! unread: `items` orders what the glue hands it (`App::attention_items`,
-//! which asks chat and the daily board), and `ui.rs` paints the rows.
-//! Pure, so the renderer and Enter read the same rows: the row under the
-//! marker is the row that opens.
+//! What waits on you, as the `now` tile lists it under the backtick stops
+//! (`now.rs`). Every row is a thing the session already knows about (a
+//! daily match with a result you have not looked at, a DM or a mention
+//! unread, a companion uncared for today), and each row clears on the act
+//! that answers it: the care rows on the UTC day, so they come back each
+//! morning, the rest on the read. A daily match on your move is not here:
+//! it is a stop on the backtick cycle, listed with the others. Nothing here
+//! fetches or decides what is unread: `items` orders what the glue hands it
+//! (`App::attention_items`, which asks chat and the daily board). Pure, so
+//! the renderer and the keys read the same rows: the row a key names is
+//! the row that opens.
 
 use uuid::Uuid;
+
+use super::state::HouseKey;
 
 /// One row of the list, in the order `items` puts them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Item {
-    /// A daily match on your move.
-    YourMove {
-        game: &'static str,
-        opponent: String,
-    },
     /// A finished daily match whose result you have not looked at.
     Result {
         game: &'static str,
@@ -47,45 +44,42 @@ pub enum Item {
 }
 
 impl Item {
-    /// The row's words.
+    /// The row's words. A companion's is the one word the tile's care row
+    /// lists it by (`now.rs` folds the three into one row).
     pub fn label(&self) -> String {
         match self {
-            Item::YourMove { game, opponent } => format!("your move: {game} vs {opponent}"),
-            Item::Result { game, opponent } => format!("result in: {game} vs {opponent}"),
-            Item::Dm { peer, unread, .. } => match unread {
-                1 => format!("@{peer}: one unread"),
-                n => format!("@{peer}: {n} unread"),
-            },
+            Item::Result { game, opponent } => format!("result: {game} vs {opponent}"),
+            Item::Dm { peer, unread, .. } => format!("@{peer} · {unread} new"),
             Item::Mention { actor, room, .. } => match room {
-                Some(room) => format!("@{actor} mentioned you in #{room}"),
+                Some(room) => format!("@{actor} in #{room}"),
                 None => format!("@{actor} mentioned you"),
             },
-            Item::FeedTank => "the tank is unfed today".to_string(),
-            Item::WaterTree => "the tree is unwatered today".to_string(),
-            Item::PetPet => "the pet is unpetted today".to_string(),
-        }
-    }
-
-    /// What Enter on the row does, in one word, drawn at the row's end.
-    pub fn act(&self) -> &'static str {
-        match self {
-            Item::YourMove { .. } => "play",
-            Item::Result { .. } => "look",
-            Item::Dm { .. } | Item::Mention { .. } => "read",
-            Item::FeedTank => "feed",
-            Item::WaterTree => "water",
-            Item::PetPet => "pet",
+            Item::FeedTank => "tank".to_string(),
+            Item::WaterTree => "tree".to_string(),
+            Item::PetPet => "pet".to_string(),
         }
     }
 
     /// The glyph before the words.
     pub fn glyph(&self) -> &'static str {
         match self {
-            Item::YourMove { .. } => "▶",
             Item::Result { .. } => "■",
             Item::Dm { .. } => "✉",
             Item::Mention { .. } => "@",
             Item::FeedTank | Item::WaterTree | Item::PetPet => "∘",
+        }
+    }
+
+    /// The Home key that opens a companion's own modal, where its chore is
+    /// done: the reef's `a`, the bonsai's `w`, the pet's `p`. `None` for a
+    /// row that is not a chore; the tile folds the chores into one care row
+    /// that names each one's key.
+    pub fn care_key(&self) -> Option<HouseKey> {
+        match self {
+            Item::FeedTank => Some(HouseKey::Reef),
+            Item::WaterTree => Some(HouseKey::Tend),
+            Item::PetPet => Some(HouseKey::Care),
+            Item::Result { .. } | Item::Dm { .. } | Item::Mention { .. } => None,
         }
     }
 }
@@ -103,8 +97,6 @@ pub struct Match {
 /// is never due, nor is a pet its owner put away.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Inputs {
-    /// Matches on your move, newest first.
-    pub my_moves: Vec<Match>,
     /// Finished matches you have not looked at, newest finish first.
     pub results: Vec<Match>,
     /// The unread DMs, then the unread mentions, each in chat's order
@@ -115,15 +107,10 @@ pub struct Inputs {
     pub pet_due: bool,
 }
 
-/// The list, in the order a glance wants: what blocks someone else (your
-/// moves), then what finished, then people (DMs, mentions), then the
-/// companions. Empty when nothing waits, and the guest is down.
+/// The list, in the order a glance wants: what finished, then people
+/// (DMs, mentions), then the companions. Empty when nothing waits.
 pub fn items(inputs: Inputs) -> Vec<Item> {
     let mut rows: Vec<Item> = Vec::new();
-    rows.extend(inputs.my_moves.into_iter().map(|m| Item::YourMove {
-        game: m.game,
-        opponent: m.opponent,
-    }));
     rows.extend(inputs.results.into_iter().map(|m| Item::Result {
         game: m.game,
         opponent: m.opponent,
@@ -161,7 +148,7 @@ impl Chore {
 }
 
 /// The three once-a-day chores, read off the session by the glue
-/// (`App::care_today`): what the care rows and the status line's Care
+/// (`App::care_today`): what the care row and the status line's Care
 /// count come from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Care {

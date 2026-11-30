@@ -1,6 +1,7 @@
 //! Which source the live strip shows, and for how long. Pure rules over the
 //! stamps every session and every replica shares, so two sessions looking at
-//! the same room see the same thing in the same order.
+//! the same room see the same thing in the same order, but for the viewer's
+//! own stream and door game, which their own strip leaves out (`Viewer`).
 //!
 //! One queue and one overlay:
 //! - **The queue.** Everything waits in one queue, first come first served.
@@ -17,7 +18,7 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
-use crate::app::door::spectate::state::LiveGameKey;
+use crate::app::door::spectate::state::{LiveGameKey, LiveRow};
 
 /// What the live strip can show, and the panel rows it shares with the
 /// strip (a stream, a game; `panel::PanelTarget`). Closed:
@@ -44,6 +45,35 @@ pub enum LiveSource {
     /// The house's standing world, by game id: its last moment (a rise, an
     /// arrival, a take, a fall, the end), stamped by the write that made it.
     Realm(Uuid),
+}
+
+/// Who is looking. The strip and the live rows never offer them their own
+/// stream or door game: a watch of yourself shows nothing you are not
+/// already doing. Their own matches and tracks stay, since opening those
+/// gives them their board and the booth.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Viewer<'a> {
+    pub user_id: Uuid,
+    pub username: &'a str,
+}
+
+impl Viewer<'_> {
+    /// Whether `source` is the viewer's own stream or door game. A door
+    /// game is theirs when its row in `door_games` names them as the
+    /// player, so one whose username the roster could not look up is
+    /// offered like anyone else's.
+    pub(crate) fn owns(&self, source: LiveSource, door_games: &[LiveRow]) -> bool {
+        match source {
+            LiveSource::Stream(streamer) => streamer == self.user_id,
+            LiveSource::DoorGame(key) => door_games
+                .iter()
+                .any(|row| row.key == key && row.username.as_deref() == Some(self.username)),
+            LiveSource::DailyMatch(_)
+            | LiveSource::DailyResult(_)
+            | LiveSource::BoothTrack(_)
+            | LiveSource::Realm(_) => false,
+        }
+    }
 }
 
 /// An aim older than this is a player who stopped, not one lining up.
@@ -137,6 +167,12 @@ pub fn pick_queued(
         None => shown_at,
     };
     Some(Featured { source, since })
+}
+
+/// Whether `featured` is still inside its minimum at `now_utc`: what just
+/// went up, which the tile draws with its picture until then.
+pub fn within_minimum(featured: Featured, now_utc: DateTime<Utc>) -> bool {
+    now_utc < featured.since + min_for(featured.source)
 }
 
 /// The table somebody is lining up a shot on, drawn over what the queue has

@@ -146,7 +146,7 @@ pub(crate) fn watch_article(app: &mut App, article_id: Uuid) -> bool {
     true
 }
 
-/// A Live panel row (a click, or `s` then its number): a video this session
+/// A News row on Home's `now` tile (a click, or `s` then its number): a video this session
 /// can play goes straight to the player; anything else opens the reader.
 /// Opening is "open", not "watch", so it never lands on the setup box.
 pub(crate) fn open_article(app: &mut App, article_id: Uuid) -> bool {

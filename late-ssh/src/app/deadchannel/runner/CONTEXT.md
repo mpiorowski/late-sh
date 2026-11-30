@@ -24,8 +24,8 @@ The runner's seams are as thin: `ChatService::join_deadchannel_room`
 creates the row (`DeadchannelRunner::ensure_for_user`, a conditional
 insert, so two devices joining at once share one face; a fresh row is
 the `RunnerCreated` beat and posts the voice's welcome on the wire
-(`runner/data.rs::welcome` through `post_wire_line_task`, a mention of
-the runner, once per person because only the winning insert lands there;
+(`runner/data.rs::welcome` through `post_wire_line_task`, the runner
+named and not mentioned, once per person because only the winning insert lands there;
 a second device or a return finds it in the room's history), a return
 the `RunnerDoor::Returned` one),
 `ChatService::leave_room` stamps the leave for the `deadchannel` kind

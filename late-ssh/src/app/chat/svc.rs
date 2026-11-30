@@ -5436,7 +5436,8 @@ impl ChatService {
                 crate::metrics::record_runner_door(crate::metrics::RunnerDoor::Returned);
                 // The wire hears who is around: the same conditional clear
                 // that reopened the door says this was the one join that did.
-                self.post_wire_line_task(format!("@{} is back on the wire.", user.username));
+                // Named, not mentioned: the runner is the one who came back.
+                self.post_wire_line_task(format!("{} is back on the wire.", user.username));
             }
             late_core::models::deadchannel_runner::RunnerOrigin::Existing => {}
         }

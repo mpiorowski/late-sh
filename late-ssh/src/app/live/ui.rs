@@ -1,26 +1,20 @@
-//! The live strip's frame: one thing happening in the house, painted at the
-//! top of the Home chat card for the room to see. A picture sits in a fixed
-//! column with the words beside it, over a rule that parts the strip from
-//! the chat. It is up only while something just happened (`state.rs`), so
-//! it appearing is the news; it never draws an empty state. Two fixed forms,
-//! picked by the card's size and never by what is shown (`fit_live_strip`):
-//! the picture rows over the rule, or one row on a card too small for that.
-//!
-//! What goes in the frame is the source's own: a daily match paints its
-//! board (`lobby/daily/live_strip.rs`), a booth track its thumbnail
-//! (`audio/booth/live.rs`), a stream a drawn screen (`stream/live.rs`), a
-//! door game its own door's dungeon in ASCII (`door/spectate/live.rs`).
+//! The live strip's frame: one thing happening in the house, the headline
+//! of the Home `now` tile (`../zen/now.rs`). It is up only while something
+//! just happened (`state.rs`), so it appearing is the news; it never draws
+//! an empty state. The tile draws it as its headline row (`headline_line`,
+//! wearing the tile's `s` digit for it), and while it is fresh the picture
+//! over that row (`picture_lines`): beside its words where the tile is wide,
+//! alone where it is narrow (`PictureForm`). The picture is the source's own: a daily match paints its board
+//! (`lobby/daily/live_strip.rs`), a booth track its thumbnail
+//! (`audio/booth/live.rs`), a stream its on-air mark (`stream/live.rs`), a
+//! door game its own door's dungeon in ASCII (`door/spectate/live.rs`), all
+//! unframed: the tile is the frame.
 
 use crate::app::common::text_layout;
 
-use std::cell::Cell;
-
 use ratatui::{
-    Frame,
-    layout::{Constraint, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::Paragraph,
 };
 
 use crate::app::{
@@ -33,7 +27,7 @@ use crate::app::{
     stream::live as stream_live,
 };
 
-use super::{pick::LiveSource, state::LiveStripView};
+use super::state::LiveStripView;
 
 /// Rows of the picture column: tall enough for a chess board at one row a
 /// rank. Anything shorter is centred in it.
@@ -41,39 +35,25 @@ pub(crate) const PICTURE_ROWS: u16 = 8;
 /// The picture's column: wide enough for an eight-cell grid board at two
 /// columns a cell.
 pub(crate) const PICTURE_COLS: u16 = 21;
-/// The card's full form: the picture rows plus the rule under them. In a
-/// Home tile the full form is the `PICTURE_ROWS` alone (`StripHost::Tile`).
-pub(crate) const LIVE_STRIP_HEIGHT: u16 = 1 + PICTURE_ROWS;
-/// The one-row form: the rule label, then what is on.
-pub(crate) const LIVE_STRIP_COMPACT_HEIGHT: u16 = 1;
 /// Narrower than this and the words beside the picture have no room.
 pub(crate) const MIN_FULL_WIDTH: u16 = 56;
-/// Rows the messages keep under the full strip, more than the strip takes
-/// so the chat stays the larger share of a small card; under that the card
-/// takes the one-row form, and under `MIN_COMPACT_HEIGHT` nothing.
-const MESSAGE_ROWS_UNDER_FULL: u16 = 10;
-const MIN_COMPACT_HEIGHT: u16 = LIVE_STRIP_COMPACT_HEIGHT + 4;
 /// Columns between the picture and the words.
 pub(crate) const GAP: u16 = 2;
-/// The words row the key hint sits on, under what the source says.
-const HINT_ROW: usize = 6;
+/// The headline row's key at its right edge and the space before it, as
+/// every row of the tile lays its key out.
+const KEY_COLS: usize = 3;
+/// The mark the tile's event rows lead with, the headline's and the live
+/// rows' (`panel.rs`), as the tables lead with theirs.
+pub(crate) const EVENT_MARK: &str = "\u{2022} ";
 
-/// Which form the card fitted.
+/// How the picture is drawn over the headline row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum StripSize {
-    Full,
-    Compact,
-}
-
-/// Where the strip is drawn, which decides its chrome. The #lounge card
-/// draws the `── now ──` rule under the strip (and ahead of the one-row
-/// form), parting it from the chat below. A Home tile draws none: the
-/// tile's own title names the guest while it is up, so the strip is its
-/// picture and words alone, from the top of the tile.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum StripHost {
-    Card,
-    Tile,
+pub(crate) enum PictureForm {
+    /// The picture in its column with the words beside it:
+    /// `PICTURE_ROWS` rows, on a tile `MIN_FULL_WIDTH` wide.
+    Wide,
+    /// The picture's own rows, each centred in the tile.
+    Tall,
 }
 
 /// What a source paints in the full form.
@@ -81,90 +61,76 @@ pub(crate) struct StripBody {
     /// Up to `PICTURE_ROWS` lines, each `PICTURE_COLS` wide at most.
     pub picture: Vec<Line<'static>>,
     /// One entry per picture row, each inside the budget it was given.
-    /// The hint row (`HINT_ROW`) is left empty for `hint`.
     pub words: Vec<Vec<Span<'static>>>,
-    /// The keys that act on the source (`key_hint_spans`), inside the same
-    /// budget. Drawn on both hosts: `o` and the click work on a tile too.
-    pub hint: Vec<Span<'static>>,
-    /// Whether the rule's label is lit.
-    pub glow: bool,
 }
 
-/// Carve the strip off the top of a messages area: the form, its rect, and
-/// what the messages keep. `None` when the area cannot spare a row.
-pub(crate) fn fit_live_strip(area: Rect) -> Option<(StripSize, Rect, Rect)> {
-    let size = if area.width >= MIN_FULL_WIDTH
-        && area.height >= LIVE_STRIP_HEIGHT + MESSAGE_ROWS_UNDER_FULL
-    {
-        StripSize::Full
-    } else if area.height >= MIN_COMPACT_HEIGHT {
-        StripSize::Compact
-    } else {
-        return None;
-    };
-    let height = match size {
-        StripSize::Full => LIVE_STRIP_HEIGHT,
-        StripSize::Compact => LIVE_STRIP_COMPACT_HEIGHT,
-    };
-    let split = Layout::vertical([Constraint::Length(height), Constraint::Min(1)]).split(area);
-    Some((size, split[0], split[1]))
-}
-
-pub(crate) fn draw_live_strip(
-    frame: &mut Frame,
-    area: Rect,
-    size: StripSize,
-    host: StripHost,
-    strip: &LiveStripView<'_>,
-    hit: &Cell<Option<(Rect, LiveSource)>>,
-) {
-    if area.width == 0 || area.height == 0 {
-        return;
-    }
-    if let Some(source) = strip.opens() {
-        hit.set(Some((area, source)));
-    }
-    let lines = match size {
-        StripSize::Full => live_strip_lines(area.width, host, strip, canvas_background()),
-        StripSize::Compact => vec![live_strip_compact_line(area.width, host, strip)],
-    };
-    frame.render_widget(Paragraph::new(lines), area);
-}
-
-/// The picture in its column with the words beside it, the hint among
-/// them. On the #lounge card the rule under them, which parts the strip
-/// from the chat below, makes it `LIVE_STRIP_HEIGHT` lines; in a Home tile
-/// it is the `PICTURE_ROWS` alone (`StripHost`). `background` is what a
-/// painted picture blends into.
-pub(crate) fn live_strip_lines(
+/// The picture in `form`, `width` columns wide: what the tile paints over
+/// the headline row while the strip is fresh. The tile measures it by its
+/// lines, so its height is never guessed apart from its drawing.
+pub(crate) fn picture_lines(
     width: u16,
-    host: StripHost,
+    form: PictureForm,
+    strip: &LiveStripView<'_>,
+) -> Vec<Line<'static>> {
+    match form {
+        PictureForm::Wide => wide_lines(width, strip, canvas_background()),
+        PictureForm::Tall => body(width, strip, canvas_background())
+            .picture
+            .into_iter()
+            .take(usize::from(PICTURE_ROWS))
+            .map(|row| centred_in(width, row))
+            .collect(),
+    }
+}
+
+/// The wide form: the picture in its column with the words beside it,
+/// `PICTURE_ROWS` rows. `background` is what a painted picture blends into.
+pub(crate) fn wide_lines(
+    width: u16,
     strip: &LiveStripView<'_>,
     background: Rgb,
 ) -> Vec<Line<'static>> {
+    frame_lines(body(width, strip, background))
+}
+
+/// Whether the source asks to be lit: the tile's rule glows while it does.
+pub(crate) fn glows(strip: &LiveStripView<'_>) -> bool {
+    match strip {
+        LiveStripView::Match(strip) => match_strip::glow(strip),
+        LiveStripView::Track(track) => booth_live::glow(track),
+        LiveStripView::Stream(_) => stream_live::glow(),
+        LiveStripView::DoorGame(_) => door_live::glow(),
+        LiveStripView::Realm(realm) => realm_live::glow(realm),
+    }
+}
+
+/// A source's full body, the words laid out beside the picture column.
+/// `background` is what a painted picture blends into.
+fn body(width: u16, strip: &LiveStripView<'_>, background: Rgb) -> StripBody {
     let budget = usize::from(width.saturating_sub(PICTURE_COLS + GAP));
-    let body = match strip {
+    match strip {
         LiveStripView::Match(strip) => match_strip::body(budget, strip, background),
         LiveStripView::Track(track) => booth_live::body(budget, track),
         LiveStripView::Stream(stream) => stream_live::body(budget, stream),
         LiveStripView::DoorGame(game) => door_live::body(budget, game),
         LiveStripView::Realm(realm) => realm_live::body(budget, realm),
-    };
-    frame_lines(width, host, body)
+    }
 }
 
-/// A source's body in the frame: the picture centred in its column, the
-/// words beside it, the hint among them, and on the card the rule under
-/// both.
-fn frame_lines(width: u16, host: StripHost, body: StripBody) -> Vec<Line<'static>> {
-    let StripBody {
-        mut picture,
-        mut words,
-        hint,
-        glow,
-    } = body;
-    let mut lines = Vec::with_capacity(LIVE_STRIP_HEIGHT as usize);
-    words[HINT_ROW] = hint;
+/// One picture row cut to `width` and centred in it.
+fn centred_in(width: u16, row: Line<'static>) -> Line<'static> {
+    let mut spans = text_layout::clip_spans_plain(row.spans, usize::from(width));
+    let drawn: usize = spans.iter().map(|span| span.width()).sum();
+    let left = usize::from(width).saturating_sub(drawn) / 2;
+    spans.insert(0, Span::raw(" ".repeat(left)));
+    Line::from(spans)
+}
+
+/// A source's body in the wide form: the picture centred in its column, the
+/// words beside it.
+fn frame_lines(body: StripBody) -> Vec<Line<'static>> {
+    let StripBody { mut picture, words } = body;
+    let mut lines = Vec::with_capacity(usize::from(PICTURE_ROWS));
 
     picture.truncate(PICTURE_ROWS as usize);
     // Centre whatever the source drew in the fixed band.
@@ -183,62 +149,28 @@ fn frame_lines(width: u16, host: StripHost, body: StripBody) -> Vec<Line<'static
         spans.extend(words);
         lines.push(Line::from(spans));
     }
-    match host {
-        StripHost::Card => lines.push(rule_line(width, glow)),
-        StripHost::Tile => {}
-    }
     lines
 }
 
-/// `── now ────`, the label lit while the source says so. The strip is
-/// named `now` on screen: what just happened, beside the Live panel,
-/// which is what is on.
-fn rule_line(width: u16, glow: bool) -> Line<'static> {
-    let label_style = if glow {
-        Style::default()
-            .fg(theme::AMBER_GLOW())
-            .add_modifier(Modifier::BOLD)
-    } else {
+/// The headline row: the event mark lit, what the source says in a line,
+/// and `key` at the right edge (the tile's `s` digit for it, blank when it
+/// has none), as every row of the tile wears its own.
+pub(crate) fn headline_line(width: u16, strip: &LiveStripView<'_>, key: &str) -> Line<'static> {
+    let room = usize::from(width).saturating_sub(text_layout::width(EVENT_MARK) + KEY_COLS);
+    let body = compact_body_spans(room as u16, strip);
+    let used: usize = body.iter().map(|span| span.width()).sum();
+    let mut spans = vec![Span::styled(
+        EVENT_MARK,
+        Style::default().fg(theme::AMBER()),
+    )];
+    spans.extend(body);
+    spans.push(Span::raw(" ".repeat(room.saturating_sub(used))));
+    spans.push(Span::styled(
+        text_layout::pad_left(key, KEY_COLS),
         Style::default()
             .fg(theme::AMBER_DIM())
-            .add_modifier(Modifier::ITALIC)
-    };
-    let label = "now";
-    let used = 3 + text_layout::width(label) + 1;
-    let trail = usize::from(width).saturating_sub(used).max(1);
-    Line::from(vec![
-        Span::styled("── ".to_string(), Style::default().fg(theme::BORDER_DIM())),
-        Span::styled(label.to_string(), label_style),
-        Span::raw(" "),
-        Span::styled("─".repeat(trail), Style::default().fg(theme::BORDER_DIM())),
-    ])
-}
-
-/// One row: on the card the rule label, then what the source says in a
-/// line; in a tile the words alone, the title naming the guest.
-pub(crate) fn live_strip_compact_line(
-    width: u16,
-    host: StripHost,
-    strip: &LiveStripView<'_>,
-) -> Line<'static> {
-    let glow = match strip {
-        LiveStripView::Match(strip) => match_strip::glow(strip),
-        LiveStripView::Track(track) => booth_live::glow(track),
-        LiveStripView::Stream(_) => stream_live::glow(),
-        LiveStripView::DoorGame(_) => door_live::glow(),
-        LiveStripView::Realm(realm) => realm_live::glow(realm),
-    };
-    let mut spans = match host {
-        StripHost::Card => {
-            let mut rule = rule_line(width, glow);
-            rule.spans.truncate(3);
-            rule.spans
-        }
-        StripHost::Tile => Vec::new(),
-    };
-    let used: usize = spans.iter().map(|span| span.width()).sum();
-    let rest = width.saturating_sub(used as u16);
-    spans.extend(compact_body_spans(rest, strip));
+            .add_modifier(Modifier::BOLD),
+    ));
     Line::from(spans)
 }
 

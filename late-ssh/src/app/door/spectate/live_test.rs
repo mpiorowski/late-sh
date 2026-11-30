@@ -1,6 +1,7 @@
 use chrono::{TimeZone, Utc};
 
 use super::*;
+use crate::app::live::ui::PICTURE_COLS;
 
 const STARTED: u64 = 1_790_000_000;
 
@@ -60,7 +61,7 @@ fn a_game_no_longer_listed_has_no_view() {
 }
 
 #[test]
-fn the_body_names_the_door_where_they_are_who_watches_and_the_key() {
+fn the_body_names_the_door_where_they_are_and_who_watches() {
     let live = [row("mat", "XL3 Lair:2")];
     let strip = view(&live, key("mat"), 2).expect("a listed game has a view");
 
@@ -70,8 +71,7 @@ fn the_body_names_the_door_where_they_are_who_watches_and_the_key() {
     assert_eq!(words[1], "DCSS");
     assert_eq!(words[2], "XL3 Lair:2 · 2 watching");
     assert_eq!(words[3], "mat is playing");
-    assert_eq!(text(&body.hint), "o or click to watch");
-    assert!(body.glow);
+    assert!(glow());
     assert_eq!(text(&compact_spans(60, &strip)), "dcss mat · XL3 Lair:2");
 }
 
@@ -110,8 +110,8 @@ fn a_game_without_a_status_reads_its_time_in() {
     assert!(!words[2].contains("watching"));
 }
 
-/// Each door draws its own dungeon, framed to exactly the picture column, and
-/// carries its own name and status.
+/// Each door draws its own dungeon, unframed across exactly the picture
+/// column, and carries its own name and status.
 #[test]
 fn every_door_draws_its_own_picture_in_the_picture_column() {
     let statuses = [
@@ -137,6 +137,10 @@ fn every_door_draws_its_own_picture_in_the_picture_column() {
         assert!(lines.len() <= usize::from(PICTURE_ROWS));
         for line in lines {
             assert_eq!(line.chars().count(), usize::from(PICTURE_COLS), "{line:?}");
+            assert!(
+                !line.contains(['╭', '│', '╰']),
+                "the tile is the frame: {line:?}"
+            );
         }
     }
     assert_ne!(pictures[0], pictures[1]);

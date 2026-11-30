@@ -3133,7 +3133,7 @@ impl ChatState {
     }
 
     /// Open the reader on a News article by id (a News card, a #lounge
-    /// card, the Live panel, a Home Live tile), marking that article read.
+    /// card, a News row on Home's `now` tile), marking that article read.
     /// False when this session no longer knows it (deleted).
     pub(crate) fn open_reader_for_article(&mut self, article_id: Uuid) -> bool {
         self.reaction_leader_active = false;

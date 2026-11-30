@@ -3249,7 +3249,6 @@ fn room_header_puts_the_topic_left_and_the_rules_hint_right() {
                         text,
                         has_rules: super::room_has_rules(&room),
                     }),
-                    closing_rule: true,
                 },
             )
         })
@@ -3295,7 +3294,6 @@ fn room_header_is_absent_without_a_topic_or_voice() {
                         text,
                         has_rules: super::room_has_rules(&room),
                     }),
-                    closing_rule: true,
                 },
             )
         })
@@ -3357,7 +3355,6 @@ fn room_header_seats_an_inline_stream_above_the_messages() {
                     stream: Some(&stream),
                     voice: None,
                     row: None,
-                    closing_rule: true,
                 },
             )
         })
@@ -3407,7 +3404,6 @@ fn f4_gives_an_inline_stream_the_messages_rows_and_back() {
                         stream: Some(&stream),
                         voice: None,
                         row: None,
-                        closing_rule: true,
                     },
                 )
             })
@@ -3466,7 +3462,6 @@ fn room_header_gives_a_stream_no_rows_in_a_pane_too_short_for_it() {
                     stream: Some(&stream),
                     voice: None,
                     row: None,
-                    closing_rule: true,
                 },
             )
         })
@@ -3498,7 +3493,6 @@ fn room_header_omits_the_hint_when_there_are_no_rules() {
                         text,
                         has_rules: super::room_has_rules(&room),
                     }),
-                    closing_rule: true,
                 },
             );
         })

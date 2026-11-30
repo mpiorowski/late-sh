@@ -2,7 +2,7 @@
 //! and the focus that edits it. Everything here is pure data; persistence is
 //! the orchestration layer's job (`App::flush_home_layout`).
 
-use std::time::Instant;
+use std::{cell::RefCell, time::Instant};
 
 use late_core::models::{
     chat_message::ChatMessage,
@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::layout::{self, Gaps};
+use super::now::NowHits;
 use crate::app::ascii::playback::Playback;
 
 /// What a tile shows. Closed set: a new kind is a new arm in `ui.rs`.
@@ -39,13 +40,15 @@ pub enum TileKind {
     Music,
     Clock,
     Visualizer,
-    Lobby,
+    /// What is happening and what waits on you, in one list (`now.rs`):
+    /// the backtick stops, the attention rows, the strip's headline, the
+    /// live things to join and the house's tables. Stored `lobby` and
+    /// `live` tiles, the two it grew out of, read as this kind.
+    #[serde(alias = "lobby", alias = "live")]
+    Now,
     Activity,
     Friends,
     Pulse,
-    /// The Live panel's rows (`app/live/panel.rs`), as the Live tile draws
-    /// them.
-    Live,
     /// A stored `inbox` or `headlines` (kinds that are gone) reads as
     /// blank space.
     #[serde(alias = "inbox", alias = "headlines")]
@@ -60,7 +63,7 @@ pub enum TileKind {
 impl TileKind {
     /// The tile picker's rows: every kind by name, then the ones a page
     /// holds once.
-    pub const ALL: [TileKind; 17] = [
+    pub const ALL: [TileKind; 16] = [
         TileKind::Activity,
         TileKind::Aquarium,
         TileKind::Ascii,
@@ -69,9 +72,8 @@ impl TileKind {
         TileKind::Chat,
         TileKind::Clock,
         TileKind::Friends,
-        TileKind::Live,
-        TileKind::Lobby,
         TileKind::Music,
+        TileKind::Now,
         TileKind::Pet,
         TileKind::Presence,
         TileKind::Pulse,
@@ -80,11 +82,12 @@ impl TileKind {
         TileKind::Rooms,
     ];
 
-    /// The kinds Home draws from its own render input (`chat_view`): each
-    /// is allowed once per page.
+    /// The kinds Home draws from its own render input (`chat_view`) or
+    /// whose rows answer the house's keys (`now`, whose `s` digits name one
+    /// list): each is allowed once per page.
     pub fn one_per_page(self) -> bool {
         match self {
-            TileKind::Rooms => true,
+            TileKind::Rooms | TileKind::Now => true,
             TileKind::Bonsai
             | TileKind::Aquarium
             | TileKind::Tank
@@ -94,11 +97,9 @@ impl TileKind {
             | TileKind::Music
             | TileKind::Clock
             | TileKind::Visualizer
-            | TileKind::Lobby
             | TileKind::Activity
             | TileKind::Friends
             | TileKind::Pulse
-            | TileKind::Live
             | TileKind::Blank
             | TileKind::Presence => false,
         }
@@ -118,11 +119,10 @@ impl TileKind {
             | TileKind::Music
             | TileKind::Clock
             | TileKind::Visualizer
-            | TileKind::Lobby
+            | TileKind::Now
             | TileKind::Activity
             | TileKind::Friends
             | TileKind::Pulse
-            | TileKind::Live
             | TileKind::Blank
             | TileKind::Rooms
             | TileKind::Presence => false,
@@ -144,11 +144,10 @@ impl TileKind {
             | TileKind::Music
             | TileKind::Clock
             | TileKind::Visualizer
-            | TileKind::Lobby
+            | TileKind::Now
             | TileKind::Activity
             | TileKind::Friends
             | TileKind::Pulse
-            | TileKind::Live
             | TileKind::Blank
             | TileKind::Presence => true,
         }
@@ -165,11 +164,10 @@ impl TileKind {
             TileKind::Music => "music",
             TileKind::Clock => "clock",
             TileKind::Visualizer => "visualizer",
-            TileKind::Lobby => "lobby",
+            TileKind::Now => "now",
             TileKind::Activity => "activity",
             TileKind::Friends => "friends",
             TileKind::Pulse => "pulse",
-            TileKind::Live => "live",
             TileKind::Blank => "blank",
             TileKind::Rooms => "rooms",
             TileKind::Presence => "presence",
@@ -198,8 +196,11 @@ impl TileKind {
                 TileHint::Names(HouseKey::PickRoom),
             ],
             TileKind::Music => &[TileHint::Names(HouseKey::Mute)],
-            TileKind::Lobby => &[TileHint::Names(HouseKey::OpenLobby)],
-            TileKind::Live => &[TileHint::Names(HouseKey::OpenLive)],
+            TileKind::Now => &[
+                TileHint::Names(HouseKey::OpenRow),
+                TileHint::Names(HouseKey::Hop),
+                TileHint::Names(HouseKey::OpenLobby),
+            ],
             TileKind::Rooms
             | TileKind::Clock
             | TileKind::Visualizer
@@ -240,9 +241,6 @@ impl TileHint {
 /// handler never drift apart.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TileKey {
-    /// `j` `k` walk the attention guest's rows, Enter acts on the selected
-    /// one.
-    Attend,
     /// `[` `]` step an ascii tile through the pieces, Enter opens the
     /// picker.
     PickPiece,
@@ -253,7 +251,6 @@ pub enum TileKey {
 impl TileKey {
     pub fn text(self) -> (&'static str, &'static str) {
         match self {
-            TileKey::Attend => ("j k Enter", "act"),
             TileKey::PickPiece => ("[ ] Enter", "pick"),
             TileKey::CycleRoom => ("[ ]", "cycle"),
         }
@@ -262,7 +259,6 @@ impl TileKey {
     /// Whether `byte` is one of this key's.
     pub fn takes(self, byte: u8) -> bool {
         match self {
-            TileKey::Attend => matches!(byte, b'j' | b'J' | b'k' | b'K' | b'\r' | b'\n'),
             TileKey::PickPiece => matches!(byte, b'[' | b']' | b'\r' | b'\n'),
             TileKey::CycleRoom => matches!(byte, b'[' | b']'),
         }
@@ -285,8 +281,11 @@ pub enum HouseKey {
     Mute,
     /// `Ctrl+G`: the lobby.
     OpenLobby,
-    /// `s` then `1`..`4`: a row of the Live panel.
-    OpenLive,
+    /// `s` then `1`..`9`: that row of the `now` tile.
+    OpenRow,
+    /// Backtick: the next stop on the workspace cycle, each one a row of
+    /// the `now` tile.
+    Hop,
     /// A click on the pet pets it.
     PetClick,
     /// A click on the reef or the tank feeds it.
@@ -301,8 +300,9 @@ impl HouseKey {
             HouseKey::Reef => ("a", "reef"),
             HouseKey::PickRoom => ("ctrl+/", "room"),
             HouseKey::Mute => ("m", "mute"),
-            HouseKey::OpenLobby => ("^G", "open"),
-            HouseKey::OpenLive => ("s1-4", "open"),
+            HouseKey::OpenLobby => ("^G", "lobby"),
+            HouseKey::OpenRow => ("s1-9", "open"),
+            HouseKey::Hop => ("`", "hop"),
             HouseKey::PetClick => ("click", "pet"),
             HouseKey::FeedClick => ("click", "feed"),
         }
@@ -317,7 +317,8 @@ impl HouseKey {
             HouseKey::Care => TakenBy::Letter(b'p'),
             HouseKey::Reef => TakenBy::Letter(b'a'),
             HouseKey::Mute => TakenBy::Letter(b'm'),
-            HouseKey::OpenLive => TakenBy::Letter(b's'),
+            HouseKey::OpenRow => TakenBy::Letter(b's'),
+            HouseKey::Hop => TakenBy::Letter(b'`'),
             HouseKey::PickRoom | HouseKey::OpenLobby => TakenBy::Chord,
             HouseKey::PetClick | HouseKey::FeedClick => TakenBy::Click,
         }
@@ -327,91 +328,13 @@ impl HouseKey {
 /// Where a house key is answered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TakenBy {
-    /// A letter `app/input.rs` takes after Home, in either case.
+    /// A letter (or the backtick) `app/input.rs` takes after Home, in
+    /// either case.
     Letter(u8),
     /// A control chord reserved ahead of every page; Home never sees it.
     Chord,
     /// The mouse.
     Click,
-}
-
-/// A widget that comes and goes, hosted by a tile that is otherwise
-/// something else: invisible while it has nothing to say, the whole tile
-/// while it does, then gone again. Each is on the page once, as a guest
-/// somewhere or not at all, and a tile hosts one. Both end: the strip on
-/// the queue's clock, attention when its last row clears. Widgets that
-/// stay up for an evening (the Live roster) are tile kinds, never guests.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Guest {
-    /// The now strip (`app/live`): one thing just happened in the house.
-    Now,
-    /// The attention list (`attention.rs`): what waits on you, a row
-    /// each, while anything does.
-    Attention,
-}
-
-impl Guest {
-    /// Every guest, the guest picker's rows.
-    pub const ALL: [Guest; 2] = [Guest::Now, Guest::Attention];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Guest::Now => "now",
-            Guest::Attention => "attention",
-        }
-    }
-
-    /// When the picker says it shows.
-    pub fn when(self) -> &'static str {
-        match self {
-            Guest::Now => "something just happened",
-            Guest::Attention => "something waits on you",
-        }
-    }
-
-    /// The keys a guest takes while it is up on a tile, ahead of its
-    /// host's: attention's rows take `j` `k` and Enter, the strip none.
-    pub fn hints(self) -> &'static [TileHint] {
-        match self {
-            Guest::Now => &[],
-            Guest::Attention => &[TileHint::Takes(TileKey::Attend)],
-        }
-    }
-
-    /// A stored guest key this build knows; `live` and `banner`, guests
-    /// once, read as none, and `lobby`, the guest attention grew out of,
-    /// reads as attention.
-    fn from_key(key: &str) -> Option<Guest> {
-        match key {
-            "now" => Some(Guest::Now),
-            "attention" | "lobby" => Some(Guest::Attention),
-            _ => None,
-        }
-    }
-}
-
-/// A stored `guests` list, or the one `guest` key a layout saved while a
-/// tile hosted one. The guests this build knows stay, each once, in
-/// `Guest::ALL` order.
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum StoredGuests {
-    One(String),
-    Many(Vec<String>),
-}
-
-fn known_guests<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<Guest>, D::Error> {
-    let stored: Option<StoredGuests> = Option::deserialize(deserializer)?;
-    let keys: Vec<String> = match stored {
-        None => Vec::new(),
-        Some(StoredGuests::One(key)) => vec![key],
-        Some(StoredGuests::Many(keys)) => keys,
-    };
-    Ok(Guest::ALL
-        .into_iter()
-        .filter(|guest| keys.iter().any(|key| Guest::from_key(key) == Some(*guest)))
-        .collect())
 }
 
 /// How a split lays its two children out.
@@ -453,18 +376,6 @@ pub enum Share {
 pub enum Node {
     Leaf {
         kind: TileKind,
-        /// The guests this tile hosts, in `Guest::ALL` order: the whole
-        /// tile while one has something to show, stacked while two do.
-        /// Empty for most. Read leniently: a layout saved with one `guest`
-        /// key reads as that guest, and keys this build does not know are
-        /// dropped.
-        #[serde(
-            default,
-            alias = "guest",
-            deserialize_with = "known_guests",
-            skip_serializing_if = "Vec::is_empty"
-        )]
-        guests: Vec<Guest>,
         /// The room a chat tile is bound to (`ChatRoomBinding`); absent
         /// in the stored JSON (and in every layout saved before rooms were
         /// per tile) means the current room. Other kinds ignore it.
@@ -753,7 +664,13 @@ pub const MAX_CHAT_TILES: usize = 10;
 
 impl Node {
     pub fn leaf(kind: TileKind) -> Self {
-        Self::hosting(kind, &[])
+        Node::Leaf {
+            kind,
+            room: ChatRoomBinding::Current,
+            only: ChatRoomBinding::Current,
+            piece: None,
+            title: TileTitle::Named,
+        }
     }
 
     /// A chat tile bound to the permanent room `slug` (`#lounge`,
@@ -774,21 +691,6 @@ impl Node {
             *room = binding;
         }
         leaf
-    }
-
-    /// A leaf hosting `guests`, given in any order.
-    pub fn hosting(kind: TileKind, guests: &[Guest]) -> Self {
-        Node::Leaf {
-            kind,
-            guests: Guest::ALL
-                .into_iter()
-                .filter(|guest| guests.contains(guest))
-                .collect(),
-            room: ChatRoomBinding::Current,
-            only: ChatRoomBinding::Current,
-            piece: None,
-            title: TileTitle::Named,
-        }
     }
 
     pub fn split(dir: Dir, share: u16, first: Node, second: Node) -> Self {
@@ -829,10 +731,7 @@ impl Node {
 
     /// One value per leaf in layout order (depth first, first child before
     /// second).
-    fn map_leaves<'a, T>(
-        &'a self,
-        pick: fn(TileKind, &'a [Guest], &'a ChatRoomBinding) -> T,
-    ) -> Vec<T> {
+    fn map_leaves<'a, T>(&'a self, pick: fn(TileKind, &'a ChatRoomBinding) -> T) -> Vec<T> {
         let mut out = Vec::with_capacity(self.leaf_count());
         self.collect_leaves(pick, &mut out);
         out
@@ -840,13 +739,11 @@ impl Node {
 
     fn collect_leaves<'a, T>(
         &'a self,
-        pick: fn(TileKind, &'a [Guest], &'a ChatRoomBinding) -> T,
+        pick: fn(TileKind, &'a ChatRoomBinding) -> T,
         out: &mut Vec<T>,
     ) {
         match self {
-            Node::Leaf {
-                kind, guests, room, ..
-            } => out.push(pick(*kind, guests, room)),
+            Node::Leaf { kind, room, .. } => out.push(pick(*kind, room)),
             Node::Split { first, second, .. } => {
                 first.collect_leaves(pick, out);
                 second.collect_leaves(pick, out);
@@ -856,17 +753,12 @@ impl Node {
 
     /// Tile kinds in layout order.
     pub fn leaf_kinds(&self) -> Vec<TileKind> {
-        self.map_leaves(|kind, _, _| kind)
+        self.map_leaves(|kind, _| kind)
     }
 
     /// Every leaf's bound room in layout order, parallel to `leaf_kinds`.
     pub fn leaf_rooms(&self) -> Vec<ChatRoomBinding> {
-        self.map_leaves(|_, _, room| room.clone())
-    }
-
-    /// Every leaf's guests in layout order, parallel to `leaf_kinds`.
-    pub fn leaf_guests(&self) -> Vec<&[Guest]> {
-        self.map_leaves(|_, guests, _| guests)
+        self.map_leaves(|_, room| room.clone())
     }
 
     pub fn kind_at(&self, ordinal: usize) -> Option<TileKind> {
@@ -877,41 +769,53 @@ impl Node {
         }
     }
 
-    /// The leaf hosting `guest`, if any: a guest is on the page once.
-    pub fn host_of(&self, guest: Guest) -> Option<usize> {
-        self.leaf_guests()
-            .iter()
-            .position(|hosted| hosted.contains(&guest))
-    }
-
-    /// Put `guest` on the leaf at `ordinal`, taking it off whichever leaf
-    /// held it and beside whatever `ordinal` hosts already; on its own
-    /// host already, take it off instead. `false` when `ordinal` is no
-    /// leaf.
-    pub fn toggle_guest(&mut self, ordinal: usize, guest: Guest) -> bool {
-        let host = self.host_of(guest);
-        if let Some(host) = host {
-            let mut remaining = host;
-            if let Some(Node::Leaf { guests, .. }) = self.leaf_mut(&mut remaining) {
-                guests.retain(|hosted| *hosted != guest);
+    /// Fold a `now` tile stacked straight over another into one, the upper
+    /// taking the lower's rows, and at least `FOLDED_NOW_ROWS` with its
+    /// rule, so the strip's picture fits: what a page arranged around the
+    /// `lobby` and `live` tiles, which both read as `now`, keeps as the one
+    /// tile. What sits under the pair gives up the rows it grows by.
+    fn merge_stacked_now(&mut self) {
+        let Node::Split {
+            dir: Dir::Column,
+            share: Share::First { first: upper },
+            first,
+            second,
+        } = self
+        else {
+            if let Node::Split { first, second, .. } = self {
+                first.merge_stacked_now();
+                second.merge_stacked_now();
             }
-        }
-        if host == Some(ordinal) {
-            return true;
-        }
-        let mut remaining = ordinal;
-        match self.leaf_mut(&mut remaining) {
-            Some(Node::Leaf { guests, .. }) => {
-                guests.push(guest);
-                let ordered: Vec<Guest> = Guest::ALL
-                    .into_iter()
-                    .filter(|known| guests.contains(known))
-                    .collect();
-                *guests = ordered;
-                true
+            return;
+        };
+        let stacked = matches!(
+            **first,
+            Node::Leaf {
+                kind: TileKind::Now,
+                ..
             }
-            _ => false,
+        ) && matches!(
+            &**second,
+            Node::Split {
+                dir: Dir::Column,
+                share: Share::First { .. },
+                first: lower,
+                ..
+            } if matches!(**lower, Node::Leaf { kind: TileKind::Now, .. })
+        );
+        if stacked
+            && let Node::Split {
+                share: Share::First { first: lower },
+                second: rest,
+                ..
+            } = &mut **second
+        {
+            *upper = (*upper + *lower).max(FOLDED_NOW_ROWS + 1);
+            let rest = std::mem::replace(&mut **rest, Node::leaf(TileKind::Blank));
+            **second = rest;
         }
+        first.merge_stacked_now();
+        second.merge_stacked_now();
     }
 
     /// The configured selection of the leaf at `ordinal`, when it is an ascii tile.
@@ -1283,7 +1187,7 @@ pub struct RiceLayout {
 impl Default for RiceLayout {
     /// The page the tests arrange from: the retired stock `zen` layout. On
     /// the left, the bonsai beside the reef over the current room's chat;
-    /// on the right a rail of clock, pet, lobby, live, then music (the pet
+    /// on the right a rail of clock, pet, now, then music (the pet
     /// sits against the tank, to its left, and watches it). No device is
     /// seeded with it any more.
     fn default() -> Self {
@@ -1312,14 +1216,9 @@ impl Default for RiceLayout {
                         Node::leaf(TileKind::Pet),
                         Node::split(
                             Dir::Column,
-                            250,
-                            Node::leaf(TileKind::Lobby),
-                            Node::split(
-                                Dir::Column,
-                                340,
-                                Node::leaf(TileKind::Live),
-                                Node::leaf(TileKind::Music),
-                            ),
+                            400,
+                            Node::leaf(TileKind::Now),
+                            Node::leaf(TileKind::Music),
                         ),
                     ),
                 ),
@@ -1343,8 +1242,14 @@ pub const HOME_AQUARIUM_ROWS: u16 = 11;
 /// The reef's per-mille share of the stock Home's top band: two thirds,
 /// the pet beside it on the last.
 pub const HOME_REEF_SHARE: u16 = 667;
-/// The stock lobby tile: two tables over the status line and the keys.
-pub const HOME_LOBBY_ROWS: u16 = 4;
+/// The least a `now` tile folded from a stored `lobby` and `live` pair gets
+/// (`RiceLayout::fold_into_now`): room for a stop or two, what waits on
+/// you, the strip's picture over its headline row, and the counts row.
+pub const FOLDED_NOW_ROWS: u16 = 13;
+/// The stock bonsai under the `now` tile: the narrow tile's tree
+/// (`bonsai::render::PREVIEW_HEIGHT`) and its footer row, the fewest it
+/// draws in; given fewer, the tile draws nothing.
+pub const HOME_BONSAI_ROWS: u16 = crate::app::bonsai::render::PREVIEW_HEIGHT as u16 + 1;
 /// The stock `street` layout's right rail, wide enough for the clock's
 /// block digits with their date.
 pub const STREET_RAIL_COLS: u16 = 30;
@@ -1363,11 +1268,11 @@ impl RiceLayout {
     }
 
     /// The stock Home: the room rail, then a band across the top of the
-    /// chat, the reef hosting the now strip on two thirds of it and the pet
-    /// on the last, both kept to #lounge, so the chat has its rows in every
-    /// other room, the chat under it, and a right column of the presence
-    /// row, the visualizer, the music dock, the lobby hosting attention and
-    /// live at their panel rows, with the bonsai taking the rest. Fixed,
+    /// chat, the reef on two thirds of it and the pet on the last, both
+    /// kept to #lounge, so the chat has its rows in every other room, the
+    /// chat under it, and a right column of the presence row, the
+    /// visualizer and the music dock at their rows, the `now` tile taking
+    /// the rest over the bonsai at the rows its tree needs. Fixed,
     /// the same for every account: the page is arranged in place
     /// (`Ctrl+E`), and this is what `R` resets to.
     pub fn home() -> Self {
@@ -1376,9 +1281,7 @@ impl RiceLayout {
         let band = Node::split(
             Dir::Row,
             HOME_REEF_SHARE,
-            Node::hosting(TileKind::Aquarium, &[Guest::Now])
-                .untitled()
-                .only_in(REEF_ROOM),
+            Node::leaf(TileKind::Aquarium).untitled().only_in(REEF_ROOM),
             Node::leaf(TileKind::Pet).untitled().only_in(REEF_ROOM),
         );
         let center = Node::split_first(
@@ -1387,9 +1290,10 @@ impl RiceLayout {
             band,
             Node::leaf(TileKind::Chat),
         );
-        // The right column's panels, each at its rows plus its title rule; the
-        // bonsai, last, takes the rest of the column.
-        let panels: [(Node, u16); 4] = [
+        // The right column's panels, each at its rows plus its title rule;
+        // the `now` tile takes the rest of the column, over the bonsai at
+        // the rows its tree needs.
+        let panels: [(Node, u16); 2] = [
             (
                 Node::leaf(TileKind::Visualizer),
                 crate::app::common::music_dock::MUSIC_VIZ_HEIGHT,
@@ -1398,18 +1302,13 @@ impl RiceLayout {
                 Node::leaf(TileKind::Music),
                 crate::app::common::music_dock::MUSIC_DOCK_HEIGHT,
             ),
-            // The lobby hosts attention: what waits on you takes its tile
-            // over and the latest tables come back when the list clears.
-            (
-                Node::hosting(TileKind::Lobby, &[Guest::Attention]),
-                HOME_LOBBY_ROWS,
-            ),
-            (
-                Node::leaf(TileKind::Live),
-                crate::app::live::panel::LIVE_PANEL_HEIGHT,
-            ),
         ];
-        let mut column = Node::leaf(TileKind::Bonsai);
+        let mut column = Node::split_second(
+            Dir::Column,
+            HOME_BONSAI_ROWS + 1,
+            Node::leaf(TileKind::Now),
+            Node::leaf(TileKind::Bonsai),
+        );
         for (tile, rows) in panels.into_iter().rev() {
             column = Node::split_first(Dir::Column, rows + 1, tile, column);
         }
@@ -1495,6 +1394,27 @@ impl RiceLayout {
         }
     }
 
+    /// One `now` tile per page. A stored layout arranged around the `lobby`
+    /// and `live` tiles reads both as `now`: the two stacked in a column
+    /// fold into one with both their rows (`Node::merge_stacked_now`), and
+    /// any other past the first closes, its sibling taking its place.
+    pub fn fold_into_now(&mut self) {
+        let root = &mut self.root;
+        root.merge_stacked_now();
+        while let Some(extra) = root
+            .leaf_kinds()
+            .into_iter()
+            .enumerate()
+            .filter(|(_, kind)| *kind == TileKind::Now)
+            .map(|(ordinal, _)| ordinal)
+            .nth(1)
+        {
+            if !root.close_leaf(extra) {
+                return;
+            }
+        }
+    }
+
     pub fn to_json(&self) -> serde_json::Value {
         serde_json::to_value(self).unwrap_or(serde_json::Value::Null)
     }
@@ -1510,15 +1430,6 @@ pub enum KindPick {
     /// Chat was picked with the page already holding `MAX_CHAT_TILES`
     /// chats; the picker stays open.
     ChatFull,
-}
-
-/// What Enter in the guest picker did.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GuestPick {
-    /// The guest moved onto, or off, the focused tile; the layout is dirty.
-    Changed,
-    /// Nothing to pick (no picker, or the focus is not on a tile).
-    Unchanged,
 }
 
 /// What `O` did to the focused tile.
@@ -1540,9 +1451,6 @@ pub struct ZenState {
     /// Whether the layout keys are live: only while arrange mode is up
     /// (`Ctrl+E`).
     pub arrange: bool,
-    /// The guest picker `+` opens over the focused tile in arrange mode:
-    /// the selected row, an index into `Guest::ALL`, while it is open.
-    pub guest_picker: Option<usize>,
     /// Session-only playback slots in leaf order. Structural edits move these
     /// with their leaves; serialization only ever sees `rice`.
     playback: Vec<Option<Playback>>,
@@ -1556,8 +1464,10 @@ pub struct ZenState {
     /// The tile picker `space` opens over the focused tile: the selected
     /// row, an index into `TileKind::ALL`, while it is open.
     pub kind_picker: Option<usize>,
-    /// The attention guest's selected row, clamped the same way.
-    pub attention_selected: usize,
+    /// Where the `now` tile drew each row this frame and what it opens,
+    /// for the `s` digits and the clicks. Render-recorded, cleared before
+    /// every draw.
+    pub now_hits: RefCell<NowHits>,
 }
 
 impl ZenState {
@@ -1578,10 +1488,9 @@ impl ZenState {
             rice,
             stock,
             arrange: false,
-            guest_picker: None,
             focus,
             kind_picker: None,
-            attention_selected: 0,
+            now_hits: RefCell::new(NowHits::default()),
         }
     }
 
@@ -1698,11 +1607,10 @@ impl ZenState {
             | TileKind::Pet
             | TileKind::Chat
             | TileKind::Clock
-            | TileKind::Lobby
+            | TileKind::Now
             | TileKind::Activity
             | TileKind::Friends
             | TileKind::Pulse
-            | TileKind::Live
             | TileKind::Blank
             | TileKind::Rooms
             | TileKind::Presence => false,
@@ -1714,29 +1622,6 @@ impl ZenState {
     /// only while a page shows one; a rail and a chat alone settle.
     pub fn paints_on_half_edge(&self) -> bool {
         self.shows_equalizer() || self.shows(TileKind::Bonsai)
-    }
-
-    /// The tile hosting `guest`, if any is up.
-    pub fn host_of(&self, guest: Guest) -> Option<usize> {
-        self.rice
-            .root
-            .host_of(guest)
-            .filter(|host| !self.tile_hidden(*host))
-    }
-
-    /// Whether `guest` is on the page at all.
-    pub fn hosts(&self, guest: Guest) -> bool {
-        self.host_of(guest).is_some()
-    }
-
-    /// Whether the active chat tile hosts `guest`: there the strip inserts
-    /// above the messages, the way Home's card has always carried it,
-    /// instead of taking the tile.
-    pub fn active_chat_hosts(&self, guest: Guest) -> bool {
-        match self.host_of(guest) {
-            Some(host) => self.active_chat_ordinal() == Some(host),
-            None => false,
-        }
     }
 
     /// Whether the page draws its look's boxes: when the layout has a
@@ -1779,20 +1664,6 @@ impl ZenState {
     /// only pays off on screen (the reef's steps, the half-edge wake).
     pub fn shows(&self, kind: TileKind) -> bool {
         self.kinds_up().contains(&kind)
-    }
-
-    /// Whether a tile of `kind` is up hosting no guest, so it always draws
-    /// itself: a hosted guest takes the whole tile while it has something to
-    /// say, which only the frame knows.
-    pub fn shows_without_guests(&self, kind: TileKind) -> bool {
-        let root = &self.rice.root;
-        root.leaf_kinds()
-            .into_iter()
-            .zip(root.leaf_guests())
-            .enumerate()
-            .any(|(ordinal, (leaf, guests))| {
-                leaf == kind && guests.is_empty() && !self.tile_hidden(ordinal)
-            })
     }
 
     /// Resolve all tiles when a visit begins, before the first frame.
@@ -2082,48 +1953,6 @@ impl ZenState {
         others < MAX_CHAT_TILES
     }
 
-    /// Open the guest picker over the focused tile, on its first row.
-    pub fn open_guest_picker(&mut self) {
-        if self.focused_kind().is_some() {
-            self.guest_picker = Some(0);
-        }
-    }
-
-    pub fn close_guest_picker(&mut self) {
-        self.guest_picker = None;
-    }
-
-    pub fn move_guest_picker(&mut self, delta: isize) {
-        let Some(selected) = self.guest_picker else {
-            return;
-        };
-        let len = Guest::ALL.len() as isize;
-        self.guest_picker = Some((selected as isize + delta).rem_euclid(len) as usize);
-    }
-
-    /// The guests of the focused tile, empty when it hosts none.
-    pub fn focused_guests(&self) -> Vec<Guest> {
-        self.rice
-            .root
-            .leaf_guests()
-            .get(self.focus)
-            .map(|guests| guests.to_vec())
-            .unwrap_or_default()
-    }
-
-    /// Put the picker's guest on the focused tile, beside the ones it
-    /// hosts, or take it off when it is there already. The picker stays
-    /// open.
-    pub fn pick_guest(&mut self) -> GuestPick {
-        let Some(index) = self.guest_picker else {
-            return GuestPick::Unchanged;
-        };
-        match self.rice.root.toggle_guest(self.focus, Guest::ALL[index]) {
-            true => GuestPick::Changed,
-            false => GuestPick::Unchanged,
-        }
-    }
-
     /// Set the focused tile to the picker's row and close the picker.
     /// A refused row (`kind_allowed`) keeps the picker open and changes
     /// nothing; the tile's own kind closes it and changes nothing.
@@ -2212,7 +2041,6 @@ impl ZenState {
         self.kept_away = vec![false; self.leaf_count()];
         self.focus = self.first_tile_of(TileKind::Chat).unwrap_or(0);
         self.kind_picker = None;
-        self.guest_picker = None;
         self.sync_playback(now, rng);
     }
 

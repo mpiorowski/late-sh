@@ -1,7 +1,7 @@
 //! Orchestration for the lounge spawns (GAME.md, "The lounge pass"): the
 //! spawner on every replica (the day's dice, the claim, the insert), the
 //! sweeper (a spawn past its time slips away; a slain one nobody paid is
-//! paid), the hit for a session, the pay after a kill, the wire's lines,
+//! paid), the hit for a session, the pay after a kill, the wire's line,
 //! and the notify worker that keeps every replica's copy of the live
 //! spawn in step. The only lounge layer touching the database, logging,
 //! and metrics; `state.rs` decides, this file does.
@@ -277,17 +277,14 @@ impl LoungeService {
         .await
     }
 
-    /// End every spawn past its time; whoever ends one tells the wire,
-    /// unless nobody hit it.
+    /// End every spawn past its time and tell the sessions watching. The
+    /// wire stays quiet: the scene shows the slip to the room that saw it.
     async fn end_slipped(&self, now: DateTime<Utc>) -> Result<()> {
         let client = self.db.get().await?;
         for spawn in Spawn::end_expired(&**client, now).await? {
             metrics::record_deadchannel_lounge(LoungeBeat::Slipped);
             tracing::info!(spawn_id = %spawn.id, kind = spawn.kind.as_str(), hits = spawn.hits.len(), "lounge spawn slipped away");
             announce(&client, &spawn).await;
-            if let Some(line) = data::slipped_line(&spawn) {
-                self.chat.post_wire_line_task(line);
-            }
         }
         Ok(())
     }
