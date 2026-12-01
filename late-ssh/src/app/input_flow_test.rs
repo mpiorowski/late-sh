@@ -7519,15 +7519,28 @@ async fn unfavoriting_the_open_game_room_moves_the_draft_with_the_screen() {
     assert_eq!(app.chat.composer_room_id(), Some(lounge.id));
 }
 
-/// The Chat badges picker lists every badge, a game's ladder as one row.
-/// Picking leaves auto and stores the row keys in label order; a fourth pick
-/// is refused, `[` moves a pick up a slot, and `r` goes back to auto.
+/// The Chat badges picker lists only the badges the user holds, a game's
+/// ladder as one row showing its top rung. Picking leaves auto and stores
+/// the row keys in label order; a fourth pick is refused, `[` moves a pick
+/// up a slot, and `r` goes back to auto.
 #[tokio::test]
 async fn chat_badges_picker_picks_orders_and_resets_the_label() {
-    use late_core::models::profile_award::ChatBadgePicks;
+    use late_core::models::profile_award::{ChatBadgePicks, grant_unique_milestone_award};
 
     let test_db = new_test_db().await;
     let user = create_test_user(&test_db.db, "badge-picker-it").await;
+    let client = test_db.db.get().await.expect("db client");
+    for category in [
+        "lateania_archdemon",
+        "lateania_frontier_king",
+        "nethack_amulet",
+        "greendragon_dragon",
+        "brogue_escape",
+    ] {
+        grant_unique_milestone_award(&client, user.id, category, 1)
+            .await
+            .expect("grant milestone");
+    }
     let mut app = make_app(test_db.db.clone(), user.id, "badge-picker-flow-it");
     app.resize(160, 40).expect("resize test terminal");
 
@@ -7541,20 +7554,35 @@ async fn chat_badges_picker_picks_orders_and_resets_the_label() {
     app.handle_input(b"jjjjjj\r");
     // The heading fits the dialog whole, not cut at its border.
     wait_for_render_contains(&mut app, "Auto: your first 3. Pick to choose and order.").await;
-    wait_for_render_contains(&mut app, "LMG LKN LYS LKA").await;
+    // Lateania shows its top rung held, not the whole ladder.
+    wait_for_render_contains(&mut app, "LKN").await;
+    let labels: Vec<&str> = app
+        .settings_modal_state
+        .chat_badge_lines()
+        .iter()
+        .map(|(row, _)| row.label)
+        .collect();
+    assert_eq!(
+        labels,
+        vec![
+            "Lateania bosses",
+            "NetHack",
+            "Green Dragon Slayer",
+            "Brogue"
+        ]
+    );
 
-    // Stock rows in label order: the eight monthly rows, then Lateania.
     // Each pick moves to the top, so the cursor follows it there.
-    app.handle_input(b"jjjjjjjj\r");
+    app.handle_input(b"\r");
     wait_for_render_contains(&mut app, "1 of 3 picked").await;
-    // Below the picks sit the rest in stock order: Arcade Wins, then Top
-    // Chips, then Lateris, each one step down from the last pick.
+    // Below the picks sit the rest in stock order: NetHack, then Green
+    // Dragon Slayer, each one step down from the last pick.
     app.handle_input(b"j\r");
     app.handle_input(b"j\r");
     wait_for_render_contains(&mut app, "3 of 3 picked").await;
-    // A fourth pick (Lateris) is refused.
+    // A fourth pick (Brogue) is refused.
     app.handle_input(b"j\r");
-    // Back on Top Chips, slot 3: `[` lifts it to slot 2.
+    // Back on Green Dragon Slayer, slot 3: `[` lifts it to slot 2.
     app.handle_input(b"k[");
     let user_id = user.id;
     let picks = move |db: late_core::db::Db| async move {
@@ -7573,8 +7601,8 @@ async fn chat_badges_picker_picks_orders_and_resets_the_label() {
                 picks(db).await
                     == ChatBadgePicks::Picked(vec![
                         "lateania_archdemon",
-                        "top_chips",
-                        "arcade_wins",
+                        "greendragon_dragon",
+                        "nethack_amulet",
                     ])
             }
         },

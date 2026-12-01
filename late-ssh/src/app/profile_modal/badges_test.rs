@@ -39,7 +39,7 @@ fn guide_text() -> String {
 }
 
 /// Every badge there is, ranked monthly boards included. The settings
-/// modal's Chat badges picker is built from the same list
+/// modal's Chat badges picker draws its rows from the same list
 /// (`chat_badge_rows`), so it is never missing one; the guide is written by
 /// hand and this is what keeps it level with the awards.
 #[test]

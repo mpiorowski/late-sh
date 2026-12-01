@@ -351,7 +351,17 @@ fn hits_after_paint(app: &App) -> Vec<(ratatui::layout::Rect, Target)> {
 
 #[tokio::test]
 async fn settings_mouse_toggles_reorders_and_scrolls_status_panes_independently() {
-    let (_db, mut app) = fixture().await;
+    let (db, mut app) = fixture().await;
+    // The badge picker lists only badges held, so hold one to click.
+    let client = db.db.get().await.unwrap();
+    late_core::models::profile_award::grant_unique_milestone_award(
+        &client,
+        app.user_id,
+        "greendragon_dragon",
+        1,
+    )
+    .await
+    .unwrap();
     click(&mut app, Target::Tab(Tab::Tweaks));
     let original = app.settings_modal_state.draft().enable_background_color;
     click(&mut app, Target::Tweak(TweakRow::BackgroundColor));
@@ -360,6 +370,12 @@ async fn settings_mouse_toggles_reorders_and_scrolls_status_panes_independently(
         !original
     );
     click(&mut app, Target::Tweak(TweakRow::ChatBadges));
+    settle(&mut app, |app| {
+        app.settings_modal_state
+            .chat_badges_held()
+            .is_some_and(|held| !held.is_empty())
+    })
+    .await;
     click(&mut app, Target::Badge(0));
     click(&mut app, Target::Close);
     click(&mut app, Target::Tab(Tab::Statusline));
