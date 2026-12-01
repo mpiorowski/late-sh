@@ -13,12 +13,8 @@ use crate::app::arcade::ui::{
 
 use crate::app::common::theme;
 
-use super::state::{self, Mode, State, adjacent_mine_count};
+use super::state::{self, Cell, Mode, State, adjacent_accounted_mine_count, adjacent_mine_count};
 
-const CELL_HIDDEN: u8 = 0;
-const CELL_REVEALED: u8 = 1;
-const CELL_FLAGGED: u8 = 2;
-const CELL_MINE_HIT: u8 = 3;
 const CHORD_PREVIEW_GLYPH: &str = "\u{2591}\u{2591}\u{2591}";
 
 pub fn draw_game(frame: &mut Frame, area: Rect, state: &State, show_bottom_bar: bool) {
@@ -60,6 +56,7 @@ pub fn draw_game(frame: &mut Frame, area: Rect, state: &State, show_bottom_bar: 
                 ("[ ]", "diff"),
                 ("o", "cell style"),
                 ("{ }", "scroll"),
+                ("!", "rules"),
                 ("`", "dashboard"),
                 ("Esc", "exit"),
             ]
@@ -218,13 +215,13 @@ fn cell_span(state: &State, row: usize, col: usize) -> Span<'static> {
         .get(row)
         .and_then(|r| r.get(col))
         .copied()
-        .unwrap_or(CELL_HIDDEN);
+        .unwrap_or(Cell::Hidden);
     let is_selected = state.cursor == (row, col);
     let is_chord_target = is_chord_preview_target(state, row, col);
     let mine_map = state.mine_map();
 
     let (mut glyph, mut style) = match cell {
-        CELL_REVEALED => {
+        Cell::Revealed => {
             let count = adjacent_mine_count(mine_map, row, col);
             if count == 0 {
                 ("   ".to_string(), Style::default().fg(theme::TEXT_FAINT()))
@@ -237,15 +234,15 @@ fn cell_span(state: &State, row: usize, col: usize) -> Span<'static> {
                 )
             }
         }
-        CELL_FLAGGED => flag_span_parts(state, mine_map, row, col),
-        CELL_MINE_HIT => (
+        Cell::Flagged => flag_span_parts(state, mine_map, row, col),
+        Cell::MineHit => (
             " * ".to_string(),
             Style::default()
                 .fg(Color::Rgb(30, 10, 10))
                 .bg(Color::Rgb(180, 56, 48))
                 .add_modifier(Modifier::BOLD),
         ),
-        _ => {
+        Cell::Hidden => {
             // Block style's full blocks would punch the cursor's whole fill
             // out, so under the cursor a hidden cell draws blank: solid amber.
             let glyph = match (state.use_dot_style, is_selected) {
@@ -328,7 +325,7 @@ fn is_chord_preview_target(state: &State, row: usize, col: usize) -> bool {
     else {
         return false;
     };
-    if cursor_cell != CELL_REVEALED {
+    if cursor_cell != Cell::Revealed {
         return false;
     }
 
@@ -340,7 +337,7 @@ fn is_chord_preview_target(state: &State, row: usize, col: usize) -> bool {
     else {
         return false;
     };
-    if cell != CELL_HIDDEN {
+    if cell != Cell::Hidden {
         return false;
     }
 
@@ -353,31 +350,6 @@ fn is_chord_preview_target(state: &State, row: usize, col: usize) -> bool {
     let number = adjacent_mine_count(state.mine_map(), cursor_row, cursor_col);
     number > 0
         && adjacent_accounted_mine_count(state.player_grid(), cursor_row, cursor_col) == number
-}
-
-fn adjacent_accounted_mine_count(player_grid: &[Vec<u8>], row: usize, col: usize) -> u8 {
-    let mut count = 0u8;
-    for dr in -1..=1i32 {
-        for dc in -1..=1i32 {
-            if dr == 0 && dc == 0 {
-                continue;
-            }
-            let r = row as i32 + dr;
-            let c = col as i32 + dc;
-            if r < 0 || c < 0 {
-                continue;
-            }
-            if player_grid
-                .get(r as usize)
-                .and_then(|line| line.get(c as usize))
-                .copied()
-                .is_some_and(|cell| cell == CELL_FLAGGED || cell == CELL_MINE_HIT)
-            {
-                count = count.saturating_add(1);
-            }
-        }
-    }
-    count
 }
 
 fn number_color(n: u8) -> Color {

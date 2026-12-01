@@ -1089,7 +1089,7 @@ fn handle_parsed_input_inner(app: &mut App, event: ParsedInput) {
     // Screen-specific rich event handlers get first crack at
     // Mouse/Home/modified-arrow events before the generic dispatch below.
     if ctx.screen == Screen::Arcade
-        && app.is_playing_game
+        && crate::app::arcade::input::owns_input(app)
         && crate::app::arcade::input::handle_event(app, &event)
     {
         return;
@@ -1172,7 +1172,7 @@ fn handle_parsed_input_inner(app: &mut App, event: ParsedInput) {
             if ctx.screen == Screen::Dashboard && (ctx.feeds_processing || ctx.news_composing) {
                 return;
             }
-            if ctx.screen == Screen::Arcade && app.is_playing_game {
+            if ctx.screen == Screen::Arcade && crate::app::arcade::input::owns_input(app) {
                 return;
             }
             if artboard_blocks_global_page_switch(app, ctx.screen) {
@@ -1324,7 +1324,7 @@ fn handle_parsed_input_inner(app: &mut App, event: ParsedInput) {
         // not get a picker dropped on it either — let it fall through to
         // the byte dispatch below.
         ParsedInput::Byte(0x1D)
-            if !((ctx.screen == Screen::Arcade && app.is_playing_game)
+            if !((ctx.screen == Screen::Arcade && crate::app::arcade::input::owns_input(app))
                 || artboard_owns_keys(app, ctx.screen)) =>
         {
             try_open_icon_picker(app)
@@ -1704,7 +1704,7 @@ fn handle_dedicated_screen_input(app: &mut App, ctx: InputContext, event: &Parse
         return crate::app::scratchpad::input::handle_event(app, event);
     }
 
-    if ctx.screen == Screen::Arcade && app.is_playing_game {
+    if ctx.screen == Screen::Arcade && crate::app::arcade::input::owns_input(app) {
         match event {
             ParsedInput::Byte(byte) => {
                 crate::app::arcade::input::handle_key(app, *byte);
@@ -3495,7 +3495,7 @@ pub(crate) fn trigger_global_quit(app: &mut App) {
 /// their launchers and the Arcade/Games menus still offer the Shop shortcut.
 fn game_owns_ctrl_s(app: &App) -> bool {
     match app.screen {
-        Screen::Arcade => app.is_playing_game,
+        Screen::Arcade => crate::app::arcade::input::owns_input(app),
         Screen::Lateania => app.lateania_state.is_some(),
         Screen::GreenDragon => app.greendragon_state.is_some(),
         Screen::Darkroom => app.darkroom_state.is_some(),
@@ -3751,7 +3751,7 @@ fn handle_global_key(app: &mut App, ctx: InputContext, byte: u8) -> bool {
         return false;
     }
 
-    if ctx.screen == Screen::Arcade && app.is_playing_game {
+    if ctx.screen == Screen::Arcade && crate::app::arcade::input::owns_input(app) {
         return false;
     }
 

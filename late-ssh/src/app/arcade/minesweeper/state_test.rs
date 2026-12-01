@@ -160,16 +160,16 @@ fn flood_reveal_opens_empty_region() {
         vec![false, false, false],
         vec![false, false, false],
     ];
-    let mut player_grid = vec![vec![CELL_HIDDEN; 3]; 3];
+    let mut player_grid = vec![vec![Cell::Hidden; 3]; 3];
     flood_reveal(&mine_map, &mut player_grid, 2, 2);
-    assert_eq!(player_grid[2][2], CELL_REVEALED);
-    assert_eq!(player_grid[2][1], CELL_REVEALED);
-    assert_eq!(player_grid[2][0], CELL_REVEALED);
-    assert_eq!(player_grid[1][2], CELL_REVEALED);
-    assert_eq!(player_grid[1][1], CELL_REVEALED);
-    assert_eq!(player_grid[0][1], CELL_REVEALED);
+    assert_eq!(player_grid[2][2], Cell::Revealed);
+    assert_eq!(player_grid[2][1], Cell::Revealed);
+    assert_eq!(player_grid[2][0], Cell::Revealed);
+    assert_eq!(player_grid[1][2], Cell::Revealed);
+    assert_eq!(player_grid[1][1], Cell::Revealed);
+    assert_eq!(player_grid[0][1], Cell::Revealed);
     // Mine itself stays hidden
-    assert_eq!(player_grid[0][0], CELL_HIDDEN);
+    assert_eq!(player_grid[0][0], Cell::Hidden);
 }
 
 #[test]
@@ -180,25 +180,25 @@ fn flood_reveal_stops_at_numbered_cells() {
         vec![false, false, false, false, false],
         vec![false, false, false, false, false],
     ];
-    let mut player_grid = vec![vec![CELL_HIDDEN; 5]; 3];
+    let mut player_grid = vec![vec![Cell::Hidden; 5]; 3];
     flood_reveal(&mine_map, &mut player_grid, 2, 2);
     // Row 2 should all be revealed (0 adjacent mines for center cells)
     for (c, cell) in player_grid[2].iter().enumerate() {
-        assert_eq!(*cell, CELL_REVEALED, "row 2, col {c}");
+        assert_eq!(*cell, Cell::Revealed, "row 2, col {c}");
     }
     // Row 1 cells adjacent to mines are numbered → revealed but don't propagate
-    assert_eq!(player_grid[1][0], CELL_REVEALED); // adj=1, reached from flood
-    assert_eq!(player_grid[1][1], CELL_REVEALED); // adj=1
-    assert_eq!(player_grid[1][2], CELL_REVEALED); // adj=0, floods
-    assert_eq!(player_grid[1][3], CELL_REVEALED); // adj=1
-    assert_eq!(player_grid[1][4], CELL_REVEALED); // adj=1
+    assert_eq!(player_grid[1][0], Cell::Revealed); // adj=1, reached from flood
+    assert_eq!(player_grid[1][1], Cell::Revealed); // adj=1
+    assert_eq!(player_grid[1][2], Cell::Revealed); // adj=0, floods
+    assert_eq!(player_grid[1][3], Cell::Revealed); // adj=1
+    assert_eq!(player_grid[1][4], Cell::Revealed); // adj=1
     // Row 0 numbered cells next to mines — reached via row 1
-    assert_eq!(player_grid[0][1], CELL_REVEALED); // adj=1
-    assert_eq!(player_grid[0][2], CELL_REVEALED); // adj=0
-    assert_eq!(player_grid[0][3], CELL_REVEALED); // adj=1
+    assert_eq!(player_grid[0][1], Cell::Revealed); // adj=1
+    assert_eq!(player_grid[0][2], Cell::Revealed); // adj=0
+    assert_eq!(player_grid[0][3], Cell::Revealed); // adj=1
     // Mines stay hidden
-    assert_eq!(player_grid[0][0], CELL_HIDDEN);
-    assert_eq!(player_grid[0][4], CELL_HIDDEN);
+    assert_eq!(player_grid[0][0], Cell::Hidden);
+    assert_eq!(player_grid[0][4], Cell::Hidden);
 }
 
 #[test]
@@ -208,16 +208,16 @@ fn flood_reveal_skips_flagged_cells() {
         vec![false, false, false],
         vec![false, false, false],
     ];
-    let mut player_grid = vec![vec![CELL_HIDDEN; 3]; 3];
-    player_grid[1][1] = CELL_FLAGGED;
+    let mut player_grid = vec![vec![Cell::Hidden; 3]; 3];
+    player_grid[1][1] = Cell::Flagged;
     flood_reveal(&mine_map, &mut player_grid, 0, 0);
     // All cells revealed except the flagged one
     for (r, row) in player_grid.iter().enumerate() {
         for (c, cell) in row.iter().enumerate() {
             if r == 1 && c == 1 {
-                assert_eq!(*cell, CELL_FLAGGED);
+                assert_eq!(*cell, Cell::Flagged);
             } else {
-                assert_eq!(*cell, CELL_REVEALED, "({r},{c})");
+                assert_eq!(*cell, Cell::Revealed, "({r},{c})");
             }
         }
     }
@@ -226,10 +226,10 @@ fn flood_reveal_skips_flagged_cells() {
 #[test]
 fn flood_reveal_no_mines_reveals_entire_board() {
     let mine_map = vec![vec![false; 5]; 5];
-    let mut player_grid = vec![vec![CELL_HIDDEN; 5]; 5];
+    let mut player_grid = vec![vec![Cell::Hidden; 5]; 5];
     flood_reveal(&mine_map, &mut player_grid, 0, 0);
     assert!(
-        player_grid.iter().flatten().all(|&c| c == CELL_REVEALED),
+        player_grid.iter().flatten().all(|&c| c == Cell::Revealed),
         "entire board should be revealed when there are no mines"
     );
 }
@@ -238,12 +238,12 @@ fn flood_reveal_no_mines_reveals_entire_board() {
 fn flood_reveal_single_cell_with_adjacent_mine() {
     // Click on a cell with adjacent mines — only that cell revealed
     let mine_map = vec![vec![true, false], vec![false, false]];
-    let mut player_grid = vec![vec![CELL_HIDDEN; 2]; 2];
+    let mut player_grid = vec![vec![Cell::Hidden; 2]; 2];
     flood_reveal(&mine_map, &mut player_grid, 0, 1);
-    assert_eq!(player_grid[0][1], CELL_REVEALED);
+    assert_eq!(player_grid[0][1], Cell::Revealed);
     // Others not flood-revealed since (0,1) has adj=1
-    assert_eq!(player_grid[1][0], CELL_HIDDEN);
-    assert_eq!(player_grid[1][1], CELL_HIDDEN);
+    assert_eq!(player_grid[1][0], Cell::Hidden);
+    assert_eq!(player_grid[1][1], Cell::Hidden);
 }
 
 // ── Snapshot round-trip ──
@@ -252,10 +252,11 @@ fn flood_reveal_single_cell_with_adjacent_mine() {
 fn snapshot_from_game_round_trip() {
     let diff = &DIFFICULTIES[0]; // easy 9x9
     let mine_map = generate_mine_map(123, diff.rows, diff.cols, diff.mines);
-    let mut player_grid = vec![vec![CELL_HIDDEN; diff.cols]; diff.rows];
-    player_grid[0][0] = CELL_REVEALED;
-    player_grid[1][1] = CELL_FLAGGED;
-    player_grid[2][2] = CELL_MINE_HIT;
+    // The saved board holds each cell as its number.
+    let mut player_grid = vec![vec![0u8; diff.cols]; diff.rows];
+    player_grid[0][0] = 1;
+    player_grid[1][1] = 2;
+    player_grid[2][2] = 3;
 
     let game = Game {
         id: Uuid::nil(),
@@ -278,10 +279,10 @@ fn snapshot_from_game_round_trip() {
     assert_eq!(snapshot.lives, 2);
     assert!(!snapshot.is_game_over);
     assert_eq!(snapshot.mine_map, mine_map);
-    assert_eq!(snapshot.player_grid[0][0], CELL_REVEALED);
-    assert_eq!(snapshot.player_grid[1][1], CELL_FLAGGED);
-    assert_eq!(snapshot.player_grid[2][2], CELL_MINE_HIT);
-    assert_eq!(snapshot.player_grid[3][3], CELL_HIDDEN);
+    assert_eq!(snapshot.player_grid[0][0], Cell::Revealed);
+    assert_eq!(snapshot.player_grid[1][1], Cell::Flagged);
+    assert_eq!(snapshot.player_grid[2][2], Cell::MineHit);
+    assert_eq!(snapshot.player_grid[3][3], Cell::Hidden);
 }
 
 // ── Date helpers ──
@@ -324,7 +325,7 @@ fn daily_boards_roll_over_when_the_utc_date_changes() {
     let mut state = daily_state();
     // Stand in for a played board without going through `reveal`, whose
     // fire-and-forget save wants a runtime this pure test does not have.
-    state.player_grid[0][0] = CELL_REVEALED;
+    state.player_grid[0][0] = Cell::Revealed;
     state.is_game_over = true;
 
     // Same day: the board in front of the player is left alone.
@@ -348,11 +349,11 @@ fn daily_boards_roll_over_when_the_utc_date_changes() {
 
 #[test]
 fn accounted_mines_include_hit_mines() {
-    let mut player_grid = vec![vec![CELL_HIDDEN; 13]; 13];
-    player_grid[0][0] = CELL_FLAGGED;
-    player_grid[0][1] = CELL_FLAGGED;
-    player_grid[1][0] = CELL_MINE_HIT;
-    player_grid[1][1] = CELL_MINE_HIT;
+    let mut player_grid = vec![vec![Cell::Hidden; 13]; 13];
+    player_grid[0][0] = Cell::Flagged;
+    player_grid[0][1] = Cell::Flagged;
+    player_grid[1][0] = Cell::MineHit;
+    player_grid[1][1] = Cell::MineHit;
 
     assert_eq!(accounted_mine_count(&player_grid, 30), 4);
 }

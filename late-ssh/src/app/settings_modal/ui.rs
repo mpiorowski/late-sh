@@ -1070,7 +1070,7 @@ fn draw_account_tab(frame: &mut Surface<'_>, area: Rect, state: &SettingsModalSt
         (
             AccountRow::Invites,
             "Invites",
-            "Invite friends with your own SSH command. Regulars earn you chips.",
+            "A personal SSH command that signs friends up. Regulars earn you chips.",
             false,
         ),
         (

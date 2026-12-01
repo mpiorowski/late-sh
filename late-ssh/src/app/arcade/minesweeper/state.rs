@@ -8,10 +8,38 @@ use super::svc::MinesweeperService;
 use crate::metrics::{ArcadeDifficulty, ArcadeFinish, ArcadeMode};
 use late_core::models::minesweeper::{Game, GameParams};
 
-const CELL_HIDDEN: u8 = 0;
-const CELL_REVEALED: u8 = 1;
-const CELL_FLAGGED: u8 = 2;
-const CELL_MINE_HIT: u8 = 3;
+/// What the player has done to a cell. The saved board holds each as its
+/// number (`saved`, `from_saved`); everything in the session holds the enum.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Cell {
+    Hidden,
+    Revealed,
+    Flagged,
+    MineHit,
+}
+
+impl Cell {
+    /// The number a cell is saved as in `minesweeper_games.player_grid`.
+    const fn saved(self) -> u8 {
+        match self {
+            Self::Hidden => 0,
+            Self::Revealed => 1,
+            Self::Flagged => 2,
+            Self::MineHit => 3,
+        }
+    }
+
+    /// A saved number read back. A number no cell is saved as reads as a
+    /// cell nobody touched.
+    const fn from_saved(saved: u64) -> Self {
+        match saved {
+            1 => Self::Revealed,
+            2 => Self::Flagged,
+            3 => Self::MineHit,
+            _ => Self::Hidden,
+        }
+    }
+}
 
 /// One click as the share card tells it. Session-local, never saved.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -78,7 +106,7 @@ impl Mode {
 struct BoardSnapshot {
     seed: u64,
     mine_map: Vec<Vec<bool>>,
-    player_grid: Vec<Vec<u8>>,
+    player_grid: Vec<Vec<Cell>>,
     lives: u8,
     is_game_over: bool,
     click_log: Vec<Click>,
@@ -91,7 +119,7 @@ pub struct State {
     pub cursor: (usize, usize),
     seed: u64,
     mine_map: Vec<Vec<bool>>,
-    player_grid: Vec<Vec<u8>>,
+    player_grid: Vec<Vec<Cell>>,
     pub lives: u8,
     pub is_game_over: bool,
     click_log: Vec<Click>,
@@ -201,7 +229,7 @@ impl State {
         &self.mine_map
     }
 
-    pub fn player_grid(&self) -> &[Vec<u8>] {
+    pub fn player_grid(&self) -> &[Vec<Cell>] {
         &self.player_grid
     }
 
@@ -209,7 +237,7 @@ impl State {
         self.player_grid
             .iter()
             .flatten()
-            .filter(|&&c| c == CELL_REVEALED)
+            .filter(|&&c| c == Cell::Revealed)
             .count()
     }
 
@@ -222,7 +250,7 @@ impl State {
         self.player_grid
             .iter()
             .flatten()
-            .filter(|&&c| c == CELL_FLAGGED)
+            .filter(|&&c| c == Cell::Flagged)
             .count()
     }
 
@@ -230,7 +258,7 @@ impl State {
         self.player_grid
             .iter()
             .flatten()
-            .filter(|&&c| c == CELL_MINE_HIT)
+            .filter(|&&c| c == Cell::MineHit)
             .count()
     }
 
@@ -246,7 +274,7 @@ impl State {
         self.player_grid
             .iter()
             .flatten()
-            .any(|&c| c == CELL_REVEALED || c == CELL_MINE_HIT)
+            .any(|&c| c == Cell::Revealed || c == Cell::MineHit)
     }
 
     // --- Mode / difficulty switching ---
@@ -357,7 +385,7 @@ impl State {
             return;
         }
         match self.player_grid[row][col] {
-            CELL_REVEALED => {
+            Cell::Revealed => {
                 let lives_before = self.lives;
                 let revealed_before = self.revealed_count();
                 self.chord_reveal(row, col, &diff);
@@ -370,8 +398,8 @@ impl State {
                 self.save_async();
                 return;
             }
-            CELL_MINE_HIT | CELL_FLAGGED => return,
-            _ => {}
+            Cell::MineHit | Cell::Flagged => return,
+            Cell::Hidden => {}
         }
 
         // First click safety: relocate mines away from clicked cell + neighbors
@@ -382,7 +410,7 @@ impl State {
         if self.mine_map[row][col] {
             // Hit a mine
             self.click_log.push(Click::Boom);
-            self.player_grid[row][col] = CELL_MINE_HIT;
+            self.player_grid[row][col] = Cell::MineHit;
             self.lives = self.lives.saturating_sub(1);
             if self.lives == 0 {
                 self.is_game_over = true;
@@ -390,8 +418,8 @@ impl State {
                 // Reveal all mines on game over
                 for r in 0..diff.rows {
                     for c in 0..diff.cols {
-                        if self.mine_map[r][c] && self.player_grid[r][c] == CELL_HIDDEN {
-                            self.player_grid[r][c] = CELL_MINE_HIT;
+                        if self.mine_map[r][c] && self.player_grid[r][c] == Cell::Hidden {
+                            self.player_grid[r][c] = Cell::MineHit;
                         }
                     }
                 }
@@ -431,19 +459,19 @@ impl State {
         }
 
         for (r, c) in neighbors {
-            if self.player_grid[r][c] != CELL_HIDDEN {
+            if self.player_grid[r][c] != Cell::Hidden {
                 continue;
             }
             if self.mine_map[r][c] {
-                self.player_grid[r][c] = CELL_MINE_HIT;
+                self.player_grid[r][c] = Cell::MineHit;
                 self.lives = self.lives.saturating_sub(1);
                 if self.lives == 0 {
                     self.is_game_over = true;
                     self.record_finish(ArcadeFinish::Lost);
                     for rr in 0..diff.rows {
                         for cc in 0..diff.cols {
-                            if self.mine_map[rr][cc] && self.player_grid[rr][cc] == CELL_HIDDEN {
-                                self.player_grid[rr][cc] = CELL_MINE_HIT;
+                            if self.mine_map[rr][cc] && self.player_grid[rr][cc] == Cell::Hidden {
+                                self.player_grid[rr][cc] = Cell::MineHit;
                             }
                         }
                     }
@@ -467,13 +495,14 @@ impl State {
             return;
         }
 
-        if self.player_grid[row][col] == CELL_HIDDEN {
+        if self.player_grid[row][col] == Cell::Hidden {
             self.click_log.push(Click::Flag);
         }
         self.player_grid[row][col] = match self.player_grid[row][col] {
-            CELL_HIDDEN => CELL_FLAGGED,
-            CELL_FLAGGED => CELL_HIDDEN,
-            other => other,
+            Cell::Hidden => Cell::Flagged,
+            Cell::Flagged => Cell::Hidden,
+            Cell::Revealed => Cell::Revealed,
+            Cell::MineHit => Cell::MineHit,
         };
         self.store_active_snapshot();
         self.save_async();
@@ -595,7 +624,13 @@ impl State {
             puzzle_date: puzzle_date_for_mode(self.mode, self.daily_date),
             puzzle_seed: self.seed as i64,
             mine_map: serde_json::to_value(&self.mine_map).unwrap_or_default(),
-            player_grid: serde_json::to_value(&self.player_grid).unwrap_or_default(),
+            player_grid: serde_json::to_value(
+                self.player_grid
+                    .iter()
+                    .map(|row| row.iter().map(|cell| cell.saved()).collect::<Vec<u8>>())
+                    .collect::<Vec<_>>(),
+            )
+            .unwrap_or_default(),
             lives: self.lives as i32,
             is_game_over: self.is_game_over,
             score: self.lives as i32,
@@ -615,7 +650,7 @@ fn generate_snapshot(
         Mode::Personal => OsRng.next_u64(),
     };
     let mine_map = generate_mine_map(seed, diff.rows, diff.cols, diff.mines);
-    let player_grid = vec![vec![CELL_HIDDEN; diff.cols]; diff.rows];
+    let player_grid = vec![vec![Cell::Hidden; diff.cols]; diff.rows];
 
     BoardSnapshot {
         seed,
@@ -704,16 +739,16 @@ pub fn adjacent_mine_count(mine_map: &[Vec<bool>], row: usize, col: usize) -> u8
     count
 }
 
-fn flood_reveal(mine_map: &[Vec<bool>], player_grid: &mut [Vec<u8>], row: usize, col: usize) {
+fn flood_reveal(mine_map: &[Vec<bool>], player_grid: &mut [Vec<Cell>], row: usize, col: usize) {
     let rows = mine_map.len();
     let cols = mine_map[0].len();
     let mut stack = vec![(row, col)];
 
     while let Some((r, c)) = stack.pop() {
-        if player_grid[r][c] != CELL_HIDDEN {
+        if player_grid[r][c] != Cell::Hidden {
             continue;
         }
-        player_grid[r][c] = CELL_REVEALED;
+        player_grid[r][c] = Cell::Revealed;
 
         if adjacent_mine_count(mine_map, r, c) == 0 {
             for dr in -1..=1i32 {
@@ -744,12 +779,12 @@ fn snapshot_from_game(game: &Game, diff: &DifficultyConfig) -> BoardSnapshot {
         }
     }
 
-    let mut player_grid = vec![vec![CELL_HIDDEN; diff.cols]; diff.rows];
+    let mut player_grid = vec![vec![Cell::Hidden; diff.cols]; diff.rows];
     if let Some(arr) = game.player_grid.as_array() {
         for (r, row_val) in arr.iter().enumerate().take(diff.rows) {
             if let Some(row_arr) = row_val.as_array() {
                 for (c, cell_val) in row_arr.iter().enumerate().take(diff.cols) {
-                    player_grid[r][c] = cell_val.as_u64().unwrap_or(0) as u8;
+                    player_grid[r][c] = Cell::from_saved(cell_val.as_u64().unwrap_or(0));
                 }
             }
         }
@@ -772,9 +807,9 @@ fn lcg_next(state: u64) -> u64 {
         .wrapping_add(1442695040888963407)
 }
 
-fn grid_has_player_marks(grid: &[Vec<u8>]) -> bool {
+fn grid_has_player_marks(grid: &[Vec<Cell>]) -> bool {
     grid.iter()
-        .any(|row| row.iter().any(|cell| *cell != CELL_HIDDEN))
+        .any(|row| row.iter().any(|cell| *cell != Cell::Hidden))
 }
 
 fn is_current_daily_game(puzzle_date: Option<NaiveDate>, today: NaiveDate) -> bool {
@@ -788,7 +823,11 @@ fn puzzle_date_for_mode(mode: Mode, today: NaiveDate) -> Option<NaiveDate> {
     }
 }
 
-fn adjacent_accounted_mine_count(player_grid: &[Vec<u8>], row: usize, col: usize) -> u8 {
+pub(super) fn adjacent_accounted_mine_count(
+    player_grid: &[Vec<Cell>],
+    row: usize,
+    col: usize,
+) -> u8 {
     let mut count = 0u8;
     for dr in -1..=1i32 {
         for dc in -1..=1i32 {
@@ -805,7 +844,7 @@ fn adjacent_accounted_mine_count(player_grid: &[Vec<u8>], row: usize, col: usize
                     .get(r as usize)
                     .and_then(|line| line.get(c as usize))
                     .copied(),
-                Some(CELL_FLAGGED | CELL_MINE_HIT)
+                Some(Cell::Flagged | Cell::MineHit)
             ) {
                 count = count.saturating_add(1);
             }
@@ -814,11 +853,11 @@ fn adjacent_accounted_mine_count(player_grid: &[Vec<u8>], row: usize, col: usize
     count
 }
 
-fn accounted_mine_count(player_grid: &[Vec<u8>], mine_count: usize) -> usize {
+fn accounted_mine_count(player_grid: &[Vec<Cell>], mine_count: usize) -> usize {
     player_grid
         .iter()
         .flatten()
-        .filter(|&&c| c == CELL_FLAGGED || c == CELL_MINE_HIT)
+        .filter(|&&c| c == Cell::Flagged || c == Cell::MineHit)
         .count()
         .min(mine_count)
 }

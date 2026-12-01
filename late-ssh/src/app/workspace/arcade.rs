@@ -14,7 +14,7 @@ use crate::app::state::App;
 /// cycle). Le Word, Rubik's Cube, Word Wheel and Quartets are daily-only;
 /// Sliding Puzzle exposes a separate personal mode.
 pub(crate) fn active_daily_stop(app: &App) -> Option<DailyPuzzle> {
-    let ArcadeGame::Puzzle(puzzle) = app.game_selection else {
+    let ArcadeGame::Puzzle(puzzle) = app.arcade.game_selection else {
         return None;
     };
     let is_daily = match puzzle {
@@ -102,6 +102,6 @@ pub(crate) fn open_stop(app: &mut App, puzzle: DailyPuzzle) {
         }
         DailyPuzzle::WordWheel | DailyPuzzle::Quartets => {}
     }
-    app.game_selection = ArcadeGame::Puzzle(puzzle);
-    app.is_playing_game = true;
+    app.arcade.game_selection = ArcadeGame::Puzzle(puzzle);
+    app.arcade.is_playing_game = true;
 }

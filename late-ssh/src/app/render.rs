@@ -95,11 +95,9 @@ struct DrawContext<'a> {
     calendar: &'a crate::app::calendar::state::CalendarState,
     dashboard_view: chat::ui::DashboardChatView<'a>,
     chat_view: chat::ui::ChatRenderInput<'a>,
-    game_selection: ArcadeGame,
-    is_playing_game: bool,
+    arcade: crate::app::arcade::state::ArcadeState,
     /// This screen answers backtick (`workspace::cycle::title_offers_hop`).
     title_offers_hop: bool,
-    arcade_solvers_open: bool,
     door_delete_confirm: bool,
     usernames: &'a crate::usernames::UsernameLookup<'a>,
     /// Embedded match chat for the daily board; `None` while spectating,
@@ -1717,10 +1715,8 @@ impl App {
                         calendar: &self.calendar,
                         dashboard_view,
                         chat_view,
-                        game_selection: self.game_selection,
-                        is_playing_game: self.is_playing_game,
+                        arcade: self.arcade,
                         title_offers_hop,
-                        arcade_solvers_open: self.arcade_solvers_open,
                         door_delete_confirm: self.door_delete_confirm,
                         usernames: chat_usernames,
                         daily_chat_view,
@@ -2646,8 +2642,7 @@ impl App {
                     frame,
                     board_area,
                     &crate::app::arcade::ui::ArcadeHubView {
-                        game_selection: ctx.game_selection,
-                        is_playing_game: ctx.is_playing_game,
+                        arcade: ctx.arcade,
                         twenty_forty_eight_state: ctx.twenty_forty_eight_state,
                         tetris_state: ctx.tetris_state,
                         snake_state: ctx.snake_state,
@@ -2671,7 +2666,6 @@ impl App {
                         usernames: ctx.usernames,
                         user_id: ctx.user_id,
                         username: ctx.clubhouse_own_username,
-                        show_solvers: ctx.arcade_solvers_open,
                         image_protocol: ctx.terminal_image_protocol,
                         pet: ctx.arcade_pet,
                         wall_tick: ctx.marquee_tick,
@@ -3480,7 +3474,7 @@ fn app_frame_title(screen: Screen, ctx: &DrawContext<'_>) -> Line<'static> {
         ));
     }
 
-    if screen == Screen::Arcade && ctx.is_playing_game {
+    if screen == Screen::Arcade && ctx.arcade.is_playing_game {
         append_arcade_title_extras(&mut spans, ctx);
     }
 
@@ -3611,10 +3605,10 @@ fn append_arcade_title_extras(spans: &mut Vec<Span<'static>>, ctx: &DrawContext<
 
     spans.push(Span::styled("· ", Style::default().fg(theme::TEXT_DIM())));
     spans.push(Span::styled(
-        format!("{} ", ctx.game_selection.title()),
+        format!("{} ", ctx.arcade.game_selection.title()),
         Style::default().fg(theme::TEXT_BRIGHT()),
     ));
-    if ctx.game_selection == ArcadeGame::Score(ScoreGame::Snake) {
+    if ctx.arcade.game_selection == ArcadeGame::Score(ScoreGame::Snake) {
         spans.push(Span::styled("by github.com/AndreLobato ", dim));
     }
 }

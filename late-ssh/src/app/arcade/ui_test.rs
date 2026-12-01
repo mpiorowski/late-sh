@@ -136,17 +136,16 @@ async fn sliding_puzzle_card_renders_rewards_and_launches() {
     let mut app = make_app(test_db.db.clone(), user.id, "sliding-puzzle-ui-token");
     app.resize(80, 24).expect("resize test terminal");
     app.set_screen(Screen::Arcade);
-    app.game_selection = late_core::models::leaderboard::ArcadeGame::Puzzle(
+    app.arcade.game_selection = late_core::models::leaderboard::ArcadeGame::Puzzle(
         late_core::models::leaderboard::DailyPuzzle::SlidingPuzzle,
     );
 
     let lobby = render_plain(&mut app);
     assert!(lobby.contains("Sliding Puzzle"));
-    assert!(lobby.contains("Slide tiles into order by number or image."));
     assert!(lobby.contains("✗100✗250✗500"));
 
     app.handle_input(b"\r");
-    assert!(app.is_playing_game);
+    assert!(app.arcade.is_playing_game);
     // The art view is the default; an empty gallery backlog says so and
     // keeps the numbered tiles playable.
     app.sliding_puzzle_state
@@ -284,7 +283,7 @@ async fn a_daily_win_turns_the_lobby_mark_green_before_the_leaderboard_refresh()
     let mut app = make_app(test_db.db.clone(), user.id, "sliding-puzzle-instant-token");
     app.resize(80, 24).expect("resize test terminal");
     app.set_screen(Screen::Arcade);
-    app.game_selection = late_core::models::leaderboard::ArcadeGame::Puzzle(
+    app.arcade.game_selection = late_core::models::leaderboard::ArcadeGame::Puzzle(
         late_core::models::leaderboard::DailyPuzzle::SlidingPuzzle,
     );
     let (activity_tx, activity_rx) = broadcast::channel::<ActivityEvent>(8);
@@ -380,8 +379,8 @@ async fn the_lobby_draws_the_week_and_marks_the_rungs_card() {
     );
     // The rung's card can sit below the fold from the first card; selecting
     // its game scrolls it into view, whatever day it is.
-    let first = app.game_selection;
-    app.game_selection = ArcadeGame::Puzzle(rung.puzzle);
+    let first = app.arcade.game_selection;
+    app.arcade.game_selection = ArcadeGame::Puzzle(rung.puzzle);
     let lobby = render_plain(&mut app);
     let card = lobby
         .lines()
@@ -397,7 +396,7 @@ async fn the_lobby_draws_the_week_and_marks_the_rungs_card() {
         .filter(|line| line.contains('✦'))
         .count();
     assert_eq!(other_cards, 0, "only the rung's card is starred: {lobby}");
-    app.game_selection = first;
+    app.arcade.game_selection = first;
 
     // A terminal with the room gets the week as a panel down the right
     // instead, the list keeping its own width.
@@ -419,16 +418,25 @@ async fn the_lobby_draws_the_week_and_marks_the_rungs_card() {
     let lobby = render_plain(&mut app);
     assert!(!lobby.contains("┌───────┐"), "no week at 80x24: {lobby}");
     assert!(lobby.contains("─── Daily Games ───"), "{lobby}");
-    assert!(lobby.contains("Win once per UTC day"), "{lobby}");
+    assert!(
+        lobby.contains("Win each daily once per UTC day for chips."),
+        "{lobby}"
+    );
     app.resize(170, 50).expect("resize test terminal");
     let lobby = render_plain(&mut app);
-    let share_line = lobby
-        .lines()
-        .find(|line| line.contains("Share your day card"))
-        .expect("the intro keeps its line");
+    // The section header and the two keys, share and rules, are the whole
+    // intro: a lobby row carries its game's title and what changes about it,
+    // never a standing description (`DESIGN_GUIDE.md` §4.5), so the lobby
+    // has to say where the rules went.
     assert!(
-        share_line.contains("Every finished puzzle has one too."),
-        "{share_line}"
+        lobby
+            .lines()
+            .any(|line| line.contains("Share your day card") && line.contains("! Rules")),
+        "{lobby}"
+    );
+    assert!(
+        !lobby.contains("Klondike with daily and personal deals"),
+        "no per-game description on a lobby row: {lobby}"
     );
 }
 
@@ -456,7 +464,7 @@ async fn the_lobby_counts_todays_solvers_and_o_opens_the_roster() {
     let mut app = make_app(test_db.db.clone(), user.id, "solvers-roster-token");
     app.resize(120, 30).expect("resize test terminal");
     app.set_screen(Screen::Arcade);
-    app.game_selection = ArcadeGame::Puzzle(DailyPuzzle::Sudoku);
+    app.arcade.game_selection = ArcadeGame::Puzzle(DailyPuzzle::Sudoku);
 
     let alice = Uuid::from_u128(0xa11ce);
     let bob = Uuid::from_u128(0xb0b);
@@ -500,7 +508,7 @@ async fn the_lobby_counts_todays_solvers_and_o_opens_the_roster() {
     );
 
     app.handle_input(b"o");
-    assert!(app.arcade_solvers_open);
+    assert!(app.arcade.solvers_open);
     let roster = render_plain(&mut app);
     assert!(roster.contains("Sudoku · 2 solved today"), "{roster}");
     let hard = roster
@@ -522,14 +530,14 @@ async fn the_lobby_counts_todays_solvers_and_o_opens_the_roster() {
 
     // Enter is swallowed while the roster is up: nothing launches behind it.
     app.handle_input(b"\r");
-    assert!(!app.is_playing_game);
-    assert!(app.arcade_solvers_open);
+    assert!(!app.arcade.is_playing_game);
+    assert!(app.arcade.solvers_open);
 
     // A lone Esc is held as a possible sequence prefix until the tick
     // times it out, so poll rather than assert on the spot.
     app.handle_input(b"\x1b");
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
-    while app.arcade_solvers_open {
+    while app.arcade.solvers_open {
         assert!(
             tokio::time::Instant::now() < deadline,
             "timed out waiting for esc to close the roster"
@@ -568,7 +576,7 @@ async fn yesterdays_marks_do_not_show_on_todays_lobby() {
     let mut app = make_app(test_db.db.clone(), user.id, "stale-marks-token");
     app.resize(120, 30).expect("resize test terminal");
     app.set_screen(Screen::Arcade);
-    app.game_selection = ArcadeGame::Puzzle(DailyPuzzle::Sudoku);
+    app.arcade.game_selection = ArcadeGame::Puzzle(DailyPuzzle::Sudoku);
 
     let mut own = DailyCompletionStatus::default();
     own.mark_completed(DailyPuzzle::Sudoku, "easy".to_string());
@@ -599,4 +607,35 @@ async fn yesterdays_marks_do_not_show_on_todays_lobby() {
         !stale.contains("2 solved") && !stale.contains("1 solved"),
         "yesterday's solvers: {stale}"
     );
+}
+
+/// Every game's rules card shows all of itself on a terminal with room for
+/// it: the title on top and the close line at the bottom, with the wrapped
+/// rules in between. The card is the only place a game's rules are written.
+#[tokio::test]
+async fn every_rules_card_draws_down_to_its_close_line() {
+    use crate::{
+        app::common::primitives::Screen,
+        test_helpers::{make_app, new_test_db, render_plain},
+    };
+    use late_core::{models::leaderboard::ArcadeGame, test_utils::create_test_user};
+
+    let test_db = new_test_db().await;
+    let user = create_test_user(&test_db.db, "rules-card-height-it").await;
+    let mut app = make_app(test_db.db.clone(), user.id, "rules-card-height-token");
+    app.resize(120, 50).expect("resize test terminal");
+    app.set_screen(Screen::Arcade);
+
+    for game in ArcadeGame::all() {
+        app.arcade.game_selection = game;
+        app.handle_input(b"!");
+        let card = render_plain(&mut app);
+        assert!(card.contains(&format!("{} Rules", game.title())), "{card}");
+        assert!(
+            card.contains("! / q / Esc closes"),
+            "{}'s card is cut before its close line: {card}",
+            game.title()
+        );
+        app.handle_input(b"!");
+    }
 }

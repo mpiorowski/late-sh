@@ -67,6 +67,7 @@ fn current_stop(app: &App) -> Option<GameWorkspace> {
         },
         Screen::Arcade => {
             let stop = app
+                .arcade
                 .is_playing_game
                 .then(|| active_daily_stop(app))
                 .flatten()?;
@@ -244,7 +245,7 @@ fn go_to(app: &mut App, next: GameWorkspace) -> bool {
     // itself is already saved move-by-move), mirroring how a kept seat
     // outlives a closed table view.
     if app.screen == Screen::Arcade && !matches!(next, GameWorkspace::Arcade(_)) {
-        app.is_playing_game = false;
+        app.arcade.is_playing_game = false;
     }
     match next {
         GameWorkspace::Base => {

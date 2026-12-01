@@ -29,6 +29,8 @@ new one.
 
 Root context keeps only global Arcade shortcuts. Keep detailed per-game control copy in each game's `ui.rs` info panel and in help modal copy.
 
+`!` opens the selected or open game's rules card on every game in the roster (`rules.rs`), lobby or board. A lobby row carries no description, so that card is where a game's rules are written, and the chips on it are read from `DailyPuzzle::tiers` rather than spelled out (`DESIGN_GUIDE.md` §4.5).
+
 Current per-game basics:
 - 2048: `h/j/k/l` or arrows move, `r` restarts after game over.
 - Lateris: left/right move, down soft-drops, up rotates, `Space` hard-drops, `c` holds the current piece, `p` pauses, `r` restarts.
@@ -68,7 +70,7 @@ Core model/persistence work:
 Wiring, a daily puzzle: add the variant to `roster!(DailyPuzzle: ...)` in `late-core/src/models/leaderboard.rs` at its place in the lobby order (the roster is the lobby, the day card, the backtick cycle and the rollover; nothing else lists games) and fix the red, in this order so each fix unlocks the next:
 - `late-core`: the roster's `key`, `title`, `tiers`, `wins_table`; the model file and its migration, whose win insert composes `bump_daily_win_total_sql`.
 - `late-web`: the paper's front-page card art, `late-web/src/pages/paper/arcade_art.rs::art`.
-- `late-ssh`: `pub mod <game>;` in `arcade/mod.rs`, the `ActivityGame` variant and its maps (`key`, `label`, `family`, `daily_puzzle`, the lounge arm in `activity/filter.rs`, the `metrics.rs` labels), `daily::activity_game`, `share::icon`, the per-puzzle matches in `arcade/` (`input.rs`, `ui.rs`, `daily.rs`, the Arcade arm in `app/tick.rs`), the workspace leg (`app/workspace/arcade.rs`), the `App` state field, the service in `late-ssh/src/state.rs` and `main.rs`, and the saved-game load in `session_bootstrap.rs`/`ssh.rs`.
+- `late-ssh`: `pub mod <game>;` in `arcade/mod.rs`, the `ActivityGame` variant and its maps (`key`, `label`, `family`, `daily_puzzle`, the lounge arm in `activity/filter.rs`, the `metrics.rs` labels), `daily::activity_game`, `share::icon`, the per-puzzle matches in `arcade/` (`input.rs`, `ui.rs`, `daily.rs`, the rules page in `rules.rs`, the Arcade arm in `app/tick.rs`), the workspace leg (`app/workspace/arcade.rs`), the `App` state field, the service in `late-ssh/src/state.rs` and `main.rs`, and the saved-game load in `session_bootstrap.rs`/`ssh.rs`.
 
 Then what the compiler cannot see, each held by a test:
 - the `reward_templates` rows in the migration, one per tier of `tiers()` at that tier's `Difficulty::chips` (`late-core/src/models/reward_test.rs::every_daily_tier_has_an_active_template_paying_its_tier`);
@@ -78,7 +80,7 @@ Then what the compiler cannot see, each held by a test:
 
 Then the prose: the help modal's Arcade notes and controls (`app/help_modal/data.rs`; its payout and Arcade Wins lists are generated from the roster), this file, `CONTEXT.md` here and at the root, and `LICENSING.md` when the game ships imported data.
 
-Wiring, a score game: add the variant to `roster!(ScoreGame: ...)` at its lobby place and fix the red the same way (the roster's methods, the card art, `ActivityGame`, `ui.rs::game_for_selection`, the key/arrow/draw dispatch and lobby card, the Arcade arm in `app/tick.rs`, the state field, service and saved-game load). Help-modal copy and the docs above as for a daily.
+Wiring, a score game: add the variant to `roster!(ScoreGame: ...)` at its lobby place and fix the red the same way (the roster's methods, the card art, `ActivityGame`, `ui.rs::game_for_selection`, the key/arrow/mouse/draw dispatch and lobby card, the rules page in `rules.rs`, the Arcade arm in `app/tick.rs`, the state field, service and saved-game load). Help-modal copy and the docs above as for a daily.
 
 Leaderboard/Hub checklist:
 - High-score games must write final score events through a `late-core` model method so monthly boards do not depend only on legacy high-score table `updated` timestamps. Lateris and Snake also publish hidden quest Activity score events on final score submission; Snake includes the reached level for weekly/daily quest matching.

@@ -275,8 +275,8 @@ impl App {
         let inline_image_render_settings = self.inline_image_render_settings();
         self.chat.poll_inline_images(inline_image_render_settings);
         if self.screen == Screen::Arcade
-            && self.is_playing_game
-            && self.game_selection == ArcadeGame::Puzzle(DailyPuzzle::SlidingPuzzle)
+            && self.arcade.is_playing_game
+            && self.arcade.game_selection == ArcadeGame::Puzzle(DailyPuzzle::SlidingPuzzle)
         {
             changed |= self.sliding_puzzle_state.poll_art();
         }
@@ -511,8 +511,10 @@ impl App {
         }
         self.expire_artboard_ban_if_needed();
 
-        if self.screen == Screen::Arcade && self.is_playing_game {
-            match self.game_selection {
+        // A rules card over the board stops the clock: it swallows the
+        // steering keys, so a run that kept moving would end unseen.
+        if self.screen == Screen::Arcade && self.arcade.is_playing_game && !self.arcade.rules_open {
+            match self.arcade.game_selection {
                 ArcadeGame::Score(ScoreGame::Lateris) => {
                     changed |= self.tetris_state.tick();
                 }
@@ -1530,7 +1532,7 @@ impl App {
             || self.last_input_at.elapsed() < POST_INPUT_HOT_WINDOW
             || self.ultimate_state.has_active_effect()
             || self.screen == Screen::HouseTable
-            || (self.screen == Screen::Arcade && self.is_playing_game)
+            || (self.screen == Screen::Arcade && self.arcade.is_playing_game)
             // A pool shot is the daily board's only animation: while one is
             // rolling it wants the same 15fps as a live table, and the moment
             // it settles the board goes back to being event-driven.
@@ -1714,9 +1716,9 @@ impl App {
                 Some(room) => Place::Home(room),
                 None => Place::Whole,
             },
-            Screen::Arcade => match self.is_playing_game {
+            Screen::Arcade => match self.arcade.is_playing_game {
                 true => Place::Game(crate::app::arcade::ui::game_for_selection(
-                    self.game_selection,
+                    self.arcade.game_selection,
                 )),
                 false => Place::Whole,
             },

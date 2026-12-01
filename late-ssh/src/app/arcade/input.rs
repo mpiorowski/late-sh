@@ -3,7 +3,6 @@ use ratatui::layout::Rect;
 
 use crate::app::arcade::share::{self, ShareCard, ShareCardKind, ShareFormat};
 use crate::app::common::primitives::{Banner, Screen};
-use crate::app::help_modal::data::HelpTopic;
 use crate::app::state::App;
 
 /// Where `selection` sits in `order`, the lobby order. Every game is in it:
@@ -33,7 +32,26 @@ fn closes_board(byte: u8) -> bool {
 }
 
 pub fn handle_key(app: &mut App, byte: u8) -> bool {
-    if app.is_playing_game {
+    // The rules card owns the Arcade while it is up, lobby or board alike:
+    // `!`, `q` and Esc put it away, `?` trades it for the global guide, and
+    // nothing else gets through to the game behind it.
+    if app.arcade.rules_open {
+        if byte == b'?' {
+            app.arcade.rules_open = false;
+            crate::app::input::open_guide_globally(app);
+            return true;
+        }
+        if byte == b'!' || closes_board(byte) {
+            app.arcade.rules_open = false;
+        }
+        return true;
+    }
+    if byte == b'!' {
+        app.arcade.rules_open = true;
+        return true;
+    }
+
+    if app.arcade.is_playing_game {
         // Backtick hops the workspace cycle out of daily puzzles. Real-time
         // games (Lateris, Snake, Traffic) and personal (non-daily) boards
         // are not stops and keep the byte for themselves.
@@ -48,7 +66,7 @@ pub fn handle_key(app: &mut App, byte: u8) -> bool {
             share_card(app, kind, &card);
             return true;
         }
-        return match app.game_selection {
+        return match app.arcade.game_selection {
             ArcadeGame::Puzzle(puzzle) => handle_puzzle_key(app, puzzle, byte),
             ArcadeGame::Score(game) => handle_score_key(app, game, byte),
         };
@@ -57,11 +75,15 @@ pub fn handle_key(app: &mut App, byte: u8) -> bool {
     // Lobby mode. The solvers roster owns the lobby while it is open: Esc
     // or `o` closes it, j/k move it to the next card, nothing else gets
     // through (Enter must not launch the game behind it).
-    if app.arcade_solvers_open {
+    if app.arcade.solvers_open {
         match byte {
-            0x1B | b'o' | b'O' => app.arcade_solvers_open = false,
-            b'j' | b'J' => app.game_selection = next_lobby_selection(app.game_selection),
-            b'k' | b'K' => app.game_selection = prev_lobby_selection(app.game_selection),
+            0x1B | b'o' | b'O' => app.arcade.solvers_open = false,
+            b'j' | b'J' => {
+                app.arcade.game_selection = next_lobby_selection(app.arcade.game_selection)
+            }
+            b'k' | b'K' => {
+                app.arcade.game_selection = prev_lobby_selection(app.arcade.game_selection)
+            }
             _ => {}
         }
         return true;
@@ -73,15 +95,15 @@ pub fn handle_key(app: &mut App, byte: u8) -> bool {
     }
     match byte {
         b'j' | b'J' => {
-            app.game_selection = next_lobby_selection(app.game_selection);
+            app.arcade.game_selection = next_lobby_selection(app.arcade.game_selection);
             true
         }
         b'k' | b'K' => {
-            app.game_selection = prev_lobby_selection(app.game_selection);
+            app.arcade.game_selection = prev_lobby_selection(app.arcade.game_selection);
             true
         }
         b'o' | b'O' if selected_daily_is_available(app) => {
-            app.arcade_solvers_open = true;
+            app.arcade.solvers_open = true;
             true
         }
         b'\r' | b'\n' => {
@@ -97,22 +119,21 @@ fn handle_puzzle_key(app: &mut App, puzzle: DailyPuzzle, byte: u8) -> bool {
     match puzzle {
         DailyPuzzle::LeWord => {
             if byte == b'?' {
-                app.le_word_state.close_rules();
-                open_global_help(app);
+                crate::app::input::open_guide_globally(app);
                 return true;
             }
             // Le Word is a text-entry game where `q`/`Q` are valid letters,
             // so only `Esc` exits to the lobby; `q`/`Q` fall through to the
             // letter handler below.
-            if byte == 0x1B && !app.le_word_state.show_rules {
-                app.is_playing_game = false;
+            if byte == 0x1B {
+                app.arcade.is_playing_game = false;
                 return true;
             }
             super::le_word::input::handle_key(&mut app.le_word_state, byte)
         }
         DailyPuzzle::RubiksCube => {
             if closes_board(byte) {
-                app.is_playing_game = false;
+                app.arcade.is_playing_game = false;
                 return true;
             }
             app.rubiks_cube_state.ensure_current_daily();
@@ -120,70 +141,69 @@ fn handle_puzzle_key(app: &mut App, puzzle: DailyPuzzle, byte: u8) -> bool {
         }
         DailyPuzzle::SlidingPuzzle => {
             if closes_board(byte) {
-                app.is_playing_game = false;
+                app.arcade.is_playing_game = false;
                 return true;
             }
             super::sliding_puzzle::input::handle_key(&mut app.sliding_puzzle_state, byte)
         }
         DailyPuzzle::Sudoku => {
             if closes_board(byte) {
-                app.is_playing_game = false;
+                app.arcade.is_playing_game = false;
                 return true;
             }
             super::sudoku::input::handle_key(&mut app.sudoku_state, byte)
         }
         DailyPuzzle::Nonogram => {
             if closes_board(byte) {
-                app.is_playing_game = false;
+                app.arcade.is_playing_game = false;
                 return true;
             }
             super::nonogram::input::handle_key(&mut app.nonogram_state, byte)
         }
         DailyPuzzle::Minesweeper => {
             if closes_board(byte) {
-                app.is_playing_game = false;
+                app.arcade.is_playing_game = false;
                 return true;
             }
             super::minesweeper::input::handle_key(&mut app.minesweeper_state, byte)
         }
         DailyPuzzle::Solitaire => {
             if closes_board(byte) {
-                app.is_playing_game = false;
+                app.arcade.is_playing_game = false;
                 return true;
             }
             super::solitaire::input::handle_key(&mut app.solitaire_state, byte)
         }
         DailyPuzzle::Netwalk => {
             if closes_board(byte) {
-                app.is_playing_game = false;
+                app.arcade.is_playing_game = false;
                 return true;
             }
             super::netwalk::input::handle_key(&mut app.netwalk_state, byte)
         }
         DailyPuzzle::ChessPuzzle => {
             if closes_board(byte) {
-                app.is_playing_game = false;
+                app.arcade.is_playing_game = false;
                 return true;
             }
             super::chess_puzzle::input::handle_key(&mut app.chess_puzzle_state, byte)
         }
         DailyPuzzle::WordWheel => {
             if byte == b'?' {
-                app.word_wheel_state.close_rules();
-                open_global_help(app);
+                crate::app::input::open_guide_globally(app);
                 return true;
             }
             // Word Wheel types letters, `q` among them, so only `Esc`
             // leaves, as in Le Word.
-            if byte == 0x1B && !app.word_wheel_state.show_rules() {
-                app.is_playing_game = false;
+            if byte == 0x1B {
+                app.arcade.is_playing_game = false;
                 return true;
             }
             super::word_wheel::input::handle_key(&mut app.word_wheel_state, byte)
         }
         DailyPuzzle::Quartets => {
-            if closes_board(byte) && !app.quartets_state.show_rules() {
-                app.is_playing_game = false;
+            if closes_board(byte) {
+                app.arcade.is_playing_game = false;
                 return true;
             }
             super::quartets::input::handle_key(&mut app.quartets_state, byte)
@@ -196,13 +216,13 @@ fn handle_score_key(app: &mut App, game: ScoreGame, byte: u8) -> bool {
     match game {
         ScoreGame::TwentyFortyEight => {
             if closes_board(byte) {
-                app.is_playing_game = false;
+                app.arcade.is_playing_game = false;
                 return true;
             }
             if byte == b'`' {
                 // Personal board: backtick jumps to the dashboard (the
                 // bottom-bar "dashboard" hint) rather than cycling stops.
-                app.is_playing_game = false;
+                app.arcade.is_playing_game = false;
                 app.set_screen(Screen::Dashboard);
                 return true;
             }
@@ -210,7 +230,7 @@ fn handle_score_key(app: &mut App, game: ScoreGame, byte: u8) -> bool {
         }
         ScoreGame::Lateris => {
             if closes_board(byte) {
-                app.is_playing_game = false;
+                app.arcade.is_playing_game = false;
                 return true;
             }
             super::tetris::input::handle_key(&mut app.tetris_state, byte)
@@ -218,14 +238,14 @@ fn handle_score_key(app: &mut App, game: ScoreGame, byte: u8) -> bool {
         ScoreGame::Snake => {
             if closes_board(byte) {
                 app.snake_state.persist_progress();
-                app.is_playing_game = false;
+                app.arcade.is_playing_game = false;
                 return true;
             }
             super::snake::input::handle_key(&mut app.snake_state, byte)
         }
         ScoreGame::Traffic => {
             if closes_board(byte) {
-                app.is_playing_game = false;
+                app.arcade.is_playing_game = false;
                 return true;
             }
             super::traffic::input::handle_key(&mut app.traffic_state, byte)
@@ -236,7 +256,7 @@ fn handle_score_key(app: &mut App, game: ScoreGame, byte: u8) -> bool {
 /// Enter on a lobby card opens its board, unless it is a daily that cannot
 /// be played today.
 fn launch_selected(app: &mut App) {
-    if let ArcadeGame::Puzzle(puzzle) = app.game_selection {
+    if let ArcadeGame::Puzzle(puzzle) = app.arcade.game_selection {
         if !super::ui::daily_available(puzzle, &app.nonogram_state) {
             return;
         }
@@ -255,7 +275,7 @@ fn launch_selected(app: &mut App) {
             | DailyPuzzle::Quartets => {}
         }
     }
-    app.is_playing_game = true;
+    app.arcade.is_playing_game = true;
 }
 
 /// The board the first-visit tour borrows: today's Netwalk daily at its
@@ -268,15 +288,15 @@ fn launch_selected(app: &mut App) {
 pub(crate) fn open_lent_board(app: &mut App) {
     app.netwalk_state.ensure_current_daily();
     app.netwalk_state.open_lent_daily();
-    app.game_selection = ArcadeGame::Puzzle(DailyPuzzle::Netwalk);
-    app.arcade_solvers_open = false;
-    app.is_playing_game = true;
+    app.arcade.game_selection = ArcadeGame::Puzzle(DailyPuzzle::Netwalk);
+    app.arcade.solvers_open = false;
+    app.arcade.is_playing_game = true;
 }
 
 /// Put the lent board away: back to the Arcade lobby, the board kept as it
 /// stands.
 pub(crate) fn close_lent_board(app: &mut App) {
-    app.is_playing_game = false;
+    app.arcade.is_playing_game = false;
 }
 
 /// A key on the lent board, the board's own moves only.
@@ -292,22 +312,29 @@ pub(crate) fn lent_board_arrow(app: &mut App, key: u8) -> bool {
 /// The selected card is a daily that can be played today, so it has a
 /// roster to show.
 fn selected_daily_is_available(app: &App) -> bool {
-    match app.game_selection {
+    match app.arcade.game_selection {
         ArcadeGame::Puzzle(puzzle) => super::ui::daily_available(puzzle, &app.nonogram_state),
         ArcadeGame::Score(_) => false,
     }
 }
 
-/// Whether Esc on the Arcade page belongs to this domain: an open board, or
-/// the lobby's solvers roster. `app/input.rs` asks before treating Esc as
-/// the page's.
+/// Whether the Arcade page owns every key, arrow and click, the global keys
+/// included: an open board, or a rules card over the lobby. `app/input.rs`
+/// asks before it routes anything of its own on this page.
+pub(crate) fn owns_input(app: &App) -> bool {
+    app.arcade.is_playing_game || app.arcade.rules_open
+}
+
+/// Whether Esc on the Arcade page belongs to this domain: an open board,
+/// the lobby's solvers roster, or a rules card over either. `app/input.rs`
+/// asks before treating Esc as the page's.
 pub(crate) fn claims_escape(app: &App) -> bool {
-    app.is_playing_game || app.arcade_solvers_open
+    app.arcade.is_playing_game || app.arcade.solvers_open || app.arcade.rules_open
 }
 
 /// The share card of the daily on screen, once it is finished.
 fn active_daily_card(app: &App) -> Option<(ShareCardKind, ShareCard)> {
-    match app.game_selection {
+    match app.arcade.game_selection {
         ArcadeGame::Puzzle(puzzle) => {
             daily_share(app, puzzle).map(|card| (ShareCardKind::Daily(puzzle), card))
         }
@@ -365,16 +392,12 @@ fn share_card(app: &mut App, kind: ShareCardKind, card: &ShareCard) {
     crate::metrics::record_share_card(kind);
 }
 
-fn open_global_help(app: &mut App) {
-    app.help_modal_state
-        .set_keep_composer_focused(app.profile_state.profile().keep_composer_focused);
-    app.help_modal_state.open(HelpTopic::Pair);
-    app.show_help = true;
-}
-
 pub fn handle_arrow(app: &mut App, key: u8) -> bool {
-    if app.is_playing_game {
-        return match app.game_selection {
+    if app.arcade.rules_open {
+        return true;
+    }
+    if app.arcade.is_playing_game {
+        return match app.arcade.game_selection {
             ArcadeGame::Puzzle(puzzle) => handle_puzzle_arrow(app, puzzle, key),
             ArcadeGame::Score(game) => handle_score_arrow(app, game, key),
         };
@@ -384,12 +407,12 @@ pub fn handle_arrow(app: &mut App, key: u8) -> bool {
     match key {
         b'A' => {
             // Up
-            app.game_selection = prev_lobby_selection(app.game_selection);
+            app.arcade.game_selection = prev_lobby_selection(app.arcade.game_selection);
             true
         }
         b'B' => {
             // Down
-            app.game_selection = next_lobby_selection(app.game_selection);
+            app.arcade.game_selection = next_lobby_selection(app.arcade.game_selection);
             true
         }
         _ => false,
@@ -440,9 +463,12 @@ pub(crate) fn handle_event(app: &mut App, event: &crate::app::input::ParsedInput
     let crate::app::input::ParsedInput::Mouse(mouse) = event else {
         return false;
     };
+    if app.arcade.rules_open {
+        return true;
+    }
 
     let area = arcade_content_area(app);
-    match app.game_selection {
+    match app.arcade.game_selection {
         ArcadeGame::Puzzle(DailyPuzzle::SlidingPuzzle) => {
             super::sliding_puzzle::input::handle_mouse(&mut app.sliding_puzzle_state, area, *mouse)
         }
@@ -471,7 +497,12 @@ pub(crate) fn handle_event(app: &mut App, event: &crate::app::input::ParsedInput
             DailyPuzzle::RubiksCube | DailyPuzzle::Sudoku | DailyPuzzle::Nonogram,
         ) => false,
         // The score games are keyboard-only.
-        ArcadeGame::Score(_) => false,
+        ArcadeGame::Score(
+            ScoreGame::TwentyFortyEight
+            | ScoreGame::Lateris
+            | ScoreGame::Snake
+            | ScoreGame::Traffic,
+        ) => false,
     }
 }
 
