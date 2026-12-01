@@ -259,7 +259,7 @@ same every day is not state; it belongs on the rules page behind the row.
 
 **Section headers.** Minimal, or absent. A header orients someone who has not
 used the section before, so it gives a reason to act rather than a summary of
-the contents: "Earn chips by playing games per UTC day!", "Grab a spot on the
+the contents: "Win each daily once per UTC day for chips.", "Grab a spot on the
 leaderboard page." One line. A section whose purpose is clear from its rows
 gets no header at all.
 

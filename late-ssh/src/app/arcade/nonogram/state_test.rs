@@ -99,16 +99,28 @@ fn sample_library_has_deterministic_daily_pick() {
     );
 }
 
+/// A player grid written the way it is saved: 0 untouched, 1 filled, 2
+/// marked empty.
+fn saved_grid(rows: Vec<Vec<u8>>) -> Vec<Vec<Cell>> {
+    rows.into_iter()
+        .map(|row| {
+            row.into_iter()
+                .map(|saved| cell_from_saved(u64::from(saved)))
+                .collect()
+        })
+        .collect()
+}
+
 #[test]
 fn board_matches_clues_treats_marks_as_empty() {
     let puzzle = &sample_library().packs[0].puzzles[0];
-    let player_grid = vec![
+    let player_grid = saved_grid(vec![
         vec![2, 1, 1, 1, 2],
         vec![1, 2, 0, 0, 1],
         vec![1, 0, 1, 2, 1],
         vec![1, 2, 0, 0, 1],
         vec![0, 1, 1, 1, 2],
-    ];
+    ]);
 
     assert!(board_matches_clues(puzzle, &player_grid));
 }
@@ -116,13 +128,13 @@ fn board_matches_clues_treats_marks_as_empty() {
 #[test]
 fn board_matches_clues_rejects_wrong_filled_pattern() {
     let puzzle = &sample_library().packs[0].puzzles[0];
-    let player_grid = vec![
+    let player_grid = saved_grid(vec![
         vec![1, 1, 1, 0, 0],
         vec![1, 0, 0, 0, 1],
         vec![1, 0, 1, 0, 1],
         vec![1, 0, 0, 0, 1],
         vec![0, 1, 1, 1, 0],
-    ];
+    ]);
 
     assert!(!board_matches_clues(puzzle, &player_grid));
 }
@@ -130,7 +142,7 @@ fn board_matches_clues_rejects_wrong_filled_pattern() {
 #[test]
 fn row_col_satisfaction_all_true_on_solution() {
     let puzzle = &sample_library().packs[0].puzzles[0];
-    let (rows, cols) = row_col_satisfaction(puzzle, &puzzle.solution);
+    let (rows, cols) = row_col_satisfaction(puzzle, &saved_grid(puzzle.solution.clone()));
     assert!(rows.iter().all(|&r| r), "all rows should be satisfied");
     assert!(cols.iter().all(|&c| c), "all cols should be satisfied");
 }
@@ -138,7 +150,7 @@ fn row_col_satisfaction_all_true_on_solution() {
 #[test]
 fn row_col_satisfaction_empty_grid_is_all_false() {
     let puzzle = &sample_library().packs[0].puzzles[0];
-    let empty = vec![vec![0u8; puzzle.width as usize]; puzzle.height as usize];
+    let empty = empty_player_grid(puzzle);
     let (rows, cols) = row_col_satisfaction(puzzle, &empty);
     let any_empty_row_in_solution = puzzle.row_clues.iter().any(|c| c.is_empty());
     let any_empty_col_in_solution = puzzle.col_clues.iter().any(|c| c.is_empty());
@@ -157,8 +169,8 @@ fn row_col_satisfaction_empty_grid_is_all_false() {
 #[test]
 fn row_col_satisfaction_partial_only_matching_lines_true() {
     let puzzle = &sample_library().packs[0].puzzles[0];
-    let mut grid = vec![vec![0u8; puzzle.width as usize]; puzzle.height as usize];
-    grid[0] = vec![0, 1, 1, 1, 0];
+    let mut grid = empty_player_grid(puzzle);
+    grid[0] = saved_grid(vec![vec![0, 1, 1, 1, 0]]).remove(0);
 
     let (rows, cols) = row_col_satisfaction(puzzle, &grid);
     assert!(rows[0], "row 0 matches its clue");
@@ -170,13 +182,13 @@ fn row_col_satisfaction_partial_only_matching_lines_true() {
 #[test]
 fn row_col_satisfaction_treats_marks_as_empty() {
     let puzzle = &sample_library().packs[0].puzzles[0];
-    let marked_grid = vec![
+    let marked_grid = saved_grid(vec![
         vec![2, 1, 1, 1, 2],
         vec![1, 2, 0, 0, 1],
         vec![1, 0, 1, 2, 1],
         vec![1, 2, 0, 0, 1],
         vec![0, 1, 1, 1, 2],
-    ];
+    ]);
     let (rows, cols) = row_col_satisfaction(puzzle, &marked_grid);
     assert!(
         rows.iter().all(|&r| r),
@@ -190,13 +202,13 @@ fn row_col_satisfaction_treats_marks_as_empty() {
 
 #[test]
 fn line_status_reports_impossible_when_mark_splits_required_run() {
-    let cells = vec![CELL_FILLED, CELL_MARKED_EMPTY, CELL_FILLED, CELL_EMPTY];
+    let cells = vec![Cell::Filled, Cell::Empty, Cell::Filled, Cell::Unknown];
     assert_eq!(line_status(false, &cells, &[3]), LineStatus::Impossible);
 }
 
 #[test]
 fn line_status_stays_pending_when_unknowns_can_complete_run() {
-    let cells = vec![CELL_FILLED, CELL_EMPTY, CELL_FILLED, CELL_EMPTY];
+    let cells = vec![Cell::Filled, Cell::Unknown, Cell::Filled, Cell::Unknown];
     assert_eq!(line_status(false, &cells, &[3]), LineStatus::Pending);
 }
 

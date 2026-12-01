@@ -23,7 +23,11 @@ pub fn from_state(state: &State) -> Option<ShareCard> {
     let filled: Vec<Vec<bool>> = state
         .player_grid()
         .iter()
-        .map(|row| row.iter().map(|cell| *cell == 1).collect())
+        .map(|row| {
+            row.iter()
+                .map(|cell| *cell == late_core::nonogram::Cell::Filled)
+                .collect()
+        })
         .collect();
     Some(card(state.daily_date(), state.difficulty_key(), &filled))
 }

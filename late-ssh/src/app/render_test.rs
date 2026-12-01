@@ -189,11 +189,11 @@ async fn the_frame_title_offers_the_hop_only_where_backtick_answers() {
 
     // The Arcade's own page does nothing on backtick, so it says nothing.
     app.set_screen(Screen::Arcade);
-    app.game_selection = ArcadeGame::Puzzle(DailyPuzzle::LeWord);
+    app.arcade.game_selection = ArcadeGame::Puzzle(DailyPuzzle::LeWord);
     assert!(!render_plain(&mut app).contains(HINT));
 
     // An open daily is a stop on the cycle, and the title says so after its name.
-    app.is_playing_game = true;
+    app.arcade.is_playing_game = true;
     let playing = render_plain(&mut app);
     assert!(
         playing.contains(&format!("The Arcade · Le Word · {HINT}")),
@@ -201,7 +201,7 @@ async fn the_frame_title_offers_the_hop_only_where_backtick_answers() {
     );
 
     // Home is the cycle's base.
-    app.is_playing_game = false;
+    app.arcade.is_playing_game = false;
     app.set_screen(Screen::Dashboard);
     assert!(render_plain(&mut app).contains(HINT));
 

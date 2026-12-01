@@ -505,11 +505,11 @@ async fn topbar_clicks_precede_active_game_input_and_respect_app_modals() {
     let user = create_test_user(&test_db.db, "game-topbar-it").await;
     let mut app = make_app(test_db.db.clone(), user.id, "game-topbar-flow-it");
     app.set_screen(Screen::Arcade);
-    app.game_selection = late_core::models::leaderboard::ArcadeGame::Score(
+    app.arcade.game_selection = late_core::models::leaderboard::ArcadeGame::Score(
         late_core::models::leaderboard::ScoreGame::TwentyFortyEight,
     );
     app.handle_input(b"\r");
-    assert!(app.is_playing_game);
+    assert!(app.arcade.is_playing_game);
 
     app.show_help = true;
     app.handle_input(b"\x1b[<0;15;1M");
@@ -1657,20 +1657,20 @@ async fn ctrl_s_stays_in_arcade_games_but_opens_shop_from_the_menu() {
     let user = create_test_user(&test_db.db, "ctrl-s-arcade-it").await;
     let mut app = make_app(test_db.db.clone(), user.id, "ctrl-s-arcade-flow-it");
     app.set_screen(Screen::Arcade);
-    app.game_selection = late_core::models::leaderboard::ArcadeGame::Score(
+    app.arcade.game_selection = late_core::models::leaderboard::ArcadeGame::Score(
         late_core::models::leaderboard::ScoreGame::TwentyFortyEight,
     );
     app.handle_input(b"\r");
-    assert!(app.is_playing_game);
+    assert!(app.arcade.is_playing_game);
 
     app.handle_input(b"\x13");
     assert!(!app.show_hub_modal);
-    assert!(app.is_playing_game);
+    assert!(app.arcade.is_playing_game);
     assert_eq!(app.screen, Screen::Arcade);
 
     // Leaving the board restores the Shop shortcut on the game menu.
     app.handle_input(b"q");
-    assert!(!app.is_playing_game);
+    assert!(!app.arcade.is_playing_game);
     app.handle_input(b"\x13");
     assert!(app.show_hub_modal);
 }
@@ -4027,8 +4027,11 @@ async fn forced_tour_board_route_ends_in_the_chat_off_a_won_board() {
     assert!(app.daily.board.is_none());
     assert!(!app.stations_modal_state.is_open());
     assert_eq!(app.clubhouse.tutorial, Tutorial::VisitBoard);
-    assert!(app.is_playing_game);
-    assert_eq!(app.game_selection, ArcadeGame::Puzzle(DailyPuzzle::Netwalk));
+    assert!(app.arcade.is_playing_game);
+    assert_eq!(
+        app.arcade.game_selection,
+        ArcadeGame::Puzzle(DailyPuzzle::Netwalk)
+    );
     assert_eq!(app.netwalk_state.difficulty(), LENT_DIFFICULTY);
     assert!(app.netwalk_state.is_daily_active());
     let today = chrono::Utc::now().date_naive();
@@ -4052,7 +4055,7 @@ async fn forced_tour_board_route_ends_in_the_chat_off_a_won_board() {
     app.handle_input(b"1\tp]\r");
     assert_eq!(app.screen, Screen::Arcade);
     assert_eq!(app.clubhouse.tutorial, Tutorial::VisitBoard);
-    assert!(app.is_playing_game);
+    assert!(app.arcade.is_playing_game);
     assert!(app.netwalk_state.is_daily_active());
     assert_eq!(app.netwalk_state.difficulty(), LENT_DIFFICULTY);
 
@@ -4118,7 +4121,7 @@ async fn forced_tour_board_route_ends_in_the_chat_off_a_won_board() {
     app.handle_input(b"\r");
     assert_eq!(app.clubhouse.tutorial, Tutorial::VisitWeek);
     assert_eq!(app.screen, Screen::Arcade);
-    assert!(!app.is_playing_game);
+    assert!(!app.arcade.is_playing_game);
     let frame = render_plain(&mut app);
     assert!(frame.contains("the tour · the week"), "frame={frame:?}");
     assert!(frame.contains("tomorrow"), "frame={frame:?}");
@@ -4128,7 +4131,7 @@ async fn forced_tour_board_route_ends_in_the_chat_off_a_won_board() {
     );
     app.handle_input(b"o]");
     assert_eq!(app.clubhouse.tutorial, Tutorial::VisitWeek);
-    assert!(!app.arcade_solvers_open);
+    assert!(!app.arcade.solvers_open);
 
     // Enter lands in the chat: the tour is done, input is free again (the
     // page keys work, as in the House route's test; this app has joined
@@ -4136,10 +4139,10 @@ async fn forced_tour_board_route_ends_in_the_chat_off_a_won_board() {
     app.handle_input(b"\r");
     assert_eq!(app.clubhouse.tutorial, Tutorial::Done);
     assert_eq!(app.screen, Screen::Dashboard);
-    assert!(!app.is_playing_game);
+    assert!(!app.arcade.is_playing_game);
     app.handle_input(b"2");
     assert_eq!(app.screen, Screen::Arcade);
-    assert!(!app.is_playing_game);
+    assert!(!app.arcade.is_playing_game);
     assert!(app.netwalk_state.is_solved());
 }
 
@@ -4164,7 +4167,7 @@ async fn forced_tour_board_can_be_skipped_after_a_confirmation() {
     assert_eq!(app.clubhouse.tutorial, Tutorial::VisitChat);
     app.handle_input(b"\r");
     assert_eq!(app.clubhouse.tutorial, Tutorial::VisitBoard);
-    assert!(app.is_playing_game);
+    assert!(app.arcade.is_playing_game);
     let frame = render_plain(&mut app);
     assert!(frame.contains("[s] skip"), "frame={frame:?}");
 
@@ -4190,7 +4193,7 @@ async fn forced_tour_board_can_be_skipped_after_a_confirmation() {
     crate::app::input::flush_pending_escape(&mut app);
     assert!(!app.clubhouse.board_skip_asked);
     assert_eq!(app.clubhouse.tutorial, Tutorial::VisitBoard);
-    assert!(app.is_playing_game);
+    assert!(app.arcade.is_playing_game);
     let frame = render_plain(&mut app);
     assert!(frame.contains("solve it, then we go."), "frame={frame:?}");
 
@@ -4199,7 +4202,7 @@ async fn forced_tour_board_can_be_skipped_after_a_confirmation() {
     assert_eq!(app.clubhouse.tutorial, Tutorial::VisitWeek);
     assert!(!app.clubhouse.board_skip_asked);
     assert!(!app.netwalk_state.is_solved());
-    assert!(!app.is_playing_game);
+    assert!(!app.arcade.is_playing_game);
     assert_eq!(app.screen, Screen::Arcade);
     let frame = render_plain(&mut app);
     assert!(frame.contains("the tour · the week"), "frame={frame:?}");
@@ -4239,7 +4242,7 @@ async fn forced_tour_board_route_walks_past_what_a_small_terminal_cannot_show() 
     app.handle_input(b"\r");
     assert_eq!(app.clubhouse.tutorial, Tutorial::VisitWeek);
     assert_eq!(app.screen, Screen::Arcade);
-    assert!(!app.is_playing_game);
+    assert!(!app.arcade.is_playing_game);
     app.handle_input(b"\r");
     assert_eq!(app.clubhouse.tutorial, Tutorial::Done);
     assert_eq!(app.screen, Screen::Dashboard);

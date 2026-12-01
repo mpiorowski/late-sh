@@ -13,6 +13,7 @@ use crate::app::arcade::ui::{
 use crate::app::common::theme;
 
 use super::state::{LineStatus, Mode, State};
+use late_core::nonogram::Cell;
 
 fn empty_bottom_bar() -> GameBottomBar {
     GameBottomBar {
@@ -234,7 +235,7 @@ fn board_lines(state: &State, puzzle: &late_core::nonogram::NonogramPuzzle) -> V
         spans.push(Span::styled("│", dim));
         for col in 0..num_cols {
             let cell = cell_span(state, row, col);
-            let solid = state.cursor == (row, col) || cell_value(state, row, col) == 1;
+            let solid = state.cursor == (row, col) || cell_value(state, row, col) == Cell::Filled;
             let style = match solid {
                 true => cell.style,
                 false => underline(cell.style),
@@ -313,29 +314,27 @@ fn clue_style(
     style
 }
 
-fn cell_value(state: &State, row: usize, col: usize) -> u8 {
+fn cell_value(state: &State, row: usize, col: usize) -> Cell {
     state
         .player_grid()
         .get(row)
         .and_then(|line| line.get(col))
         .copied()
-        .unwrap_or(0)
+        .unwrap_or(Cell::Unknown)
 }
 
 fn cell_span(state: &State, row: usize, col: usize) -> Span<'static> {
     let is_selected = state.cursor == (row, col);
-    let filled = cell_value(state, row, col);
+    let cell = cell_value(state, row, col);
 
-    let mut style = if filled == 1 {
-        Style::default()
+    let mut style = match cell {
+        Cell::Filled => Style::default()
             .fg(theme::AMBER_GLOW())
-            .add_modifier(Modifier::BOLD)
-    } else if filled == 2 {
-        Style::default()
+            .add_modifier(Modifier::BOLD),
+        Cell::Empty => Style::default()
             .fg(theme::TEXT_MUTED())
-            .add_modifier(Modifier::BOLD)
-    } else {
-        Style::default().fg(theme::TEXT_FAINT())
+            .add_modifier(Modifier::BOLD),
+        Cell::Unknown => Style::default().fg(theme::TEXT_FAINT()),
     };
 
     // The cursor is Solitaire's solid amber fill with the mark punched
@@ -344,10 +343,10 @@ fn cell_span(state: &State, row: usize, col: usize) -> Span<'static> {
         style = theme::punch_through(theme::AMBER()).add_modifier(Modifier::BOLD);
     }
 
-    let glyph = match filled {
-        1 => " █ ",
-        2 => " ✕ ",
-        _ => " · ",
+    let glyph = match cell {
+        Cell::Filled => " █ ",
+        Cell::Empty => " ✕ ",
+        Cell::Unknown => " · ",
     };
 
     Span::styled(glyph, style)

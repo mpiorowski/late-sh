@@ -87,7 +87,7 @@ Current game scale:
 - Launching Lateania creates `lateania::state::State`, subscribes to the shared service snapshot, and joins the persistent world.
 - Leaving the active Lateania world drops its per-session state. `State::Drop` sends the service leave event.
 - Navigating away from the Lateania screen also drops active Lateania state.
-- Lateania is not an Arcade game and should not use `App::is_playing_game`; the app tracks active state by whether `App::lateania_state` is present.
+- Lateania is not an Arcade game and should not use the Arcade's `is_playing_game` (`app.arcade`); the app tracks active state by whether `App::lateania_state` is present.
 
 Input capture contract:
 - The Lateania landing page behaves like the Arcade lobby: screen switching and global shortcuts remain available unless the landing page itself handles the key.

@@ -95,7 +95,7 @@ impl SessionDailyWins {
 /// puzzles for good. Returns true when anything moved, so the caller can
 /// force a frame.
 pub(crate) fn refresh_daily_games(app: &mut App) -> bool {
-    if app.screen == Screen::Arcade && app.is_playing_game {
+    if app.screen == Screen::Arcade && app.arcade.is_playing_game {
         return false;
     }
     let mut changed = false;

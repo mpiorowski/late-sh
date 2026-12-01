@@ -82,7 +82,7 @@ impl Mode {
 #[derive(Clone, Debug)]
 struct PuzzleSnapshot {
     puzzle_id: String,
-    player_grid: Vec<Vec<u8>>,
+    player_grid: Vec<Vec<Cell>>,
     is_game_over: bool,
 }
 
@@ -93,9 +93,26 @@ pub enum LineStatus {
     Impossible,
 }
 
-const CELL_EMPTY: u8 = 0;
-const CELL_FILLED: u8 = 1;
-const CELL_MARKED_EMPTY: u8 = 2;
+/// The number a player's cell is saved as in `nonogram_games.player_grid`:
+/// untouched, filled, marked empty. Everything in the session holds the
+/// `Cell` line logic reads.
+const fn saved_cell(cell: Cell) -> u8 {
+    match cell {
+        Cell::Unknown => 0,
+        Cell::Filled => 1,
+        Cell::Empty => 2,
+    }
+}
+
+/// A saved number read back. A number no cell is saved as reads as a cell
+/// nobody touched.
+const fn cell_from_saved(saved: u64) -> Cell {
+    match saved {
+        1 => Cell::Filled,
+        2 => Cell::Empty,
+        _ => Cell::Unknown,
+    }
+}
 
 /// The two keys that throw away a board in progress. Both ask first, the way
 /// every other Arcade game does: a 20x20 grid is half an hour of work and `r`
@@ -123,7 +140,7 @@ pub struct State {
     library: Library,
     selected_difficulty: usize,
     current_puzzle_id: String,
-    player_grid: Vec<Vec<u8>>,
+    player_grid: Vec<Vec<Cell>>,
     is_game_over: bool,
     daily_snapshots: HashMap<String, PuzzleSnapshot>,
     /// The UTC date `daily_snapshots` was built for. A session that never
@@ -252,7 +269,7 @@ impl State {
         &self.current_puzzle_id
     }
 
-    pub fn player_grid(&self) -> &[Vec<u8>] {
+    pub fn player_grid(&self) -> &[Vec<Cell>] {
         &self.player_grid
     }
 
@@ -264,7 +281,7 @@ impl State {
         self.player_grid
             .iter()
             .flatten()
-            .filter(|&&cell| cell == CELL_FILLED)
+            .filter(|&&cell| cell == Cell::Filled)
             .count()
     }
 
@@ -386,7 +403,7 @@ impl State {
         let Some(puzzle) = self.puzzle() else {
             return;
         };
-        self.player_grid = vec![vec![CELL_EMPTY; puzzle.width as usize]; puzzle.height as usize];
+        self.player_grid = empty_player_grid(puzzle);
         self.cursor = (0, 0);
         self.save_async();
     }
@@ -421,9 +438,9 @@ impl State {
         }
 
         self.player_grid[row][col] = match self.player_grid[row][col] {
-            CELL_FILLED => CELL_EMPTY,
-            CELL_MARKED_EMPTY => return,
-            _ => CELL_FILLED,
+            Cell::Filled => Cell::Unknown,
+            Cell::Empty => return,
+            Cell::Unknown => Cell::Filled,
         };
         self.after_edit();
     }
@@ -444,8 +461,8 @@ impl State {
         }
 
         self.player_grid[row][col] = match self.player_grid[row][col] {
-            CELL_MARKED_EMPTY => CELL_EMPTY,
-            _ => CELL_MARKED_EMPTY,
+            Cell::Empty => Cell::Unknown,
+            Cell::Unknown | Cell::Filled => Cell::Empty,
         };
         self.after_edit();
     }
@@ -465,7 +482,7 @@ impl State {
             return;
         }
 
-        self.player_grid[row][col] = CELL_EMPTY;
+        self.player_grid[row][col] = Cell::Unknown;
         self.after_edit();
     }
 
@@ -610,7 +627,17 @@ impl State {
             // board must save as its own (then ignored) day.
             puzzle_date: puzzle_date_for_mode(self.mode, self.daily_date),
             puzzle_id: self.current_puzzle_id.clone(),
-            player_grid: serde_json::to_value(&self.player_grid).unwrap_or_default(),
+            player_grid: serde_json::to_value(
+                self.player_grid
+                    .iter()
+                    .map(|row| {
+                        row.iter()
+                            .map(|&cell| saved_cell(cell))
+                            .collect::<Vec<u8>>()
+                    })
+                    .collect::<Vec<_>>(),
+            )
+            .unwrap_or_default(),
             is_game_over: self.is_game_over,
             score: self.filled_count() as i32,
         });
@@ -642,18 +669,18 @@ fn generate_snapshot(
     })
 }
 
-fn empty_player_grid(puzzle: &NonogramPuzzle) -> Vec<Vec<u8>> {
-    vec![vec![0; puzzle.width as usize]; puzzle.height as usize]
+fn empty_player_grid(puzzle: &NonogramPuzzle) -> Vec<Vec<Cell>> {
+    vec![vec![Cell::Unknown; puzzle.width as usize]; puzzle.height as usize]
 }
 
-fn board_matches_clues(puzzle: &NonogramPuzzle, player_grid: &[Vec<u8>]) -> bool {
+fn board_matches_clues(puzzle: &NonogramPuzzle, player_grid: &[Vec<Cell>]) -> bool {
     let normalized = player_grid
         .iter()
         .take(puzzle.height as usize)
         .map(|row| {
             row.iter()
                 .take(puzzle.width as usize)
-                .map(|&cell| u8::from(cell == CELL_FILLED))
+                .map(|&cell| u8::from(cell == Cell::Filled))
                 .collect::<Vec<_>>()
         })
         .collect::<Vec<_>>();
@@ -664,7 +691,7 @@ fn board_matches_clues(puzzle: &NonogramPuzzle, player_grid: &[Vec<u8>]) -> bool
 
 fn row_col_satisfaction(
     puzzle: &NonogramPuzzle,
-    player_grid: &[Vec<u8>],
+    player_grid: &[Vec<Cell>],
 ) -> (Vec<bool>, Vec<bool>) {
     let normalized: Vec<Vec<u8>> = player_grid
         .iter()
@@ -672,7 +699,7 @@ fn row_col_satisfaction(
         .map(|row| {
             row.iter()
                 .take(puzzle.width as usize)
-                .map(|&cell| u8::from(cell == CELL_FILLED))
+                .map(|&cell| u8::from(cell == Cell::Filled))
                 .collect()
         })
         .collect();
@@ -698,7 +725,7 @@ fn row_col_satisfaction(
 
 fn row_col_statuses(
     puzzle: &NonogramPuzzle,
-    player_grid: &[Vec<u8>],
+    player_grid: &[Vec<Cell>],
 ) -> (Vec<LineStatus>, Vec<LineStatus>) {
     let (satisfied_rows, satisfied_cols) = row_col_satisfaction(puzzle, player_grid);
 
@@ -707,7 +734,7 @@ fn row_col_statuses(
             let cells = player_grid
                 .get(row)
                 .map(|line| line.iter().copied().take(puzzle.width as usize).collect())
-                .unwrap_or_else(|| vec![CELL_EMPTY; puzzle.width as usize]);
+                .unwrap_or_else(|| vec![Cell::Unknown; puzzle.width as usize]);
             line_status(
                 satisfied_rows.get(row).copied().unwrap_or(false),
                 &cells,
@@ -724,7 +751,7 @@ fn row_col_statuses(
                         .get(row)
                         .and_then(|line| line.get(col))
                         .copied()
-                        .unwrap_or(CELL_EMPTY)
+                        .unwrap_or(Cell::Unknown)
                 })
                 .collect::<Vec<_>>();
             line_status(
@@ -738,27 +765,16 @@ fn row_col_statuses(
     (rows, cols)
 }
 
-fn line_status(satisfied: bool, cells: &[u8], clues: &[u8]) -> LineStatus {
+/// A line's standing against its clue. The player's marks are what line
+/// logic reads: a fill is filled, an X is empty, an untouched cell is open.
+fn line_status(satisfied: bool, cells: &[Cell], clues: &[u8]) -> LineStatus {
     if satisfied {
         LineStatus::Satisfied
-    } else if line_fits(clues, &line_cells(cells)) {
+    } else if line_fits(clues, cells) {
         LineStatus::Pending
     } else {
         LineStatus::Impossible
     }
-}
-
-/// A player's marks as line logic reads them: a fill is filled, an X is
-/// empty, and an untouched cell is still open.
-fn line_cells(cells: &[u8]) -> Vec<Cell> {
-    cells
-        .iter()
-        .map(|&cell| match cell {
-            CELL_FILLED => Cell::Filled,
-            CELL_MARKED_EMPTY => Cell::Empty,
-            _ => Cell::Unknown,
-        })
-        .collect()
 }
 
 fn snapshot_from_game(game: &Game, pack: &NonogramPack) -> Option<PuzzleSnapshot> {
@@ -772,11 +788,7 @@ fn snapshot_from_game(game: &Game, pack: &NonogramPack) -> Option<PuzzleSnapshot
         for (row_idx, row_value) in rows.iter().enumerate().take(puzzle.height as usize) {
             if let Some(row) = row_value.as_array() {
                 for (col_idx, cell) in row.iter().enumerate().take(puzzle.width as usize) {
-                    player_grid[row_idx][col_idx] = match cell.as_u64().unwrap_or(0) as u8 {
-                        CELL_FILLED => CELL_FILLED,
-                        CELL_MARKED_EMPTY => CELL_MARKED_EMPTY,
-                        _ => CELL_EMPTY,
-                    };
+                    player_grid[row_idx][col_idx] = cell_from_saved(cell.as_u64().unwrap_or(0));
                 }
             }
         }
@@ -789,9 +801,9 @@ fn snapshot_from_game(game: &Game, pack: &NonogramPack) -> Option<PuzzleSnapshot
     })
 }
 
-fn grid_has_player_marks(grid: &[Vec<u8>]) -> bool {
+fn grid_has_player_marks(grid: &[Vec<Cell>]) -> bool {
     grid.iter()
-        .any(|row| row.iter().any(|cell| *cell != CELL_EMPTY))
+        .any(|row| row.iter().any(|cell| *cell != Cell::Unknown))
 }
 
 fn is_current_daily_game(puzzle_date: Option<NaiveDate>, today: NaiveDate) -> bool {

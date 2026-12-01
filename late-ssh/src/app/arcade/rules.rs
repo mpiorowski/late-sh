@@ -8,34 +8,22 @@
 //! A page states rules, and every number in it is read from the source of
 //! truth rather than written out, so a card cannot drift from the rules it
 //! describes: the chips come from `DailyPuzzle::tiers`, the way the lobby
-//! marks and the Arcade Wins points do.
+//! marks and the Arcade Wins points do, and lives and board sizes from the
+//! game's own constants.
 
+use late_core::models::chips::Difficulty;
 use late_core::models::leaderboard::{ArcadeGame, DailyPuzzle, ScoreGame, Tiers};
 use ratatui::text::Line;
 
-/// What closes a rules card. Uniform across the Arcade: the card is the
-/// only thing listening while it is up.
-pub const CLOSE_KEYS: &str = "! / q / Esc closes";
-
-/// The width every rules card is drawn at.
-pub const WIDTH: u16 = 62;
-
-/// A game's rules card.
-pub struct Rules {
-    pub title: String,
-    pub body: Vec<Line<'static>>,
-}
-
-impl Rules {
-    /// Rows the card needs: the title, a blank, the body, a blank, the
-    /// close line, and the two border rows.
-    pub fn height(&self) -> u16 {
-        self.body.len() as u16 + 6
-    }
+/// A game's rules page: the card's title and its body. The frame, the close
+/// line and the sizing are `ui.rs::draw_rules_card`'s.
+pub(super) struct Rules {
+    pub(super) title: String,
+    pub(super) body: Vec<Line<'static>>,
 }
 
 /// The rules card for `game`.
-pub fn rules_for(game: ArcadeGame) -> Rules {
+pub(super) fn rules_for(game: ArcadeGame) -> Rules {
     match game {
         ArcadeGame::Puzzle(puzzle) => daily_rules(puzzle),
         ArcadeGame::Score(score) => score_rules(score),
@@ -62,7 +50,10 @@ fn daily_rules(puzzle: DailyPuzzle) -> Rules {
         DailyPuzzle::Minesweeper => lines(&[
             "Open every cell that is not a mine. A number counts the mines touching that cell; flag the ones you have worked out.",
             "",
-            "On an open number whose flags account for it, one key opens the rest of its neighbours. Opening a mine costs a life, and the board ends on the third.",
+            &format!(
+                "On an open number whose flags account for it, one key opens the rest of its neighbours. Opening a mine costs one of {} lives, and the board ends on the last.",
+                super::minesweeper::state::MAX_LIVES
+            ),
         ]),
         DailyPuzzle::Solitaire => lines(&[
             "Klondike. Build the four foundations up from ace to king in a suit, and the tableau down in alternating colours. Only a king fills an empty column.",
@@ -75,19 +66,28 @@ fn daily_rules(puzzle: DailyPuzzle) -> Rules {
             "The view rotates without touching the cube. Reset returns the day's scramble, and is refused once the cube is solved.",
         ]),
         DailyPuzzle::SlidingPuzzle => lines(&[
-            "Slide tiles into the gap until the board is in order. Easy, medium and hard are 3x3, 4x4 and 5x5 including the gap.",
+            &format!(
+                "Slide tiles into the gap until the board is in order. Easy, medium and hard are {} including the gap.",
+                board_sizes(super::sliding_puzzle::state::board_dimension)
+            ),
             "",
             "The day's board carries a piece from the Artboard gallery; numbers overlay it until it is solved. Personal boards are random, save, and pay nothing.",
         ]),
         DailyPuzzle::Netwalk => lines(&[
-            "Turn each tile until the whole network is lit from the source in the middle. Easy, medium and hard are 5x5, 7x7 and 9x9.",
+            &format!(
+                "Turn each tile until the whole network is lit from the source in the middle. Easy, medium and hard are {}.",
+                board_sizes(super::netwalk::state::board_dimension)
+            ),
             "",
             "Turning never changes how many arms a tile has, so any wiring that lights every tile wins, not only the one it was dealt from. Lock a tile you are sure of.",
         ]),
         DailyPuzzle::ChessPuzzle => lines(&[
             "Find the winning line of a real game. The opponent plays the setup move, then answers each move you find.",
             "",
-            "A wrong move is taken back and costs one of three lives; the board ends on the third and names the line you missed. Any checkmate wins, on the line or off it.",
+            &format!(
+                "A wrong move is taken back and costs one of {} lives; the board ends on the last and names the line you missed. Any checkmate wins, on the line or off it.",
+                super::chess_puzzle::state::LIVES
+            ),
         ]),
     };
     body.push(Line::from(""));
@@ -146,6 +146,14 @@ fn payout_line(puzzle: DailyPuzzle) -> Line<'static> {
         }
     };
     Line::from(text)
+}
+
+/// The three boards of a game sized by difficulty, as `3x3, 4x4 and 5x5`,
+/// read from the game's own `board_dimension`.
+fn board_sizes(dimension: fn(Difficulty) -> usize) -> String {
+    let [easy, medium, hard] =
+        [Difficulty::Easy, Difficulty::Medium, Difficulty::Hard].map(dimension);
+    format!("{easy}x{easy}, {medium}x{medium} and {hard}x{hard}")
 }
 
 fn lines(rows: &[&str]) -> Vec<Line<'static>> {

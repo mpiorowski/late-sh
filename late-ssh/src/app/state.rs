@@ -17,7 +17,7 @@ use std::{
 use tokio::sync::{broadcast, mpsc, watch};
 use uuid::Uuid;
 
-use late_core::models::leaderboard::{ArcadeGame, DailyPuzzle, LeaderboardData};
+use late_core::models::leaderboard::LeaderboardData;
 use late_core::models::profile::Profile;
 use late_core::models::user::{LandingPage, TerminalImagesMode};
 
@@ -830,16 +830,8 @@ pub struct App {
     pub(crate) ultimate_state: crate::app::ultimates::UltimateState,
     pub(crate) usermap: crate::app::usermap::state::UserMapState,
 
-    /// Arcade Hub: the lobby's selected game, and the open board while
-    /// `is_playing_game`.
-    pub(crate) game_selection: ArcadeGame,
-    pub(crate) is_playing_game: bool,
-    /// The Arcade lobby's solvers roster (`o`) is open over the selected daily.
-    pub(crate) arcade_solvers_open: bool,
-    /// The selected or open Arcade game's rules card (`!`) is up. One flag
-    /// for the whole roster: the card is `arcade::rules`, drawn over the
-    /// lobby or over the board, and it swallows every key while it is up.
-    pub(crate) arcade_rules_open: bool,
+    /// The Arcade page: the selected game, the open board, its two cards.
+    pub(crate) arcade: crate::app::arcade::state::ArcadeState,
     pub(crate) door_delete_confirm: bool,
     /// Highlighted row on the Lateania character-select landing (0-based
     /// slot index). Also which slot a confirmed `d` delete targets.
@@ -1923,10 +1915,7 @@ impl App {
             ultimate_state: crate::app::ultimates::UltimateState::with_cooldowns(
                 config.initial_ultimate_cooldowns,
             ),
-            game_selection: ArcadeGame::Puzzle(DailyPuzzle::LeWord),
-            is_playing_game: false,
-            arcade_solvers_open: false,
-            arcade_rules_open: false,
+            arcade: crate::app::arcade::state::ArcadeState::new(),
             door_delete_confirm: false,
             lateania_slot_cursor: 0,
             lateania_slots_seen: crate::app::door::lateania::svc::SlotList::Loading,

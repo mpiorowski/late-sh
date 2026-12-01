@@ -15,6 +15,7 @@ pub mod sliding_puzzle;
 pub mod snake;
 pub mod solitaire;
 pub mod solvers;
+pub mod state;
 pub mod sudoku;
 pub mod tetris;
 pub mod traffic;

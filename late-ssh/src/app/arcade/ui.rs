@@ -237,47 +237,6 @@ pub fn centered_rect(area: Rect, width: u16, height: u16) -> Rect {
     }
 }
 
-/// A daily's rules card over its board: the bold title, the game's own
-/// `body`, then the dim `keys` line, in an amber frame `width` by `height`
-/// clipped to `area`.
-pub fn draw_rules_modal(
-    frame: &mut Frame,
-    area: Rect,
-    width: u16,
-    height: u16,
-    title: &str,
-    body: Vec<Line<'static>>,
-    keys: &str,
-) {
-    let mut lines = vec![
-        Line::from(Span::styled(
-            title.to_string(),
-            Style::default()
-                .fg(theme::TEXT_BRIGHT())
-                .add_modifier(Modifier::BOLD),
-        )),
-        Line::from(""),
-    ];
-    lines.extend(body);
-    lines.push(Line::from(""));
-    lines.push(Line::from(Span::styled(
-        keys.to_string(),
-        Style::default().fg(theme::TEXT_DIM()),
-    )));
-    let modal = centered_rect(area, width, height);
-    let rules = Paragraph::new(lines)
-        .alignment(Alignment::Center)
-        .wrap(Wrap { trim: true })
-        .style(Style::default().fg(theme::TEXT_DIM()).bg(Color::Reset))
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_style(Style::default().fg(theme::AMBER_GLOW())),
-        );
-    frame.render_widget(Clear, modal);
-    frame.render_widget(rules, modal);
-}
-
 pub fn status_line(segments: Vec<(&'static str, String, Color)>) -> Line<'static> {
     let mut spans: Vec<Span<'static>> = Vec::new();
     for (i, (label, value, color)) in segments.into_iter().enumerate() {
@@ -333,8 +292,8 @@ pub fn game_for_selection(selection: ArcadeGame) -> ActivityGame {
 }
 
 pub struct ArcadeHubView<'a> {
-    pub game_selection: ArcadeGame,
-    pub is_playing_game: bool,
+    /// The page's own state: the selection, the open board, the two cards.
+    pub arcade: super::state::ArcadeState,
     pub twenty_forty_eight_state: &'a super::twenty_forty_eight::state::State,
     pub tetris_state: &'a super::tetris::state::State,
     pub snake_state: &'a super::snake::state::State,
@@ -365,11 +324,6 @@ pub struct ArcadeHubView<'a> {
     pub usernames: &'a UsernameLookup<'a>,
     pub user_id: Uuid,
     pub username: &'a str,
-    /// The solvers roster is open over the selected daily.
-    pub show_solvers: bool,
-    /// The selected or open game's `!` rules card is up over everything
-    /// else on the page.
-    pub show_rules: bool,
     /// The terminal's image protocol, for Chess Puzzle's PNG pieces.
     pub image_protocol: Option<TerminalImageProtocol>,
 }
@@ -399,8 +353,8 @@ pub fn draw_arcade_hub(
     terminal_images: &mut TerminalImageFrame,
 ) {
     let show_bottom_bar = SHOW_GAME_BOTTOM_BAR;
-    if view.is_playing_game {
-        match view.game_selection {
+    if view.arcade.is_playing_game {
+        match view.arcade.game_selection {
             ArcadeGame::Puzzle(puzzle) => {
                 draw_puzzle(frame, area, view, puzzle, show_bottom_bar, terminal_images)
             }
@@ -492,8 +446,8 @@ pub fn draw_arcade_hub(
     // belongs to the games, and small terminals never had the headroom.
     draw_game_list(frame, content_area, view, week.days[0].rung);
 
-    if view.show_solvers
-        && let ArcadeGame::Puzzle(game) = view.game_selection
+    if view.arcade.solvers_open
+        && let ArcadeGame::Puzzle(game) = view.arcade.game_selection
     {
         let roster = view
             .today_solvers()
@@ -504,23 +458,52 @@ pub fn draw_arcade_hub(
     draw_rules_card(frame, content_area, view);
 }
 
+/// Columns the rules card is drawn at, borders included.
+const RULES_CARD_WIDTH: u16 = 62;
+
+/// The card's last line. The same on every game: the card is the only thing
+/// listening while it is up (`input.rs::owns_input`).
+const RULES_CARD_CLOSE: &str = "! / q / Esc closes";
+
 /// The `!` rules card of the selected game, over the lobby or over the
-/// board. One card for the whole roster (`super::rules`), since a lobby row
-/// carries no description and this is where the rules are read.
+/// board: the bold title, the game's page from `super::rules`, then the dim
+/// close line, in an amber frame. One card for the whole roster, since a
+/// lobby row carries no description and this is where the rules are read.
+/// The frame is as tall as its wrapped text, clipped to `area`.
 fn draw_rules_card(frame: &mut Frame, area: Rect, view: &ArcadeHubView<'_>) {
-    if !view.show_rules {
+    if !view.arcade.rules_open {
         return;
     }
-    let rules = super::rules::rules_for(view.game_selection);
-    draw_rules_modal(
-        frame,
-        area,
-        super::rules::WIDTH,
-        rules.height(),
-        &rules.title,
-        rules.body,
-        super::rules::CLOSE_KEYS,
-    );
+    let rules = super::rules::rules_for(view.arcade.game_selection);
+    let mut lines = vec![
+        Line::from(Span::styled(
+            rules.title,
+            Style::default()
+                .fg(theme::TEXT_BRIGHT())
+                .add_modifier(Modifier::BOLD),
+        )),
+        Line::from(""),
+    ];
+    lines.extend(rules.body);
+    lines.push(Line::from(""));
+    lines.push(Line::from(Span::styled(
+        RULES_CARD_CLOSE,
+        Style::default().fg(theme::TEXT_DIM()),
+    )));
+    let card = Paragraph::new(lines)
+        .alignment(Alignment::Center)
+        .wrap(Wrap { trim: true })
+        .style(Style::default().fg(theme::TEXT_DIM()).bg(Color::Reset))
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .border_style(Style::default().fg(theme::AMBER_GLOW())),
+        );
+    let width = RULES_CARD_WIDTH.min(area.width);
+    let height = card.line_count(width.saturating_sub(2)) as u16;
+    let modal = centered_rect(area, width, height);
+    frame.render_widget(Clear, modal);
+    frame.render_widget(card, modal);
 }
 
 fn draw_puzzle(
@@ -727,7 +710,7 @@ pub(crate) fn lent_board_fits(area: Rect) -> bool {
 /// The lobby's list, today's `rung` starred on its card.
 fn draw_game_list(frame: &mut Frame, area: Rect, view: &ArcadeHubView<'_>, rung: Rung) {
     let mut lines: Vec<Line<'static>> = Vec::new();
-    let selection = view.game_selection;
+    let selection = view.arcade.game_selection;
     let mut selected_line: usize = 0;
 
     push_game_section(&mut lines, "─── Daily Games ───");
@@ -736,7 +719,7 @@ fn draw_game_list(frame: &mut Frame, area: Rect, view: &ArcadeHubView<'_>, rung:
     lines.push(Line::from(vec![
         Span::raw("  "),
         Span::styled(
-            "Earn chips by playing games per UTC day!",
+            "Win each daily once per UTC day for chips.",
             Style::default().fg(theme::TEXT_DIM()),
         ),
     ]));
@@ -752,6 +735,21 @@ fn draw_game_list(frame: &mut Frame, area: Rect, view: &ArcadeHubView<'_>, rung:
         Span::raw(" "),
         Span::styled(
             "Share your day card",
+            Style::default()
+                .fg(theme::TEXT_BRIGHT())
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::raw("   "),
+        Span::styled(
+            " ! ",
+            Style::default()
+                .fg(theme::BG_SELECTION())
+                .bg(theme::AMBER())
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::raw(" "),
+        Span::styled(
+            "Rules",
             Style::default()
                 .fg(theme::TEXT_BRIGHT())
                 .add_modifier(Modifier::BOLD),
