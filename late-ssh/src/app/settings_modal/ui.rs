@@ -2134,15 +2134,17 @@ fn statusline_row_style(selected: bool, focused: bool, enabled: bool) -> Style {
     }
 }
 
-/// Every badge a chat label can carry, one row each (a game's ladder is one
-/// row showing only its top rung): the picks on top with their slot, then the
-/// rest. The list scrolls to keep the cursor visible on short terminals.
+/// Every badge the user's chat label can carry, one row each with the badge
+/// held (a game's ladder is one row showing its top rung): the picks on top
+/// with their slot, then the rest. The list scrolls to keep the cursor
+/// visible on short terminals. While the badges load, or when there are
+/// none, one line says so.
 fn draw_chat_badges_dialog(frame: &mut Surface<'_>, area: Rect, state: &SettingsModalState) {
     use late_core::models::profile_award::{CHAT_LABEL_BADGE_LIMIT, ChatBadgePicks};
 
     let lines = state.chat_badge_lines();
-    // rows + heading + blank + 2 footer lines + borders.
-    let popup = centered_rect(58, lines.len() as u16 + 7, area);
+    // rows (or the one status line) + heading + blank + 2 footer lines + borders.
+    let popup = centered_rect(58, lines.len().max(1) as u16 + 7, area);
     frame.render_widget(Clear, popup);
 
     let block = Block::default()
@@ -2184,6 +2186,21 @@ fn draw_chat_badges_dialog(frame: &mut Surface<'_>, area: Rect, state: &Settings
         ])),
         layout[0],
     );
+
+    let status = match state.chat_badges_held() {
+        None => Some("Loading badges…"),
+        Some([]) => Some("No badges yet. Win a monthly top 3 or a milestone."),
+        Some(_) => None,
+    };
+    if let Some(status) = status {
+        frame.render_widget(
+            Paragraph::new(Line::from(vec![
+                Span::raw("  "),
+                Span::styled(status, Style::default().fg(theme::TEXT_FAINT())),
+            ])),
+            layout[2],
+        );
+    }
 
     let auto = *state.chat_badge_picks() == ChatBadgePicks::Auto;
     let visible = layout[2].height as usize;

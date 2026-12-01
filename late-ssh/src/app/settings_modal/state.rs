@@ -5,7 +5,7 @@ use chrono::{DateTime, Utc};
 use late_core::models::message_translation::TranslateLang;
 use late_core::models::profile::{Profile, ProfileParams};
 use late_core::models::profile_award::{
-    CHAT_LABEL_BADGE_LIMIT, ChatBadgePicks, ChatBadgeRow, chat_badge_rows,
+    CHAT_LABEL_BADGE_LIMIT, ChatBadgePicks, ChatBadgeRow, held_chat_badge_rows,
 };
 use late_core::models::rss_feed::RssFeed;
 use late_core::models::statusline::{
@@ -633,6 +633,9 @@ pub(crate) struct SettingsModalState {
     statusline_dial_index: usize,
     chat_badges_open: bool,
     chat_badges_index: usize,
+    /// The badges the user's label can show, as picker rows; `None` while
+    /// the picker's load is in flight. Loaded each time the picker opens.
+    chat_badges_held: Option<Vec<ChatBadgeRow>>,
     feeds: Vec<RssFeed>,
     feed_index: usize,
     /// A clicked feed survives older snapshots that temporarily omit its UUID.
@@ -702,6 +705,7 @@ impl SettingsModalState {
             statusline_dial_index: 0,
             chat_badges_open: false,
             chat_badges_index: 0,
+            chat_badges_held: None,
             feeds: Vec::new(),
             feed_index: 0,
             selected_feed_id: None,
@@ -895,6 +899,13 @@ impl SettingsModalState {
     pub(crate) fn open_chat_badges(&mut self) {
         self.chat_badges_open = true;
         self.chat_badges_index = 0;
+        self.chat_badges_held = None;
+        self.profile_service.load_chat_label_awards(self.user_id);
+    }
+
+    /// The badges the picker offers, or `None` while they load.
+    pub(crate) fn chat_badges_held(&self) -> Option<&[ChatBadgeRow]> {
+        self.chat_badges_held.as_deref()
     }
 
     pub(crate) fn close_chat_badges(&mut self) {
@@ -906,7 +917,7 @@ impl SettingsModalState {
     }
 
     pub(crate) fn move_chat_badges_cursor(&mut self, delta: isize) {
-        let last = chat_badge_rows().len().saturating_sub(1) as isize;
+        let last = self.chat_badge_lines().len().saturating_sub(1) as isize;
         self.chat_badges_index = (self.chat_badges_index as isize + delta).clamp(0, last) as usize;
     }
 
@@ -914,26 +925,40 @@ impl SettingsModalState {
         &self.draft.chat_badges
     }
 
-    /// The picker's rows as drawn: the picks first, in label order, each
-    /// with its slot (1-based), then every other row in the stock order.
+    /// The picks the user still holds, in label order. A pick whose award
+    /// has lapsed (last month's top three moved on) shows nothing on the
+    /// label and has no row here, so it neither takes a slot nor blocks a
+    /// pick; the next edit saves the picks without it.
+    fn held_chat_badge_picks(&self) -> Vec<&'static str> {
+        let held = self.chat_badges_held.as_deref().unwrap_or_default();
+        match &self.draft.chat_badges {
+            ChatBadgePicks::Auto => Vec::new(),
+            ChatBadgePicks::Picked(keys) => keys
+                .iter()
+                .copied()
+                .filter(|key| held.iter().any(|row| row.key == *key))
+                .collect(),
+        }
+    }
+
+    /// The picker's rows as drawn, only badges the user holds: the picks
+    /// first, in label order, each with its slot (1-based), then every other
+    /// held row in the stock order. Empty while the held badges load.
     pub(crate) fn chat_badge_lines(&self) -> Vec<(ChatBadgeRow, Option<usize>)> {
-        let rows = chat_badge_rows();
-        let picked: &[&'static str] = match &self.draft.chat_badges {
-            ChatBadgePicks::Auto => &[],
-            ChatBadgePicks::Picked(keys) => keys,
-        };
+        let held = self.chat_badges_held.as_deref().unwrap_or_default();
+        let picked = self.held_chat_badge_picks();
         let mut lines: Vec<(ChatBadgeRow, Option<usize>)> = picked
             .iter()
             .enumerate()
             .filter_map(|(slot, key)| {
-                let row = rows.iter().find(|row| row.key == *key)?;
+                let row = held.iter().find(|row| row.key == *key)?;
                 Some((row.clone(), Some(slot + 1)))
             })
             .collect();
         lines.extend(
-            rows.into_iter()
+            held.iter()
                 .filter(|row| !picked.contains(&row.key))
-                .map(|row| (row, None)),
+                .map(|row| (row.clone(), None)),
         );
         lines
     }
@@ -949,10 +974,7 @@ impl SettingsModalState {
         else {
             return;
         };
-        let mut keys = match &self.draft.chat_badges {
-            ChatBadgePicks::Auto => Vec::new(),
-            ChatBadgePicks::Picked(keys) => keys.clone(),
-        };
+        let mut keys = self.held_chat_badge_picks();
         match keys.iter().position(|key| *key == row.key) {
             Some(at) => {
                 keys.remove(at);
@@ -968,9 +990,7 @@ impl SettingsModalState {
     /// Move the picked row under the cursor one slot earlier or later on the
     /// label. Rows that are not picked have no slot to move.
     pub(crate) fn move_chat_badge(&mut self, delta: isize) {
-        let ChatBadgePicks::Picked(keys) = &mut self.draft.chat_badges else {
-            return;
-        };
+        let mut keys = self.held_chat_badge_picks();
         let from = self.chat_badges_index;
         if from >= keys.len() {
             return;
@@ -980,6 +1000,7 @@ impl SettingsModalState {
             return;
         }
         keys.swap(from, to);
+        self.draft.chat_badges = ChatBadgePicks::Picked(keys);
         self.chat_badges_index = to;
         self.save();
     }
@@ -2600,6 +2621,14 @@ impl SettingsModalState {
                         }
                     }
                 }
+                Ok(ProfileEvent::ChatLabelAwards { user_id, held }) if user_id == self.user_id => {
+                    if self.chat_badges_open {
+                        self.chat_badges_held = Some(held_chat_badge_rows(&held));
+                        self.chat_badges_index = self
+                            .chat_badges_index
+                            .min(self.chat_badge_lines().len().saturating_sub(1));
+                    }
+                }
                 Ok(ProfileEvent::IrcTokenMinted { user_id, token }) if user_id == self.user_id => {
                     if self.irc_token.open {
                         self.irc_token.revealed_token = Some(token);
@@ -2806,7 +2835,7 @@ impl SettingsModalState {
                     index.min(self.statusline_dials().len().saturating_sub(1))
             }
             Target::Badge(index) => {
-                self.chat_badges_index = index.min(chat_badge_rows().len().saturating_sub(1))
+                self.chat_badges_index = index.min(self.chat_badge_lines().len().saturating_sub(1))
             }
             Target::Pick(index) => {
                 self.picker.selected_index = index.min(self.picker_len().saturating_sub(1))

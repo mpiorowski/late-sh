@@ -132,7 +132,8 @@ pub struct ChatBadgeRow {
     /// What a pick stores: the row's first category (a ladder's lowest rung).
     pub key: &'static str,
     pub label: &'static str,
-    /// The codes the row covers, as they read on a label (`LMG LKN LYS LKA`).
+    /// The codes the row covers, as they read on a label (`LMG LKN LYS LKA`);
+    /// on a [`held_chat_badge_rows`] row, the one badge held (`LKN`).
     pub codes: String,
     pub categories: Vec<&'static str>,
 }
@@ -149,9 +150,9 @@ fn ladder_label(ladder: &[&str]) -> &'static str {
     }
 }
 
-/// Every badge that can ever show on a chat label, as picker rows in label
-/// order: each ladder folded into one row, everything else one row each.
-/// If you can earn it, you can pick it.
+/// Every badge that can ever show on a chat label, as rows in label order:
+/// each ladder folded into one row, everything else one row each. The
+/// picker lists only the ones held ([`held_chat_badge_rows`]).
 pub fn chat_badge_rows() -> Vec<ChatBadgeRow> {
     let mut rows = Vec::new();
     for category in all_award_categories() {
@@ -266,6 +267,29 @@ pub fn chat_label_badges(held: &[(String, i32)], picks: &ChatBadgePicks) -> Vec<
         .collect()
 }
 
+/// The picker rows for the awards a user holds on their label (`category`,
+/// `rank`, as [`list_chat_label_awards_for_user`] reads them), in label
+/// order, each with `codes` narrowed to the one badge it shows: a ladder's
+/// top rung held, a monthly award's best rank. A row with nothing held is
+/// left out, so the picker never offers a badge the label cannot show.
+pub fn held_chat_badge_rows(held: &[(String, i32)]) -> Vec<ChatBadgeRow> {
+    let categories: Vec<&str> = held.iter().map(|(category, _)| category.as_str()).collect();
+    chat_badge_rows()
+        .into_iter()
+        .filter_map(|row| {
+            let (category, rank) = held
+                .iter()
+                .filter(|(category, _)| row.categories.contains(&category.as_str()))
+                .filter(|(category, _)| !superseded_on_its_ladder(category, &categories))
+                .min_by_key(|(_, rank)| *rank)?;
+            Some(ChatBadgeRow {
+                codes: award_badge(category, *rank),
+                ..row
+            })
+        })
+        .collect()
+}
+
 /// Whether a higher rung of `category`'s game ladder is also held.
 fn superseded_on_its_ladder(category: &str, held: &[&str]) -> bool {
     BADGE_LADDERS.iter().any(
@@ -342,6 +366,34 @@ pub async fn find_profile_awards_by_ids(
             };
             (award.id, award)
         })
+        .collect())
+}
+
+/// The awards a user's chat label can show right now (`category`, `rank`):
+/// last UTC month's top three, and every milestone. The same set the label
+/// query joins in `User::list_chat_author_metadata`; keep the two filters
+/// in step.
+pub async fn list_chat_label_awards_for_user(
+    client: &Client,
+    user_id: Uuid,
+) -> Result<Vec<(String, i32)>> {
+    let milestone_categories: Vec<&str> = MILESTONE_AWARD_CATEGORIES.to_vec();
+    let rows = client
+        .query(
+            "SELECT category, rank
+             FROM profile_awards
+             WHERE user_id = $1
+               AND rank <= $2
+               AND (
+                 period_month = (date_trunc('month', now() AT TIME ZONE 'UTC')::date - INTERVAL '1 month')::date
+                 OR category = ANY($3)
+               )",
+            &[&user_id, &PROFILE_AWARD_RANK_LIMIT, &milestone_categories],
+        )
+        .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| (row.get("category"), row.get("rank")))
         .collect())
 }
 

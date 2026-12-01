@@ -605,8 +605,8 @@ async fn the_gallery_award_ranks_best_pieces_and_pays_once() {
     assert_eq!(hall.first().map(|piece| piece.id), Some(best.id));
 }
 
-/// The Settings badge picker covers every badge a label can show, each
-/// category exactly once, with every game ladder folded into a single row.
+/// The badge rows cover every badge a label can show, each category exactly
+/// once, with every game ladder folded into a single row.
 #[test]
 fn chat_badge_rows_cover_every_category_once_with_one_row_per_ladder() {
     use crate::models::profile_award::{BADGE_LADDERS, all_award_categories, chat_badge_rows};
@@ -634,6 +634,33 @@ fn chat_badge_rows_cover_every_category_once_with_one_row_per_ladder() {
         .find(|row| row.label == "Lateania bosses")
         .expect("lateania row");
     assert_eq!(lateania.codes, "LMG LKN LYS LKA");
+}
+
+/// The picker offers only what the user holds, each row showing the one
+/// badge the label would print: a ladder's top rung, a monthly award's rank.
+#[test]
+fn held_chat_badge_rows_list_only_what_the_user_holds() {
+    use crate::models::profile_award::held_chat_badge_rows;
+
+    let held = vec![
+        (LATEANIA_ARCHDEMON_AWARD_CATEGORY.to_string(), 1),
+        (LATEANIA_FRONTIER_KING_AWARD_CATEGORY.to_string(), 1),
+        ("arcade_wins".to_string(), 2),
+    ];
+
+    let rows: Vec<(&str, String)> = held_chat_badge_rows(&held)
+        .into_iter()
+        .map(|row| (row.label, row.codes))
+        .collect();
+
+    assert_eq!(
+        rows,
+        vec![
+            ("Arcade Wins", "AW2".to_string()),
+            ("Lateania bosses", "LKN".to_string()),
+        ]
+    );
+    assert!(held_chat_badge_rows(&[]).is_empty());
 }
 
 /// The label query reads the author's picks from `users.settings`: auto

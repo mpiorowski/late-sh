@@ -702,3 +702,62 @@ fn a_pinch_still_sets_on_a_full_tree() {
         Some(BranchStatus::NeedsPinch)
     );
 }
+
+/// Snipping a shoot from the last couple of growth waves is upkeep: it
+/// costs no vigor, so a finished shape can be held while the tree heals.
+#[test]
+fn trimming_fresh_growth_costs_no_vigor() {
+    let mut graph = seeded_graph(42);
+    let arm = graph
+        .add_branch(ROOT_BRANCH_ID, -1, 1, 1, 1, 65)
+        .expect("arm");
+    let shoot = graph.add_branch(arm, -1, 1, 1, 1, 65).expect("shoot");
+    graph.branch_mut(arm).unwrap().age = 40;
+    graph.branch_mut(shoot).unwrap().age = FRESH_SHOOT_MAX_AGE;
+    let mut state = state_for_graph(graph, Some(shoot));
+
+    assert!(state.prune_selected());
+
+    assert!(state.graph.branch(shoot).is_none());
+    assert_eq!(state.vigor, 70);
+    assert_eq!(state.message.as_deref(), Some("Trimmed fresh growth"));
+}
+
+/// Cutting into established wood takes the shoots it carries with it and
+/// still costs vigor, however young those shoots are.
+#[test]
+fn cutting_established_wood_costs_vigor() {
+    let mut graph = seeded_graph(42);
+    let arm = graph
+        .add_branch(ROOT_BRANCH_ID, -1, 1, 1, 1, 65)
+        .expect("arm");
+    graph.add_branch(arm, -1, 1, 1, 1, 65).expect("shoot");
+    graph.branch_mut(arm).unwrap().age = FRESH_SHOOT_MAX_AGE + 1;
+    let mut state = state_for_graph(graph, Some(arm));
+
+    assert!(state.prune_selected());
+
+    assert_eq!(state.graph.branches.len(), 1);
+    assert_eq!(state.vigor, 66);
+    assert_eq!(
+        state.message.as_deref(),
+        Some("Clean cut: removed 2 branch glyphs")
+    );
+}
+
+/// A young shoot the player has already pinched is tended foliage, not
+/// stray growth: cutting it costs vigor.
+#[test]
+fn cutting_a_pinched_shoot_costs_vigor() {
+    let mut graph = seeded_graph(42);
+    let shoot = graph
+        .add_branch(ROOT_BRANCH_ID, -1, 1, 1, 1, 65)
+        .expect("shoot");
+    graph.branch_mut(shoot).unwrap().status = BranchStatus::NeedsPinch;
+    let mut state = state_for_graph(graph, Some(shoot));
+
+    assert!(state.prune_selected());
+
+    assert_eq!(state.vigor, 66);
+    assert_eq!(state.message.as_deref(), Some("Clean cut: tip removed"));
+}
