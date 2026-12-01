@@ -17,6 +17,13 @@ const MAX_GROWTH_WAVE_TIPS: usize = 6;
 /// more; without the gate a watered tree buds faster than anyone pinches.
 const MAX_OPEN_SHOOTS: usize = 4;
 const LEAF_RAMIFICATION_THRESHOLD: u8 = 3;
+/// A cut is a free trim when everything it removes is this young and
+/// untended: shoots from the last few growth waves (a watering and a
+/// settled day each age a branch by one, so about two days). Snipping
+/// new extension is upkeep; cutting into established wood or pinched
+/// foliage still costs vigor. Without it, holding a finished shape drains
+/// the tree, since every watering grows shoots that cost vigor to remove.
+const FRESH_SHOOT_MAX_AGE: u16 = 3;
 const ROOT_BRANCH_ID: i32 = 1;
 
 /// The pot is the care modal. The bonsai lives in one fixed canvas
@@ -521,9 +528,18 @@ impl BonsaiState {
             self.message = Some("Already cut".to_string());
             return false;
         }
+        let fresh = std::iter::once(id)
+            .chain(descendant_ids(&self.graph, id))
+            .filter_map(|removed_id| self.graph.branch(removed_id))
+            .all(is_fresh_shoot);
         let removed_count = self.remove_branch_and_descendants(id);
-        self.vigor = (self.vigor - 4).max(0);
-        self.message = Some(clean_cut_message(removed_count));
+        match fresh {
+            true => self.message = Some("Trimmed fresh growth".to_string()),
+            false => {
+                self.vigor = (self.vigor - 4).max(0);
+                self.message = Some(clean_cut_message(removed_count));
+            }
+        }
         self.select_parent_tip_or_fallback(branch.parent_id);
         true
     }
@@ -1781,6 +1797,19 @@ fn side_shoot_step(seed: i64, next_id: u64, cause: GrowthCause, water_stress: i3
         1
     };
     (side, dy)
+}
+
+/// Whether cutting this segment is a free trim: young, and not yet
+/// tended into compact growth.
+fn is_fresh_shoot(branch: &Branch) -> bool {
+    match branch.status {
+        BranchStatus::Growing | BranchStatus::Wired => branch.age <= FRESH_SHOOT_MAX_AGE,
+        BranchStatus::Pinched
+        | BranchStatus::NeedsPinch
+        | BranchStatus::LeafPad
+        | BranchStatus::Cut
+        | BranchStatus::Deadwood => false,
+    }
 }
 
 fn clean_cut_message(removed_count: usize) -> String {
