@@ -1,66 +1,35 @@
 use super::*;
+use crate::app::stream::registry::LiveStreamView;
+use chrono::{TimeZone, Utc};
+use uuid::Uuid;
 
-#[test]
-fn the_card_picks_the_form_and_keeps_rows_for_the_messages() {
-    let card = |width, height| Rect {
-        x: 0,
-        y: 0,
-        width,
-        height,
-    };
-    let (size, strip, rest) = fit_live_strip(card(80, 30)).unwrap();
-    assert_eq!(size, StripSize::Full);
-    assert_eq!(strip.height, LIVE_STRIP_HEIGHT);
-    assert_eq!(rest.height, 30 - LIVE_STRIP_HEIGHT);
-
-    let (size, _, rest) = fit_live_strip(card(80, 19)).unwrap();
-    assert_eq!(size, StripSize::Full);
-    assert_eq!(rest.height, 10, "the messages keep the larger share");
-
-    let (size, strip, _) = fit_live_strip(card(80, 18)).unwrap();
-    assert_eq!(
-        size,
-        StripSize::Compact,
-        "a short card gets the one-row form"
-    );
-    assert_eq!(strip.height, LIVE_STRIP_COMPACT_HEIGHT);
-
-    let (size, _, _) = fit_live_strip(card(40, 30)).unwrap();
-    assert_eq!(size, StripSize::Compact, "a narrow card too");
-
-    assert!(fit_live_strip(card(80, 4)).is_none(), "no room at all");
+fn text(lines: &[Line<'static>]) -> Vec<String> {
+    lines
+        .iter()
+        .map(|line| {
+            line.spans
+                .iter()
+                .map(|span| span.content.as_ref())
+                .collect::<String>()
+        })
+        .collect()
 }
 
-#[test]
-fn the_card_draws_the_hint_among_the_words_and_the_rule_under_them() {
-    let body = || StripBody {
-        picture: Vec::new(),
-        words: (0..PICTURE_ROWS).map(|_| Vec::new()).collect(),
-        hint: vec![Span::raw("o read")],
-        glow: false,
-    };
-    let text = |lines: Vec<Line<'static>>| -> Vec<String> {
-        lines
-            .iter()
-            .map(|line| {
-                line.spans
-                    .iter()
-                    .map(|span| span.content.as_ref())
-                    .collect::<String>()
-                    .trim_end()
-                    .to_string()
-            })
-            .collect()
-    };
-    let words = " ".repeat(usize::from(PICTURE_COLS + GAP));
-    let mut card = vec![String::new(); PICTURE_ROWS as usize];
-    card[HINT_ROW] = format!("{words}o read");
-    card.push(format!("── now {}", "─".repeat(33)));
-    assert_eq!(text(frame_lines(40, StripHost::Card, body())), card);
-    // A tile wears the guest's name on its own title, so the strip there
-    // is the picture rows alone, the hint still among the words.
-    let tile = &card[..PICTURE_ROWS as usize];
-    assert_eq!(text(frame_lines(40, StripHost::Tile, body())), tile);
+/// A live stream on the strip, the way the tile is handed it.
+fn stream_strip() -> LiveStripView<'static> {
+    let streams = [LiveStreamView {
+        user_id: Uuid::from_u128(1),
+        username: "mat".to_string(),
+        title: "late night rust".to_string(),
+        room_id: Uuid::from_u128(101),
+        voice_channel_id: Uuid::from_u128(201),
+        stream_id: "stream1".to_string(),
+        live: true,
+        went_live_at: Some(Utc.with_ymd_and_hms(2026, 10, 1, 21, 0, 0).unwrap()),
+        watching: 3,
+        watch_url: String::new(),
+    }];
+    LiveStripView::Stream(stream_live::view(&streams, Uuid::from_u128(1)).expect("a live view"))
 }
 
 #[test]
@@ -73,31 +42,56 @@ fn a_picture_wider_than_its_column_never_touches_the_words() {
         words: (0..PICTURE_ROWS)
             .map(|_| vec![Span::raw("words")])
             .collect(),
-        // The hint takes its row among the words.
-        hint: vec![Span::raw("words")],
-        glow: false,
     };
-    let lines = frame_lines(80, StripHost::Card, body);
+    let lines = frame_lines(body);
     let words_at = usize::from(PICTURE_COLS + GAP);
-    for line in &lines[..PICTURE_ROWS as usize] {
-        let text: String = line
-            .spans
-            .iter()
-            .map(|span| span.content.as_ref())
-            .collect();
-        let chars: Vec<char> = text.chars().collect();
+    for line in &text(&lines) {
+        let chars: Vec<char> = line.chars().collect();
         assert_eq!(
             chars[words_at..].iter().collect::<String>(),
             "words",
-            "the words start at their column: {text:?}"
+            "the words start at their column: {line:?}"
         );
         assert!(
             chars[usize::from(PICTURE_COLS)..words_at]
                 .iter()
                 .all(|c| *c == ' '),
-            "the gap stays blank: {text:?}"
+            "the gap stays blank: {line:?}"
         );
     }
+}
+
+/// In a narrow tile the picture is its own rows, centred and cut to the
+/// tile. The headline row the tile draws under it is the event mark, the
+/// source's one line, and the key the tile hands it at the right edge,
+/// blank when it has none.
+#[test]
+fn the_tall_picture_fits_the_tile_and_the_headline_row_wears_its_key() {
+    let strip = stream_strip();
+    let width = 22;
+
+    let picture = text(&picture_lines(width, PictureForm::Tall, &strip));
+    let marks: Vec<&str> = picture.iter().map(|line| line.trim()).collect();
+    assert_eq!(
+        marks,
+        vec!["\u{29bf} LIVE"],
+        "a stream draws its on-air mark"
+    );
+    for line in &picture {
+        assert!(
+            text_layout::width(line) <= usize::from(width),
+            "every row fits the tile: {line:?}"
+        );
+    }
+
+    assert_eq!(
+        text(&[headline_line(width, &strip, "s2")]),
+        vec!["\u{2022} stream mat · lat\u{2026} s2".to_string()]
+    );
+    assert_eq!(
+        text(&[headline_line(width, &strip, "")]),
+        vec!["\u{2022} stream mat · lat\u{2026}   ".to_string()]
+    );
 }
 
 #[test]

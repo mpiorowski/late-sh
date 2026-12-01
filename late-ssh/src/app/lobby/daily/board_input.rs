@@ -226,7 +226,7 @@ fn handle_mouse(app: &mut App, mouse: &MouseEvent) -> bool {
 
 /// Leave the board for the screen it was opened from. A board opened from
 /// the Lobby reopens the modal, so multi-match move-making stays one keypress
-/// per hop; one opened from the #lounge strip lands back on the card.
+/// per hop; one opened from the live strip lands back where it was opened.
 pub(crate) fn close_board(app: &mut App) {
     let board = app
         .daily

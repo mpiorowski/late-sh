@@ -100,7 +100,7 @@ pub struct DailyState {
     notifier: Notifier,
     /// Match ids whose current my-turn edge already notified. Seeded from the
     /// first snapshot that arrives (see `notify_turn_edges`) so connecting
-    /// never notifies; the attention guest is the on-login nudge.
+    /// never notifies; the `now` tile's backtick stops are the on-login nudge.
     turn_notified_match_ids: HashSet<Uuid>,
     /// Whether `turn_notified_match_ids` has been seeded yet. False until the
     /// first snapshot update, so a cold-start empty snapshot can't make the
@@ -125,7 +125,7 @@ pub struct DailyState {
     live_results: Vec<LiveResult>,
 }
 
-/// A match that just ended, as the #lounge strip shows it: the position it
+/// A match that just ended, as the live strip shows it: the position it
 /// ended on and the result line. `item.updated` is the finish time, the
 /// stamp the strip queues it by.
 struct LiveResult {
@@ -961,7 +961,7 @@ impl DailyState {
                 };
                 // A match you are not in, finishing while you are not watching
                 // it, is news for the lobby snapshot and not for this frame:
-                // the #lounge strip takes its final board off the snapshot.
+                // the live strip takes its final board off the snapshot.
                 let changed = reloaded || banner.is_some();
                 // On a pool board the shot that ended the rack has not been
                 // watched yet, so the news waits for it — otherwise the result
@@ -1097,7 +1097,7 @@ impl DailyState {
     }
 
     /// Every active match on the board, anyone's, in snapshot order; the
-    /// Home lobby tile's feed sorts them itself.
+    /// `now` tile's tables sort them themselves.
     pub fn all_matches(&self) -> &[DailyMatchItem] {
         &self.snapshot.active_matches
     }

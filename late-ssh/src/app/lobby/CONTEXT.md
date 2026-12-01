@@ -11,9 +11,9 @@ The Lobby fronts two game domains that stay SEPARATE services (owner-locked): `D
 
 Entry points:
 - **`Ctrl+G` modal** (`modal_input.rs` / `modal_ui.rs`): one scrollable list of unseen results, your matches, open challenges (newest first, each saying how long it has been up: `posted 3h 12m ago`, `daily::state::format_posted`), live games, then the fixed house-table block (stable chrome, live occupancy). Toggled from anywhere via the reserved global or the `/lobby` composer command (both call `input::toggle_lobby_globally`); opening calls `LobbyState::mark_seen`.
-- **Lobby tile** (`daily/panel.rs`): the `lobby` tile on Home, a feed of the latest tables (`daily/UI.md`); content is daily-only so it stays in `daily/`. A match on your move or an unseen result is also a row of the attention guest (`../zen/CONTEXT.md`, from `my_turn_matches` and `my_finished`), whose Enter opens the lobby modal.
+- **The tables on Home** (`daily/panel.rs`): the latest tables and the counts row, listed at the foot of Home's `now` tile (`daily/UI.md`, `../zen/CONTEXT.md`); content is daily-only so it stays in `daily/`. A match on your move is a backtick stop at the tile's top (from `my_turn_matches`) and an unseen result a row of what waits on you (from `my_finished`), whose key opens the lobby modal.
 - **Backtick** (`app/workspace/cycle.rs`, its own domain): hops Home chat → your-turn boards → seated house tables → unfinished Arcade dailies → live door games → Home, consuming this domain's `my_turn_matches` / `my_seated_tables`. See `workspace/CONTEXT.md`.
-- **Screens**: `Screen::DailyMatch` (daily/board_*) and `Screen::HouseTable` (house/input+ui), both outside the Tab cycle, entered from the modal or backtick, and the daily board also from the #lounge live strip; leaving restores the surface's `return_screen` and reopens the modal (except the backtick wrap home and a daily board opened from the strip or tour practice, which skip it).
+- **Screens**: `Screen::DailyMatch` (daily/board_*) and `Screen::HouseTable` (house/input+ui), both outside the Tab cycle, entered from the modal or backtick, and the daily board also from the live strip; leaving restores the surface's `return_screen` and reopens the modal (except the backtick wrap home and a daily board opened from the strip or tour practice, which skip it).
 
 ## 2. Module map
 

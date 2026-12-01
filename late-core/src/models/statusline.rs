@@ -140,7 +140,7 @@ impl StatusComponent {
             Self::Quests => "Unfinished daily quests, optionally including weekly quests.",
             Self::Care => "Daily care still due today: bonsai, tank, and pet.",
             Self::Voice => "Your voice channel: speaking, listening, muted or deafened.",
-            Self::Live => "What the #lounge now strip shows: a stream, a match, a booth track.",
+            Self::Live => "What Home's now tile headlines: a stream, a match, a booth track.",
             Self::Date => "Today's date in your chosen timezone.",
             Self::Username => {
                 "The name you are logged in as, for anyone with several keys or accounts."
@@ -275,7 +275,7 @@ impl StatusComponent {
     /// backfills it disabled, leaving a customized bar untouched; `true`
     /// forces it on, and is reserved for what the frame shows nowhere else:
     /// the keyboard hint, the voice badge, the unread counter, the live
-    /// strip's reading (drawn only on the Home #lounge card and a Home tile hosting it),
+    /// strip's reading (drawn only on Home's `now` tile),
     /// and the date. A bar segment that appears costs horizontal frame space,
     /// which is why this is not a blanket rule.
     pub fn backfill_existing(self) -> bool {

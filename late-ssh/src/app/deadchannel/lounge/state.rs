@@ -145,25 +145,10 @@ pub(crate) fn shows(spawn: &Spawn, now_ms: i64) -> bool {
     }
 }
 
-/// The names of everyone who hit, joined the way the scene says them:
-/// "tom", "tom and dax", "tom, dax and mira".
+/// The names of everyone who hit, joined the way the scene and the wire
+/// say them: "tom", "tom and dax", "tom, dax and mira".
 pub(crate) fn names(spawn: &Spawn) -> String {
-    joined(spawn.hits.iter().map(|hit| hit.username.clone()).collect())
-}
-
-/// Everyone who hit as `@` mentions, joined the way the wire says them:
-/// "@tom, @dax and @mira", so the line lands in their mentions too.
-pub(crate) fn mentions(spawn: &Spawn) -> String {
-    joined(
-        spawn
-            .hits
-            .iter()
-            .map(|hit| format!("@{}", hit.username))
-            .collect(),
-    )
-}
-
-fn joined(names: Vec<String>) -> String {
+    let names: Vec<String> = spawn.hits.iter().map(|hit| hit.username.clone()).collect();
     match names.as_slice() {
         [] => String::new(),
         [one] => one.clone(),

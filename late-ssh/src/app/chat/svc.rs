@@ -5436,7 +5436,8 @@ impl ChatService {
                 crate::metrics::record_runner_door(crate::metrics::RunnerDoor::Returned);
                 // The wire hears who is around: the same conditional clear
                 // that reopened the door says this was the one join that did.
-                self.post_wire_line_task(format!("@{} is back on the wire.", user.username));
+                // Named, not mentioned: the runner is the one who came back.
+                self.post_wire_line_task(format!("{} is back on the wire.", user.username));
             }
             late_core::models::deadchannel_runner::RunnerOrigin::Existing => {}
         }
@@ -5777,39 +5778,6 @@ impl ChatService {
             }
         }
         Ok(())
-    }
-
-    pub fn create_room_task(&self, user_id: Uuid, slug: String) {
-        let service = self.clone();
-        let span = info_span!("chat.create_room", user_id = %user_id, slug = %slug);
-        tokio::spawn(
-            async move {
-                match service.create_room(&slug).await {
-                    Ok(room_id) => {
-                        let _ = service.evt_tx.send(ChatEvent::RoomCreated {
-                            user_id,
-                            room_id,
-                            slug,
-                        });
-                    }
-                    Err(e) => {
-                        let _ = service.evt_tx.send(ChatEvent::RoomCreateFailed {
-                            user_id,
-                            message: e.to_string(),
-                        });
-                    }
-                }
-            }
-            .instrument(span),
-        );
-    }
-
-    async fn create_room(&self, slug: &str) -> Result<Uuid> {
-        let client = self.db.get().await?;
-        let room = ChatRoom::ensure_auto_join(&client, slug).await?;
-        let added = ChatRoom::add_all_users(&client, room.id).await?;
-        tracing::info!(slug = %slug, room_id = %room.id, users_added = added, "room created");
-        Ok(room.id)
     }
 
     pub fn create_permanent_room_task(&self, user_id: Uuid, slug: String) {

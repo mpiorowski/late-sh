@@ -26,10 +26,6 @@ pub const MAX_LEVEL: i32 = 15;
 /// What the armorer pays for the piece you hand back, as a percentage of
 /// its price on the wall (`weapons.php`: 75%). Rounded down.
 pub const TRADE_IN_PERCENT: i64 = 75;
-/// A win that leaves the signal at or under this is a near miss, and the
-/// wire says so (GAME.md, "shaped luck": the moments people retell).
-pub const NEAR_MISS_SIGNAL: i32 = 3;
-
 /// Exp needed to advance from level `i + 1` (`lib/experience.php`, the
 /// base curve). The last entry is not a level: it is the exp at the top
 /// that makes the Old Signal hear you ([`exp_to_seek`]). LoGD scaled every

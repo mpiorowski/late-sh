@@ -213,7 +213,7 @@ impl App {
 
         // Services
         // Only the page and its modals read the session's own month; Home's
-        // strip and Live panel read the replica's shared board snapshot.
+        // `now` tile reads the replica's shared board snapshot.
         changed |= self.calendar.tick(
             self.screen == Screen::Calendars || self.calendar.modal.is_some(),
             late_core::models::calendar::effective_timezone(
@@ -547,14 +547,6 @@ impl App {
                 ) => {}
             }
         }
-        // The strip waits for a reader only where it moves the messages:
-        // on the page's chat card. On furniture it covers, and nothing
-        // waits.
-        let reading = self.lounge_card_shown()
-            && self
-                .home
-                .active_chat_hosts(crate::app::zen::state::Guest::Now)
-            && self.chat.selected_message_id.is_some();
         let daily_tick = self.daily.tick();
         changed |= daily_tick.changed;
         let picture_settings = self.inline_image_render_settings();
@@ -564,8 +556,11 @@ impl App {
             &self.chat.live_streams,
             &self.live_games.live_rows(),
             &self.realm,
-            reading,
             picture_settings,
+            crate::app::live::pick::Viewer {
+                user_id: self.user_id,
+                username: &self.profile_state.profile().username,
+            },
         );
         if let Some(b) = daily_tick.banner {
             self.banner = Some(b);
@@ -1080,10 +1075,10 @@ impl App {
                     changed = true;
                 }
             }
-            // Mentions load when asked for and after a stamp. A page hosting
-            // the attention guest asks whenever the unread count moves, so a
-            // new mention lands in its list.
-            if self.on_home() && self.home.hosts(crate::app::zen::state::Guest::Attention) {
+            // Mentions load when asked for and after a stamp. A page showing
+            // the `now` tile asks whenever the unread count moves, so a new
+            // mention lands in its list.
+            if self.home_shows_now() {
                 let unread = self.chat.notifications.unread_count();
                 if self.home_attention_listed_unread != Some(unread) {
                     self.chat.notifications.list();
@@ -1418,9 +1413,9 @@ impl App {
         // static eq strip, which the frame diff then drops.
         changed |= anim_half
             && (self.show_bonsai_modal || (self.on_home() && self.home.paints_on_half_edge()));
-        // The live strip draws a shooter's cue: the aim is stored, the
+        // The `now` tile draws a shooter's cue: the aim is stored, the
         // half-tick edge paints it.
-        changed |= anim_half && self.home_strip_hosted() && self.live.aiming();
+        changed |= anim_half && self.home_shows_now() && self.live.aiming();
 
         // Home's marquees: track rows and the friends row scroll while their
         // text overflows. The marquee moves at most once per
@@ -1558,7 +1553,7 @@ impl App {
             || self.screen == Screen::City
             || crate::app::door::hub::state::animates(self)
             || crate::app::deadchannel::lounge::svc::animates(self)
-            || (self.home_strip_hosted() && self.live.aiming())
+            || (self.home_shows_now() && self.live.aiming())
             || (self.on_home() && self.home.paints_on_half_edge())
             || self.lively_ascii_visible()
             || self.last_pet_frame.get().is_some()
@@ -1639,17 +1634,6 @@ impl App {
             None => false,
             Some(client) => !client.muted,
         }
-    }
-
-    /// Whether Home is showing the #lounge card, the one surface that
-    /// carries the live strip.
-    pub(crate) fn lounge_card_shown(&self) -> bool {
-        self.screen == Screen::Dashboard
-            && crate::app::render::dashboard_home_selected(
-                self.chat.lounge_room_id(),
-                self.chat.selected_room_id,
-                self.chat.synthetic_entry_selected(),
-            )
     }
 
     fn inline_image_render_settings(&self) -> InlineImageRenderSettings {

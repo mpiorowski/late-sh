@@ -126,19 +126,20 @@ fn the_boards_day_banner_is_the_posts_left_and_the_key_right() {
     assert!(row.ends_with("7 for the board "), "{row:?}");
 }
 
-/// The top row of a narrow lobby tile wearing `title`, as text.
-fn lobby_top_row(title: TileTitle) -> String {
+/// The top row of a narrow `now` tile wearing `title` in arrange mode, as
+/// text.
+fn now_top_row(title: TileTitle) -> String {
     let mut terminal = Terminal::new(TestBackend::new(23, 4)).expect("terminal");
     terminal
         .draw(|frame| {
             draw_tile_chrome(
                 frame,
                 Rect::new(0, 0, 23, 4),
-                TileKind::Lobby,
+                TileKind::Now,
                 false,
                 title,
-                "lobby",
-                &hints_shown(TileKind::Lobby.hints(), true, false),
+                "now",
+                &hints_shown(TileKind::Now.hints(), true, false),
                 false,
                 false,
                 &Chrome::Rules { arrange: false },
@@ -150,15 +151,15 @@ fn lobby_top_row(title: TileTitle) -> String {
         .collect()
 }
 
-/// In the right column's width the lobby's name and its key both fit, the rule
-/// between them; the rule alone drops every word; hidden draws nothing on
-/// the row.
+/// In the right column's width the tile's name and its first key fit, the
+/// rule between them, and the keys that do not fit drop whole; the rule
+/// alone drops every word; hidden draws nothing on the row.
 #[test]
-fn the_three_title_modes_on_a_narrow_lobby() {
-    assert_eq!(lobby_top_row(TileTitle::Named), " ── lobby ─── ^G open  ");
+fn the_three_title_modes_on_a_narrow_now_tile() {
+    assert_eq!(now_top_row(TileTitle::Named), " ── now ─── s1-9 open  ");
     assert_eq!(
-        lobby_top_row(TileTitle::Rule),
+        now_top_row(TileTitle::Rule),
         format!(" {} ", "─".repeat(21))
     );
-    assert_eq!(lobby_top_row(TileTitle::Hidden), " ".repeat(23));
+    assert_eq!(now_top_row(TileTitle::Hidden), " ".repeat(23));
 }

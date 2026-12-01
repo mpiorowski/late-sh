@@ -1145,34 +1145,6 @@ impl ChatRoom {
         Ok(rows)
     }
 
-    /// Create or update a public auto-join room. Auto-join rooms are joined by
-    /// all users on connect but can be left.
-    pub async fn ensure_auto_join(client: &Client, slug: &str) -> Result<Self> {
-        let slug = normalize_topic_slug(slug)?;
-
-        let existing = client
-            .query_opt(
-                "SELECT id
-                 FROM chat_rooms
-                 WHERE slug = $1 AND kind = 'topic' AND visibility = 'public'",
-                &[&slug],
-            )
-            .await?;
-        if existing.is_some() {
-            bail!("room #{slug} already exists");
-        }
-
-        let row = client
-            .query_one(
-                "INSERT INTO chat_rooms (kind, visibility, auto_join, permanent, slug)
-                 VALUES ('topic', 'public', true, false, $1)
-                 RETURNING *",
-                &[&slug],
-            )
-            .await?;
-        Ok(Self::from(row))
-    }
-
     /// Create a permanent public room. Permanent rooms are auto-joined by all
     /// users on connect and cannot be left. Re-running this on a room that is
     /// already permanent is a no-op, so the caller can retry safely. An

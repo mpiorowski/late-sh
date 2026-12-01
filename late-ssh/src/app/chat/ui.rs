@@ -176,12 +176,6 @@ pub struct DashboardChatView<'a> {
     pub translation_hidden: &'a HashSet<Uuid>,
     pub spoilers_revealed: &'a HashSet<Uuid>,
     pub active_poll: Option<&'a ActiveChatPoll>,
-    /// The #lounge live strip (`app/live/`): one thing that just happened
-    /// in the house, drawn above the poll strip. `None` when nothing is
-    /// live; the card then looks as it always has.
-    pub live_strip: Option<crate::app::live::state::LiveStripView<'a>>,
-    /// Receives the strip's rect and source for the click that opens it.
-    pub live_strip_hit: &'a std::cell::Cell<Option<(Rect, crate::app::live::pick::LiveSource)>>,
     /// Receives the room whose live stream row this frame drew: where a
     /// stream may start playing by itself (`video::svc::auto_watch`).
     pub stream_room_drawn: Option<&'a std::cell::Cell<Option<Uuid>>>,
@@ -1144,36 +1138,12 @@ pub fn draw_dashboard_chat_card(
                 || view.selected_message_id.is_some(),
             switch: view.stream_switch,
             voice,
-            // The live strip stands in for the topic row while it is up:
-            // the board is the room's news, and the topic is a key away in
-            // `/rules`. Voice and stream rows carry live state, so they
-            // stay.
-            row: match (&view.live_strip, view.room.and_then(room_topic)) {
-                (Some(_), _) => None,
-                (None, Some(text)) => Some(TopicRow {
-                    text,
-                    has_rules: view.room.is_some_and(room_has_rules),
-                }),
-                (None, None) => None,
-            },
-            closing_rule: view.live_strip.is_none(),
+            row: view.room.and_then(room_topic).map(|text| TopicRow {
+                text,
+                has_rules: view.room.is_some_and(room_has_rules),
+            }),
         },
     );
-    // The live strip takes its rows off the top, so the newest messages,
-    // anchored at the bottom, stay where they are when it comes and goes.
-    if let Some(strip) = &view.live_strip
-        && let Some((size, strip_area, rest)) = crate::app::live::ui::fit_live_strip(messages_area)
-    {
-        crate::app::live::ui::draw_live_strip(
-            frame,
-            strip_area,
-            size,
-            crate::app::live::ui::StripHost::Card,
-            strip,
-            view.live_strip_hit,
-        );
-        messages_area = rest;
-    }
     let (poll_area, messages_area) = split_poll_and_messages(messages_area, view.active_poll);
 
     let lines: Vec<Line<'static>>;
@@ -4760,15 +4730,12 @@ struct RoomHeader<'a> {
     switch: crate::app::video::state::SwitchHint,
     voice: Option<crate::app::voice::ui::VoiceRoomView<'a>>,
     row: Option<TopicRow<'a>>,
-    /// Whether the block ends in a rule. False when the daily live strip
-    /// follows: the strip brings its own rule under the board.
-    closing_rule: bool,
 }
 
 impl RoomHeader<'_> {
     /// Rows this header wants: one per present row (stream, voice, topic),
     /// a divider between each adjacent pair, and the closing rule that
-    /// separates the whole block from the messages when it has one.
+    /// separates the whole block from the messages.
     fn height(&self) -> u16 {
         let rows = u16::from(self.stream.is_some())
             + u16::from(self.voice.is_some())
@@ -4776,7 +4743,7 @@ impl RoomHeader<'_> {
         if rows == 0 {
             return 0;
         }
-        rows + (rows - 1) + u16::from(self.closing_rule)
+        rows + (rows - 1) + 1
     }
 }
 
@@ -4964,9 +4931,7 @@ fn draw_room_header(frame: &mut Frame, area: Rect, header: RoomHeader<'_>) -> Re
         )));
     }
     // Closes the block off from the conversation below it.
-    if header.closing_rule {
-        lines.push(rule());
-    }
+    lines.push(rule());
 
     frame.render_widget(Paragraph::new(lines), Rect { height, ..area });
     let below = Rect {
@@ -5205,7 +5170,6 @@ fn draw_selected_content(
                         text,
                         has_rules: room_has_rules(room),
                     }),
-                    closing_rule: true,
                 },
             )
         } else {

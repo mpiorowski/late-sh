@@ -657,7 +657,7 @@ pub struct App {
     pub(crate) online_count: usize,
     pub(crate) active_friends: Vec<crate::app::chat::state::ActiveFriend>,
     /// The unread mention count the mentions list was last requested at
-    /// while Home hosts the attention guest (the list loads only on ask).
+    /// while Home shows the `now` tile (the list loads only on ask).
     pub(super) home_attention_listed_unread: Option<i64>,
     /// Last rendered clock text, compared on the ~1s tick so minute
     /// rollovers count as a render-visible change.
@@ -784,8 +784,8 @@ pub struct App {
 
     pub(crate) music_prefix_armed: bool,
     pub(crate) room_section_prefix_armed: bool,
-    /// `s` was pressed on Home: the next digit opens that row of the
-    /// Live panel (`live/input.rs::open_from_prefix`).
+    /// `s` was pressed on Home: the next digit opens the `now` tile's row
+    /// wearing it (`zen::input::open_now_key`).
     pub(crate) live_prefix_armed: bool,
 
     /// Profile
@@ -998,11 +998,11 @@ pub struct App {
     /// Lobby modal state spanning both game domains: cursor, claim-confirm,
     /// unseen-challenge glow.
     pub(crate) lobby: crate::app::lobby::state::LobbyState,
-    /// Daily correspondence games: lobby tile and board state.
+    /// Daily correspondence games: the `now` tile's tables and board state.
     pub(crate) daily: crate::app::lobby::daily::state::DailyState,
     /// Realm territory-conquest games: per-session snapshot + board state.
     pub(crate) realm: crate::app::door::realm::state::RealmState,
-    /// The live strip at the top of the #lounge card.
+    /// The live strip: what Home's `now` tile headlines.
     pub(crate) live: crate::app::live::state::LiveState,
     /// House tables: the fixed multiplayer tables behind the Lobby modal.
     pub(crate) house: crate::app::lobby::house::state::HouseState,
@@ -2307,7 +2307,7 @@ impl App {
         self.spectate_state = None;
     }
 
-    /// Enter on the previewed live row (or `o` on the live strip): the watch
+    /// Enter on the previewed live row (or the live strip's row): the watch
     /// takes the whole page and its chat docks beside it.
     pub(crate) fn open_watch(&mut self) {
         let Some(state) = self.spectate_state.as_mut() else {
@@ -2317,10 +2317,14 @@ impl App {
         state.open(self.live_games.open_watch(key, self.user_id));
         // One watch per game: a kept one of the same game is this one now.
         self.away_watches.retain(|away| away.key() != key);
-        // The pane's composer is the watch room's alone. A draft carried in
-        // from another room (a #lounge line half typed when the strip was
-        // clicked) would draw under the watch chat while Enter still sent it
-        // to the room it was started in.
+        self.drop_draft_from_another_room();
+    }
+
+    /// The watch pane's composer is the watch room's alone. A draft carried
+    /// in from another room (a #lounge line half typed when the strip or a
+    /// kept watch's row was clicked) would draw under the watch chat while
+    /// Enter still sent it to the room it was started in.
+    fn drop_draft_from_another_room(&mut self) {
         let keeps_draft = self
             .spectate_chat_room_id()
             .is_some_and(|room_id| self.chat.composer_room_id() == Some(room_id));
@@ -2346,8 +2350,8 @@ impl App {
         }
     }
 
-    /// Back onto the kept watch of `key` (the backtick cycle, `o` on the
-    /// live strip), in place of whatever the hub held: an open watch there
+    /// Back onto the kept watch of `key` (the backtick cycle, the live
+    /// strip's row), in place of whatever the hub held: an open watch there
     /// steps away in turn. The caller puts the hub on screen.
     pub(crate) fn resume_watch(&mut self, key: crate::app::door::spectate::state::LiveGameKey) {
         let Some(index) = self.away_watches.iter().position(|away| away.key() == key) else {
@@ -2358,6 +2362,7 @@ impl App {
         self.stop_spectating();
         state.resume();
         self.spectate_state = Some(state);
+        self.drop_draft_from_another_room();
     }
 
     /// Esc out of an open watch: back to the preview beside the rail.
@@ -2851,13 +2856,12 @@ impl App {
             self.step_away_from_watch();
         }
         // Leaving Home writes any layout edit the debounce still holds,
-        // closes arrange mode and its pickers, and drops the ascii tiles'
+        // closes arrange mode and its picker, and drops the ascii tiles'
         // playback.
         if screen_changed && self.screen == Screen::Dashboard {
             self.flush_home_layout();
             self.home.arrange = false;
             self.home.close_kind_picker();
-            self.home.close_guest_picker();
             self.home.leave();
         }
         self.screen = screen;
@@ -3637,15 +3641,10 @@ impl App {
             .collect()
     }
 
-    /// Whether Home's now strip shows this frame: the center hosts it and
-    /// the #lounge card is up (the strip is the lounge's), or furniture
-    /// hosts it, where it shows whatever the room. A Live tile is the
-    /// panel, which does not animate.
-    pub(crate) fn home_strip_hosted(&self) -> bool {
-        use crate::app::zen::state::Guest;
-        self.on_home()
-            && self.home.hosts(Guest::Now)
-            && (!self.home.active_chat_hosts(Guest::Now) || self.lounge_card_shown())
+    /// Whether Home's `now` tile is up this frame: what reads the strip,
+    /// what waits on you and the live rows only pays off while it is.
+    pub(crate) fn home_shows_now(&self) -> bool {
+        self.on_home() && self.home.shows(crate::app::zen::state::TileKind::Now)
     }
 
     /// The user's ordered status bar: the draft while the settings modal is
@@ -3717,8 +3716,8 @@ impl App {
         self.pet_state.enabled
     }
 
-    /// Today's care, the pet gated on `pet_out`: what the attention guest
-    /// and the status line's Care count read.
+    /// Today's care, the pet gated on `pet_out`: what the `now` tile's care
+    /// row and the status line's Care count read.
     pub(crate) fn care_today(&self) -> crate::app::zen::attention::Care {
         use crate::app::zen::attention::{Care, Chore};
         let today = chrono::Utc::now().date_naive();
@@ -3729,48 +3728,23 @@ impl App {
         }
     }
 
-    /// What waits on you, for the attention guest (`zen/attention.rs`): the
-    /// daily matches on your move and the results you have not looked at,
-    /// the unread DMs and mentions (chat's `unread_dms` and
-    /// `unread_mentions`), and today's care still
-    /// due. Read each frame while the page hosts the guest and on each of
-    /// its keys.
+    /// What waits on you, for the `now` tile (`zen/attention.rs`): the
+    /// results you have not looked at, the unread DMs and mentions (chat's
+    /// `unread_dms` and `unread_mentions`), and today's care still due.
+    /// Read each frame while the page shows the tile. A match on your move
+    /// is a backtick stop instead (`workspace::cycle::stop_rows`).
     pub(crate) fn attention_items(&self) -> Vec<crate::app::zen::attention::Item> {
         use crate::app::zen::attention::{Chore, Inputs, Item, Match, items};
-        let other_player = |challenger_id: Uuid,
-                            challenger: &Option<String>,
-                            opponent: &Option<String>|
-         -> String {
-            let name = match challenger_id == self.user_id {
-                true => opponent,
-                false => challenger,
-            };
-            name.clone().unwrap_or_else(|| "someone".to_string())
-        };
-        let my_moves = self
-            .daily
-            .my_turn_matches()
-            .into_iter()
-            .map(|m| Match {
-                game: m.game.label(),
-                opponent: other_player(
-                    m.challenger_id,
-                    &m.challenger_username,
-                    &m.opponent_username,
-                ),
-            })
-            .collect();
         let results = self
             .daily
             .my_finished()
             .into_iter()
             .map(|m| Match {
                 game: m.game.label(),
-                opponent: other_player(
-                    m.challenger_id,
-                    &m.challenger_username,
-                    &m.opponent_username,
-                ),
+                opponent: m
+                    .opponent_of(self.user_id)
+                    .1
+                    .unwrap_or_else(|| "someone".to_string()),
             })
             .collect();
         let unread_dms = self.chat.unread_dms().into_iter().map(|dm| Item::Dm {
@@ -3791,7 +3765,6 @@ impl App {
         let unread = unread_dms.chain(unread_mentions).collect();
         let care = self.care_today();
         items(Inputs {
-            my_moves,
             results,
             unread,
             tank_due: care.tank == Chore::Due,
@@ -4492,40 +4465,6 @@ impl App {
             Banner::success("Voice mic muted")
         } else {
             Banner::success("Voice mic unmuted")
-        }
-    }
-
-    pub fn voice_toggle_deafened(&mut self) -> Banner {
-        if !self.voice.is_joined(self.user_id) {
-            return Banner::error("Join voice first");
-        }
-        let deafened = !self.voice.deafened(self.user_id);
-        let sent = self
-            .paired_client_registry
-            .as_ref()
-            .is_some_and(|registry| {
-                registry.send_control_to_voice_cli(
-                    &self.session_token,
-                    PairControlMessage::VoiceSetDeafened { deafened },
-                )
-            });
-        if !sent {
-            return Banner::error("No paired CLI with voice support");
-        }
-        if let Some(room_id) = self.voice.current_room(self.user_id) {
-            self.voice_service.update_local_state(
-                room_id,
-                self.user_id,
-                self.username.clone(),
-                self.voice.muted(self.user_id),
-                deafened,
-                false,
-            );
-        }
-        if deafened {
-            Banner::success("Voice deafened")
-        } else {
-            Banner::success("Voice undeafened")
         }
     }
 

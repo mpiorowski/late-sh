@@ -83,29 +83,27 @@ so (`Undercity · f road · p patch · ? guide`,
   The operators replace this; it is the one stated deviation, and the
   step down is what keeps it from locking a runner in.
 - **The wire sees the news, never the play-by-play.** `Sheet::news`
-  (pure) decides what one command was worth, `FightService::post_news`
-  words it, and `ChatService::post_wire_line_task` posts it in
-  #deadchannel from the `afterglow` voice (ensures the voice, joins it to
-  the room, sends; a failure is logged there). Every runner a line names
-  is an `@` mention, so the line lands in their mentions (a trailing full
-  stop is the sentence's: `common/mentions.rs`). The lines: `Lost` posts
-  "@<name>'s signal dropped at step S of the road. the street took N
-  bits." and nothing else; a crossing posts who lost what to whom
-  (`CROSSING.md`); a win posts at most one story, the biggest of
-  a level gained ("@<name> is level N." with the portrait's three rows
-  under it), the first kill ever ("@<name> put down their first <foe>.",
-  exact through the row's `kills` count), a bright glyph ("@<name> put
-  down a bright <foe>. it left a crystal."), or a near miss ("... with S
-  signal left", signal at or under `NEAR_MISS_SIGNAL` (3)); and whatever
-  the road's last step was (a fight won or run from, a rest, a cache),
-  finishing it adds the day's card ("@<name> walked the road. K glyphs
-  down, R runs, signal S/M.", from `kills_today` and `runs_today`).
-  Ordinary kills, cards, turns, runs, rests, caches, and purchases post
-  nothing. Outside the fight, the join and the leave post too: the
-  welcome on a created runner ("@<name>. you got through. ..."),
-  "@<name> is back on the wire." on a `Returned` one, and "<name> went
-  dark." on the leave that stamps `left_at`, said and not mentioned
-  because the leaver asked the wire to go quiet (each once by the same
+  (pure) decides the one line, if any, one command was worth,
+  `FightService::post_news` words it, and
+  `ChatService::post_wire_line_task` posts it in #deadchannel from the
+  `afterglow` voice (ensures the voice, joins it to the room, sends; a
+  failure is logged there). **Mentions are for what happened to you,
+  never for what you did:** the runner whose command it was is named
+  plainly, and the only `@` in a fight line is the rival of a crossing,
+  who was asleep when it happened (a trailing full stop is the
+  sentence's: `common/mentions.rs`). The lines: `Lost` posts "<name>'s
+  signal dropped at step S of the road. the street took N bits."; a
+  crossing posts who lost what to whom (`CROSSING.md`); a win posts a
+  level gained ("<name> is level N." with the portrait's three rows
+  under it), else the first kill ever ("<name> put down their first
+  <foe>.", exact through the row's `kills` count), else nothing; the
+  Old Signal put down and a step off the ledge post their line. A
+  bright glyph, a near miss, the day's road walked, ordinary kills,
+  cards, turns, runs, rests, caches, and purchases post nothing.
+  Outside the fight, the join and the leave post too, named and never
+  mentioned: the welcome on a created runner ("<name>. you got through.
+  ..."), "<name> is back on the wire." on a `Returned` one, and "<name>
+  went dark." on the leave that stamps `left_at` (each once by the same
   conditional statement that decides the beat).
 - **Where the mirror comes from.** `App.fight` (`FightSession`) reloads
   at connect for a standing runner (`App::new`), on every descent (`0`

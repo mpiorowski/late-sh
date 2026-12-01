@@ -19,7 +19,7 @@ use crate::app::{
     common::theme,
     live::{
         pick::{LiveCandidate, LiveSource},
-        ui::{HintPart, PICTURE_COLS, PICTURE_ROWS, StripBody, key_hint_spans},
+        ui::{PICTURE_ROWS, StripBody},
     },
 };
 
@@ -73,14 +73,6 @@ pub(crate) fn body(budget: usize, strip: &RealmStripView) -> StripBody {
     StripBody {
         picture: picture(),
         words: word_rows(budget, strip),
-        hint: key_hint_spans(
-            budget,
-            &[
-                HintPart::Key("o"),
-                HintPart::Text(" or click to enter the realm"),
-            ],
-        ),
-        glow: glow(strip),
     }
 }
 
@@ -202,26 +194,18 @@ const WORLD: [&str; 5] = [
 ];
 
 fn picture() -> Vec<Line<'static>> {
-    let inner = usize::from(PICTURE_COLS) - 2;
-    let frame = Style::default().fg(theme::BORDER_DIM());
-    let edge = |left: &str, right: &str| {
-        Line::from(Span::styled(
-            format!("{left}{}{right}", "\u{2500}".repeat(inner)),
-            frame,
-        ))
-    };
-    let mut lines = vec![edge("\u{256d}", "\u{256e}")];
-    for row in WORLD {
-        let mut spans = vec![Span::styled("\u{2502}".to_string(), frame)];
-        spans.extend(
-            row.chars()
-                .map(|ch| Span::styled(ch.to_string(), glyph(ch))),
-        );
-        spans.push(Span::styled("\u{2502}".to_string(), frame));
-        lines.push(Line::from(spans));
-    }
-    lines.push(edge("\u{2570}", "\u{256f}"));
-    lines
+    WORLD
+        .iter()
+        .map(|row| {
+            let mut spans = vec![Span::raw(" ")];
+            spans.extend(
+                row.chars()
+                    .map(|ch| Span::styled(ch.to_string(), glyph(ch))),
+            );
+            spans.push(Span::raw(" "));
+            Line::from(spans)
+        })
+        .collect()
 }
 
 fn glyph(ch: char) -> Style {

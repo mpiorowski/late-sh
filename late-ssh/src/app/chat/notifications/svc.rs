@@ -139,7 +139,7 @@ impl NotificationService {
     /// messages, then republish the unread count and the list when anything
     /// moved. Both read in the same task after the update commits, so the badge
     /// the session renders next is never behind the stamp. The list goes too
-    /// because the attention guest refetches on a count it samples once a
+    /// because Home's `now` tile refetches on a count it samples once a
     /// second: a count that moved and came back would leave the read row up.
     pub fn mark_read_for_messages_task(&self, user_id: Uuid, message_ids: Vec<Uuid>) {
         if message_ids.is_empty() {

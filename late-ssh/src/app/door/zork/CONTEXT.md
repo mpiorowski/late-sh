@@ -52,7 +52,7 @@ starts from a fresh menu.
 
 Every running game is watchable, as on the roguelikes
 (`../spectate/CONTEXT.md`): the Games hub's live rows, the live strip and the
-Live panel, the watch chat, and an open watch as a backtick stop. Every game
+`now` tile's live rows, the watch chat, and an open watch as a backtick stop. Every game
 is played under the account's arcade handle, through the roguelikes' shared
 `HandleFlow`: entering the menus looks it up, an account without one gets the
 one-time claim modal over the menus (`input::handle_modal_input` routes its

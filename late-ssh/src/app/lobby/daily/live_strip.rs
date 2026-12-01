@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use crate::app::common::{text_layout, theme};
 use crate::app::games::pool_core::{canvas::Rgb, rules::PoolRules};
-use crate::app::live::ui::{HintPart, PICTURE_COLS, PICTURE_ROWS, StripBody, key_hint_spans};
+use crate::app::live::ui::{PICTURE_COLS, PICTURE_ROWS, StripBody};
 
 use super::{
     backgammon, battleship, checkers, connect4,
@@ -28,8 +28,6 @@ pub(crate) fn body(budget: usize, strip: &MatchStripView<'_>, background: Rgb) -
     StripBody {
         picture: board_lines(PICTURE_COLS, &strip.view, background),
         words: word_rows(budget, strip),
-        hint: hint_spans(budget, strip),
-        glow: glow(strip),
     }
 }
 
@@ -66,28 +64,6 @@ fn word_rows(budget: usize, strip: &MatchStripView<'_>) -> Vec<Vec<Span<'static>
     )];
     rows[3] = vec![event_span(budget, strip)];
     rows
-}
-
-/// How to watch, or, once it is over, how to play.
-fn hint_spans(budget: usize, strip: &MatchStripView<'_>) -> Vec<Span<'static>> {
-    match strip.finish {
-        Some(_) => key_hint_spans(
-            budget,
-            &[
-                HintPart::Text("press "),
-                HintPart::Key("ctrl+g"),
-                HintPart::Text(" to play"),
-            ],
-        ),
-        None => key_hint_spans(
-            budget,
-            &[
-                HintPart::Text("press "),
-                HintPart::Key("o"),
-                HintPart::Text(" or click to watch"),
-            ],
-        ),
-    }
 }
 
 fn name(username: &Option<String>) -> String {

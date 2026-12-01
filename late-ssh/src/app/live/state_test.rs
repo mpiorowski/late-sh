@@ -4,12 +4,13 @@ use chrono::{TimeZone, Utc};
 use uuid::Uuid;
 
 use super::*;
-use crate::app::live::pick::LIVE_MAX_UP;
+use crate::app::live::pick::LIVE_AIM_WINDOW;
 
 /// One evening on the strip, from the stamps alone: a booth track and a
 /// daily move take turns in the order they happened, each for its minimum,
 /// the match's result joins the queue when it ends and opens nothing, and
-/// the strip comes down when nothing is left.
+/// the strip comes down when nothing is left. Each is fresh, drawn with its
+/// picture, for its minimum, and its one row after.
 #[test]
 fn a_track_a_match_and_its_result_take_turns_then_the_strip_comes_down() {
     let start = Instant::now();
@@ -30,68 +31,79 @@ fn a_track_a_match_and_its_result_take_turns_then_the_strip_comes_down() {
             candidates,
             start + Duration::from_secs(secs),
             t0 + chrono::Duration::seconds(secs as i64),
-            false,
         );
-        (changed, live.showing(), live.opens())
+        (changed, live.showing(), live.opens(), live.fresh())
     };
 
     assert_eq!(
         step(&playing, 5),
-        (true, Some(track), Some(track)),
+        (true, Some(track), Some(track), true),
         "the track somebody queued goes up"
     );
     assert_eq!(
         step(&playing, 119),
-        (false, Some(track), Some(track)),
+        (false, Some(track), Some(track), true),
         "the chess move waits out the track's two minutes"
     );
     assert_eq!(
         step(&playing, 120),
-        (true, Some(chess), Some(chess)),
+        (true, Some(chess), Some(chess), true),
         "then takes the strip"
     );
     assert_eq!(
         step(&finished, 150),
-        (true, Some(result), None),
+        (true, Some(result), None, true),
         "the match ends: its result takes its place and opens nothing"
     );
     assert_eq!(
+        step(&finished, 209),
+        (false, Some(result), None, true),
+        "inside its minute it keeps its picture"
+    );
+    assert_eq!(
+        step(&finished, 210),
+        (true, Some(result), None, false),
+        "a minute on, it folds to its row"
+    );
+    assert_eq!(
         step(&finished, 449),
-        (false, Some(result), None),
+        (false, Some(result), None, false),
         "nothing waiting: it stays"
     );
     assert_eq!(
         step(&finished, 450),
-        (true, None, None),
+        (true, None, None, false),
         "five minutes up and nothing is waiting"
     );
 }
 
-/// Going up or coming down would shift the messages under a selection, so
-/// both wait for the viewer to stop reading.
+/// A shot being lined up is happening now, whatever the queue's clock says:
+/// the table is fresh while the cue moves and folds back once it is still.
 #[test]
-fn the_strip_holds_its_height_while_the_viewer_reads() {
+fn a_shot_being_aimed_is_fresh_until_the_cue_is_still() {
     let start = Instant::now();
     let t0 = Utc.with_ymd_and_hms(2026, 9, 29, 21, 0, 0).unwrap();
-    let track = LiveSource::BoothTrack(Uuid::from_u128(1));
-    let candidates = [LiveCandidate {
-        source: track,
+    let pool = LiveSource::DailyMatch(Uuid::from_u128(3));
+    let at = |secs: i64| t0 + chrono::Duration::seconds(secs);
+    let resting = [LiveCandidate {
+        source: pool,
         updated: t0,
         aimed_at: None,
     }];
+    let aimed = [LiveCandidate {
+        source: pool,
+        updated: t0,
+        aimed_at: Some(start + Duration::from_secs(90)),
+    }];
     let mut live = LiveState::new();
-    let at = |secs: i64| t0 + chrono::Duration::seconds(secs);
 
-    assert!(!live.refresh(&candidates, start, at(1), true));
-    assert_eq!(live.showing(), None, "it does not go up under a selection");
-    assert!(live.refresh(&candidates, start, at(2), false));
-    assert_eq!(live.showing(), Some(track));
-
-    let stale = LIVE_MAX_UP.as_secs() as i64;
-    assert!(!live.refresh(&candidates, start, at(stale), true));
-    assert_eq!(live.showing(), Some(track), "nor come down");
-
-    // The track left the booth: there is nothing left to hold.
-    assert!(live.refresh(&[], start, at(stale), true));
-    assert_eq!(live.showing(), None);
+    assert!(live.refresh(&resting, start, at(1)));
+    assert!(live.fresh());
+    assert!(live.refresh(&resting, start + Duration::from_secs(90), at(90)));
+    assert!(!live.fresh(), "past its minute, one row");
+    assert!(live.refresh(&aimed, start + Duration::from_secs(91), at(91)));
+    assert!(live.fresh() && live.aiming(), "the cue moves: the picture");
+    let still = start + Duration::from_secs(90) + LIVE_AIM_WINDOW;
+    assert!(live.refresh(&aimed, still, at(99)));
+    assert!(!live.fresh(), "the cue is still: one row again");
 }

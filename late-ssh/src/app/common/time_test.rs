@@ -8,6 +8,13 @@ fn clock_text_falls_back_to_utc_when_timezone_missing() {
 }
 
 #[test]
+fn clock_text_for_a_timezone_is_bare_time_without_weekday() {
+    let clock = clock_text(Some("Europe/Warsaw"));
+    assert_eq!(clock.len(), 5, "{clock}");
+    assert_eq!(clock.as_bytes()[2], b':', "{clock}");
+}
+
+#[test]
 fn formats_valid_timezone() {
     let now = Utc
         .with_ymd_and_hms(2026, 4, 19, 12, 30, 0)

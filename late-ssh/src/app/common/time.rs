@@ -1,10 +1,14 @@
 use chrono::{DateTime, FixedOffset, Utc};
 use chrono_tz::Tz;
 
-/// The clock text for the viewer's timezone, UTC when it has none.
+/// The clock text for the viewer's timezone, bare `HH:MM`, or `UTC HH:MM`
+/// when it has none. No weekday: the home rail has no room for it.
 pub fn clock_text(timezone: Option<&str>) -> String {
-    timezone_current_time(Utc::now(), timezone)
-        .unwrap_or_else(|| Utc::now().format("UTC %H:%M").to_string())
+    let now = Utc::now();
+    match timezone.map(str::trim).and_then(|tz| tz.parse::<Tz>().ok()) {
+        Some(tz) => now.with_timezone(&tz).format("%H:%M").to_string(),
+        None => now.format("UTC %H:%M").to_string(),
+    }
 }
 
 pub fn timezone_current_time(now: DateTime<Utc>, timezone: Option<&str>) -> Option<String> {

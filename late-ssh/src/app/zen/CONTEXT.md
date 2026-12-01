@@ -43,12 +43,8 @@ clears playback; resizing and overlays preserve it and its timer. Only
 the selection is stored on the leaf beside `room`, absent
 for the default, rides along on a split, and is forgotten when the tile
 changes kind, as a chat tile's room is), pet (the box from `pet/ui.rs`, also drawn as the profile portrait; its top row, `pet::ui::status_line`, reads `name title · stage · mood` as far as the width allows, led by what the pet waits on and ending on `p care`, which keeps its room ahead of the segments (the age and the rest of the detail are the care box's), and a pouch row under the box holds its waiting treat; the mood is inferred from the session by `pet/session.rs` (purring, proud, sulking, chatty, asleep, vibing, idle), with `restless` laid over it from the row by `pet/state.rs`, and everything else about the pet (stages, treats, tricks, the care box, the `/pet` commands) is `pet/CONTEXT.md`; when its tile shares an edge with a tank or a bonsai tile and the pet is calm (idle, vibing, or chatty) it strolls for twenty minutes then sits against that edge for five with wide eyes, on the wall clock: `PetPose::for_frame`, `STROLL_TICKS`/`WATCH_TICKS`/`LEG_TICKS`, the side from `layout::neighbour_side` and the target from `Neighbours`. A round is two legs, the tank on the first watch window and the bonsai on the second, so with both beside it they alternate and with one that one takes both windows: its five minutes in twenty-five never depend on what else the page holds. At the glass it gasps at a passing fish; at the tree it leans in for a slower sniff; a click on it is the pet's (`pet::input::handle_click`: the care box for a pet with a pick waiting, pat, give a treat; the first pat of the UTC day pays 100 chips) and does *not* focus its tile, since petting is a passing gesture and the keys belong to the chat you are typing in (`handle_pet_click` takes the click before `focus_home_tile_at`, `input_flow_test.rs`); a right click on the tile opens its care box; while the terminal cursor is inside the tile an awake, unsulking pet walks after it, eyes on the cursor), chat, music (the dock, `common/music_dock.rs::draw_music_dock`, once the tile is `MUSIC_DOCK_HEIGHT` rows and eighteen columns; shorter, the track over the station, centred; `v1`..`v5` retune it, `m` mutes), clock (block digits, the date below them when the tile is seven rows
-or more; a one-row tile shows the time alone), visualizer, lobby (the latest tables on the
-board, newest change first: open challenges, matches by their last move,
-unseen results, each `○ chess srw 2m` with the state as the marker and the
-age flush right, `panel::daily_feed_rows`, plus the `N open · entries/cap`
-row and a last row of `^G open` and `` ` toggle``; what waits on you is the attention guest's, which the stock lobby
-hosts), activity
+or more; a one-row tile shows the time alone), visualizer, now (one per page: what waits on you and what is happening, in
+one list, below, The `now` tile), activity
 (the #lounge feed as a list, newest on top, each event's age flush right
 and a friend's line in the friend color: the same
 `ChatState::activity_ticker` queue the one-row ticker packs, capped at
@@ -57,9 +53,7 @@ name, the away glyph, audio source, time on; both lists are chat's data,
 drawn in `../chat/ui.rs`), pulse (the people online now over the
 last day of them as a sparkline, the peak named, a time axis under it; the
 samples are presence's, `../presence/svc.rs`, and so is the drawing,
-`../presence/ui.rs`; a one-row tile is the sparkline alone), live (the Live panel's rows, `../live/PANEL.md`:
-four rows, each with its `s1`-`s4`
-key, wider so less is cut; `nobody playing` while nothing is on), presence
+`../presence/ui.rs`; a one-row tile is the sparkline alone), presence
 (`presence/ui::draw_core_block`: the online count
 and the clock, then the connected friends), rooms (Home's room rail,
 one per page: below), blank. The look
@@ -75,7 +69,7 @@ works on any account), and on the right (`STREET_RAIL_COLS`)
 a rail of the clock at its seven rows, the pulse, the friends and the
 activity feed. Every kind the stock Home leaves out, and two chats to
 show a page can hold more than one. The retired `zen` page (the bonsai
-beside the reef over a chat, a rail of clock, pet, lobby, live and
+beside the reef over a chat, a rail of clock, pet, `now` and
 music) lives on as the tests' fixture, `RiceLayout::default` under
 `cfg(test)`: the pet-watches-the-tank pin in `layout_test.rs` runs on
 it.
@@ -155,17 +149,19 @@ arrange mode the bottom row is the key footer,
 functions the renderer uses. The stock
 Home (`RiceLayout::home`) is fixed and the same for every account: the
 room rail (`rooms`, `HOME_RAIL_COLS`), a band across the top of the
-chat (`HOME_AQUARIUM_ROWS`), the reef (`aquarium`) hosting the now strip on
+chat (`HOME_AQUARIUM_ROWS`), the reef (`aquarium`) on
 two thirds of it (`HOME_REEF_SHARE`) and the `pet` on the last, both kept to
 #lounge (below, Tiles kept to a room), the chat
 under it (a `chat` bound to no room, so it shows the rail's; a stored
 `center` reads as one), and the stock right column (`HOME_RIGHT_COLS`):
 `presence`, then `visualizer` (the band's three rows), `music` (the dock's
-thirteen), `lobby` hosting attention (four rows: two tables over the status
-line and the keys), `live` at its panel rows and
-`bonsai` taking the rest. The pet has the glass on its left, so it goes and
+thirteen), `now` taking the rest of the column, and `bonsai` under it at
+`HOME_BONSAI_ROWS` (fourteen: the narrow tile's tree and its footer, the
+fewest it draws in; given fewer it draws nothing). A short page squeezes
+`now`, never the tree: a forty-row column leaves the tile four rows under
+its rule, a sixty-row one twenty-four. The pet has the glass on its left, so it goes and
 watches the fish, and its box is tall enough for its status row, its pouch
-row and a guest's name; under about ninety columns its third is narrower
+row and a visiting pet's name; under about ninety columns its third is narrower
 than the pet and only the status row draws. The rail, the reef, the pet and
 `presence` take their
 title off outside arrange mode (`Node::untitled`, `Node::title_at`): the
@@ -207,7 +203,7 @@ page.
 The look is Home's rules (`layout::Chrome::Rules`) while the layout's
 border is `none`, Home's stock and every layout arranged from it: no
 boxes, a `── title ──` rule over a panel tile (`draw_panel_rule`,
-lit while the lobby glows or, in arrange mode, the focus is on it), a
+lit while the `now` tile glows or, in arrange mode, the focus is on it), a
 column of air on each side of every tile but the page's chat and the
 rail, and the gutter of each row split painted as one `│`
 (`layout::row_gutters`, `Gaps { row: 1, col: 0 }`). Every tile wears a
@@ -218,10 +214,10 @@ Outside arrange mode the rule is the tile's name and nothing else. In
 arrange mode its key hint comes up on the right (`TileKind::hints`, one
 table with the handler, `TileHint`): a house key the tile only names
 (`HouseKey`: `w tend`, `p care` on the pet, `a reef` on the reef or
-tank, `m mute`, `ctrl+/ room`, `^G open`, `s1-4 open`, `click pet`,
-`click feed`) on every tile, and a key the tile takes itself (`TileKey`:
-`[ ] Enter pick` on an ascii tile, `[ ] cycle` on a chat, and `j k Enter
-act` for the attention guest, `Guest::hints`) only on the focused one. The rail names none: it takes
+tank, `m mute`, `ctrl+/ room`, `s1-9 open`, `` ` hop``, `^G lobby`,
+`click pet`, `click feed`) on every tile, as many as fit whole, and a key
+the tile takes itself (`TileKey`: `[ ] Enter pick` on an ascii tile,
+`[ ] cycle` on a chat) only on the focused one. The rail names none: it takes
 clicks on its rows. A layout with
 a border (the stock `street`, or `b` in
 arrange mode) is boxed in its look with its gap (`ZenState::chrome`,
@@ -230,8 +226,7 @@ arrange mode) is boxed in its look with its gap (`ZenState::chrome`,
 Furniture and focus: outside arrange mode only chat tiles take the focus
 (`TileKind::takes_focus`), by click, `Alt+arrows`, `Alt+J` `Alt+K` or the arrows of arrange
 mode; a click on a panel is its gesture (the pet is petted, the tank is fed, a
-live row opens, the Live strip on the reef opens what it shows rather than
-feeding) and the keys stay with the chat (`focus_home_tile_at`). A page opens with
+`now` row opens) and the keys stay with the chat (`focus_home_tile_at`). A page opens with
 the focus on its first chat tile (`ZenState::new`, `ZenState::load`). Home's chat is its
 active chat tile (`ZenState::active_chat_ordinal`: the focused chat tile,
 else the first): it draws Home's card (the rail's selection, synthetic
@@ -241,51 +236,73 @@ a synthetic entry is up. Every other chat tile watches its room under a
 `chat · #room` rule, a click, `Alt+arrows` or `Alt+J` `Alt+K` from being the page's chat, so a stream
 night is two chats: the stream room and #lounge.
 
-Guests (`Guest`: now, attention) are the two widgets that come and go:
-the now strip while the queue has something up (`LiveState::shown`, down
-on its clock), attention while anything waits on you (`attention.rs`,
-the table below: your move or an unseen result in a daily match, an
-unread DM or mention, a companion uncared for today; down when the last
-row clears). Both end, which is what makes them guests; a widget
-that stays up for an evening (the Live roster, the bonsai) is a tile
-kind. A tile hosts any of the guests (`guests` on the leaf, in
-`Guest::ALL` order, `Node::toggle_guest`; a guest is on the page once;
-the stock Home's reef hosts now and its lobby attention), and a guest is the tile while it is
-up: its label in the rule (both labels when both are up), its panel in
-place of the host's (`draw_guests`: one guest has the whole tile, the
-strip in its full form where the tile is at least `MIN_FULL_WIDTH` by
-`PICTURE_ROWS`, else its one row, centred down the tile, attention's
-rows from the top; with both up the strip takes its picture rows at the
-top and attention the rest), nothing
-of the host underneath, so the host shows whole the moment the last
-guest goes. A guest draws no title of its own (the strip's `── now ──`
-rule is the #lounge card's, `live::ui::StripHost`): the tile's chrome
-puts the guests' labels where the host's title was, and a host wearing
-a bare rule or no title keeps that. Arranging, a tile's rule names the
-guests it hosts (`reef +now +attention`), so a quiet guest is never a
-surprise. Attention up on the focused
-tile takes `j` `k` and Enter ahead of the host's keys (`handle_attention`,
-`ZenState::attention_selected`; Enter does the row's act) in arrange
-mode, where tile keys run; outside it Home's keys are its chat's and the
-list reads only. A layout saved with a `guests`
-list reads as its first guest still known (`live` and `banner` were
-guests once and read as none; `lobby`, the guest attention grew out of,
-reads as attention). The active chat
-tile hosting the strip is the exception: there it inserts above the
-messages as the #lounge card always did (the card draws it itself, gated
-to #lounge, `active_chat_hosts`); the board's day is never a guest: on a
-day the board has a post, all-day or timed, it is a one-row banner across
-the top of the whole tree, over every tile (`draw_board_day`, the posts
-sharing the row as `calendar/banner.rs` fits them, `7 for the board` flush
-right), and `layout::rice_areas` takes that row off the
-tiles for the renderer, the clicks and the reef's bounds alike
-(`App::home_board_day`). On any other host the strip shows whatever room is
-selected (`App::home_strip_hosted`, which also gates the strip's animation
-edge and `o`). The forms by size: a tank tile draws the reef (and binds the
-simulation, `App::reef_tile_inner`) only in `hub/aquarium/ui::reef_form` (wider than
-30, taller than the mini tank), else the mini tank; a bonsai
-tile narrower than half the canvas draws the preview, fitted to the tile; a music
-tile tall enough draws the dock, else the tile's own rows.
+The `now` tile (`now.rs`, `now_ui.rs`) is one list of what waits on you
+and what is happening in the house, each row with its key at the right
+edge, top to bottom:
+
+- the backtick stops (`workspace::cycle::stop_rows`: a daily match on your
+  move, a house table you sit at, an unfinished Arcade daily, a door game
+  left running, a watch kept open), each wearing `` ` ``; a click goes
+  straight to that stop (`workspace::cycle::hop_to`) and backtick walks
+  them in this order;
+- what waits on you (`attention.rs`, the table below), the companions'
+  chores folded into one care row naming each chore's Home key,
+  `∘ tank a  tree w  pet p` (one space between them when tight, the keys
+  alone tighter still); the key, or a click on the chore's words, opens
+  that companion's modal (`HouseKey::Reef`, `Tend`, `Care`: the reef, the
+  bonsai, the pet's care box), where the chore is done;
+- the headline: what the live strip shows (`../live/CONTEXT.md`), its
+  picture over its one row while it is fresh (`LiveState::fresh`: inside
+  its minimum, or a cue moving), with the words beside the picture on a
+  tile `MIN_FULL_WIDTH` wide, then the one row; the picture is unframed,
+  the tile is its frame, and the row leads with the event mark `•` lit;
+  its `s` digit or a click opens it;
+- the live things to join (`../live/PANEL.md`), each leading with the
+  event mark in its kind's color, the headline's own stream or game left
+  out, and so are your own stream and door game, on the headline too
+  (`../live/CONTEXT.md` §0);
+- the house's tables, newest change first (`lobby/daily/panel.rs`), and the
+  counts row, `2 open · 1/4` with `^G` for the Lobby; a click on either
+  opens it.
+
+Every row that opens something under the stops wears the next `s` digit,
+counted from the top: what waits on you, the headline, the live rows, past
+`s9` keyless. The care row names its keys instead and takes no digit, and a
+headline that opens nothing (a result) takes none, so the digits run on
+without a gap.
+`now::plan` shares the rows (the floor rule): the counts row, then a row for
+every section with something to say, then the stops and what waits on you,
+then the headline's picture whole or not at all, then the live rows and the
+tables; a cut list closes on `+N more` (`now::cut`). The drawer records
+every row it drew in `ZenState::now_hits` (cleared before each frame), and
+the `s` digit and the click read that record (`zen::input::open_now_key`,
+`open_now_click`), so a key opens the row on screen. The rule glows while an
+open challenge is unseen or the headline asks to be lit. Everything the tile
+reads is gathered only while a page shows it (`App::home_shows_now`, which
+also gates the cue's half-tick wake).
+
+A stored layout from before the tile reads its `lobby` and `live` tiles as
+`now` (serde aliases) and the `guests` the tiles once hosted as nothing; a
+device folds them into one on its next login (`Layouts::seed_stock`,
+`RiceLayout::fold_into_now`, a `stock_seen` mark): two stacked in a column
+become one with both their rows, grown to `FOLDED_NOW_ROWS` (thirteen) when
+they had fewer, as the old stock's pair (four and four, each under its
+rule) did, so the headline's picture fits; what sits under them (the
+bonsai, in the old stock) gives up the rows. Any other past the first
+closes. A saved layout keeps its shape otherwise: the stock's `now` over a
+fixed bonsai reaches a device only through `R`.
+
+The board's day is a one-row banner across the top of the whole tree, over
+every tile, on a day the board has a post, all-day or timed
+(`draw_board_day`, the posts sharing the row as `calendar/banner.rs` fits
+them, `7 for the board` flush right), and `layout::rice_areas` takes that row
+off the tiles for the renderer, the clicks and the reef's bounds alike
+(`App::home_board_day`). The forms by size: a tank tile draws the reef (and
+binds the simulation, `App::reef_tile_inner`) only in
+`hub/aquarium/ui::reef_form` (wider than 30, taller than the mini tank), else
+the mini tank; a bonsai tile narrower than half the canvas draws the preview,
+fitted to the tile; a music tile tall enough draws the dock, else the tile's
+own rows.
 
 There is no zoom, no chat-only key and no narrow fold: every tile on the
 page is drawn, at every width, but for one kept to another room (below),
@@ -302,7 +319,7 @@ and a pet kept to #lounge leave the chat their rows in every other room. The
 page only reflows on a room change, when the messages change anyway.
 
 - The stock reef and the pet beside it keep to #lounge by slug (`REEF_ROOM`,
-  `Node::only_in`), and so the reef takes the now strip it hosts with it. A device from before that gets the
+  `Node::only_in`). A device from before that gets the
   same once on its next login (`Layouts::seed_stock`, `RiceLayout::keep_reefs_to_lounge`,
   a `stock_seen` mark): every reef still in every room, on any layout with a
   chat; a page with no chat keeps its reef, since nothing would take its space.
@@ -323,7 +340,7 @@ page only reflows on a room change, when the messages change anyway.
   to one shows the current room, so nothing goes down for a room that can
   never come back; the rule says `only a room you left`.
 - Arrange mode brings every tile up so it can be reached, and each names its
-  room in the rule (`reef +now · only #lounge`, `ZenState::only_labels`). Away
+  room in the rule (`reef · only #lounge`, `ZenState::only_labels`). Away
   from the room, entering the mode moves the page.
 - The mask is session-only: `zen::input::sync_home_kept_tiles`, from
   `sync_chat_tiles_to_rail` inside `App::sync_visible_chat_room`, hands `ZenState::sync_kept_away` where the chat is
@@ -335,25 +352,22 @@ page only reflows on a room change, when the messages change anyway.
   that child is down, which takes a whole section down with no section in the
   tree.
 - A tile that is down is off the page for everything that asks
-  (`ZenState::shows`, `shows_equalizer`, `host_of`, `pieces`): no wake for its
-  animation, a guest it hosts is not up (`o` opens nothing, the attention list
-  is not gathered), and the reef stops stepping.
+  (`ZenState::shows`, `shows_equalizer`, `pieces`): no wake for its
+  animation, a `now` tile down lists nothing (no `s` digit opens anything,
+  nothing is gathered for it), and the reef stops stepping.
 
-### The attention guest
+### What waits on you
 
-Every row is a fact the session already holds, and every row clears on the act that answers it. Nothing here fetches, polls or stores.
+Every row is a fact the session already holds, and every row clears on the act that answers it. Nothing here fetches, polls or stores. A daily match on your move is not a row: it is a backtick stop, listed above them.
 
 | Row | While | Clears on |
 |---|---|---|
-| your move: `game` vs `name` | a daily match's turn is yours (`DailyState::my_turn_matches`) | the move |
-| result in: `game` vs `name` | a finished daily match you have not looked at (`DailyState::my_finished`) | opening the board |
-| `@peer`: n unread | a DM room with unread messages (`ChatState::unread_dms`) | reading it |
-| `@actor` mentioned you in #room | an unread mention (the same rows, read ones left out) | Enter on the row, its message rendering in its room, or opening Mentions: each stamps `read_at`, the one read signal |
-| the tank is unfed today | `AquariumCare` has no meal today | `/aquarium feed`, a click or `a` on the tank |
-| the tree is unwatered today | `last_watered` is not today | watering |
-| the pet is unpetted today | the pet is out (`App::pet_out`: not put away) and not petted today | a pat |
+| `■ result: game vs name` | a finished daily match you have not looked at (`DailyState::my_finished`) | opening the board |
+| `✉ @peer · n new` | a DM room with unread messages (`ChatState::unread_dms`) | reading it |
+| `@ @actor in #room` | an unread mention (the same rows, read ones left out) | its row's key or click, its message rendering in its room, or opening Mentions: each stamps `read_at`, the one read signal |
+| `∘ tank a  tree w  pet p` | one word and key per chore still due: `AquariumCare` has no meal today, `last_watered` is not today, the pet is out (`App::pet_out`) and not petted today | the meal, the water, the pat, each done in the modal its key or click opens |
 
-Order: moves, results, DMs, mentions, tank, tree, pet (`attention::items`). The care rows are keyed on the UTC day, so they come back each morning; ownership is gated by the glue (`App::care_today`, a `Care` of three `Chore`s), a put-away pet is never due; everyone has a pet, a tank and a tree. The guest is up exactly when the list is non-empty; the page asks nothing else (`guest_up`). Enter does the row's act through the page's global functions (`open_daily_modal_globally`, the Inbox row opener, `feed_aquarium_globally`, `BonsaiSession::request(Water)`, `pet_the_pet_globally`); the list never switches a layout, opens a modal or moves the focus on its own.
+Order: results, DMs, mentions, then the care row (`attention::items`, folded by `now_ui.rs`). The care chores are keyed on the UTC day, so they come back each morning; ownership is gated by the glue (`App::care_today`, a `Care` of three `Chore`s), a put-away pet is never due; everyone has a pet, a tank and a tree. A row's key or click does its act through the page's global functions (`open_daily_modal_globally`, `open_message_target`, and for a chore the modal its Home key opens: `open_aquarium_modal_globally`, `open_bonsai_modal_globally`, `pet::input::open_care_from_key`); a DM or mention opens in the first chat tile and moves the focus there: a DM binds the tile to its room; a mention binds it to the mention's room and selects the message the way a `Ctrl+/` message jump does. A mention in a room the account never joined, or on a page with no chat tile, opens the history modal instead, and a DM with no chat tile says so in a banner. The list never switches a layout on its own.
 
 ### Not built
 
@@ -366,28 +380,35 @@ Order: moves, results, DMs, mentions, tank, tree, pet (`attention::items`). The 
 ```text
 late-ssh/src/app/zen/
 |-- mod.rs        # module declarations only
-|-- state.rs      # TileKind and its key table (TileHint: TileKey, HouseKey), Guest, Node (split tree), Look, RiceLayout (serde), ZenState + edits
+|-- state.rs      # TileKind and its key table (TileHint: TileKey, HouseKey), Node (split tree), Look, RiceLayout (serde, fold_into_now), ZenState + edits
 |-- layout.rs     # pure rect math: Gaps, Chrome (boxes, Home's rules), rice_fits (the 40x12 floor under which the page is its too-small notice alone), rice_areas (tiles + the arrange footer row while the mode is on), tile_rects and row_gutters over the hidden tiles' mask (deal_split), tile_inner, neighbour_side, pet_neighbours
 |-- presets.rs    # Home's named layouts: Layouts (serde, the nine slots and the current), LayoutList (the L list and its typed name), LayoutCommand (/layout)
-|-- attention.rs  # the attention guest's facts: Item and items (the ordered list; what is unread is chat's call, ChatState::unread_dms and unread_mentions), Care / Chore (today's three chores, App::care_today)
-|-- ui.rs         # ZenView (one view per domain), draw_rice (the chrome, and the one match from a kind to its domain's drawer), the guests (draw_attention_tile: the rows flush with the tile's edge, the selected one lit, the act word at the row's end), the pickers, the layouts list, the clock and blank tiles
-|-- input.rs      # handle_home_event (arrange mode's layout keys, the tiles' keys: act, one arm per TileKey), handle_home_key / handle_home_arrow (Home's keys outside arrange mode: the music prefix, backtick, the chat's), room walk, focus, the layouts (load, save, the list, /layout, /zen)
+|-- attention.rs  # what waits on you: Item and items (the ordered list; what is unread is chat's call, ChatState::unread_dms and unread_mentions), Item::care_key (a chore's Home key), Care / Chore (today's three chores, App::care_today)
+|-- now.rs        # the `now` tile's pure core: NowTarget (what a row opens), NowHits (the rows drawn and the care row's chores, for the keys and the clicks), plan (the floor rule over its sections) and cut
+|-- now_ui.rs     # the `now` tile drawn: NowView, now_lines (every row with its key and NowClick: a row, a care row's chores, or nothing), care_line, draw_now_tile
+|-- ui.rs         # ZenView (one view per domain), draw_rice (the chrome, and the one match from a kind to its domain's drawer), the picker, the layouts list, the clock and blank tiles
+|-- input.rs      # handle_home_event (arrange mode's layout keys, the tiles' keys: act, one arm per TileKey), handle_home_key / handle_home_arrow (Home's keys outside arrange mode: the music prefix, backtick, the chat's), the `now` rows' opens (open_now_key, open_now_click) and `@` (open_mentions), room walk, focus, the layouts (load, save, the list, /layout, /zen)
 `-- bigclock.rs   # block digit font for the clock tile
 ```
 
 Glue: `render.rs` builds `ZenView` with a `HomeView` (the chat and card
 views the page's chat and the rail draw from), one view per domain for
 the rest (`hub/aquarium/ui::TankView`, `presence/ui::PresenceView`,
-`music_dock::MusicStageProps`, `pet/ui::PetView`, `live/panel::LivePanelProps`),
-one chat view per chat tile over `App::home_chat_rows_caches`, the
-arrange footer, and the guests' inputs (`StripGuest`, `attention`, the
-rows `App::attention_items` gathers from `DailyState`, `ChatState` and
-`App::care_today` once per frame and once per key of the guest). Each tile's drawing lives in its
+`music_dock::MusicStageProps`, `pet/ui::PetView`, `now_ui::NowView`),
+one chat view per chat tile over `App::home_chat_rows_caches`, and the
+arrange footer. `NowView` is built only while a page shows the tile: the
+stops (`workspace::cycle::stop_rows`), the rows `App::attention_items`
+gathers from `DailyState`, `ChatState` and `App::care_today`, the strip
+(`LiveState::view`, `fresh`), the live rows (`live::panel::rows`) and the
+tables and counts (`lobby/daily/panel::daily_feed_rows`,
+`daily_panel_props`). Each tile's drawing lives in its
 domain (`bonsai/render::draw_tile`, `hub/aquarium/ui::draw_reef_tile` /
 `draw_tank_tile`, `pet/ui::draw_tile`, `music_dock::draw_music_tile`,
-`audio/viz::draw_visualizer_tile`, `lobby/daily/panel::draw_daily_compact`,
-`presence/ui::draw_pulse_tile`, `chat/ui::draw_activity_tile` /
-`draw_friends_tile`, `live/panel::draw_live_inline`, `presence/ui::draw_core_block`);
+`audio/viz::draw_visualizer_tile`, `presence/ui::draw_pulse_tile`,
+`chat/ui::draw_activity_tile` / `draw_friends_tile`,
+`presence/ui::draw_core_block`), but the `now` tile's, which is zen's own,
+built from the rows its sources hand over (`live::panel::panel_lines`,
+`live::ui::headline_line` and `picture_lines`, `lobby/daily/panel::feed_lines`, `counts_line`);
 `ui.rs` only dispatches on the kind. Adding a kind: the variant, its
 row in `TileKind::ALL` (the one list the compiler does not check), and
 the arms the build then asks for (`label`, `one_per_page`, `takes_focus`,
@@ -412,12 +433,13 @@ and the debounced flush. `late-core`: `extract_key_home_layouts` /
 ## 3. Keys
 
 Where they are shown: in arrange mode only, each tile names its own keys on
-the right of its title (`TileKind::hints` and `Guest::hints`, drawn with
-`hint_line` so the key is amber and the word dim), the ones the tile takes
-itself (`TileKey`: an ascii tile's pieces, a chat's `[`
-`]`, the attention guest's rows) only with the focus on the tile. The
+the right of its title (`TileKind::hints`, drawn with `hint_line` so the
+key is amber and the word dim, as many as fit whole), the ones the tile
+takes itself (`TileKey`: an ascii tile's pieces, a chat's `[` `]`) only
+with the focus on the tile. The
 house keys a title names (`HouseKey`) are answered in `app/input.rs`
-after Home, so arrange mode lets their letters (`w`, `p`, `a`, `m`, `s`) through
+after Home, so arrange mode lets their letters (`w`, `p`, `a`, `m`, `s`,
+`` ` ``) through
 where it swallows every other stray letter (`house_letter`,
 `input_flow_test.rs`); the chords (`Ctrl+/`, `Ctrl+G`) are reserved
 ahead of every page. In arrange mode `?` opens `HelpTopic::Layouts`,
@@ -428,9 +450,9 @@ the bonsai preview's `w care` after its `alive`/`watch`/`dry` (its age is
 the care box's), the pet's `p care` at the end of its status row, and the
 reef and tank's `a reef` after the care bar on the surface (dropped on a
 tile too narrow for both). Those three draw the letter in amber and the
-word dim. The lobby tile's last row names
-`^G open` and `` ` toggle`` (`lobby/daily/panel::COMPACT_FOOTER_KEYS`),
-trimmed a key at a time on a narrow tile.
+word dim. Every row of the `now` tile wears its own key at its right edge
+(`` ` ``, `s1`..`s9`, `^G`), but the care row, which names `a`, `w` and `p`
+after its chores.
 
 Outside arrange mode Home's keys are Home's (`input::handle_home_key`): the
 active chat tile is Home's chat, the rail its room, `i` / Enter compose
@@ -440,18 +462,21 @@ the focus to the next chat tile (right, down, `Alt+J`) or the previous one
 (left, up, `Alt+K`), wrapping past the furniture (`chat_tile_hop`,
 `hop_chat_tile`, `ZenState::focus_chat_step`), the same move as a click
 (`focus_moved`); nothing moves with one chat tile, in a composer (the word
-jumps keep the arrows, `Alt+J` `Alt+K` do nothing) or during a room jump. With a Live tile on the page,
-`s` then a row's number opens that row (`live::input::open_from_prefix`,
-Home's own prefix; any other key after
-`s` is swallowed), and a click on a row opens it without focusing the
-tile. There is no `o` for the tile: it is the panel, not the strip.
+jumps keep the arrows, `Alt+J` `Alt+K` do nothing) or during a room jump. With the `now` tile on the page,
+`s` then a digit opens the row wearing it (`open_now_key`, Home's own
+prefix; any other key after `s` is swallowed; the headline is a row like
+any other), and a click on a row opens it without focusing the tile. While
+the chat has News, RSS or Discover selected, `s` is that pane's (save,
+share, sort), so the digits wait until it is left. `@` outside a composer
+picks the rail's Mentions row (`open_mentions`, not on the room jump or
+cyberspace's panes, which type).
 
 `Ctrl+E` enters arrange mode
 (`zen::input::toggle_home_arrange`; `Ctrl+E` from any other page walks
 Home into it first, closing the modals; not while Home's composer holds
 a draft), and `/edit` from any composer runs the same chord, for terminals
 that swallow it (`input::layout_chord_globally`). Leaving or entering closes
-the pickers, the ascii piece picker included. In it:
+the tile picker and the ascii piece picker. In it:
 
 - Focus: Tab / Shift+Tab and the arrows walk every tile (the page owns
   Tab; it is not the page switch here); a left click focuses the tile
@@ -464,10 +489,6 @@ the pickers, the ascii piece picker included. In it:
   and the arrows move, Enter or `space` picks, Esc closes; the picker owns
   every key and click while it is up, and a refused row stays up with a
   banner: Chat past `MAX_CHAT_TILES`, a second rail, both `one per page`).
-- `+` opens the guest picker over the focused tile
-  (`ZenState::guest_picker`: one row per `Guest`, marked on the tile's
-  own, Enter or `space` picks it, replacing the tile's guest, or takes
-  the tile's own off, and the picker stays up).
 - `S` splits the focused tile (row when wide, column when tall), `X`
   closes it (the last tile stays), `<` `>` trade one column of width and
   `{` `}` one row of height with the nearest split of that direction
@@ -485,7 +506,7 @@ the pickers, the ascii piece picker included. In it:
   focused tile's title through named, rule, hidden (`TileTitle`,
   `Node::title_at`, stored on the leaf and absent while named; a stored
   true or false from before reads as named or hidden). A rule alone costs
-  the row a name does, and a lobby with a game waiting lights it. Arrange
+  the row a name does, and a `now` tile with a challenge waiting lights it. Arrange
   mode names every tile and marks the others `· rule` or `· hidden`. Under
   a border only the name draws: the border is already a rule.
 - A digit `1`..`9` loads that layout and leaves the mode
@@ -506,25 +527,18 @@ the pickers, the ascii piece picker included. In it:
   was the current one, `R` puts `home` back to its stock and says in a
   banner that no other row has one; a refused name says why in a banner
   and keeps the field up).
-- The focused tile's own keys (`handle_tile_keys`: the keys of the
-  guests it hosts, then its own, from the same table as the title's
-  hints, each a `TileKey` and an arm of `act`): `[` `]` on a chat
+- The focused tile's own keys (`handle_tile_keys`: from the same table as
+  the title's hints, each a `TileKey` and an arm of `act`): `[` `]` on a chat
   tile rebind it to the previous or next room in the rail's order, top
   to bottom, wrapping (real rooms only, a collapsed section's skipped, as
   the rail skips them; a layout edit, saved), and on an ascii tile step
   it through the pieces (`TileKey::PickPiece`, saved with the layout);
   Enter on an ascii tile opens the piece picker (`../ascii/picker`,
   `App::piece_picker`, routed ahead of the page in `app/input.rs` and
-  drawn over it in `render.rs`). Attention up on the focused tile takes
-  `j` `k` and Enter (above); a DM or mention row opens in the first chat
-  tile and moves the focus there (`open_message_target`): a DM binds the
-  tile to its room; a mention binds it to the mention's room and selects
-  the message the way a `Ctrl+/` message jump does. A mention in a room
-  the account never joined, or on a page with no chat tile, opens the
-  history modal instead, and a DM with no chat tile says so in a banner.
+  drawn over it in `render.rs`).
 - Every other key is swallowed so a stray letter never reaches the chat;
   the `v` music chords still pass (§4). Esc peels a typed name, the list,
-  a picker, then leaves the mode, puts the focus back on a chat and
+  the picker, then leaves the mode, puts the focus back on a chat and
   writes the layouts at once.
 
 From any composer, `/layout` opens the list (walking Home into arrange
@@ -609,7 +623,7 @@ update.
   `presence/ui::draw_pulse_tile` lays out the header, the bars and the axis. The
   last column is live (the current count), so the chart never lags the
   header, and a bucket with no sample is a gap, never a zero.
-- The list tiles (lobby, activity, friends, pulse) draw one column in from
+- The list tiles (now, activity, friends, pulse) draw one column in from
   each border (`pad_sides` in `draw_rice`); the presence block pads only
   the right (`pad_right`); the chat,
   the canvases, the clock, and the equalizers keep the full inner area. A
@@ -621,8 +635,8 @@ update.
   history chart was tried and dropped: presence is per replica, so a
   process-local day of headcounts would disagree between pods.
 - The mentions list loads on ask (`notifications.list()`) and after a stamp
-  (`NotificationService::mark_read_for_messages_task`). While the page hosts
-  the attention guest (`ZenState::hosts`) tick also requests it whenever the
+  (`NotificationService::mark_read_for_messages_task`). While the page shows
+  the `now` tile (`App::home_shows_now`) tick also requests it whenever the
   unread count differs from the last request
   (`App::home_attention_listed_unread`). That count is sampled once a second,
   so it finds new mentions but cannot clear read ones: one that moved and came
@@ -630,10 +644,13 @@ update.
   kind (`inbox`, `headlines`) reads it as `blank`; a small chat tile bound
   to News is the headlines strip now (`../chat/news/CONTEXT.md`, the
   compact list).
-- Tests cover the split tree, the fixed splits and the guests' moves, the
-  stock Home, a tile's room and what a tile kept away is off of
-  (`state_test.rs`), neighbour detection, the gutters, the rules chrome's
-  insets and hidden tiles collapsing (`layout_test.rs`), `O` from a room and
+- Tests cover the split tree, the fixed splits, the stock Home, the fold of
+  stored `lobby` and `live` tiles into one `now` (grown to `FOLDED_NOW_ROWS`
+  when the pair had fewer, kept when it had more), a tile's room and what a
+  tile kept away is off of (`state_test.rs`), the `now` tile's floor rule
+  (`now_test.rs`) and its rows, keys and targets, the digits counted down past the care row and through the headline, the care row narrowing to its keys (`now_ui_test.rs`), neighbour detection, the gutters, the rules chrome's
+  insets, hidden tiles collapsing and the stock `now` tile taking the rest
+  over the bonsai at its rows (`layout_test.rs`), `O` from a room and
   back and `/edit` (`input_flow_test.rs`), the named layouts and their
   seeds (`presets_test.rs`), the title modes, the hints and the chrome
   (`ui_test.rs`), the resize floor (`state_test.rs`),
@@ -641,12 +658,15 @@ update.
   (`state_test.rs`). `input_flow_test.rs` drives `Ctrl+E` and the keys it
   owns, `Ctrl+E` and a digit, `/layout 2`, Tab walking the tiles, the tile
   picker owning the keys and the clicks under it, the chat keys staying
-  off a tile that is not a chat, the Live tile's `s` prefix,
+  off a tile that is not a chat, the `now` tile's `s` prefix, a mention's
+  row opening in history with no chat tile,
   `[` `]` in rail order, a second chat tile keeping its room with the
   rail following the active one, `Alt+arrows` and `Alt+J` `Alt+K` hopping the chat tiles, a
   room picked on another tile moving the focus there, a draft staying in its room, the pet
   click leaving Home's focus alone, and `?` opening the Layouts topic.
-  The Live tile's rows are the panel's (`live/panel_test.rs`), the care
+  The live rows are the panel's (`live/panel_test.rs`), the tables the
+  lobby's (`lobby/daily/panel_test.rs`), the headline's forms the strip's
+  (`live/ui_test.rs`), the care
   bar and the tank tiles the aquarium's (`hub/aquarium/ui_test.rs`), the
   bonsai cut the bonsai's (`bonsai/render_test.rs`), the music tile's
   rows the dock's (`common/music_dock_test.rs`), the pulse rows

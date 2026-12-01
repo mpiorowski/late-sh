@@ -18,7 +18,7 @@ use late_core::{
         media_queue_vote::{CastVoteOutcome, MediaQueueVote},
         media_source::MediaSource,
         radio_listen::RadioListen,
-        user::{AudioSource, RadioSlots, RadioStation, User},
+        user::{AudioSource, RadioStation, User},
         youtube_listen::YoutubeListen,
     },
 };
@@ -81,7 +81,7 @@ pub struct AudioService {
 enum ThumbnailSlot {
     Fetching,
     Ready(Thumbnail),
-    /// The fetch failed; the track keeps the drawn screen and is not retried
+    /// The fetch failed; the track keeps the play mark and is not retried
     /// while it sits in the booth.
     Failed,
 }
@@ -940,11 +940,6 @@ impl AudioService {
     pub async fn read_audio_source(&self, user_id: Uuid) -> Result<AudioSource> {
         let client = self.db.get().await?;
         User::audio_source(&client, user_id).await
-    }
-
-    pub async fn read_radio_slots(&self, user_id: Uuid) -> Result<RadioSlots> {
-        let client = self.db.get().await?;
-        User::radio_slots(&client, user_id).await
     }
 
     pub async fn read_radio_station(&self, user_id: Uuid) -> Result<RadioStation> {

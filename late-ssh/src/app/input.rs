@@ -1790,13 +1790,15 @@ fn handle_byte_event(app: &mut App, ctx: InputContext, byte: u8) {
         return;
     }
 
-    // `s` then a digit opens that row of the Live panel. Any other key
-    // after `s` is swallowed, like `z`'s: a mistyped suffix must not jump
-    // rooms, switch pages or open the slash composer, so the prefix is
-    // spent here, ahead of every dispatcher below.
+    // `s` then a digit opens the `now` tile's row wearing that key. Any
+    // other key after `s` is swallowed, like `z`'s: a mistyped suffix must
+    // not jump rooms, switch pages or open the slash composer, so the
+    // prefix is spent here, ahead of every dispatcher below.
     if app.live_prefix_armed {
         app.live_prefix_armed = false;
-        crate::app::live::input::open_from_prefix(app, byte);
+        if let b'1'..=b'9' = byte {
+            crate::app::zen::input::open_now_key(app, usize::from(byte - b'0'));
+        }
         return;
     }
 
@@ -2668,7 +2670,7 @@ fn handle_pet_click(app: &mut App, x: u16, y: u16) -> bool {
 /// A left-click on the reef or the tank tile feeds it, the pet's way: a
 /// passing gesture on Home that never moves the focus. The tiles are read
 /// off the frame's rects, so the click lands wherever the water drew; the
-/// Live strip on the reef has had its turn by then (`handle_mouse_click`).
+/// `now` tile's rows have had their turn by then (`handle_mouse_click`).
 fn handle_tank_click(app: &mut App, x: u16, y: u16) -> bool {
     if !app.on_home() || chat_scroll_clicks_blocked(app) {
         return false;
@@ -2712,15 +2714,9 @@ fn handle_mouse_click(app: &mut App, screen: Screen, mouse: MouseEvent) -> bool 
     if handle_pet_click(app, x, y) {
         return true;
     }
-    // The strip is a guest on the reef's tile, so it answers before the
-    // tank does: a click on it opens what it shows, the water around it
-    // feeds.
-    if !chat_scroll_clicks_blocked(app) && crate::app::live::input::open_from_click(app, x, y) {
-        return true;
-    }
-    // A Live tile is drawn under the same modals as the pet.
-    if !chat_scroll_clicks_blocked(app) && crate::app::live::input::open_from_panel_click(app, x, y)
-    {
+    // The `now` tile is drawn under the same modals as the pet: a click on
+    // a row opens it.
+    if !chat_scroll_clicks_blocked(app) && crate::app::zen::input::open_now_click(app, x, y) {
         return true;
     }
     if handle_tank_click(app, x, y) {
@@ -3135,7 +3131,7 @@ fn handle_status_bar_click(app: &mut App, mouse: MouseEvent) -> bool {
         StatusClick::HomeLayout => crate::app::zen::input::open_care(app),
         // Nothing up, or a result holding the strip: nothing to open.
         StatusClick::Live => {
-            crate::app::live::input::open_from_key(app);
+            crate::app::live::input::open_from_status_line(app);
         }
     }
     true
@@ -3420,22 +3416,10 @@ pub(crate) fn open_shop_modal_globally(app: &mut App) {
     app.show_hub_modal = true;
 }
 
-/// The pet's daily pat from a surface that is not the pet itself (the
-/// attention row): it purrs, and the first of the day pays
-/// (`PetState::pat`). The service's claim decides the payout off the row,
-/// since another session may have put the pet away since.
-pub(crate) fn pet_the_pet_globally(app: &mut App) {
-    if !app.pet_out() {
-        return;
-    }
-    app.pet_state
-        .pat(std::time::Instant::now(), chrono::Utc::now().date_naive());
-}
-
 /// The tank's free daily meal, from any surface that shows it (a click on
-/// its tile, `f` or a click in the reef full screen, `/aquarium feed`, the
-/// attention row): the flakes are the immediate feedback, the chips banner
-/// follows when the service's event comes back.
+/// its tile, `f` or a click in the reef full screen, `/aquarium feed`): the
+/// flakes are the immediate feedback, the chips banner follows when the
+/// service's event comes back.
 pub(crate) fn feed_aquarium_globally(app: &mut App) {
     clear_prefix_arms(app);
     match app.aquarium_care.feed() {
@@ -3460,10 +3444,10 @@ pub(crate) fn open_pet_modal_globally(app: &mut App) {
     app.show_pet_modal = true;
 }
 
-/// The reef full screen over Home (`a`), whether or not the layout has
-/// an aquarium tile. The simulation binds to the view's water at once, so
-/// the first frame is already the whole reef.
-fn open_aquarium_modal_globally(app: &mut App) {
+/// The reef full screen over Home (`a`, or the care row's chore), whether
+/// or not the layout has an aquarium tile. The simulation binds to the
+/// view's water at once, so the first frame is already the whole reef.
+pub(crate) fn open_aquarium_modal_globally(app: &mut App) {
     close_overlays_for_modal(app);
     // A piece picker left open over Home would take the modal's keys.
     app.piece_picker.close();
@@ -3471,7 +3455,8 @@ fn open_aquarium_modal_globally(app: &mut App) {
     app.sync_aquarium_bounds();
 }
 
-fn open_bonsai_modal_globally(app: &mut App) {
+/// Bonsai Care over Home (`w`, or the care row's chore).
+pub(crate) fn open_bonsai_modal_globally(app: &mut App) {
     close_overlays_for_modal(app);
     app.show_bonsai_modal = true;
 }
@@ -3797,8 +3782,8 @@ fn handle_global_key(app: &mut App, ctx: InputContext, byte: u8) -> bool {
     // piece title may want. Only quit, the page switches, and the guide
     // stay global there.
     let global_letter_keys = ctx.screen != Screen::Artboard;
-    // Home's own letters, outside any composer: the Live panel's `s`
-    // prefix, and the keepsakes' keys (`w` the bonsai, `p` the pet's care
+    // Home's own letters, outside any composer: the `now` tile's `s`
+    // prefix, `@` to the Mentions row, and the keepsakes' keys (`w` the bonsai, `p` the pet's care
     // box, `a` the reef full screen), which work whether or not the layout
     // shows a tile for them.
     let home_letter_keys = ctx.screen == Screen::Dashboard
@@ -3895,8 +3880,8 @@ fn handle_global_key(app: &mut App, ctx: InputContext, byte: u8) -> bool {
             app.room_section_prefix_armed = true;
             true
         }
-        // The Live panel's prefix: Home only, where the panel draws its
-        // row numbers, and not while a pane that spends `s` is selected
+        // The `now` tile's prefix: Home only, where the tile draws its row
+        // keys, and not while a pane that spends `s` is selected
         // (RSS shares its entry, Discover cycles its sort, News saves its
         // story); on every other page `s` is the page's (the Directory's
         // search, the Clubhouse's seat).
@@ -3929,14 +3914,14 @@ fn handle_global_key(app: &mut App, ctx: InputContext, byte: u8) -> bool {
             open_aquarium_modal_globally(app);
             true
         }
-        b'o' | b'O'
-            if global_letter_keys
-                && !ctx.chat_composing
-                && !ctx.feeds_processing
-                && !ctx.news_composing
-                && app.home_strip_hosted() =>
+        // `@`: the rail's Mentions row, from anywhere on Home but a pane
+        // that types (the room jump, cyberspace's panes).
+        b'@' if home_letter_keys
+            && !app.chat.room_jump_active
+            && !app.chat.cyberspace_selected
+            && !app.chat.cyberspace_notifications_selected =>
         {
-            crate::app::live::input::open_from_key(app)
+            crate::app::zen::input::open_mentions(app)
         }
         b'1'..=b'7' if !artboard_blocks_page_switch => handle_numbered_page_switch(app, byte),
         // `0` is the clubhouse. Pressed again on the clubhouse it goes

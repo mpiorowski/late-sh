@@ -1772,14 +1772,6 @@ impl ChatState {
         });
     }
 
-    pub fn mark_selected_room_read(&mut self) {
-        let Some(room_id) = self.selected_room_id else {
-            return;
-        };
-
-        self.mark_room_read(room_id);
-    }
-
     pub fn visible_room_id(&self) -> Option<Uuid> {
         self.visible_room_id
     }
@@ -3133,7 +3125,7 @@ impl ChatState {
     }
 
     /// Open the reader on a News article by id (a News card, a #lounge
-    /// card, the Live panel, a Home Live tile), marking that article read.
+    /// card, a News row on Home's `now` tile), marking that article read.
     /// False when this session no longer knows it (deleted).
     pub(crate) fn open_reader_for_article(&mut self, article_id: Uuid) -> bool {
         self.reaction_leader_active = false;
@@ -5993,10 +5985,6 @@ impl ChatState {
         self.news_selected = true;
         self.news.list_articles();
         self.news.mark_read();
-    }
-
-    pub fn deselect_news(&mut self) {
-        self.news_selected = false;
     }
 
     pub fn select_notifications(&mut self) {

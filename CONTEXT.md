@@ -150,7 +150,7 @@ round, the pot, invites).
 | Key | Page | Lives in |
 |-----|------|----------|
 | `0` | Clubhouse, the walkable tavern; the default landing page. `0` again goes down to the undercity (runners only) | `app/clubhouse`, `app/deadchannel` |
-| `1` | Home: room rail, chat (rooms plus News, Mentions, RSS, Voice, Discover; more chat tiles for more rooms), the live strip on #lounge, music, the lobby and the things you keep alive; all tiles of one tree, arranged with `Ctrl+E` | `app/chat`, `app/live`, `app/zen` (the tree) |
+| `1` | Home: room rail, chat (rooms plus News, Mentions, RSS, Voice, Discover; more chat tiles for more rooms), music, the `now` tile (what waits on you, the live strip, the tables) and the things you keep alive; all tiles of one tree, arranged with `Ctrl+E` | `app/chat`, `app/live`, `app/zen` (the tree) |
 | `2` | The Arcade: solo games, daily puzzles, the quest strip | `app/arcade`, `app/hub` |
 | `3` | Games hub: door games, servers, live games to watch | `app/door` |
 | `4` | Artboard: the shared ASCII canvas and its gallery | `app/artboard` |
@@ -193,7 +193,7 @@ otherwise.
 | `audio` | Radio, YouTube queue and booth, source selection, `/listen` snapshot; the queue service in `QUEUE.md`, the equalizer in `VIZ.md`, the music dock in `STAGE.md`, the stations in `STATIONS.md` |
 | `voice` | LiveKit voice rooms, TUI voice controls, pair-WS voice messages |
 | `stream` | `/golive` and `/watch` streams, the stream registry, the late-web live pages (staff and streamer tools in `MODERATION.md`) |
-| `live` | The live strip (`now`) on #lounge and the Live panel (rows and keys in `PANEL.md`) |
+| `live` | The live strip (`now`), the headline of Home's `now` tile, and the live rows under it (rows and keys in `PANEL.md`) |
 | `paper` | The Late Edition: the daily paper and its print sweeper |
 | `jobs` | The job feed: nightly press, posts, tags, matches |
 | `herald` | The herald: two posts a day on the Fediverse and Bluesky, words and art, each slot's claim and post |
@@ -203,7 +203,7 @@ otherwise.
 | `settings_modal` | Settings (`Ctrl+O`): tabs, pickers, mouse, save rules |
 | `handoff` | Drain handoff: a quiet native-CLI session moved off an updating pod onto its page, the "Auto restart on update" tweak |
 | `statusline` | The frame status bars and their customizer |
-| `zen` | The tile tree behind Home (`Ctrl+E` or `/edit` arranges it, `O` keeps a tile to one room, and it switches its nine named layouts) and its stock layouts, `home` and `street` (layout 2), the pet and tank tiles, the attention guest (what waits on you, a row each, gone when the list is empty) |
+| `zen` | The tile tree behind Home (`Ctrl+E` or `/edit` arranges it, `O` keeps a tile to one room, and it switches its nine named layouts) and its stock layouts, `home` and `street` (layout 2), the pet and tank tiles, the `now` tile (the backtick stops, what waits on you, the live strip's headline, the live rows and the tables in one list, each row with its key) |
 | `ascii` | The animated ascii pieces, the Home ascii tile, the away screensaver |
 | `artboard` | The Artboard: the shared canvas, its editor and input model, the board server and persistence (hung pieces, applause, the monthly award, the closing week's vote calls and the splash wall in `gallery/CONTEXT.md`) |
 | `bonsai` | The bonsai: branch graph, care modal, daily chips; the per-user state reference |

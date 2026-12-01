@@ -60,7 +60,7 @@ impl SpectateGame {
         }
     }
 
-    /// The game's name in lowercase, the Live panel's first column: it
+    /// The game's name in lowercase, a live row's first column: it
     /// sits where a handle sits on the other rows, and reads like one.
     pub const fn slug(self) -> &'static str {
         self.watch_door().key()

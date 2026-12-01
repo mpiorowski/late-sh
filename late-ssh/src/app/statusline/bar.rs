@@ -119,7 +119,7 @@ pub(crate) fn build_top_status_bar(
 /// while the mode is on (`?` opens the layouts guide for the rest).
 /// The way out first, then by use, so a row too narrow for all of them
 /// keeps the ones that matter.
-pub(crate) const HOME_ARRANGE_KEYS: [(&str, &str); 15] = [
+pub(crate) const HOME_ARRANGE_KEYS: [(&str, &str); 14] = [
     ("Esc", "done"),
     ("arrows", "move"),
     ("S", "split"),
@@ -127,7 +127,6 @@ pub(crate) const HOME_ARRANGE_KEYS: [(&str, &str); 15] = [
     ("F", "flip"),
     ("<>{}", "resize"),
     ("space", "tile"),
-    ("+", "guest"),
     ("O", "only here"),
     ("t", "title"),
     ("b", "frame"),
@@ -139,7 +138,7 @@ pub(crate) const HOME_ARRANGE_KEYS: [(&str, &str); 15] = [
 
 /// The keys as one compact line: each key amber, its word dim, two spaces
 /// between pairs and nothing around them.
-pub(crate) fn keys_line(keys: &[(&str, &str)]) -> Line<'static> {
+fn keys_line(keys: &[(&str, &str)]) -> Line<'static> {
     let key = Style::default()
         .fg(theme::AMBER_DIM())
         .add_modifier(Modifier::BOLD);
@@ -462,7 +461,7 @@ pub(crate) enum StatusClick {
     /// Home's `home` layout, where the bonsai, the tank, and the pet all
     /// live.
     HomeLayout,
-    /// What the live strip shows, as `o` on the #lounge card opens it.
+    /// What the live strip shows, as the `now` tile's headline row opens it.
     Live,
 }
 

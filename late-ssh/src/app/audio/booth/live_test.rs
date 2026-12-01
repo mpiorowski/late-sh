@@ -49,14 +49,6 @@ fn words(track: &TrackStripView) -> Vec<String> {
         .collect()
 }
 
-fn hint(track: &TrackStripView) -> String {
-    body(usize::from(WIDTH), track)
-        .hint
-        .iter()
-        .map(|span| span.content.as_ref())
-        .collect()
-}
-
 #[test]
 fn every_track_in_the_booth_is_news_from_when_it_was_queued() {
     let snapshot = booth();
@@ -76,9 +68,9 @@ fn every_track_in_the_booth_is_news_from_when_it_was_queued() {
 #[test]
 fn the_words_say_what_the_track_is_who_brought_it_and_where_it_stands() {
     let snapshot = booth();
-    let view_of = |n: u128, source| view(&snapshot, Uuid::from_u128(n), source, None).unwrap();
+    let view_of = |n: u128| view(&snapshot, Uuid::from_u128(n), None).unwrap();
 
-    let playing = view_of(1, AudioSource::Radio);
+    let playing = view_of(1);
     assert_eq!(
         words(&playing),
         vec![
@@ -92,23 +84,17 @@ fn the_words_say_what_the_track_is_who_brought_it_and_where_it_stands() {
             "",
         ]
     );
-    assert_eq!(hint(&playing), "o or click to tune in");
     assert!(glow(&playing), "the track playing lights the label");
 
-    let next = view_of(2, AudioSource::Radio);
+    let next = view_of(2);
     assert_eq!(words(&next)[3], "mat queued it · up next");
     assert!(!glow(&next));
 
-    let waiting = view_of(3, AudioSource::Youtube);
+    let waiting = view_of(3);
     assert_eq!(words(&waiting)[3], "mat queued it · #2 in line");
-    assert_eq!(
-        hint(&waiting),
-        "o or click for the booth",
-        "a viewer already on YouTube has nothing to tune in to"
-    );
 
     assert!(
-        view(&snapshot, Uuid::from_u128(4), AudioSource::Youtube, None).is_none(),
+        view(&snapshot, Uuid::from_u128(4), None).is_none(),
         "a track that left the booth paints nothing"
     );
 }
@@ -116,7 +102,7 @@ fn the_words_say_what_the_track_is_who_brought_it_and_where_it_stands() {
 #[test]
 fn the_picture_is_the_thumbnail_once_it_has_loaded() {
     let snapshot = booth();
-    let mut track = view(&snapshot, Uuid::from_u128(1), AudioSource::Radio, None).unwrap();
+    let mut track = view(&snapshot, Uuid::from_u128(1), None).unwrap();
 
     let drawn: Vec<String> = body(usize::from(WIDTH), &track)
         .picture
@@ -125,14 +111,8 @@ fn the_picture_is_the_thumbnail_once_it_has_loaded() {
         .collect();
     assert_eq!(
         drawn,
-        vec![
-            "╭───────────────────╮",
-            "│                   │",
-            "│                   │",
-            "│         ▶         │",
-            "│                   │",
-            "╰───────────────────╯",
-        ]
+        vec!["          ▶          "],
+        "a play mark across the picture column until the thumbnail loads"
     );
 
     // Red on the left half, blue on the right.
@@ -179,7 +159,7 @@ fn the_picture_is_the_thumbnail_once_it_has_loaded() {
 #[test]
 fn the_compact_line_names_who_queued_what() {
     let snapshot = booth();
-    let track = view(&snapshot, Uuid::from_u128(2), AudioSource::Radio, None).unwrap();
+    let track = view(&snapshot, Uuid::from_u128(2), None).unwrap();
     let text: String = compact_spans(40, &track)
         .iter()
         .map(|span| span.content.as_ref())
