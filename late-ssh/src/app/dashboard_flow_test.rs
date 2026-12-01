@@ -1801,6 +1801,83 @@ async fn opening_a_watch_from_the_strip_drops_a_lounge_draft() {
     assert_eq!(app.chat.composer_room_id(), None);
 }
 
+/// A kept watch's row on the `now` tile clicked with a #lounge line half
+/// typed: the watch comes back without the draft, as one opened from the
+/// strip does. The hop is called as the row's click calls it
+/// (`workspace::cycle::hop_to`): a frame to click on needs a tick, and the
+/// test door host is unreachable, so a tick would see the stream end and
+/// drop the watch.
+#[tokio::test]
+async fn hopping_to_a_kept_watch_drops_a_lounge_draft() {
+    use crate::app::common::primitives::Screen;
+    use crate::app::door::spectate::{proxy::LiveGame, state::SpectateGame};
+    use crate::app::workspace::cycle::{GameWorkspace, hop_to};
+
+    let test_db = new_test_db().await;
+    let me = create_test_user(&test_db.db, "kept-draft-me").await;
+    let client = test_db.db.get().await.expect("db client");
+    let lounge = ChatRoom::ensure_lounge(&client)
+        .await
+        .expect("ensure lounge room");
+    ChatRoomMember::join(&client, lounge.id, me.id)
+        .await
+        .expect("join lounge room");
+    let mut app = make_app(test_db.db.clone(), me.id, "kept-draft-flow-it");
+    app.resize(STRIP_CLICK_COLS, STRIP_CLICK_ROWS)
+        .expect("resize test terminal");
+    let started_unix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("wall clock after the unix epoch")
+        .as_secs()
+        - 30;
+    app.live_games.publish_roster_for_tests(
+        SpectateGame::Dcss,
+        vec![LiveGame {
+            playname: "crawler".to_string(),
+            started_unix,
+            watchers: 0,
+            status: String::new(),
+        }],
+    );
+    wait_for_render_contains(&mut app, "dcss crawler").await;
+    // The composer needs the rail's #lounge.
+    wait_for_render_contains(&mut app, "lounge").await;
+
+    app.handle_input(b"s1");
+    let key = app
+        .spectate_state
+        .as_ref()
+        .expect("s1 opens the watch")
+        .key();
+    app.handle_input(b"`");
+    assert_eq!(
+        app.screen,
+        Screen::Dashboard,
+        "backtick hops home and keeps the watch"
+    );
+
+    app.handle_input(b"i");
+    app.handle_input(b"nice sling");
+    assert_eq!(app.chat.composer_room_id(), Some(lounge.id));
+
+    assert!(
+        hop_to(&mut app, GameWorkspace::Watch(key)),
+        "the row's click hops to the kept watch"
+    );
+    assert_eq!(app.screen, Screen::Games);
+    assert!(
+        app.spectate_state
+            .as_ref()
+            .is_some_and(|state| state.is_open()),
+        "on the open watch"
+    );
+    assert!(
+        !app.chat.is_composing(),
+        "the lounge draft does not come along into the watch"
+    );
+    assert_eq!(app.chat.composer_room_id(), None);
+}
+
 /// `s` is the Live prefix on Home, but the RSS and Discover panes spend `s`
 /// themselves (share the selected entry, cycle the sort): with either pane
 /// selected the key is theirs, and nothing is armed.

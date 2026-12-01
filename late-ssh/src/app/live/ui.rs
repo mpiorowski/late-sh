@@ -196,13 +196,13 @@ pub(crate) fn status_text(strip: &LiveStripView<'_>) -> String {
         .collect()
 }
 
-/// One piece of a body's key hint row: a key to press, or the words around it.
+/// One piece of a key hint: a key to press, or the words around it.
 pub(crate) enum HintPart<'a> {
     Key(&'a str),
     Text(&'a str),
 }
 
-/// The key hint every body carries (`o read · r reply`): each key in
+/// A key hint in words (`7 for the board`, Home's board-day row): each key in
 /// amber like the hint bars, the words faint. Too narrow for the whole hint,
 /// it falls back to one faint truncated run.
 pub(crate) fn key_hint_spans(budget: usize, parts: &[HintPart<'_>]) -> Vec<Span<'static>> {

@@ -1828,11 +1828,6 @@ impl ZenState {
         Some(tile.0)
     }
 
-    /// Whether the keys belong to a chat tile: the focus is on one.
-    pub fn chat_tile_focused(&self) -> bool {
-        self.focused_kind() == Some(TileKind::Chat)
-    }
-
     /// The active chat tile's bound room (`None` for the rail's room),
     /// when the page has a chat tile.
     pub fn active_chat_room(&self) -> Option<ChatRoomBinding> {

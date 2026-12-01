@@ -492,7 +492,8 @@ pub struct Sheet {
     /// Glyphs put down, ever. Exact where exp is not: a death keeps most
     /// of the exp, so exp alone cannot say "never won".
     pub kills: i32,
-    /// Today's tally, zeroed by the day roll: the wire's last-ration line.
+    /// Today's tally, zeroed by the day roll: `kills_today` is the day's
+    /// count on the sheet and the share card, nothing reads `runs_today`.
     pub kills_today: i32,
     pub runs_today: i32,
     /// The highest level ever reached; a mark resets `level`, never this.

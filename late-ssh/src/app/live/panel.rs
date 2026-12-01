@@ -112,20 +112,6 @@ impl LivePanelRow {
             LivePanelRow::News { article_id, .. } => PanelTarget::News(*article_id),
         }
     }
-
-    /// Whether this row lists what the strip is showing as `source`, so the
-    /// tile lists it once: as the headline.
-    fn is_source(&self, source: LiveSource) -> bool {
-        match (self, source) {
-            (LivePanelRow::Stream { user_id, .. }, LiveSource::Stream(streamer)) => {
-                *user_id == streamer
-            }
-            (LivePanelRow::DoorGame { key, .. }, LiveSource::DoorGame(live)) => *key == live,
-            (LivePanelRow::Stream { .. }, _)
-            | (LivePanelRow::DoorGame { .. }, _)
-            | (LivePanelRow::News { .. }, _) => false,
-        }
-    }
 }
 
 /// What a panel row opens, one per [`LivePanelRow`] kind. The first two
@@ -161,6 +147,7 @@ pub(crate) fn rows(
     let mut streams: Vec<(DateTime<Utc>, LivePanelRow)> = streams
         .iter()
         .filter(|stream| !viewer.owns(LiveSource::Stream(stream.user_id), live))
+        .filter(|stream| headline != Some(LiveSource::Stream(stream.user_id)))
         .filter_map(|stream| {
             let went_live_at = stream.went_live_at?;
             Some((
@@ -178,6 +165,7 @@ pub(crate) fn rows(
     let mut games: Vec<(u64, LivePanelRow)> = live
         .iter()
         .filter(|row| !viewer.owns(LiveSource::DoorGame(row.key), live))
+        .filter(|row| headline != Some(LiveSource::DoorGame(row.key)))
         .map(|row| {
             (
                 row.entry.started_unix,
@@ -207,10 +195,6 @@ pub(crate) fn rows(
     streams.sort_by_key(|(stamp, _)| std::cmp::Reverse(*stamp));
     games.sort_by_key(|(stamp, _)| std::cmp::Reverse(*stamp));
     news.sort_by_key(|(stamp, _)| std::cmp::Reverse(*stamp));
-    if let Some(source) = headline {
-        streams.retain(|(_, row)| !row.is_source(source));
-        games.retain(|(_, row)| !row.is_source(source));
-    }
     arrange([
         streams.into_iter().map(|(_, row)| row).collect(),
         games.into_iter().map(|(_, row)| row).collect(),
@@ -239,7 +223,8 @@ fn arrange<const KINDS: usize>(kinds: [Vec<LivePanelRow>; KINDS]) -> Vec<LivePan
     arranged
 }
 
-/// The rows in `slots` lines, each with what a click or its key opens: all
+/// The rows in `slots` lines, each with the digit it wears and what a click
+/// or that key opens: all
 /// of them when they fit, else one fewer than the slots and a `+N more`
 /// line that opens nothing, or the first alone in a single slot. The rows that made it show grouped by kind,
 /// streams on top, newest first within a kind (the sort is stable). Each
@@ -252,7 +237,7 @@ pub(crate) fn panel_lines(
     slots: usize,
     first_number: usize,
     now: DateTime<Utc>,
-) -> Vec<(Line<'static>, Option<PanelTarget>)> {
+) -> Vec<(Line<'static>, Option<usize>, Option<PanelTarget>)> {
     if slots == 0 {
         return Vec::new();
     }
@@ -265,7 +250,7 @@ pub(crate) fn panel_lines(
     };
     let mut listed: Vec<&LivePanelRow> = rows[..shown].iter().collect();
     listed.sort_by_key(|row| row.rank());
-    let mut lines: Vec<(Line<'static>, Option<PanelTarget>)> = listed
+    let mut lines: Vec<(Line<'static>, Option<usize>, Option<PanelTarget>)> = listed
         .into_iter()
         .enumerate()
         .map(|(index, row)| {
@@ -273,6 +258,7 @@ pub(crate) fn panel_lines(
             let key = (number <= LAST_KEYED_ROW).then_some(number);
             (
                 row_line(usize::from(width), key, row, now),
+                key,
                 Some(row.target()),
             )
         })
@@ -283,6 +269,7 @@ pub(crate) fn panel_lines(
                 format!("+{} more", rows.len() - shown),
                 Style::default().fg(theme::TEXT_FAINT()),
             )),
+            None,
             None,
         ));
     }

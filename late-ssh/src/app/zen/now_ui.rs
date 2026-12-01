@@ -243,12 +243,12 @@ pub(crate) fn now_lines(width: u16, height: u16, view: &NowView<'_>) -> Vec<NowL
     }
 
     let live = panel_lines(width, &view.live_rows, plan.live, number, view.live_now);
-    for (index, (line, target)) in live.into_iter().enumerate() {
+    for (line, keyed, target) in live {
         lines.push(NowLine {
             line,
             click: match target {
                 Some(target) => NowClick::Row {
-                    number: keyed_number(number + index),
+                    number: keyed,
                     target: NowTarget::Live(target),
                 },
                 None => NowClick::Nothing,
@@ -363,7 +363,12 @@ fn care_line(
         }
         spans.push(key_span_bare(key));
         at += text_layout::width(key);
-        hits.push((start as u16..at as u16, target));
+        // The tile cuts the row at its edge, and a click past it is another
+        // tile's: a chore answers only on the columns it is drawn in.
+        let end = at.min(width);
+        if start < end {
+            hits.push((start as u16..end as u16, target));
+        }
     }
     (Line::from(spans), hits)
 }

@@ -161,6 +161,26 @@ fn the_care_row_narrows_to_its_keys() {
     );
 }
 
+/// A tile narrower than the care row cuts it, and a chore cut off answers no
+/// click: the columns past the edge are the next tile's.
+#[test]
+fn a_chore_cut_off_by_the_tiles_edge_answers_no_click() {
+    let chores = [
+        (Item::FeedTank, HouseKey::Reef),
+        (Item::WaterTree, HouseKey::Tend),
+        (Item::PetPet, HouseKey::Care),
+    ];
+
+    let (_, hits) = care_line(5, &chores);
+    assert_eq!(
+        hits,
+        vec![
+            (2..3, NowTarget::Attention(Item::FeedTank)),
+            (4..5, NowTarget::Attention(Item::WaterTree)),
+        ]
+    );
+}
+
 /// Past `s9` a row keeps its place but wears no key, and no digit names it.
 #[test]
 fn rows_past_s9_wear_no_key() {

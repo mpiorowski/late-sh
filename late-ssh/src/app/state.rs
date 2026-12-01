@@ -2317,10 +2317,14 @@ impl App {
         state.open(self.live_games.open_watch(key, self.user_id));
         // One watch per game: a kept one of the same game is this one now.
         self.away_watches.retain(|away| away.key() != key);
-        // The pane's composer is the watch room's alone. A draft carried in
-        // from another room (a #lounge line half typed when the strip was
-        // clicked) would draw under the watch chat while Enter still sent it
-        // to the room it was started in.
+        self.drop_draft_from_another_room();
+    }
+
+    /// The watch pane's composer is the watch room's alone. A draft carried
+    /// in from another room (a #lounge line half typed when the strip or a
+    /// kept watch's row was clicked) would draw under the watch chat while
+    /// Enter still sent it to the room it was started in.
+    fn drop_draft_from_another_room(&mut self) {
         let keeps_draft = self
             .spectate_chat_room_id()
             .is_some_and(|room_id| self.chat.composer_room_id() == Some(room_id));
@@ -2358,6 +2362,7 @@ impl App {
         self.stop_spectating();
         state.resume();
         self.spectate_state = Some(state);
+        self.drop_draft_from_another_room();
     }
 
     /// Esc out of an open watch: back to the preview beside the rail.
@@ -4460,40 +4465,6 @@ impl App {
             Banner::success("Voice mic muted")
         } else {
             Banner::success("Voice mic unmuted")
-        }
-    }
-
-    pub fn voice_toggle_deafened(&mut self) -> Banner {
-        if !self.voice.is_joined(self.user_id) {
-            return Banner::error("Join voice first");
-        }
-        let deafened = !self.voice.deafened(self.user_id);
-        let sent = self
-            .paired_client_registry
-            .as_ref()
-            .is_some_and(|registry| {
-                registry.send_control_to_voice_cli(
-                    &self.session_token,
-                    PairControlMessage::VoiceSetDeafened { deafened },
-                )
-            });
-        if !sent {
-            return Banner::error("No paired CLI with voice support");
-        }
-        if let Some(room_id) = self.voice.current_room(self.user_id) {
-            self.voice_service.update_local_state(
-                room_id,
-                self.user_id,
-                self.username.clone(),
-                self.voice.muted(self.user_id),
-                deafened,
-                false,
-            );
-        }
-        if deafened {
-            Banner::success("Voice deafened")
-        } else {
-            Banner::success("Voice undeafened")
         }
     }
 

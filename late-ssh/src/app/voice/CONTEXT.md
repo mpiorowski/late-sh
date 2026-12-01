@@ -43,7 +43,7 @@ late-ssh/src/app/voice/
 Cross-crate touchpoints:
 - `late-ssh/src/api.rs` — `/api/ws/pair` parses inbound `voice_state`, sends `PairControlMessage` voice events, and removes CLI participants on CLI WS close.
 - `late-ssh/src/paired_clients.rs` — `PairControlMessage::{VoiceJoin,VoiceLeave,VoiceSetMuted,VoiceSetDeafened}` and `send_control_to_voice_cli`.
-- `late-ssh/src/app/state.rs` — `voice_join`, `voice_leave`, `voice_toggle_join`, `voice_toggle_muted`, `voice_toggle_deafened`.
+- `late-ssh/src/app/state.rs` — `voice_join`, `voice_leave`, `voice_toggle_join`, `voice_toggle_muted`.
 - `late-ssh/src/app/input.rs` — global voice key routing: `Ctrl+V` join/leave, `Ctrl+T` mute/unmute, with Artboard opting out.
 - `late-ssh/src/app/chat/ui.rs` — chat and game surfaces embed `draw_voice_strip` when a voice channel is present.
 - `late-ssh/src/app/render.rs` — builds `VoiceRoomView` with snapshot, current user, and CLI capability.

@@ -57,7 +57,7 @@ fn texts(rows: &[LivePanelRow]) -> Vec<String> {
 fn texts_in(rows: &[LivePanelRow], slots: usize, first_number: usize) -> Vec<String> {
     panel_lines(WIDTH, rows, slots, first_number, now())
         .iter()
-        .map(|(line, _)| {
+        .map(|(line, _, _)| {
             line.spans
                 .iter()
                 .map(|span| span.content.as_ref())
@@ -160,7 +160,7 @@ fn more_rows_than_slots_fold_the_rest_into_the_last_row() {
     assert_eq!(lines[3], "+3 more");
     let targets: Vec<Option<PanelTarget>> = panel_lines(WIDTH, &rows, 4, 1, now())
         .into_iter()
-        .map(|(_, target)| target)
+        .map(|(_, _, target)| target)
         .collect();
     assert_eq!(targets[2], Some(rows[2].target()));
     assert_eq!(targets[3], None);
@@ -244,7 +244,7 @@ fn the_viewers_own_stream_and_game_are_not_listed_for_them() {
 
     let targets: Vec<Option<PanelTarget>> = panel_lines(WIDTH, &listed, 4, 1, now())
         .into_iter()
-        .map(|(_, target)| target)
+        .map(|(_, _, target)| target)
         .collect();
     assert_eq!(
         targets,
@@ -303,7 +303,7 @@ fn each_kind_is_newest_first_and_stale_or_pending_things_are_not_listed() {
     );
     let targets: Vec<Option<PanelTarget>> = panel_lines(WIDTH, &rows, 4, 1, now())
         .into_iter()
-        .map(|(_, target)| target)
+        .map(|(_, _, target)| target)
         .collect();
     assert_eq!(targets[0], Some(PanelTarget::Stream(streams[0].user_id)));
     assert_eq!(
