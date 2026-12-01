@@ -9,7 +9,8 @@ use uuid::Uuid;
 
 use super::marketplace::{CHAT_BADGE_SLOT, CHAT_FLAG_SLOT};
 use super::profile_award::{
-    MILESTONE_AWARD_CATEGORIES, PROFILE_AWARD_RANK_LIMIT, top_badge_per_game,
+    CHAT_LABEL_BADGE_LIMIT, ChatBadgePicks, MILESTONE_AWARD_CATEGORIES, PROFILE_AWARD_RANK_LIMIT,
+    chat_badge_rows, chat_label_badges,
 };
 use super::statusline::{
     StatusComponentSetting, default_statusline_components, parse_statusline_components,
@@ -502,9 +503,9 @@ const SCREENSAVER_KEY: &str = "screensaver";
 const PAPER_AT_LOGIN_KEY: &str = "paper_at_login";
 const AUTO_RESTART_KEY: &str = "auto_restart";
 const TERMINAL_IMAGES_KEY: &str = "terminal_images";
-/// Award categories the user keeps off their chat label. Read by the chat
-/// label SQL straight from `users.settings`, so the key is spelled there too.
-const HIDDEN_AWARD_CATEGORIES_KEY: &str = "hidden_award_categories";
+/// The award badges the user picked for their chat label, in order
+/// ([`ChatBadgePicks`]).
+const CHAT_BADGES_KEY: &str = "chat_badges";
 /// The edition (UTC date, ISO) whose login pop this account has had.
 const PAPER_SHOWN_ON_KEY: &str = "paper_shown_on";
 /// The last comeback moment this account was shown (its number in the
@@ -742,7 +743,9 @@ impl User {
                         t.badge_glyph AS bonsai_badge_glyph,
                         flag_rental.payload->>'emoji' AS chat_flag,
                         badge_rental.payload->>'emoji' AS chat_badge,
-                        award.badges AS profile_award_badges
+                        award.categories AS award_categories,
+                        award.ranks AS award_ranks,
+                        u.settings->($6::text) AS chat_badge_picks
                  FROM users u
                  -- The bonsai badge is precomputed by the tree's owner session
                  -- (`bonsai_trees.badge_glyph`), never derived per message.
@@ -777,74 +780,13 @@ impl User {
                     LIMIT 1
                  ) flag_rental ON true
                  LEFT JOIN LATERAL (
-                    SELECT string_agg(
-                        CASE category
-                          WHEN 'lateania_archdemon' THEN 'LMG'
-                          WHEN 'lateania_frontier_king' THEN 'LKN'
-                          WHEN 'lateania_sundering_deep' THEN 'LYS'
-                          WHEN 'lateania_kaethyr_ascendant' THEN 'LKA'
-                          WHEN 'nethack_amulet' THEN 'NHA'
-                          WHEN 'nethack_ascension' THEN 'NHY'
-                          WHEN 'dcss_orb' THEN 'DCO'
-                          WHEN 'dcss_win' THEN 'DCW'
-                          WHEN 'brogue_escape' THEN 'BRE'
-                          WHEN 'brogue_mastery' THEN 'BRM'
-                          WHEN 'greendragon_dragon' THEN 'GDS'
-                          WHEN 'darkroom_escape' THEN 'ADE'
-                          WHEN 'darkroom_beacon' THEN 'ADB'
-                          WHEN 'deadchannel_old_signal' THEN 'SIG'
-                          -- Monthly like the boards below, rankless like the
-                          -- milestones above: one holder, so no rank digit
-                          -- (`profile_award::is_rankless_award`).
-                          WHEN 'late_time' THEN 'LATE'
-                          WHEN 'top_drinkers' THEN 'DRNK'
-                          ELSE (
-                            CASE category
-                              WHEN 'top_chips' THEN 'CHIP'
-                              WHEN 'arcade_wins' THEN 'AW'
-                              WHEN 'tetris' THEN 'LA'
-                              WHEN 'twenty_forty_eight' THEN '24#'
-                              WHEN 'snake' THEN 'SN'
-                              WHEN 'artboard' THEN 'ART'
-                              ELSE 'LB'
-                            END
-                          ) || rank::text
-                        END,
-                        ' '
-                        ORDER BY rank ASC,
-                                 CASE category
-                                   WHEN 'arcade_wins' THEN 0
-                                   WHEN 'top_chips' THEN 1
-                                   WHEN 'artboard' THEN 6
-                                   WHEN 'late_time' THEN 7
-                                   WHEN 'top_drinkers' THEN 8
-                                   WHEN 'tetris' THEN 2
-                                   WHEN 'twenty_forty_eight' THEN 3
-                                   WHEN 'snake' THEN 4
-                                   WHEN 'lateania_archdemon' THEN 10
-                                   WHEN 'lateania_frontier_king' THEN 11
-                                   WHEN 'lateania_sundering_deep' THEN 12
-                                   WHEN 'lateania_kaethyr_ascendant' THEN 13
-                                   WHEN 'nethack_amulet' THEN 14
-                                   WHEN 'nethack_ascension' THEN 15
-                                   WHEN 'greendragon_dragon' THEN 16
-                                   WHEN 'dcss_orb' THEN 17
-                                   WHEN 'dcss_win' THEN 18
-                                   WHEN 'brogue_escape' THEN 19
-                                   WHEN 'brogue_mastery' THEN 20
-                                   WHEN 'darkroom_escape' THEN 21
-                                   WHEN 'darkroom_beacon' THEN 22
-                                   WHEN 'deadchannel_old_signal' THEN 23
-                                   ELSE 99
-                                 END
-                    ) AS badges
+                    -- The awards the label can show; which of them it does
+                    -- show, in what order, is `chat_label_badges`.
+                    SELECT array_agg(pa.category) AS categories,
+                           array_agg(pa.rank) AS ranks
                     FROM profile_awards pa
                     WHERE pa.user_id = u.id
                       AND pa.rank <= $4
-                      -- Badges the author hid in Settings, Tweaks, Chat badges
-                      -- (`extract_hidden_award_categories`). Hiding the top
-                      -- rung of a game ladder lets the next one show.
-                      AND NOT (COALESCE(u.settings->'hidden_award_categories', '[]'::jsonb) ? pa.category)
                       AND (
                         pa.period_month = (date_trunc('month', now() AT TIME ZONE 'UTC')::date - INTERVAL '1 month')::date
                         OR pa.category = ANY($5)
@@ -857,6 +799,7 @@ impl User {
                     &CHAT_FLAG_SLOT,
                     &PROFILE_AWARD_RANK_LIMIT,
                     &milestone_categories,
+                    &CHAT_BADGES_KEY,
                 ],
             )
             .await?;
@@ -864,7 +807,17 @@ impl User {
         Ok(rows
             .into_iter()
             .map(|row| {
-                let profile_award_badges: Option<String> = row.get("profile_award_badges");
+                let categories: Vec<String> = row
+                    .get::<_, Option<Vec<String>>>("award_categories")
+                    .unwrap_or_default();
+                let ranks: Vec<i32> = row
+                    .get::<_, Option<Vec<i32>>>("award_ranks")
+                    .unwrap_or_default();
+                let held: Vec<(String, i32)> = categories.into_iter().zip(ranks).collect();
+                let picks = parse_chat_badge_picks(
+                    row.get::<_, Option<Value>>("chat_badge_picks").as_ref(),
+                );
+                let badges = chat_label_badges(&held, &picks).join(" ");
                 ChatAuthorMetadata {
                     user_id: row.get("id"),
                     username: row.get("username"),
@@ -873,7 +826,7 @@ impl User {
                     bonsai_badge_glyph: row.get("bonsai_badge_glyph"),
                     chat_flag: row.get("chat_flag"),
                     chat_badge: row.get("chat_badge"),
-                    profile_award_badges: chat_profile_award_badges(profile_award_badges),
+                    profile_award_badges: (!badges.is_empty()).then_some(badges),
                 }
             })
             .collect())
@@ -1788,16 +1741,6 @@ pub struct ChatAuthorMetadata {
     pub profile_award_badges: Option<String>,
 }
 
-fn chat_profile_award_badges(raw: Option<String>) -> Option<String> {
-    let raw = raw?;
-    // One badge per game: the lesser milestone drops out whenever the player
-    // also holds a higher one on that game's ladder (see `BADGE_LADDERS`).
-    // Profile views still list every award; chat author labels show only the
-    // top of each ladder, so a shelf of crowns cannot crowd out the message.
-    let badges = top_badge_per_game(raw.split_whitespace()).join(" ");
-    (!badges.is_empty()).then_some(badges)
-}
-
 fn extract_uuid_ids(settings: &Value, key: &str) -> Vec<Uuid> {
     let Some(entries) = settings.get(key).and_then(Value::as_array) else {
         return Vec::new();
@@ -2011,21 +1954,39 @@ pub fn extract_screensaver(settings: &Value) -> Screensaver {
     }
 }
 
-/// Tweak: the award badges hidden from the user's chat label. Unknown
-/// categories are dropped, so the stored list only ever names real badges.
-pub fn extract_hidden_award_categories(settings: &Value) -> Vec<String> {
-    let Some(entries) = settings
-        .get(HIDDEN_AWARD_CATEGORIES_KEY)
-        .and_then(Value::as_array)
-    else {
-        return Vec::new();
+/// Tweak: the award badges picked for the user's chat label.
+pub fn extract_chat_badge_picks(settings: &Value) -> ChatBadgePicks {
+    parse_chat_badge_picks(settings.get(CHAT_BADGES_KEY))
+}
+
+/// Absent or `null` is [`ChatBadgePicks::Auto`]; a list keeps the picker
+/// rows it names, first occurrence wins, capped at the label's limit.
+/// Anything else is read as `Auto` too, so a broken value never empties a
+/// label.
+fn parse_chat_badge_picks(value: Option<&Value>) -> ChatBadgePicks {
+    let Some(entries) = value.and_then(Value::as_array) else {
+        return ChatBadgePicks::Auto;
     };
-    let known = super::profile_award::all_award_categories();
-    known
-        .into_iter()
-        .filter(|category| entries.iter().any(|entry| entry.as_str() == Some(category)))
-        .map(ToString::to_string)
-        .collect()
+    let rows = chat_badge_rows();
+    let mut keys: Vec<&'static str> = Vec::new();
+    for entry in entries {
+        let Some(row) = rows.iter().find(|row| entry.as_str() == Some(row.key)) else {
+            continue;
+        };
+        if !keys.contains(&row.key) {
+            keys.push(row.key);
+        }
+    }
+    keys.truncate(CHAT_LABEL_BADGE_LIMIT);
+    ChatBadgePicks::Picked(keys)
+}
+
+/// How [`ChatBadgePicks`] is stored: `null` for auto, else the row keys.
+pub fn chat_badge_picks_json(picks: &ChatBadgePicks) -> Value {
+    match picks {
+        ChatBadgePicks::Auto => Value::Null,
+        ChatBadgePicks::Picked(keys) => json!(keys),
+    }
 }
 
 /// Tweak: how inline images reach the terminal. Absent or unreadable means

@@ -107,12 +107,30 @@ pub static RANKED_AWARD_CATEGORIES: [&str; 6] = [
     GALLERY_AWARD_CATEGORY,
 ];
 
+/// The most award badges one chat label carries.
+pub const CHAT_LABEL_BADGE_LIMIT: usize = 3;
+
+/// Which award badges a user's chat label carries, set in Settings, Tweaks,
+/// Chat badges (`users.settings.chat_badges`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ChatBadgePicks {
+    /// Nothing picked: the first [`CHAT_LABEL_BADGE_LIMIT`] badges held, in
+    /// label order (rank, then `award_category_priority`).
+    Auto,
+    /// Exactly these picker rows ([`ChatBadgeRow::key`]), in this order,
+    /// at most [`CHAT_LABEL_BADGE_LIMIT`]; a row the user does not hold
+    /// right now shows nothing. Empty shows no award badge at all.
+    Picked(Vec<&'static str>),
+}
+
 /// One row of the Settings badge picker. A game with a milestone ladder is a
 /// single row covering every rung: the chat label only ever shows its top
-/// rung (`top_badge_per_game`), so the switch is "this game's badge", on or
-/// off, never a choice between rungs.
+/// rung held, so the pick is "this game's badge", never a choice between
+/// rungs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChatBadgeRow {
+    /// What a pick stores: the row's first category (a ladder's lowest rung).
+    pub key: &'static str,
     pub label: &'static str,
     /// The codes the row covers, as they read on a label (`LMG LKN LYS LKA`).
     pub codes: String,
@@ -133,7 +151,7 @@ fn ladder_label(ladder: &[&str]) -> &'static str {
 
 /// Every badge that can ever show on a chat label, as picker rows in label
 /// order: each ladder folded into one row, everything else one row each.
-/// If you can earn it, you can hide it.
+/// If you can earn it, you can pick it.
 pub fn chat_badge_rows() -> Vec<ChatBadgeRow> {
     let mut rows = Vec::new();
     for category in all_award_categories() {
@@ -143,6 +161,7 @@ pub fn chat_badge_rows() -> Vec<ChatBadgeRow> {
         {
             Some(ladder) if ladder[0] != category => {}
             Some(ladder) => rows.push(ChatBadgeRow {
+                key: ladder[0],
                 label: ladder_label(ladder),
                 codes: ladder
                     .iter()
@@ -152,6 +171,7 @@ pub fn chat_badge_rows() -> Vec<ChatBadgeRow> {
                 categories: ladder.to_vec(),
             }),
             None => rows.push(ChatBadgeRow {
+                key: category,
                 label: award_category_label(category),
                 codes: match is_rankless_award(category) {
                     true => award_category_code(category).to_string(),
@@ -179,8 +199,7 @@ pub fn all_award_categories() -> Vec<&'static str> {
 }
 
 /// Whether an award's badge is printed without a rank digit: every milestone
-/// and every single-holder monthly award. The chat-label SQL in `user.rs`
-/// spells the same split: this list is the arm that skips `|| rank::text`.
+/// and every single-holder monthly award.
 pub fn is_rankless_award(category: &str) -> bool {
     is_milestone_award(category) || SINGLE_HOLDER_AWARD_CATEGORIES.contains(&category)
 }
@@ -211,28 +230,50 @@ pub static BADGE_LADDERS: [&[&str]; 5] = [
     ],
 ];
 
-/// Drop every badge code that a badge higher on the same game's ladder
-/// supersedes, keeping the input's order. Codes belonging to no ladder pass
-/// through untouched.
-pub fn top_badge_per_game<'a>(badges: impl IntoIterator<Item = &'a str>) -> Vec<&'a str> {
-    let held: Vec<&str> = badges.into_iter().collect();
-    let mut superseded: Vec<&'static str> = Vec::new();
-    for ladder in BADGE_LADDERS {
-        // Everything below the highest rung this player holds is hidden.
-        let highest = ladder
-            .iter()
-            .rposition(|category| held.contains(&award_category_code(category)));
-        if let Some(highest) = highest {
-            superseded.extend(
-                ladder[..highest]
-                    .iter()
-                    .map(|category| award_category_code(category)),
-            );
+/// The badge codes a chat label shows for the awards a user holds on it
+/// (`category`, `rank`; the label query picks which awards count). One badge
+/// per game: a rung drops out when a higher rung of the same ladder is held,
+/// so a shelf of crowns cannot crowd out the message (the profile still lists
+/// every award). Then the user's picks choose and order at most
+/// [`CHAT_LABEL_BADGE_LIMIT`] of them.
+pub fn chat_label_badges(held: &[(String, i32)], picks: &ChatBadgePicks) -> Vec<String> {
+    let categories: Vec<&str> = held.iter().map(|(category, _)| category.as_str()).collect();
+    let mut shown: Vec<(&str, i32)> = held
+        .iter()
+        .map(|(category, rank)| (category.as_str(), *rank))
+        .filter(|(category, _)| !superseded_on_its_ladder(category, &categories))
+        .collect();
+    shown.sort_by_key(|(category, rank)| (*rank, award_category_priority(category)));
+    let chosen: Vec<(&str, i32)> = match picks {
+        ChatBadgePicks::Auto => shown,
+        ChatBadgePicks::Picked(keys) => {
+            let rows = chat_badge_rows();
+            keys.iter()
+                .filter_map(|key| {
+                    let row = rows.iter().find(|row| row.key == *key)?;
+                    shown
+                        .iter()
+                        .find(|(category, _)| row.categories.contains(category))
+                        .copied()
+                })
+                .collect()
         }
-    }
-    held.into_iter()
-        .filter(|badge| !superseded.contains(badge))
+    };
+    chosen
+        .into_iter()
+        .take(CHAT_LABEL_BADGE_LIMIT)
+        .map(|(category, rank)| award_badge(category, rank))
         .collect()
+}
+
+/// Whether a higher rung of `category`'s game ladder is also held.
+fn superseded_on_its_ladder(category: &str, held: &[&str]) -> bool {
+    BADGE_LADDERS.iter().any(
+        |ladder| match ladder.iter().position(|rung| *rung == category) {
+            Some(at) => ladder[at + 1..].iter().any(|higher| held.contains(higher)),
+            None => false,
+        },
+    )
 }
 
 #[derive(Clone, Debug)]

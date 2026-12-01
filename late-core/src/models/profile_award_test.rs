@@ -7,14 +7,14 @@ use crate::models::drink_round::Bar;
 use crate::models::drinks::UserDrinks;
 use crate::models::leaderboard::{OnlineTimeIncrement, apply_online_time_batch};
 use crate::models::profile_award::{
-    AwardRoll, AwardRollEntry, DARKROOM_BEACON_AWARD_CATEGORY, GALLERY_AWARD_CATEGORY,
-    LATE_TIME_AWARD_CATEGORY, LATEANIA_ARCHDEMON_AWARD_CATEGORY,
+    AwardRoll, AwardRollEntry, ChatBadgePicks, DARKROOM_BEACON_AWARD_CATEGORY,
+    GALLERY_AWARD_CATEGORY, LATE_TIME_AWARD_CATEGORY, LATEANIA_ARCHDEMON_AWARD_CATEGORY,
     LATEANIA_FRONTIER_KING_AWARD_CATEGORY, LATEANIA_KAETHYR_ASCENDANT_AWARD_CATEGORY,
     LATEANIA_SUNDERING_DEEP_AWARD_CATEGORY, NETHACK_AMULET_AWARD_CATEGORY,
     NETHACK_ASCENSION_AWARD_CATEGORY, TOP_DRINKERS_AWARD_CATEGORY, award_badge,
-    award_category_label, claim_previous_month_award_announcement, find_profile_awards_by_ids,
-    format_score_value, is_milestone_award, is_rankless_award, list_profile_awards_for_user,
-    snapshot_previous_month_profile_awards, top_badge_per_game,
+    award_category_label, chat_label_badges, claim_previous_month_award_announcement,
+    find_profile_awards_by_ids, format_score_value, is_milestone_award, is_rankless_award,
+    list_profile_awards_for_user, snapshot_previous_month_profile_awards,
 };
 use crate::models::rubiks_cube::DailyWin as RubiksCubeDailyWin;
 use crate::models::sliding_puzzle::DailyWin as SlidingPuzzleDailyWin;
@@ -107,29 +107,70 @@ fn the_beacon_ending_has_its_own_badge_above_the_plain_escape() {
     );
 }
 
+fn label(held: &[(&str, i32)], picks: &ChatBadgePicks) -> Vec<String> {
+    let held: Vec<(String, i32)> = held
+        .iter()
+        .map(|(category, rank)| (category.to_string(), *rank))
+        .collect();
+    chat_label_badges(&held, picks)
+}
+
 #[test]
 fn chat_labels_keep_only_the_top_badge_of_each_game() {
-    // Everything a player could hold at once, in badge-strip order.
-    let held = ["LMG", "LKN", "LYS", "LKA", "NHA", "NHY", "DCO", "DCW"];
-    assert_eq!(top_badge_per_game(held), vec!["LKA", "NHY", "DCW"]);
+    let auto = ChatBadgePicks::Auto;
+    // Everything a player could hold on three ladders folds to three badges.
+    let held = [
+        ("lateania_archdemon", 1),
+        ("lateania_frontier_king", 1),
+        ("lateania_sundering_deep", 1),
+        ("lateania_kaethyr_ascendant", 1),
+        ("nethack_amulet", 1),
+        ("nethack_ascension", 1),
+        ("dcss_orb", 1),
+        ("dcss_win", 1),
+    ];
+    assert_eq!(label(&held, &auto), ["LKA", "NHY", "DCW"]);
 
     // A partial ladder collapses to the highest rung actually held, not to
     // the ladder's top rung.
-    assert_eq!(top_badge_per_game(["LMG", "LKN"]), vec!["LKN"]);
-    assert_eq!(top_badge_per_game(["BRE"]), vec!["BRE"]);
-    assert_eq!(top_badge_per_game(["BRE", "BRM"]), vec!["BRM"]);
+    let partial = [("lateania_archdemon", 1), ("lateania_frontier_king", 1)];
+    assert_eq!(label(&partial, &auto), ["LKN"]);
+    assert_eq!(label(&[("brogue_escape", 1)], &auto), ["BRE"]);
+    let brogue = [("brogue_escape", 1), ("brogue_mastery", 1)];
+    assert_eq!(label(&brogue, &auto), ["BRM"]);
 
     // A Dark Room: flying out holding the fleet beacon supersedes the plain
     // escape, which is what the second ending needed a ladder for.
-    assert_eq!(top_badge_per_game(["ADE", "ADB"]), vec!["ADB"]);
-    assert_eq!(top_badge_per_game(["ADE"]), vec!["ADE"]);
+    let darkroom = [("darkroom_escape", 1), ("darkroom_beacon", 1)];
+    assert_eq!(label(&darkroom, &auto), ["ADB"]);
+}
 
-    // Badges on no ladder (Green Dragon, the ranked monthly boards) pass
-    // through untouched, and the input's order is preserved.
+/// Auto shows the first three in label order (rank, then category
+/// priority); picks show exactly the picked rows held, in the picked order.
+#[test]
+fn chat_labels_show_three_badges_in_auto_or_picked_order() {
+    let held = [
+        ("top_drinkers", 1),
+        ("snake", 3),
+        ("greendragon_dragon", 1),
+        ("lateania_archdemon", 1),
+        ("lateania_frontier_king", 1),
+        ("twenty_forty_eight", 1),
+        ("top_chips", 1),
+        ("arcade_wins", 1),
+    ];
     assert_eq!(
-        top_badge_per_game(["AW1", "GDS", "LMG", "LKA"]),
-        vec!["AW1", "GDS", "LKA"]
+        label(&held, &ChatBadgePicks::Auto),
+        ["AW1", "CHIP1", "24#1"]
     );
+
+    // A ladder is picked by its row key and shows its top rung held; a pick
+    // not held right now (Lateris) leaves its slot empty, it is not filled.
+    let picks = ChatBadgePicks::Picked(vec!["snake", "tetris", "lateania_archdemon"]);
+    assert_eq!(label(&held, &picks), ["SN3", "LKN"]);
+
+    assert!(label(&held, &ChatBadgePicks::Picked(Vec::new())).is_empty());
+    assert!(label(&[], &ChatBadgePicks::Auto).is_empty());
 }
 
 /// The #lounge roll is posted by whichever replica claims the month first,
@@ -595,59 +636,63 @@ fn chat_badge_rows_cover_every_category_once_with_one_row_per_ladder() {
     assert_eq!(lateania.codes, "LMG LKN LYS LKA");
 }
 
-/// Hiding a game's row hides every rung of it on the chat label, and the
-/// filter lives in the label query itself, not in app code afterwards.
+/// The label query reads the author's picks from `users.settings`: auto
+/// shows the first three held, picks choose and order them.
 #[tokio::test]
-async fn hidden_award_categories_leave_the_chat_label() {
-    use crate::models::profile_award::{
-        LATEANIA_ARCHDEMON_AWARD_CATEGORY, LATEANIA_FRONTIER_KING_AWARD_CATEGORY,
-        NETHACK_AMULET_AWARD_CATEGORY, grant_unique_milestone_award,
-    };
+async fn chat_label_query_follows_the_authors_picks() {
+    use crate::models::profile_award::grant_unique_milestone_award;
     use crate::models::user::User;
 
     let test_db = test_db().await;
     let client = test_db.db.get().await.expect("db client");
-    let user = create_test_user(&test_db.db, "hide-badges").await;
+    let user = create_test_user(&test_db.db, "pick-badges").await;
     for category in [
         LATEANIA_ARCHDEMON_AWARD_CATEGORY,
         LATEANIA_FRONTIER_KING_AWARD_CATEGORY,
         NETHACK_AMULET_AWARD_CATEGORY,
+        "greendragon_dragon",
+        "brogue_escape",
     ] {
         grant_unique_milestone_award(&client, user.id, category, 1)
             .await
             .expect("grant");
     }
-    let label = |rows: Vec<crate::models::user::ChatAuthorMetadata>| {
-        rows.into_iter()
+    let shown = || async {
+        User::list_chat_author_metadata(&client, &[user.id])
+            .await
+            .expect("metadata")
+            .into_iter()
             .next()
             .expect("author row")
             .profile_award_badges
     };
 
-    let shown = User::list_chat_author_metadata(&client, &[user.id])
-        .await
-        .expect("metadata");
-    assert_eq!(label(shown).as_deref(), Some("LKN NHA"), "top rung only");
+    assert_eq!(
+        shown().await.as_deref(),
+        Some("LKN NHA GDS"),
+        "auto, top rung"
+    );
 
     client
         .execute(
-            "UPDATE users SET settings = settings || jsonb_build_object(
-                 'hidden_award_categories', $2::jsonb)
+            "UPDATE users SET settings = settings || jsonb_build_object('chat_badges', $2::jsonb)
              WHERE id = $1",
             &[
                 &user.id,
-                &serde_json::json!([
-                    LATEANIA_ARCHDEMON_AWARD_CATEGORY,
-                    LATEANIA_FRONTIER_KING_AWARD_CATEGORY,
-                    "lateania_sundering_deep",
-                    "lateania_kaethyr_ascendant",
-                ]),
+                &serde_json::json!(["brogue_escape", LATEANIA_ARCHDEMON_AWARD_CATEGORY]),
             ],
         )
         .await
-        .expect("hide lateania");
-    let hidden = User::list_chat_author_metadata(&client, &[user.id])
+        .expect("pick badges");
+    assert_eq!(shown().await.as_deref(), Some("BRE LKN"));
+
+    client
+        .execute(
+            "UPDATE users SET settings = settings || jsonb_build_object('chat_badges', '[]'::jsonb)
+             WHERE id = $1",
+            &[&user.id],
+        )
         .await
-        .expect("metadata");
-    assert_eq!(label(hidden).as_deref(), Some("NHA"));
+        .expect("pick none");
+    assert_eq!(shown().await, None);
 }

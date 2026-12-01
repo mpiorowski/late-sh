@@ -459,7 +459,10 @@ async fn edit_profile_emits_saved_event_and_refreshes_snapshot() {
         .expect("voice component");
     voice.enabled = true;
     voice.label = LabelMode::Icon;
-    let hidden_awards = vec!["late_time".to_string()];
+    let chat_badges = late_core::models::profile_award::ChatBadgePicks::Picked(vec![
+        "late_time",
+        "lateania_archdemon",
+    ]);
 
     service.edit_profile(
         user.id,
@@ -488,7 +491,7 @@ async fn edit_profile_emits_saved_event_and_refreshes_snapshot() {
             screensaver: late_core::models::user::Screensaver::Off,
             artboard_disclaimer: false,
             terminal_images: TerminalImagesMode::Off,
-            hidden_award_categories: hidden_awards.clone(),
+            chat_badges: chat_badges.clone(),
             show_flag_fallback: false,
             translate_to: late_core::models::message_translation::TranslateLang::En,
             auto_translate: false,
@@ -521,7 +524,7 @@ async fn edit_profile_emits_saved_event_and_refreshes_snapshot() {
     assert_eq!(updated.statusline_components, components);
     assert_eq!(updated.landing_page, LandingPage::Home);
     assert_eq!(updated.terminal_images, TerminalImagesMode::Off);
-    assert_eq!(updated.hidden_award_categories, hidden_awards);
+    assert_eq!(updated.chat_badges, chat_badges);
     assert!(!updated.artboard_disclaimer);
     assert!(!updated.auto_restart);
     assert_eq!(
@@ -584,7 +587,7 @@ async fn edit_profile_normalizes_username_before_persisting() {
             screensaver: late_core::models::user::Screensaver::DEFAULT,
             artboard_disclaimer: true,
             terminal_images: late_core::models::user::TerminalImagesMode::Auto,
-            hidden_award_categories: Vec::new(),
+            chat_badges: late_core::models::profile_award::ChatBadgePicks::Auto,
             show_flag_fallback: false,
             translate_to: late_core::models::message_translation::TranslateLang::En,
             auto_translate: false,
@@ -656,7 +659,7 @@ async fn edit_profile_preserves_unrelated_settings_keys() {
             screensaver: late_core::models::user::Screensaver::DEFAULT,
             artboard_disclaimer: true,
             terminal_images: late_core::models::user::TerminalImagesMode::Auto,
-            hidden_award_categories: Vec::new(),
+            chat_badges: late_core::models::profile_award::ChatBadgePicks::Auto,
             show_flag_fallback: false,
             translate_to: late_core::models::message_translation::TranslateLang::En,
             auto_translate: false,
@@ -939,7 +942,7 @@ async fn edit_profile_snapshots_stay_per_user() {
             screensaver: late_core::models::user::Screensaver::DEFAULT,
             artboard_disclaimer: true,
             terminal_images: late_core::models::user::TerminalImagesMode::Auto,
-            hidden_award_categories: Vec::new(),
+            chat_badges: late_core::models::profile_award::ChatBadgePicks::Auto,
             show_flag_fallback: false,
             translate_to: late_core::models::message_translation::TranslateLang::En,
             auto_translate: false,

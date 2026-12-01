@@ -108,7 +108,7 @@ async fn profile_edits_save_the_latest_draft_while_an_earlier_write_is_blocked()
         screensaver: late_core::models::user::Screensaver::DEFAULT,
         artboard_disclaimer: true,
         terminal_images: TerminalImagesMode::Auto,
-        hidden_award_categories: Vec::new(),
+        chat_badges: late_core::models::profile_award::ChatBadgePicks::Auto,
         show_flag_fallback: false,
         translate_to: late_core::models::message_translation::TranslateLang::En,
         auto_translate: false,

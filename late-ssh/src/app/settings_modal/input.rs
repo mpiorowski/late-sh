@@ -554,6 +554,15 @@ fn handle_chat_badges_input(app: &mut App, event: ParsedInput) {
         ParsedInput::Byte(b'k' | b'K')
         | ParsedInput::Char('k' | 'K')
         | ParsedInput::Arrow(b'A') => app.settings_modal_state.move_chat_badges_cursor(-1),
+        ParsedInput::ShiftArrow(b'A') | ParsedInput::Byte(b'[') | ParsedInput::Char('[') => {
+            app.settings_modal_state.move_chat_badge(-1);
+        }
+        ParsedInput::ShiftArrow(b'B') | ParsedInput::Byte(b']') | ParsedInput::Char(']') => {
+            app.settings_modal_state.move_chat_badge(1);
+        }
+        ParsedInput::Byte(b'r' | b'R') | ParsedInput::Char('r' | 'R') => {
+            app.settings_modal_state.reset_chat_badges();
+        }
         ParsedInput::Byte(b' ' | b'\r') => app.settings_modal_state.toggle_chat_badge(),
         _ => {}
     }
