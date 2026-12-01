@@ -17,7 +17,8 @@ use late_core::models::media_queue_item::MediaQueueItem;
 use late_core::models::pot::Pot;
 use late_core::models::profile::{Profile, ProfileParams};
 use late_core::models::profile_award::{
-    ProfileAward, find_profile_awards_by_ids, list_profile_awards_for_user,
+    ProfileAward, find_profile_awards_by_ids, list_chat_label_awards_for_user,
+    list_profile_awards_for_user,
 };
 use late_core::models::quest;
 use late_core::models::showcase::Showcase;
@@ -158,6 +159,12 @@ pub enum ProfileEvent {
     /// The user's IRC token was revoked; live IRC connections were dropped.
     IrcTokenRevoked {
         user_id: Uuid,
+    },
+    /// The awards the user's chat label can show (`category`, `rank`), for
+    /// the Settings badge picker, which lists only these.
+    ChatLabelAwards {
+        user_id: Uuid,
+        held: Vec<(String, i32)>,
     },
 }
 
@@ -991,6 +998,32 @@ impl ProfileService {
             .as_ref()
             .map(IrcTokenStatus::from);
         self.publish_event(ProfileEvent::IrcTokenStatus { user_id, status });
+        Ok(())
+    }
+
+    /// Fire-and-forget: load the awards the user's chat label can show and
+    /// publish them as `ChatLabelAwards` for the Settings badge picker.
+    pub fn load_chat_label_awards(&self, user_id: Uuid) {
+        let service = self.clone();
+        tokio::spawn(
+            async move {
+                if let Err(e) = service.do_load_chat_label_awards(user_id).await {
+                    late_core::error_span!(
+                        "chat_label_awards_failed",
+                        error = ?e,
+                        user_id = %user_id,
+                        "failed to load chat label awards"
+                    );
+                }
+            }
+            .instrument(info_span!("profile.chat_label_awards_task", user_id = %user_id)),
+        );
+    }
+
+    async fn do_load_chat_label_awards(&self, user_id: Uuid) -> Result<()> {
+        let client = self.db.get().await?;
+        let held = list_chat_label_awards_for_user(&client, user_id).await?;
+        self.publish_event(ProfileEvent::ChatLabelAwards { user_id, held });
         Ok(())
     }
 
