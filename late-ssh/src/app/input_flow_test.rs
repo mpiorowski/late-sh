@@ -1,5 +1,7 @@
 //! App input integration tests against a real ephemeral DB.
 
+use crate::app::common::text_layout;
+
 /// The retired stock `zen` page (`RiceLayout::default`, the tests'
 /// fixture: the bonsai and the reef over a chat, a rail of clock, pet,
 /// lobby, live and music) saved on the device as a layout named `zen` and
@@ -2635,7 +2637,7 @@ async fn chat_reaction_leader_routes_cancel_digits_and_wave() {
     assert!(!app.chat.is_reaction_leader_active());
     assert!(
         !app.show_bonsai_modal,
-        "reaction leader owns w before the global Bonsai shortcut"
+        "reaction leader owns w before Home's Bonsai key"
     );
     wait_until(
         || async {
@@ -3640,7 +3642,7 @@ async fn clicking_a_status_bar_segment_opens_its_own_destination() {
     // cells.
     let display_col = |row: &str, needle: &str| {
         let byte = row.find(needle).expect("needle on the border row");
-        unicode_width::UnicodeWidthStr::width(&row[..byte])
+        text_layout::width(&row[..byte])
     };
     let chips_col = display_col(top_row, "chips");
     let mentions_col = display_col(bottom_row, "unread");
@@ -4858,8 +4860,8 @@ async fn artboard_archives_time_travel_from_the_rail() {
     wait_for_render_contains(&mut app, "ARCHIVES").await;
     wait_for_render_contains(&mut app, "Daily").await;
 
-    // Down the rail past Board, four gallery rows, and Hang a piece.
-    for _ in 0..6 {
+    // Down the rail past Board, five gallery rows, and Hang a piece.
+    for _ in 0..7 {
         app.handle_input(b"j");
     }
     app.handle_input(b"\r");
@@ -4872,7 +4874,7 @@ async fn artboard_archives_time_travel_from_the_rail() {
     // Tab back to the rail, up to Board, Enter: live again.
     app.handle_input(b"\t");
     wait_for_render_contains(&mut app, "archive").await;
-    for _ in 0..6 {
+    for _ in 0..7 {
         app.handle_input(b"k");
     }
     app.handle_input(b"\r");
@@ -4936,7 +4938,7 @@ async fn a_refused_hang_raises_one_banner() {
     wait_for_render_contains(&mut app, "Mode       view").await;
     app.handle_input(b"\x1b");
     wait_for_render_contains(&mut app, "rail j/k").await;
-    for _ in 0..5 {
+    for _ in 0..6 {
         app.handle_input(b"j");
     }
     app.handle_input(b"\r");
@@ -4989,10 +4991,10 @@ async fn artboard_gallery_hangs_a_framed_piece_from_the_rail() {
     wait_for_render_contains(&mut app, "Mode       view").await;
 
     // Esc on the board unfolds the rail; down it to Hang a piece: Board,
-    // four gallery rows, then it.
+    // five gallery rows, then it.
     app.handle_input(b"\x1b");
     wait_for_render_contains(&mut app, "rail j/k").await;
-    for _ in 0..5 {
+    for _ in 0..6 {
         app.handle_input(b"j");
     }
     app.handle_input(b"\r");
@@ -5818,8 +5820,9 @@ async fn landing_page_tweak_picks_the_first_screen_except_for_new_users() {
     }
 }
 
-/// A watch opened from Home (`s1` on the row its Live tile lists the game
-/// on) is a trip into the games like any other stop: backtick comes home.
+/// A watch opened from Home (`s` and the digit on the row the `now` tile
+/// lists the game on) is a trip into the games like any other stop:
+/// backtick comes home.
 #[tokio::test]
 async fn a_watch_opened_from_home_comes_home_on_backtick() {
     use crate::app::common::primitives::Screen;
@@ -5844,6 +5847,17 @@ async fn a_watch_opened_from_home_comes_home_on_backtick() {
         .expect("wall clock after the unix epoch")
         .as_secs()
         - 30;
+    // The older game heads the tile (`s1`); the newer is its first live
+    // row (`s2`).
+    app.live_games.publish_roster_for_tests(
+        SpectateGame::Nethack,
+        vec![LiveGame {
+            playname: "veteran".to_string(),
+            started_unix: started_unix - 60,
+            watchers: 0,
+            status: String::new(),
+        }],
+    );
     app.live_games.publish_roster_for_tests(
         SpectateGame::Dcss,
         vec![LiveGame {
@@ -5854,20 +5868,23 @@ async fn a_watch_opened_from_home_comes_home_on_backtick() {
         }],
     );
 
-    // The zen layout's Live tile lists the game on its first row, with its
-    // key.
     load_zen_fixture(&mut app);
     assert_eq!(app.screen, Screen::Dashboard);
-    wait_for_render_contains(&mut app, "dcss").await;
-    wait_for_render_contains(&mut app, "s1").await;
+    wait_for_render_contains(&mut app, "nethack veteran").await;
+    wait_for_render_contains(&mut app, "dcss    ").await;
 
     // No render runs from here: the test door host is unreachable, so a
     // tick would see the stream end and drop the watch.
-    app.handle_input(b"s1");
-    assert_eq!(app.screen, Screen::Games, "s1 opens the watch");
+    app.handle_input(b"s2");
+    assert_eq!(app.screen, Screen::Games, "s2 opens the watch");
     assert_eq!(
-        app.spectate_state.as_ref().map(|state| state.mode()),
-        Some(WatchMode::Open)
+        app.spectate_state.as_ref().map(|state| (
+            state.game(),
+            state.playname().to_string(),
+            state.mode()
+        )),
+        Some((SpectateGame::Dcss, "crawler".to_string(), WatchMode::Open)),
+        "on the game its row lists"
     );
 
     app.handle_input(b"`");
@@ -6430,10 +6447,78 @@ async fn arranging_home_lets_the_keys_the_titles_name_through() {
         app.show_bonsai_modal,
         "w opens the care modal while arranging"
     );
+    app.handle_input(b"q");
+    app.handle_input(b"p");
+    assert!(app.show_pet_modal, "p opens the care box while arranging");
+    app.handle_input(b"q");
+    app.handle_input(b"a");
+    assert!(app.show_aquarium_modal, "a opens the reef while arranging");
+}
+
+/// The keepsakes' keys are Home's: `w` the bonsai, `p` the pet's care
+/// box, `a` the reef full screen, which `f` feeds and `q` closes. On
+/// another page the three open nothing.
+#[tokio::test]
+async fn the_keepsake_keys_open_their_boxes_on_home_only() {
+    let test_db = new_test_db().await;
+    let viewer = create_test_user(&test_db.db, "keepsake-keys-viewer").await;
+    let client = test_db.db.get().await.expect("db client");
+    let lounge = ChatRoom::ensure_lounge(&client)
+        .await
+        .expect("ensure lounge room");
+    ChatRoomMember::join(&client, lounge.id, viewer.id)
+        .await
+        .expect("join lounge");
+    let mut app = make_app(test_db.db.clone(), viewer.id, "keepsake-keys-flow-it");
+    app.resize(160, 40).expect("resize test terminal");
+    wait_for_render_contains(&mut app, "lounge").await;
+
+    app.handle_input(b"6");
+    app.handle_input(b"wpa");
+    assert!(
+        !app.show_bonsai_modal && !app.show_pet_modal && !app.show_aquarium_modal,
+        "off Home the keys are the page's"
+    );
+
+    app.handle_input(b"1");
+    // The tiles name their keys the way the bonsai names `w care`.
+    wait_for_render_contains(&mut app, "a reef").await;
+    wait_for_render_contains(&mut app, "p care").await;
+    app.handle_input(b"a");
+    assert!(app.show_aquarium_modal);
+    wait_for_render_contains(&mut app, "not fed today · f feed · s more fish · q close").await;
+    app.handle_input(b"f");
+    assert!(
+        app.aquarium_care
+            .fed_on_day(chrono::Utc::now().date_naive()),
+        "f feeds the tank from the full view"
+    );
+    wait_for_render_contains(&mut app, "fed today · next fry in").await;
+    app.handle_input(b"q");
+    assert!(!app.show_aquarium_modal);
+    let plain = render_plain(&mut app);
+    assert!(!plain.contains("s more fish"), "{plain}");
+
+    // `s` in the view is the Shop on the tab that sells the tank's stock.
+    app.handle_input(b"as");
+    assert!(!app.show_aquarium_modal && app.show_hub_modal);
+    assert_eq!(
+        app.shop_state.selected_category(),
+        crate::app::hub::shop::catalog::ShopCategory::Companions
+    );
+    app.handle_input(b"\x1b");
+    wait_for_render_not_contains(&mut app, "-- Shop --").await;
+    assert!(!app.show_hub_modal);
+
+    app.handle_input(b"p");
+    assert!(app.show_pet_modal, "p opens the care box");
+    app.handle_input(b"q");
+    app.handle_input(b"w");
+    assert!(app.show_bonsai_modal, "w opens the bonsai");
 }
 
 #[tokio::test]
-async fn home_s_then_a_digit_opens_the_live_tiles_row() {
+async fn home_s_then_a_digit_opens_the_now_tiles_row() {
     use crate::app::zen::state::TileKind;
     use late_core::models::article::{Article, ArticleParams};
 
@@ -6467,9 +6552,10 @@ async fn home_s_then_a_digit_opens_the_live_tiles_row() {
     load_zen_fixture(&mut app);
     wait_for_render_contains(&mut app, "bonsai").await;
 
-    // The zen layout's Live tile shows the shared link.
-    assert!(app.home.shows(TileKind::Live));
-    wait_for_render_contains(&mut app, "news    The terminal renaissance").await;
+    // The zen layout's `now` tile lists the shared link under the care
+    // row a fresh account wears, which names its chores' keys, no digit.
+    assert!(app.home.shows(TileKind::Now));
+    wait_for_render_contains(&mut app, "news    The terminal").await;
 
     app.handle_input(b"sx");
     assert_eq!(
@@ -6527,25 +6613,31 @@ async fn home_clicks_under_the_open_tile_picker_reach_nothing() {
     assert!(app.home.arrange);
     app.home.focus = app
         .home
-        .first_tile_of(TileKind::Live)
-        .expect("the default has a live tile");
-    wait_for_render_contains(&mut app, "Under the picker").await;
+        .first_tile_of(TileKind::Now)
+        .expect("the default has a now tile");
+    wait_for_render_contains(&mut app, "Under the").await;
     let live = app.home.focus;
+    // Where the article's row is, before the picker covers the page.
+    app.tick();
+    app.reset_render();
+    let mut terminal = vt100::Parser::new(40, 160, 0);
+    terminal.process(&app.render().expect("render"));
+    let screen = terminal.screen().contents();
+    let (row, line) = screen
+        .lines()
+        .enumerate()
+        .find(|(_, line)| line.contains("Under the"))
+        .expect("the article's row");
+    let col = text_layout::width(&line[..line.find("Under the").expect("on the line")]);
+    let click = format!("\x1b[<0;{};{}M", col + 1, row + 1);
 
-    // The picker is up over the page. The Live tile under it still records
-    // its rows' click rect, but a click there belongs to the picker:
-    // nothing opens and the focus stays put, so the picker converts the
-    // tile it opened on.
+    // The picker is up over the page. The `now` tile under it still
+    // records its rows, but a click there belongs to the picker: nothing
+    // opens and the focus stays put, so the picker converts the tile it
+    // opened on.
     app.handle_input(b" ");
     assert!(app.home.kind_picker.is_some(), "space opens the picker");
     render_plain(&mut app);
-    let (rows, _) = app
-        .live
-        .panel_hit
-        .get()
-        .expect("the live tile drew its rows");
-    // The first row, where the article is.
-    let click = format!("\x1b[<0;{};{}M", rows.x + 2, rows.y + 1);
     app.handle_input(click.as_bytes());
     assert_eq!(
         app.chat.reader().map(|reader| reader.url()),
@@ -6805,11 +6897,7 @@ async fn a_chat_tile_names_no_room_until_the_rooms_load() {
 
 #[tokio::test]
 async fn home_pet_tile_is_petted_without_moving_the_focus() {
-    use crate::app::hub::shop::{
-        entitlements::ShopEntitlements, state::ShopState, svc::ShopSnapshot,
-    };
     use crate::app::zen::state::{Dir, Look, Node, RiceLayout, TileKind, ZenState};
-    use late_core::models::marketplace::PET_COMPANION_SKU;
     use late_core::models::pet::PetMood;
 
     let test_db = new_test_db().await;
@@ -6824,10 +6912,6 @@ async fn home_pet_tile_is_petted_without_moving_the_focus() {
 
     let (cols, rows) = (160u16, 40u16);
     let mut app = make_app(test_db.db.clone(), viewer.id, "rail-pet-flow-it");
-    app.shop_state = ShopState::for_test_snapshot(ShopSnapshot {
-        entitlements: ShopEntitlements::from_owned_skus([PET_COMPANION_SKU.to_string()]),
-        ..Default::default()
-    });
     // A Home arranged with the pet alone beside the chat, as its owner
     // would with Ctrl+E.
     let arranged = RiceLayout {
@@ -6872,25 +6956,17 @@ async fn home_pet_tile_is_petted_without_moving_the_focus() {
 
 #[tokio::test]
 async fn a_pet_put_away_leaves_its_tile_and_stops_asking_for_care() {
-    use crate::app::hub::shop::{
-        entitlements::ShopEntitlements, state::ShopState, svc::ShopSnapshot,
-    };
     use crate::app::zen::attention::{Chore, Item};
-    use crate::app::zen::state::{Dir, Guest, Look, Node, RiceLayout, TileKind, ZenState};
-    use late_core::models::marketplace::PET_COMPANION_SKU;
+    use crate::app::zen::state::{Dir, Look, Node, RiceLayout, TileKind, ZenState};
 
     let test_db = new_test_db().await;
     let viewer = create_test_user(&test_db.db, "pet-away-viewer").await;
     let mut app = make_app(test_db.db.clone(), viewer.id, "pet-away-flow-it");
-    app.shop_state = ShopState::for_test_snapshot(ShopSnapshot {
-        entitlements: ShopEntitlements::from_owned_skus([PET_COMPANION_SKU.to_string()]),
-        ..Default::default()
-    });
     let arranged = RiceLayout {
         root: Node::split_second(
             Dir::Row,
             23,
-            Node::hosting(TileKind::Chat, &[Guest::Attention]),
+            Node::leaf(TileKind::Chat),
             Node::leaf(TileKind::Pet),
         ),
         look: Look::default(),
@@ -6906,7 +6982,10 @@ async fn a_pet_put_away_leaves_its_tile_and_stops_asking_for_care() {
     app.pet_state.set_enabled(false);
     let frame = render_plain(&mut app);
     assert!(app.last_pet_rect.get().is_none(), "no click target is left");
-    assert!(frame.contains("no pet out"), "the tile says so: {frame}");
+    assert!(
+        frame.contains("back with /pet out"),
+        "the tile says so: {frame}"
+    );
     assert_eq!(app.care_today().pet, Chore::NotOwned);
     assert!(!app.attention_items().contains(&Item::PetPet));
 
@@ -6916,62 +6995,55 @@ async fn a_pet_put_away_leaves_its_tile_and_stops_asking_for_care() {
     assert!(app.attention_items().contains(&Item::PetPet));
 }
 
-/// The stock Home hosts a pet tile, and a pet put away leaves it holding a
-/// note, so the Shop's answer to `o` must not promise the tile is gone.
+/// Nobody buys a pet: a brand new account has an egg on the stock Home.
+/// `/pet away` typed in the composer puts it away, the tile stays and says
+/// how to bring it back, and `/pet out` does.
 #[tokio::test]
-async fn putting_the_pet_away_on_the_stock_home_says_what_the_home_then_shows() {
-    use crate::app::hub::shop::{catalog::ShopCategory, state::ShopState, svc::ShopService};
+async fn a_new_account_has_an_egg_and_pet_away_and_out_are_typed_in_chat() {
     use crate::app::zen::state::{RiceLayout, ZenState};
-    use late_core::models::chips::UserChips;
-    use late_core::models::marketplace::{PET_COMPANION_SKU, purchase_durable_item_by_sku};
 
     let test_db = new_test_db().await;
     let owner = create_test_user(&test_db.db, "pet-away-stock").await;
-    let mut client = test_db.db.get().await.expect("db client");
-    UserChips::admin_grant(&**client, owner.id, 1_000_000)
+    let client = test_db.db.get().await.expect("db client");
+    let lounge = ChatRoom::ensure_lounge(&client)
         .await
-        .expect("fund chips");
-    purchase_durable_item_by_sku(&mut client, owner.id, PET_COMPANION_SKU)
+        .expect("ensure lounge room");
+    ChatRoomMember::join(&client, lounge.id, owner.id)
         .await
-        .expect("buy the pet");
+        .expect("join lounge");
     let mut app = make_app(test_db.db.clone(), owner.id, "pet-away-stock-flow-it");
     app.resize(160, 40).expect("resize test terminal");
     let stock = RiceLayout::home();
     app.home = ZenState::new(stock.clone(), Some(stock));
-    // The catalog and the purchase as the session's bootstrap loads them.
-    app.shop_state = ShopState::for_test_snapshot(
-        ShopService::new(test_db.db.clone())
-            .refresh_user(owner.id)
-            .await
-            .expect("the shop's snapshot"),
-    );
+    wait_for_render_contains(&mut app, "lounge").await;
+    assert!(app.pet_out(), "an egg, out, with nothing bought");
+    assert!(app.last_pet_rect.get().is_some(), "the egg drew");
 
-    app.handle_input(b"\x13");
-    assert!(app.show_hub_modal, "Ctrl+S opens the Shop");
-    app.shop_state.select_category(ShopCategory::Companions);
-    let pet_row = app
-        .shop_state
-        .visible_items()
-        .iter()
-        .position(|item| item.is_pet_companion())
-        .expect("the pet's row");
-    app.shop_state.select_item(pet_row);
-    app.handle_input(b"o");
-    assert!(!app.pet_out(), "o puts it away");
+    app.handle_input(b"i");
+    wait_for_render_contains(&mut app, "Compose (Enter send").await;
+    app.handle_input(b"/pet away\r");
+    assert!(!app.pet_out(), "/pet away puts it away");
     let answer = app
         .banner
         .as_ref()
-        .expect("the switch answers")
+        .expect("the order answers")
         .message
         .clone();
-
-    app.show_hub_modal = false;
+    assert!(answer.contains("/pet out"), "{answer}");
     let frame = render_plain(&mut app);
-    assert!(frame.contains("no pet out"), "the tile stays: {frame}");
     assert!(
-        !answer.contains("no tile"),
-        "the answer agrees with the tile: {answer}"
+        frame.contains("back with /pet out"),
+        "the tile stays and says so: {frame}"
     );
+
+    app.handle_input(b"/pet out\r");
+    assert!(app.pet_out(), "/pet out brings it back");
+
+    // Words that are no order get the usage, and nothing happens.
+    app.handle_input(b"/pet fish\r");
+    let usage = app.banner.as_ref().expect("the usage").message.clone();
+    assert!(usage.contains("/pet cat"), "{usage}");
+    assert!(app.pet_out());
 }
 
 #[tokio::test]
@@ -7450,10 +7522,13 @@ async fn unfavoriting_the_open_game_room_moves_the_draft_with_the_screen() {
     assert_eq!(app.chat.composer_room_id(), Some(lounge.id));
 }
 
-/// The Chat badges picker lists every badge; a game's ladder is one row, and
-/// hiding it stores every rung so no lower one takes its place.
+/// The Chat badges picker lists every badge, a game's ladder as one row.
+/// Picking leaves auto and stores the row keys in label order; a fourth pick
+/// is refused, `[` moves a pick up a slot, and `r` goes back to auto.
 #[tokio::test]
-async fn chat_badges_picker_hides_a_whole_game_ladder() {
+async fn chat_badges_picker_picks_orders_and_resets_the_label() {
+    use late_core::models::profile_award::ChatBadgePicks;
+
     let test_db = new_test_db().await;
     let user = create_test_user(&test_db.db, "badge-picker-it").await;
     let mut app = make_app(test_db.db.clone(), user.id, "badge-picker-flow-it");
@@ -7463,48 +7538,64 @@ async fn chat_badges_picker_hides_a_whole_game_ladder() {
     wait_for_render_contains(&mut app, "badge-picker-it").await;
     app.handle_input(b"\t\t\t");
     wait_for_render_contains(&mut app, "Chat badges").await;
-    wait_for_render_contains(&mut app, "all shown").await;
+    wait_for_render_contains(&mut app, "auto \u{21b5}").await;
     // Tweaks rows: background, brightness, composer, interaction mode, plain
     // glyphs, terminal images, then Chat badges.
     app.handle_input(b"jjjjjj\r");
     // The heading fits the dialog whole, not cut at its border.
-    wait_for_render_contains(&mut app, "Hide any badge you have earned.").await;
+    wait_for_render_contains(&mut app, "Auto: your first 3. Pick to choose and order.").await;
     wait_for_render_contains(&mut app, "LMG LKN LYS LKA").await;
 
-    // Picker rows in label order: the eight monthly rows, then Lateania.
+    // Stock rows in label order: the eight monthly rows, then Lateania.
+    // Each pick moves to the top, so the cursor follows it there.
     app.handle_input(b"jjjjjjjj\r");
+    wait_for_render_contains(&mut app, "1 of 3 picked").await;
+    // Below the picks sit the rest in stock order: Arcade Wins, then Top
+    // Chips, then Lateris, each one step down from the last pick.
+    app.handle_input(b"j\r");
+    app.handle_input(b"j\r");
+    wait_for_render_contains(&mut app, "3 of 3 picked").await;
+    // A fourth pick (Lateris) is refused.
+    app.handle_input(b"j\r");
+    // Back on Top Chips, slot 3: `[` lifts it to slot 2.
+    app.handle_input(b"k[");
+    let user_id = user.id;
+    let picks = move |db: late_core::db::Db| async move {
+        let client = db.get().await.expect("db client");
+        let stored = User::get(&client, user_id)
+            .await
+            .expect("load user")
+            .expect("user exists");
+        late_core::models::user::extract_chat_badge_picks(&stored.settings)
+    };
     let db = test_db.db.clone();
     wait_until(
         || {
             let db = db.clone();
             async move {
-                let client = db.get().await.expect("db client");
-                let stored = User::get(&client, user.id)
-                    .await
-                    .expect("load user")
-                    .expect("user exists");
-                late_core::models::user::extract_hidden_award_categories(&stored.settings)
-                    == vec![
-                        "lateania_archdemon".to_string(),
-                        "lateania_frontier_king".to_string(),
-                        "lateania_sundering_deep".to_string(),
-                        "lateania_kaethyr_ascendant".to_string(),
-                    ]
+                picks(db).await
+                    == ChatBadgePicks::Picked(vec![
+                        "lateania_archdemon",
+                        "top_chips",
+                        "arcade_wins",
+                    ])
             }
         },
-        "the whole Lateania ladder to be hidden",
+        "three picks, the last moved up a slot",
     )
     .await;
 
-    app.handle_input(b"\x1b");
-    wait_for_render_contains(&mut app, "1 hidden").await;
-    // Closing the picker restores top-level tab navigation.
-    app.handle_input(b"\t");
-    wait_for_render_contains(&mut app, "Keyhints").await;
-    assert_eq!(
-        app.settings_modal_state.selected_tab(),
-        crate::app::settings_modal::state::Tab::Statusline
-    );
+    app.handle_input(b"r");
+    wait_for_render_contains(&mut app, "Auto: your first 3").await;
+    let db = test_db.db.clone();
+    wait_until(
+        || {
+            let db = db.clone();
+            async move { picks(db).await == ChatBadgePicks::Auto }
+        },
+        "the picks to go back to auto",
+    )
+    .await;
 }
 
 /// Ctrl+H / Ctrl+L and the wheel over the rail scroll it without changing
@@ -8573,12 +8664,12 @@ async fn a_runner_paints_a_poster_at_prints_and_finds_it_hung() {
 }
 
 /// The whole of `O`, on the stock reef that keeps to #lounge: it frees and
-/// keeps again. In another room the reef goes down, the chat takes its cells
-/// and the page stops hosting the strip; back on #lounge it returns. Arrange
+/// keeps again. In another room the reef goes down and the chat takes its
+/// cells, while the `now` tile stays up; back on #lounge it returns. Arrange
 /// mode shows it from any room, named, and the binding is saved with the page.
 #[tokio::test]
 async fn a_tile_kept_to_lounge_goes_down_in_other_rooms_and_comes_back() {
-    use crate::app::zen::state::{Guest, RiceLayout, TileKind};
+    use crate::app::zen::state::{RiceLayout, TileKind};
 
     let test_db = new_test_db().await;
     let user = create_test_user(&test_db.db, "only-here-it").await;
@@ -8648,10 +8739,9 @@ async fn a_tile_kept_to_lounge_goes_down_in_other_rooms_and_comes_back() {
 
     // Still on #lounge, nothing moved.
     assert_eq!(rect_of(&app, TileKind::Aquarium), reef_up);
-    assert!(app.home.hosts(Guest::Now));
 
     // Another room: the reef's rows are the chat's, and nothing is left of
-    // the reef to host the strip, step the simulation or take a click.
+    // the reef to step the simulation or take a click.
     app.handle_input(b"\x1f");
     app.handle_input(b"announcements\r");
     assert_eq!(app.chat.selected_room_id, Some(announcements.id));
@@ -8659,8 +8749,7 @@ async fn a_tile_kept_to_lounge_goes_down_in_other_rooms_and_comes_back() {
     let chat_alone = rect_of(&app, TileKind::Chat);
     assert_eq!(chat_alone.y, reef_up.y);
     assert_eq!(chat_alone.bottom(), chat_up.bottom());
-    assert!(!app.home.hosts(Guest::Now));
-    assert!(!app.home_strip_hosted());
+    assert!(app.home_shows_now(), "the now tile is up in every room");
     assert_eq!(app.reef_tile_inner(), None);
 
     // Arranging from there brings it up so it can be reached, and leaving
@@ -8676,7 +8765,6 @@ async fn a_tile_kept_to_lounge_goes_down_in_other_rooms_and_comes_back() {
     app.handle_input(b"lounge\r");
     assert_eq!(rect_of(&app, TileKind::Aquarium), reef_up);
     assert_eq!(rect_of(&app, TileKind::Chat), chat_up);
-    assert!(app.home.hosts(Guest::Now));
     assert!(app.reef_tile_inner().is_some());
 
     // The binding is the layout's: it reads back from what is stored.
@@ -8703,11 +8791,12 @@ async fn a_tile_kept_to_lounge_goes_down_in_other_rooms_and_comes_back() {
     );
 }
 
-/// The care click exists to reach the tank, and the stock reef keeps to
-/// #lounge. With the tank due the click takes the chat there, so it lands on a
-/// reef that can take the meal; with the tank fed, the room stays yours.
+/// The care click exists to reach what waits, and the stock reef and pet keep
+/// to #lounge. With the tank or the pet due the click takes the chat there,
+/// so it lands on a reef that can take the meal and a pet that can take the
+/// pat; with both tended, the room stays yours.
 #[tokio::test]
-async fn the_care_click_lands_on_the_reef_while_the_tank_is_due() {
+async fn the_care_click_lands_in_the_lounge_while_the_tank_or_the_pet_is_due() {
     let test_db = new_test_db().await;
     let user = create_test_user(&test_db.db, "care-reef-it").await;
     let client = test_db.db.get().await.expect("db client");
@@ -8736,19 +8825,35 @@ async fn the_care_click_lands_on_the_reef_while_the_tank_is_due() {
     assert_eq!(app.chat.selected_room_id, Some(lounge.id));
     assert!(app.reef_tile_inner().is_some(), "the click found the reef");
 
+    // The tank fed, the pet still waits beside it.
     app.handle_input(b"\x1f");
     app.handle_input(b"announcements\r");
     app.aquarium_care.feed();
+    render_plain(&mut app);
+    assert_eq!(
+        app.last_pet_rect.get(),
+        None,
+        "the pet is down in this room"
+    );
+    crate::app::zen::input::open_care(&mut app);
+    assert_eq!(app.chat.selected_room_id, Some(lounge.id));
+    render_plain(&mut app);
+    assert!(app.last_pet_rect.get().is_some(), "the click found the pet");
+
+    app.handle_input(b"\x1f");
+    app.handle_input(b"announcements\r");
+    app.pet_state
+        .pat(std::time::Instant::now(), chrono::Utc::now().date_naive());
     crate::app::zen::input::open_care(&mut app);
     assert_eq!(app.chat.selected_room_id, Some(announcements.id));
 }
 
-/// Enter on a mention always opens what it stamps read. A page with no chat
+/// A mention's row always opens what it stamps read. A page with no chat
 /// tile reads the message in the history modal, so the row never clears for a
 /// message nobody saw.
 #[tokio::test]
 async fn a_mention_answered_with_no_chat_tile_opens_in_history_and_clears() {
-    use crate::app::zen::state::{Guest, Look, Node, RiceLayout, TileKind, ZenState};
+    use crate::app::zen::state::{Look, Node, RiceLayout, TileKind, ZenState};
     use late_core::models::notification::Notification;
 
     let test_db = new_test_db().await;
@@ -8779,16 +8884,14 @@ async fn a_mention_answered_with_no_chat_tile_opens_in_history_and_clears() {
     app.resize(200, 50).expect("resize test terminal");
     app.home = ZenState::new(
         RiceLayout {
-            root: Node::hosting(TileKind::Clock, &[Guest::Attention]),
+            root: Node::leaf(TileKind::Now),
             look: Look::default(),
         },
         None,
     );
-    app.handle_input(b"\x05");
-    assert!(app.home.arrange);
-    wait_for_render_contains(&mut app, "mentioned you in #lounge").await;
+    wait_for_render_contains(&mut app, "@attend-actor in #lounge").await;
 
-    app.handle_input(b"\r");
+    app.handle_input(b"s1");
     assert!(
         app.chat.history_modal.is_open(),
         "the mention opened nothing, banner: {:?}",
@@ -8796,7 +8899,7 @@ async fn a_mention_answered_with_no_chat_tile_opens_in_history_and_clears() {
     );
 
     app.handle_input(b"\x1b");
-    wait_for_render_not_contains(&mut app, "mentioned you in #lounge").await;
+    wait_for_render_not_contains(&mut app, "@attend-actor in #lounge").await;
 }
 
 /// `/` in the guide types a query (its `?` a letter, not the close key),
@@ -8837,4 +8940,93 @@ async fn the_guide_searches_every_topic() {
 
     app.handle_input(b"\x1b");
     wait_for_esc_effect(&mut app, |app| !app.show_help, "the guide").await;
+}
+
+/// The terminal reporting its colors is not a person. A light/dark switch
+/// while the session sits away on the splash answers with a DEC 2031
+/// notice and, once asked, two OSC replies: the colors land, one query goes
+/// out, and the session stays away with its splash up.
+#[tokio::test]
+async fn terminal_color_reports_are_not_a_person() {
+    use crate::app::common::{away::AWAY_AFTER, terminal_colors};
+
+    let test_db = new_test_db().await;
+    let user = create_test_user(&test_db.db, "colors-it").await;
+    let mut app = make_app(test_db.db.clone(), user.id, "colors-flow-it");
+    app.show_splash = true;
+    app.last_active_at = std::time::Instant::now() - AWAY_AFTER;
+    assert!(app.sync_away(), "the session starts away");
+    app.pending_terminal_commands.clear();
+
+    app.handle_input(b"\x1b[?997;2n");
+    app.handle_input(
+        b"\x1b[?997;2n\x1b]10;rgb:d5d5/d4d4/d6d6\x1b\\\x1b]11;rgb:1515/1414/1b1b\x1b\\",
+    );
+
+    assert!(app.away, "a color report brought the session back");
+    assert!(app.show_splash, "a color report dismissed the splash");
+    assert_eq!(
+        app.terminal_colors,
+        terminal_colors::TerminalColors {
+            fg: Some((0xD5, 0xD4, 0xD6)),
+            bg: Some((0x15, 0x14, 0x1B)),
+        }
+    );
+    assert_eq!(
+        app.pending_terminal_commands,
+        vec![terminal_colors::QUERY.to_vec()],
+        "two notices ask once"
+    );
+}
+
+/// Leaving a synced background (here: previewing the Terminal theme in
+/// Settings) resets it with OSC 111 and asks for the colors again. The
+/// background held until then may be the synced canvas, latte's near-white
+/// on a dark profile, so the reset frame must already draw without it:
+/// reverse video until the terminal's own answer lands.
+#[tokio::test]
+async fn leaving_a_synced_background_forgets_it_before_drawing() {
+    use crate::app::common::{terminal_colors, theme};
+    use late_core::models::profile::Profile;
+    use ratatui::style::{Color, Modifier};
+
+    let test_db = new_test_db().await;
+    let user = create_test_user(&test_db.db, "sync-reset-it").await;
+    let mut app = make_app(test_db.db.clone(), user.id, "sync-reset-flow-it");
+    let client = test_db.db.get().await.unwrap();
+    let mut profile = Profile::load(&client, user.id).await.unwrap();
+    profile.theme_id = Some("terminal".to_string());
+    profile.enable_background_color = true;
+    app.settings_modal_state
+        .open_from_profile(&profile, app.artboard_disclaimer_enabled());
+    app.show_settings = true;
+    let latte = (0xEF, 0xF1, 0xF5);
+    app.last_terminal_bg = Some(Color::Rgb(latte.0, latte.1, latte.2));
+    app.terminal_colors = terminal_colors::TerminalColors {
+        fg: Some((0xD5, 0xD4, 0xD6)),
+        bg: Some(latte),
+    };
+    app.pending_terminal_commands.clear();
+    // A palette notice earlier in the frame already asked: that query would
+    // go out ahead of the reset and be answered with the synced canvas.
+    terminal_colors::queue_query(&mut app.pending_terminal_commands);
+
+    render_plain(&mut app);
+
+    assert_eq!(app.terminal_colors.bg, None);
+    let reset = b"\x1b]111\x1b\\".to_vec();
+    let at = |cmd: &[u8]| app.pending_terminal_commands.iter().position(|c| c == cmd);
+    assert!(
+        at(&reset) < at(terminal_colors::QUERY) && at(&reset).is_some(),
+        "the reset goes out before the query: {:?}",
+        app.pending_terminal_commands
+    );
+    // The colors the frame was drawn with are still installed on this thread.
+    theme::set_current_by_id("terminal");
+    let drawn = theme::selection_style();
+    theme::set_current_by_id("contrast");
+    assert!(
+        drawn.add_modifier.contains(Modifier::REVERSED),
+        "the reset frame filled from the synced canvas: {drawn:?}"
+    );
 }

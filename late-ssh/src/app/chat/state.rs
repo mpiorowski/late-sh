@@ -1,3 +1,5 @@
+use crate::app::common::text_layout;
+
 use std::{
     borrow::Cow,
     cell::Cell,
@@ -1122,7 +1124,8 @@ pub struct ChatState {
     /// Set by /search [query]; consumed by `App`, which opens the Ctrl+/
     /// modal pre-filled with `?query`.
     requested_message_search: Option<String>,
-    requested_petname: Option<PetnameRequest>,
+    /// Set by `/pet <order>`; consumed by `App`, which owns the pet.
+    requested_pet_order: Option<crate::app::pet::input::Order>,
     requested_open_profile: Option<(Uuid, String, ProfileSection)>,
     requested_open_sheet: Option<SheetOpenRequest>,
     requested_quit: bool,
@@ -1497,7 +1500,7 @@ impl ChatState {
             requested_room_picker: false,
             requested_favorite_toggle: None,
             requested_message_search: None,
-            requested_petname: None,
+            requested_pet_order: None,
             requested_open_profile: None,
             requested_open_sheet: None,
             requested_quit: false,
@@ -1767,14 +1770,6 @@ impl ChatState {
             is_dm,
             unread,
         });
-    }
-
-    pub fn mark_selected_room_read(&mut self) {
-        let Some(room_id) = self.selected_room_id else {
-            return;
-        };
-
-        self.mark_room_read(room_id);
     }
 
     pub fn visible_room_id(&self) -> Option<Uuid> {
@@ -2314,8 +2309,8 @@ impl ChatState {
         std::mem::take(&mut self.requested_brb)
     }
 
-    pub(crate) fn take_requested_petname(&mut self) -> Option<PetnameRequest> {
-        self.requested_petname.take()
+    pub(crate) fn take_requested_pet_order(&mut self) -> Option<crate::app::pet::input::Order> {
+        self.requested_pet_order.take()
     }
 
     pub fn take_requested_icon_picker(&mut self) -> bool {
@@ -3130,7 +3125,7 @@ impl ChatState {
     }
 
     /// Open the reader on a News article by id (a News card, a #lounge
-    /// card, the Live panel, a Home Live tile), marking that article read.
+    /// card, a News row on Home's `now` tile), marking that article read.
     /// False when this session no longer knows it (deleted).
     pub(crate) fn open_reader_for_article(&mut self, article_id: Uuid) -> bool {
         self.reaction_leader_active = false;
@@ -4391,18 +4386,25 @@ impl ChatState {
             return Some(Banner::success("Checking poll availability..."));
         }
 
-        if let Some(parsed) = parse_petname_command(&body) {
+        if let Some(words) = pet_command_words(&body, "/pet") {
             self.clear_composer_after_submit();
-            match parsed {
-                PetnameParse::Invalid => {
-                    return Some(Banner::error(
-                        "Usage: /petname <name> (up to 24 chars), or /petname clear",
-                    ));
-                }
-                PetnameParse::Request(request) => {
-                    self.requested_petname = Some(request);
+            match crate::app::pet::input::parse_order(words) {
+                Some(order) => {
+                    self.requested_pet_order = Some(order);
                     return None;
                 }
+                None => return Some(Banner::error(crate::app::pet::input::ORDER_USAGE)),
+            }
+        }
+
+        if let Some(words) = pet_command_words(&body, "/petname") {
+            self.clear_composer_after_submit();
+            match crate::app::pet::input::parse_name_order(words) {
+                Some(order) => {
+                    self.requested_pet_order = Some(order);
+                    return None;
+                }
+                None => return Some(Banner::error(crate::app::pet::input::NAME_USAGE)),
             }
         }
 
@@ -5297,14 +5299,10 @@ impl ChatState {
     /// row + display column into a logical `(line, char)` cursor for `Jump`,
     /// which clamps anything past the end of the text.
     ///
-    /// Known limitation: `build_composer_rows` wraps by char count and
-    /// hard-splits long words, while the widget's `WrapMode::Word` wraps by
-    /// display width and never splits a word wider than the bar. The two
-    /// models agree on typical ASCII prose, but for multi-row CJK/emoji
-    /// drafts or a pasted token longer than the composer width (e.g. a URL)
-    /// the row boundaries diverge and the caret can land on a neighboring
-    /// row. The same mismatch already affects composer height estimation;
-    /// the real fix is a screen-to-cursor API on `ratatui-textarea` itself.
+    /// Known limitation: `build_composer_rows` mirrors the widget's
+    /// `WrapMode::Word` rows except for tabs, which the widget pads to a tab
+    /// stop, so a draft with a tab can put the caret on a neighboring row.
+    /// The real fix is a screen-to-cursor API on `ratatui-textarea` itself.
     pub(crate) fn composer_click_to_cursor(&mut self, rect: Rect, x: u16, y: u16) {
         let text_x = rect.x.saturating_add(1);
         let text_y = rect.y.saturating_add(1);
@@ -5987,10 +5985,6 @@ impl ChatState {
         self.news_selected = true;
         self.news.list_articles();
         self.news.mark_read();
-    }
-
-    pub fn deselect_news(&mut self) {
-        self.news_selected = false;
     }
 
     pub fn select_notifications(&mut self) {
@@ -8411,47 +8405,15 @@ fn moderation_server_toast(event: &ModerationEvent) -> Option<String> {
     }
 }
 
-/// A parsed `/petname` command, drained by `handle_post_submit_requests`
-/// (which has the `App` access needed to update the pet).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum PetnameRequest {
-    /// `/petname` with no argument — show the current name.
-    Show,
-    /// `/petname <name>` — set it. Holds the normalised name.
-    Set(String),
-    /// `/petname clear` — remove the name.
-    Clear,
-}
-
-/// Outcome of parsing a `/petname` line.
-pub(crate) enum PetnameParse {
-    Request(PetnameRequest),
-    /// `/petname` with an argument that normalised to nothing.
-    Invalid,
-}
-
-/// Parse a `/petname` command. Returns `None` if the input isn't a
-/// `/petname` command so `/petnames` (typo) still falls through to the
-/// unknown-command handler.
-pub(crate) fn parse_petname_command(input: &str) -> Option<PetnameParse> {
-    let rest = input.trim().strip_prefix("/petname")?;
+/// The words after one of the pet's commands (`/pet`, `/petname`), `None`
+/// when the line is another command (the other of the two, a typo like
+/// `/petnames`): what the words mean is the pet's to say (`pet::input`).
+pub(crate) fn pet_command_words<'a>(input: &'a str, command: &str) -> Option<&'a str> {
+    let rest = input.trim().strip_prefix(command)?;
     if !rest.is_empty() && !rest.starts_with(char::is_whitespace) {
         return None;
     }
-    let arg = rest.trim();
-    if arg.is_empty() {
-        return Some(PetnameParse::Request(PetnameRequest::Show));
-    }
-    if matches!(
-        arg.to_ascii_lowercase().as_str(),
-        "clear" | "remove" | "none" | "off"
-    ) {
-        return Some(PetnameParse::Request(PetnameRequest::Clear));
-    }
-    match late_core::models::pet::normalize_pet_name(arg) {
-        Some(name) => Some(PetnameParse::Request(PetnameRequest::Set(name))),
-        None => Some(PetnameParse::Invalid),
-    }
+    Some(rest.trim())
 }
 
 /// Parse `/dm @username` or `/dm username` from the composer text.
@@ -8907,7 +8869,7 @@ const CUP_STEAM_VARIANTS: &[&str] = &[
 /// Parse `/coffee` or `/tea` (case-insensitive, no arguments) from the
 /// composer body. Returns `None` for anything else, including arguments
 /// like `/coffee please` so the unknown-command handler can still flag
-/// typos. Same shape as [`parse_petname_command`].
+/// typos.
 pub(crate) fn parse_cup_command(input: &str) -> Option<CupKind> {
     let trimmed = input.trim();
     let lower = trimmed.to_ascii_lowercase();
@@ -9562,22 +9524,21 @@ pub(crate) fn new_chat_textarea() -> TextArea<'static> {
 
 /// Number of characters in `text` whose display cells all sit left of
 /// `target_col`, i.e. the char index at the start of the glyph under a click.
-/// Mirrors ratatui-textarea's own screen→char mapping so wide glyphs (CJK,
-/// emoji) line up with the rendered cursor.
+/// Walks whole graphemes at the cell width Ratatui paints them, so wide
+/// glyphs (CJK, emoji) line up with the rendered row.
 fn char_offset_for_display_col(text: &str, target_col: usize) -> usize {
-    use unicode_width::UnicodeWidthChar;
     let mut col = 0usize;
     let mut chars = 0usize;
-    for c in text.chars() {
+    for symbol in text_layout::graphemes(text) {
         if col >= target_col {
             break;
         }
-        let width = c.width().unwrap_or(0);
+        let width = text_layout::width(symbol);
         if col + width > target_col {
             break;
         }
         col += width;
-        chars += 1;
+        chars += symbol.chars().count();
     }
     chars
 }

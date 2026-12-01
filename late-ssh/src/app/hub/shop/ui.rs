@@ -1,3 +1,5 @@
+use crate::app::common::text_layout;
+
 use late_core::models::marketplace::{
     BONSAI_CONSUMABLE_ITEM_KIND, CHAT_CONSUMABLE_ITEM_KIND, TankStockKind,
 };
@@ -8,7 +10,6 @@ use ratatui::{
     text::{Line, Span},
     widgets::{Block, Borders, Clear, Paragraph, Wrap},
 };
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use late_core::models::rental::{TITLE_MAX_LEN, duration_label, duration_tag};
 use late_core::models::username_effect::UsernameEffect;
@@ -31,22 +32,7 @@ use super::{
 
 use std::sync::OnceLock;
 
-use late_core::models::pet::PetSpecies;
-
-/// What the owned pet's row shows: its animal and its on/off switch.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct ShopPet {
-    pub species: PetSpecies,
-    pub enabled: bool,
-}
-
-pub(crate) fn draw(
-    frame: &mut Frame,
-    area: Rect,
-    state: &ShopState,
-    pet: ShopPet,
-    care: &AquariumCare,
-) {
+pub(crate) fn draw(frame: &mut Frame, area: Rect, state: &ShopState, care: &AquariumCare) {
     let sections = Layout::vertical([
         Constraint::Length(1), // heading
         Constraint::Length(1), // breathing
@@ -59,8 +45,8 @@ pub(crate) fn draw(
 
     frame.render_widget(Paragraph::new(section_heading("Shop")), sections[0]);
     draw_categories(frame, sections[2], state);
-    draw_body(frame, sections[4], state, pet, care);
-    draw_footer(frame, sections[5], state, pet);
+    draw_body(frame, sections[4], state, care);
+    draw_footer(frame, sections[5], state);
     if let Some(pending) = state.pending_room_effect() {
         draw_room_effect_confirm(frame, area, pending);
     }
@@ -87,7 +73,7 @@ fn draw_categories(frame: &mut Frame, area: Rect, state: &ShopState) {
             Style::default().fg(theme::TEXT_DIM())
         };
         let label = format!(" {} ", category.label());
-        let width = label.chars().count() as u16;
+        let width = text_layout::width(&label) as u16;
         rects[index] = Rect::new(cursor_x, area.y, width, area.height.min(1));
         spans.push(Span::styled(label, style));
         spans.push(Span::raw(" "));
@@ -97,7 +83,7 @@ fn draw_categories(frame: &mut Frame, area: Rect, state: &ShopState) {
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
-fn draw_body(frame: &mut Frame, area: Rect, state: &ShopState, pet: ShopPet, care: &AquariumCare) {
+fn draw_body(frame: &mut Frame, area: Rect, state: &ShopState, care: &AquariumCare) {
     let columns = Layout::horizontal([
         Constraint::Percentage(45),
         Constraint::Length(1), // Keep list actions separate from detail labels.
@@ -106,15 +92,7 @@ fn draw_body(frame: &mut Frame, area: Rect, state: &ShopState, pet: ShopPet, car
     .split(area);
     let today = Utc::now().date_naive();
     draw_item_list(frame, columns[0], state, care.sprout_status_on(today));
-    draw_item_detail(
-        frame,
-        columns[2],
-        state,
-        state.selected_item(),
-        pet,
-        care,
-        today,
-    );
+    draw_item_detail(frame, columns[2], state, state.selected_item(), care, today);
 }
 
 fn draw_item_list(frame: &mut Frame, area: Rect, state: &ShopState, sprout: SproutStatus) {
@@ -236,7 +214,7 @@ fn ultimates_section_label(item: &ShopCatalogItem) -> &'static str {
     }
 }
 
-/// The Companions tab in `CompanionSection` order: the pet, the bonsai
+/// The Companions tab in `CompanionSection` order: the bonsai
 /// shield, the tank and its shield, what the tank grows on its own, the
 /// plants, then the fish.
 fn companion_section_label(item: &ShopCatalogItem) -> &'static str {
@@ -267,7 +245,6 @@ fn draw_item_detail(
     area: Rect,
     state: &ShopState,
     item: Option<&ShopCatalogItem>,
-    pet: ShopPet,
     care: &AquariumCare,
     today: NaiveDate,
 ) {
@@ -315,8 +292,6 @@ fn draw_item_detail(
         "buy fish"
     } else if item.owned {
         "unlocked"
-    } else if item.is_pet_companion() {
-        "unlock pet"
     } else if item.is_ultimate_spell() {
         "buy spell"
     } else if item.is_milestone_badge() {
@@ -349,14 +324,21 @@ fn draw_item_detail(
     let description_width = area.width.saturating_sub(2).max(1) as usize;
     let mut lines = vec![section_heading(&item_detail_title(item)), Line::from("")];
     lines.extend(
-        wrap_plain_line(&item.description, description_width)
-            .into_iter()
-            .map(|row| {
-                Line::from(vec![
-                    Span::raw("  "),
-                    Span::styled(row, Style::default().fg(theme::TEXT_DIM())),
-                ])
-            }),
+        wrap_plain_line(
+            &if item.is_badge_rental() {
+                crate::app::common::emoji::badge_presentation(&item.description)
+            } else {
+                std::borrow::Cow::Borrowed(item.description.as_str())
+            },
+            description_width,
+        )
+        .into_iter()
+        .map(|row| {
+            Line::from(vec![
+                Span::raw("  "),
+                Span::styled(row, Style::default().fg(theme::TEXT_DIM())),
+            ])
+        }),
     );
     lines.extend([
         Line::from(""),
@@ -430,7 +412,11 @@ fn draw_item_detail(
             lines.push(Line::from(vec![
                 Span::raw("  worn   "),
                 Span::styled(
-                    active.label.clone(),
+                    if item.is_badge_rental() {
+                        crate::app::common::emoji::badge_presentation(&active.label).into_owned()
+                    } else {
+                        active.label.clone()
+                    },
                     Style::default()
                         .fg(theme::SUCCESS())
                         .add_modifier(Modifier::BOLD),
@@ -465,35 +451,6 @@ fn draw_item_detail(
                 ),
             ]));
         }
-    }
-    if item.is_pet_companion() && item.owned {
-        lines.push(Line::from(vec![
-            Span::raw("  ascii  "),
-            Span::styled(
-                pet.species.as_str().to_string(),
-                Style::default()
-                    .fg(theme::AMBER())
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(
-                "   t for the next: cat, dog, bird",
-                Style::default().fg(theme::TEXT_DIM()),
-            ),
-        ]));
-        let (word, hint) = match pet.enabled {
-            true => ("out", "   o puts it away, no reminders"),
-            false => ("away", "   o brings it back"),
-        };
-        lines.push(Line::from(vec![
-            Span::raw("  state  "),
-            Span::styled(
-                word,
-                Style::default()
-                    .fg(theme::AMBER())
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(hint, Style::default().fg(theme::TEXT_DIM())),
-        ]));
     }
     if item.is_consumable() {
         lines.push(Line::from(vec![
@@ -714,7 +671,7 @@ fn aquarium_preview_lines(item: &ShopCatalogItem, width: u16) -> Vec<Line<'stati
         Line::from(vec![
             Span::raw("  "),
             Span::styled(
-                truncate_display_width(line, preview_width),
+                text_layout::clip(line, preview_width),
                 Style::default().fg(theme::BORDER_ACTIVE()),
             ),
         ])
@@ -735,21 +692,7 @@ fn aquarium_creature_def(name: &str) -> Option<&'static CreatureDef> {
         .find(|def| def.name == name)
 }
 
-fn truncate_display_width(value: &str, max_width: usize) -> String {
-    let mut width = 0;
-    let mut out = String::new();
-    for ch in value.chars() {
-        let ch_width = ch.width().unwrap_or(0);
-        if width + ch_width > max_width {
-            break;
-        }
-        width += ch_width;
-        out.push(ch);
-    }
-    out
-}
-
-fn draw_footer(frame: &mut Frame, area: Rect, state: &ShopState, pet: ShopPet) {
+fn draw_footer(frame: &mut Frame, area: Rect, state: &ShopState) {
     let selected = state.selected_item();
     let enter_label = if selected.is_some_and(|item| item.is_sprout()) {
         "grows on its own"
@@ -787,20 +730,6 @@ fn draw_footer(frame: &mut Frame, area: Rect, state: &ShopState, pet: ShopPet) {
         spans.extend([Span::styled("  -", key), Span::styled(" cut", text)]);
     } else if selected.is_some_and(|item| item.is_tank_stock()) {
         spans.extend([Span::styled("  +/-", key), Span::styled(" active", text)]);
-    }
-    if selected.is_some_and(|item| item.is_pet_companion() && item.owned) {
-        spans.extend([
-            Span::styled("  t", key),
-            Span::styled(" cat/dog/bird", text),
-            Span::styled("  o", key),
-            Span::styled(
-                match pet.enabled {
-                    true => " put away",
-                    false => " bring out",
-                },
-                text,
-            ),
-        ]);
     }
     if selected.is_some_and(|item| item.is_tank_stock()) {
         spans.extend([
@@ -1188,6 +1117,14 @@ fn item_row(
     };
     let display_name = if category == ShopCategory::Flags && item.is_flag_badge() {
         flag_display_name(item)
+    } else if category == ShopCategory::Badges && item.is_chat_badge() {
+        let glyph = item.badge_emoji.as_deref().unwrap_or(&item.name);
+        let glyph = crate::app::common::emoji::badge_presentation(glyph);
+        format!(
+            "{}  {}",
+            text_layout::fit(&glyph, 2),
+            text_layout::fit(&duration_tag(item.rental_duration()), 3),
+        )
     } else if item.is_chat_badge() {
         badge_display_name(item)
     } else if item.is_title_rental() {
@@ -1200,7 +1137,7 @@ fn item_row(
             format!("  {marker} "),
             Style::default().fg(theme::AMBER_DIM()),
         ),
-        Span::styled(pad_display_width(&display_name, 22), name_style),
+        Span::styled(text_layout::pad_right(&display_name, 22), name_style),
         Span::styled(status, status_style),
         Span::styled(
             if item.is_sprout() {
@@ -1223,6 +1160,7 @@ fn item_row(
 
 fn badge_display_name(item: &ShopCatalogItem) -> String {
     let emoji = item.badge_emoji.as_deref().unwrap_or(&item.name);
+    let emoji = crate::app::common::emoji::badge_presentation(emoji);
     format!("{emoji}{}", rental_tier_suffix(item))
 }
 
@@ -1349,6 +1287,7 @@ fn flag_display_name(item: &ShopCatalogItem) -> String {
         .map(flag_label)
         .unwrap_or_else(|| item.name.clone());
     let emoji = item.badge_emoji.as_deref().unwrap_or(&item.name);
+    let emoji = crate::app::common::emoji::badge_presentation(emoji);
     format!("{label} {emoji}{}", rental_tier_suffix(item))
 }
 
@@ -1370,12 +1309,6 @@ fn section_row(label: &'static str) -> Line<'static> {
                 .add_modifier(Modifier::BOLD),
         ),
     ])
-}
-
-fn pad_display_width(value: &str, width: usize) -> String {
-    let display_width = UnicodeWidthStr::width(value);
-    let padding = width.saturating_sub(display_width);
-    format!("{value}{}", " ".repeat(padding))
 }
 
 fn centered_rect(width: u16, height: u16, area: Rect) -> Rect {

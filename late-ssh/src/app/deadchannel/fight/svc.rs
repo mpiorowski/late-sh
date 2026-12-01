@@ -19,11 +19,11 @@
 //! After the commit, the wire (GAME.md, "The three surfaces"): the room
 //! sees the news, never the play-by-play. `Sheet::news` decides what is
 //! news (a dropped signal, a level gained, the Old Signal put down, a step
-//! off the ledge, a first kill, a bright glyph put down, a near miss, the
-//! day's road walked to its end, a rival put down or lost to);
-//! this file words it and posts it to #deadchannel as messages from the
-//! voice. An ordinary kill, a card, a turn, a run, a rest, a cache, a
-//! purchase, a glass, the locker, and the bits machine post nothing. The Old Signal also pays the mark's
+//! off the ledge, a first kill, a rival put down or lost to); this file
+//! words it and posts it to #deadchannel as messages from the voice. An
+//! ordinary kill, a bright one, a near miss, the day's road walked, a
+//! card, a turn, a run, a rest, a cache, a purchase, a glass, the locker,
+//! and the bits machine post nothing. The Old Signal also pays the mark's
 //! chips after the commit (`pay_mark`: once per mark and at most once a
 //! month, the door milestones' two gates; the debt is on the row as
 //! `unpaid_mark` until the grant answers, so a grant that errors is
@@ -768,106 +768,77 @@ impl FightService {
 
     /// The news the wire carries, worded. Fire-and-forget through chat,
     /// which logs its own failure; a level gained carries the face, the
-    /// one moment worth a picture. Every runner named is an `@` mention,
-    /// so the line lands in their mentions too. A crossing names who lost
-    /// what to whom; `taken` is what a rival put down lost to this runner.
-    /// The rival is named as they go by now (`wire_name`), not as the
-    /// fight kept them.
+    /// one moment worth a picture. The runner whose command it was is
+    /// named, never mentioned: they know what they just did. A rival in a
+    /// crossing is the one `@` mention, since it happened to them while
+    /// they were away; `taken` is what a rival put down lost to this
+    /// runner. The rival is named as they go by now (`wire_name`), not as
+    /// the fight kept them.
     async fn post_news(&self, username: &str, sheet: &Sheet, applied: &Applied, taken: i64) {
-        let me = format!("@{username}");
-        for news in sheet.news(applied) {
-            let body = match news {
-                News::Dropped { bits_lost, step } => {
-                    let took = match bits_lost {
-                        0 => "the street found nothing on them.".to_string(),
-                        n => format!("the street took {n} bits."),
-                    };
-                    format!("{me}'s signal dropped at step {step} of the road. {took}")
-                }
-                News::Ambushed {
-                    rival,
-                    step: Some(step),
-                } => {
-                    let them = format!("@{}", self.wire_name(&rival).await);
-                    let lost = match taken {
-                        0 => "lost nothing".to_string(),
-                        n => format!("lost {n} bits to {me}"),
-                    };
-                    format!(
+        let Some(news) = sheet.news(applied) else {
+            return;
+        };
+        let me = username;
+        let body = match news {
+            News::Dropped { bits_lost, step } => {
+                let took = match bits_lost {
+                    0 => "the street found nothing on them.".to_string(),
+                    n => format!("the street took {n} bits."),
+                };
+                format!("{me}'s signal dropped at step {step} of the road. {took}")
+            }
+            News::Ambushed { rival, step } => {
+                let them = format!("@{}", self.wire_name(&rival).await);
+                let lost = match taken {
+                    0 => "lost nothing".to_string(),
+                    n => format!("lost {n} bits to {me}"),
+                };
+                match step {
+                    Some(step) => format!(
                         "{me} crossed {them} at step {step} and won. {them} never woke and {lost}."
-                    )
+                    ),
+                    None => format!("{me} answered {them} and won. {them} {lost}."),
                 }
-                News::Ambushed { rival, step: None } => {
-                    let them = format!("@{}", self.wire_name(&rival).await);
-                    let lost = match taken {
-                        0 => "lost nothing".to_string(),
-                        n => format!("lost {n} bits to {me}"),
-                    };
-                    format!("{me} answered {them} and won. {them} {lost}.")
+            }
+            News::Downed {
+                rival,
+                step,
+                bits_lost,
+            } => {
+                let them = format!("@{}", self.wire_name(&rival).await);
+                let lost = match bits_lost {
+                    0 => format!("lost their signal, with no bits on hand for {them}"),
+                    n => format!("lost their signal and {n} bits to {them}"),
+                };
+                match step {
+                    Some(step) => format!(
+                        "{me} crossed {them} at step {step} and went down. {them} never woke. {me} {lost}."
+                    ),
+                    None => format!("{me} answered {them} and went down again. {me} {lost}."),
                 }
-                News::Downed {
-                    rival,
-                    step,
-                    bits_lost,
-                } => {
-                    let them = format!("@{}", self.wire_name(&rival).await);
-                    let lost = match bits_lost {
-                        0 => format!("lost their signal, with no bits on hand for {them}"),
-                        n => format!("lost their signal and {n} bits to {them}"),
-                    };
-                    match step {
-                        Some(step) => format!(
-                            "{me} crossed {them} at step {step} and went down. {them} never woke. {me} {lost}."
-                        ),
-                        None => format!("{me} answered {them} and went down again. {me} {lost}."),
-                    }
-                }
-                News::Leveled { level } => {
-                    self.with_face(sheet.user_id, format!("{me} is level {level}."))
-                        .await
-                }
-                News::Slain { marks } => {
-                    let title = data::title(marks).expect("a slain runner has a mark");
-                    self.with_face(
-                        sheet.user_id,
-                        format!(
-                            "{me} put down the Old Signal. mark {marks}, {title}. back to level 1."
-                        ),
-                    )
+            }
+            News::Leveled { level } => {
+                self.with_face(sheet.user_id, format!("{me} is level {level}."))
                     .await
-                }
-                News::SteppedOff => {
-                    format!("{me} stepped off the ledge. level 1, bare hands, starting over.")
-                }
-                News::FirstBlood { foe } => {
-                    format!("{me} put down their first {foe}. the static will remember.")
-                }
-                News::BrightDown { foe } => {
-                    format!("{me} put down a bright {foe}. it left a crystal.")
-                }
-                News::NearMiss { foe, signal } => {
-                    format!("{me} put down the {foe} with {signal} signal left.")
-                }
-                News::RoadWalked {
-                    kills,
-                    runs,
-                    signal,
-                    max_signal,
-                } => {
-                    let glyphs = match kills {
-                        1 => "1 glyph down".to_string(),
-                        n => format!("{n} glyphs down"),
-                    };
-                    let runs = match runs {
-                        0 => String::new(),
-                        1 => ", 1 run".to_string(),
-                        n => format!(", {n} runs"),
-                    };
-                    format!("{me} walked the road. {glyphs}{runs}, signal {signal}/{max_signal}.")
-                }
-            };
-            self.chat.post_wire_line_task(body);
-        }
+            }
+            News::Slain { marks } => {
+                let title = data::title(marks).expect("a slain runner has a mark");
+                self.with_face(
+                    sheet.user_id,
+                    format!(
+                        "{me} put down the Old Signal. mark {marks}, {title}. back to level 1."
+                    ),
+                )
+                .await
+            }
+            News::SteppedOff => {
+                format!("{me} stepped off the ledge. level 1, bare hands, starting over.")
+            }
+            News::FirstBlood { foe } => {
+                format!("{me} put down their first {foe}. the static will remember.")
+            }
+        };
+        self.chat.post_wire_line_task(body);
     }
 
     /// The first Old Signal kill's badge. `NOT EXISTS` idempotent, so it is

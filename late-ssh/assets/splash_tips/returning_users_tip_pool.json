@@ -19,6 +19,7 @@
   "Missed a day? /paper opens The Late Edition, graybeard's grumpy digest of every public room; ← and → inside it leaf back through older ones",
   "/history opens right on your first unread message when a room has news for you",
   "Someone said something good? Select it and press g to gild it: two thirds of what you pay lands in their balance, and the marker never comes off",
+  "Your chat label carries three award badges. Pick which three, and their order, in Ctrl+O > Tweaks > Chat badges",
   "Your work profile verifies on Mastodon: put your Mastodon profile URL (https://your.instance/@you) in its links, and late.sh/profiles/<slug> in your Mastodon profile links",
   "The Late Edition is on the web too: late.sh/paper, with an RSS feed at late.sh/paper/feed.xml",
   "Did you know? The radio stations and the YouTube booth play in the late CLI, or in a browser at late.sh/listen",
@@ -26,6 +27,7 @@
   "Did you know? People (5) has a map of who is where, and p on any name in chat opens their profile",
   "Did you know? v then v opens the Music Booth: queue a YouTube track for the whole house, it pays chips",
   "Did you know? Artboard (4) is one ASCII canvas the whole house draws on; the best of it hangs in the gallery",
+  "Did you know? Vote on the Artboard (4) rail shows this month's hung pieces one by one: v applauds, and applause decides who takes 40,000 chips",
   "Did you know? n in the Clubhouse opens Nightcap, the quiet bar out back: six stools, drinks on d, carve a line with c",
   "Waiting out a 30-day gap? Each game's card on the Games hub (3) says when its big payouts pay you again",
   "Did you know? In the ? guide, / searches every tab and n jumps to the next match"

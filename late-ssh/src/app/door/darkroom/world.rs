@@ -20,7 +20,7 @@
 
 use rand::Rng;
 
-use super::data::{Building, Perk, Resource};
+use super::data::{Perk, Resource};
 use super::model::{Expedition, GRID, Game, WorldMap};
 use super::world_data::{self, Tile};
 
@@ -669,14 +669,4 @@ fn closest_road(map: &WorldMap, start: (i32, i32)) -> (i32, i32) {
         }
     }
     village
-}
-
-/// The mines a cleared setpiece hands over, by scene name.
-pub fn mine_for(scene: &str) -> Option<Building> {
-    match scene {
-        "ironmine" => Some(Building::IronMine),
-        "coalmine" => Some(Building::CoalMine),
-        "sulphurmine" => Some(Building::SulphurMine),
-        _ => None,
-    }
 }

@@ -1,10 +1,10 @@
 use uuid::Uuid;
 
 use super::{Inputs, Item, Match, items};
+use crate::app::zen::state::HouseKey;
 
 fn quiet() -> Inputs {
     Inputs {
-        my_moves: Vec::new(),
         results: Vec::new(),
         unread: Vec::new(),
         tank_due: false,
@@ -14,12 +14,12 @@ fn quiet() -> Inputs {
 }
 
 #[test]
-fn nothing_waiting_is_an_empty_list_so_the_guest_stays_down() {
+fn nothing_waiting_is_an_empty_list() {
     assert!(items(quiet()).is_empty());
 }
 
 #[test]
-fn the_list_puts_your_moves_first_then_results_people_and_the_companions() {
+fn the_list_puts_results_first_then_people_and_the_companions() {
     let dm = Item::Dm {
         room_id: Uuid::nil(),
         peer: "ana".to_string(),
@@ -32,10 +32,6 @@ fn the_list_puts_your_moves_first_then_results_people_and_the_companions() {
         room: Some("lounge".to_string()),
     };
     let listed = items(Inputs {
-        my_moves: vec![Match {
-            game: "chess",
-            opponent: "mat".to_string(),
-        }],
         results: vec![Match {
             game: "battleship",
             opponent: "lee".to_string(),
@@ -48,10 +44,6 @@ fn the_list_puts_your_moves_first_then_results_people_and_the_companions() {
     assert_eq!(
         listed,
         vec![
-            Item::YourMove {
-                game: "chess",
-                opponent: "mat".to_string(),
-            },
             Item::Result {
                 game: "battleship",
                 opponent: "lee".to_string(),
@@ -66,16 +58,18 @@ fn the_list_puts_your_moves_first_then_results_people_and_the_companions() {
     assert_eq!(
         words,
         vec![
-            "your move: chess vs mat",
-            "result in: battleship vs lee",
-            "@ana: 3 unread",
-            "@bo mentioned you in #lounge",
-            "the tank is unfed today",
-            "the pet is unpetted today",
+            "result: battleship vs lee",
+            "@ana · 3 new",
+            "@bo in #lounge",
+            "tank",
+            "pet",
         ]
     );
-    let acts: Vec<&str> = listed.iter().map(Item::act).collect();
-    assert_eq!(acts, vec!["play", "look", "read", "read", "feed", "pet"]);
+    let keys: Vec<Option<HouseKey>> = listed.iter().map(Item::care_key).collect();
+    assert_eq!(
+        keys,
+        vec![None, None, None, Some(HouseKey::Reef), Some(HouseKey::Care)]
+    );
 }
 
 #[test]
@@ -85,7 +79,7 @@ fn a_single_unread_dm_and_a_nameless_room_read_in_words() {
         peer: "ana".to_string(),
         unread: 1,
     };
-    assert_eq!(dm.label(), "@ana: one unread");
+    assert_eq!(dm.label(), "@ana · 1 new");
     let mention = Item::Mention {
         room_id: Uuid::nil(),
         message_id: Uuid::nil(),
@@ -93,6 +87,5 @@ fn a_single_unread_dm_and_a_nameless_room_read_in_words() {
         room: None,
     };
     assert_eq!(mention.label(), "@bo mentioned you");
-    assert_eq!(Item::WaterTree.label(), "the tree is unwatered today");
-    assert_eq!(Item::WaterTree.act(), "water");
+    assert_eq!(Item::WaterTree.label(), "tree");
 }

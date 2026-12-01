@@ -6,7 +6,7 @@ in. A viewer's own events sit on the same grid, drawn green, and nobody else
 ever sees them. The board's job is to ship a story into the room: a post is a
 line in #lounge, every post on today is on the one-row banner across the top
 of Home for the whole day, and a start is a headline. There is no Home panel
-of its own, and the `now` strip and the Live panel never show an event.
+of its own, and the `now` tile's headline and live rows never show an event.
 
 `late-core/src/models/calendar.rs` owns the tables, the three rules
 (`event_access`), the post guards and every write under a row lock, with the
@@ -99,7 +99,7 @@ The session keeps the view, the date and whether the board is shown.
   hands its spare columns to the long ones, a long one is cut with an
   ellipsis and the time never is. When the titles cannot all keep five
   columns, the last posts fold into `+N`. Nothing else on Home shows a post:
-  the `now` strip and the Live panel never do.
+  the `now` tile's headline and live rows never do.
 - **The start** of a timed event is a headline that stays in #lounge history
   (`EventStarting`): `📅 Movie night is on now, 6 in. Press 7 for the board.`
   Every replica sweeps once a minute; the row's `announced_at` stamp is the

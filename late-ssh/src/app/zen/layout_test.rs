@@ -4,7 +4,7 @@ use super::{
     Chrome, Gaps, neighbour_side, pet_neighbours, rice_areas, row_gutters, tile_inner, tile_rects,
 };
 use crate::app::pet::ui::{Neighbours, WatchSide};
-use crate::app::zen::state::{Dir, Node, RiceLayout, TileKind, TileTitle};
+use crate::app::zen::state::{Dir, HOME_BONSAI_ROWS, Node, RiceLayout, TileKind, TileTitle};
 
 /// The mask with every tile up.
 fn all_up(root: &Node) -> Vec<bool> {
@@ -185,25 +185,72 @@ fn the_banner_and_the_footer_each_take_one_row_off_the_tiles() {
     assert_eq!(neither.footer, None);
 }
 
-/// The stock lobby is four rows and the pet three, each under its title
-/// rule, and the bonsai under them takes whatever the column has left.
+/// The stock `now` tile takes whatever the column has left under the
+/// music dock, and the bonsai under it keeps the rows its tree needs, the
+/// last of the column; a short column squeezes `now`, never the tree.
 #[test]
-fn the_stock_lobby_is_four_rows_the_pet_three_and_the_bonsai_takes_the_rest() {
+fn the_stock_now_tile_takes_the_rest_over_the_bonsai_at_its_rows() {
+    let rice = RiceLayout::home();
+    let stock = |height: u16| {
+        let rects = tile_rects(
+            &rice.root,
+            Rect::new(0, 0, 200, height),
+            Gaps::uniform(rice.look.gap as u16),
+            &all_up(&rice.root),
+        );
+        (rects[6], rects[7], rects[8])
+    };
+
+    let (music, now, bonsai) = stock(60);
+    assert_eq!(
+        (music.0, now.0, bonsai.0),
+        (TileKind::Music, TileKind::Now, TileKind::Bonsai)
+    );
+    assert_eq!(now.1.y, music.1.bottom(), "straight under the music dock");
+    assert_eq!(now.1.bottom(), bonsai.1.y, "down to the bonsai");
+    assert_eq!(now.1.height, 25, "the column's rest at sixty rows");
+    assert_eq!(
+        bonsai.1.height,
+        HOME_BONSAI_ROWS + 1,
+        "its tree, its footer, its rule"
+    );
+    assert_eq!(bonsai.1.bottom(), 60);
+
+    let (_, now, bonsai) = stock(40);
+    assert_eq!(
+        now.1.height, 5,
+        "a forty-row page leaves the tile its rule and four rows"
+    );
+    assert_eq!(bonsai.1.height, HOME_BONSAI_ROWS + 1);
+}
+
+/// The stock band over the chat, on Home's rules: the reef on two thirds of
+/// it and the pet on the last, the same rows, so the pet has the glass on its
+/// left to go and watch.
+#[test]
+fn the_stock_band_is_two_thirds_reef_and_a_third_pet() {
     let rice = RiceLayout::home();
     let rects = tile_rects(
         &rice.root,
         Rect::new(0, 0, 200, 60),
-        Gaps::uniform(rice.look.gap as u16),
+        RULES_GAPS,
         &all_up(&rice.root),
     );
-    let (lobby, pet, bonsai) = (rects[6], rects[8], rects[9]);
-    assert_eq!(lobby.0, TileKind::Lobby);
-    assert_eq!(lobby.1.height, 5);
-    assert_eq!(pet.0, TileKind::Pet);
-    assert_eq!(pet.1.height, 4);
-    assert_eq!(bonsai.0, TileKind::Bonsai);
-    assert_eq!(bonsai.1.y, pet.1.bottom());
-    assert_eq!(bonsai.1.bottom(), 60);
+    assert_eq!(
+        rects[1..4],
+        [
+            (TileKind::Aquarium, Rect::new(24, 0, 100, 12)),
+            (TileKind::Pet, Rect::new(125, 0, 51, 12)),
+            (TileKind::Chat, Rect::new(24, 12, 152, 48)),
+        ]
+    );
+    assert_eq!(
+        pet_neighbours(&rects, RULES_GAPS),
+        Neighbours {
+            tank: Some(WatchSide::Left),
+            bonsai: None,
+        }
+    );
 }
 
 /// A rail beside a section of a reef and a pet over a chat, on Home's rules:

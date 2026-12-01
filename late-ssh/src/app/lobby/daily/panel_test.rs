@@ -28,37 +28,23 @@ fn feed(n: usize, state: DailyFeedState) -> Vec<DailyFeedRow> {
 }
 
 #[test]
-fn compact_shape_is_the_feed_rows_and_one_footer() {
-    let quiet = props_with(2);
-    let texts: Vec<String> = daily_compact_lines(40, 6, &[], &quiet)
-        .iter()
-        .map(line_text)
-        .collect();
-    assert_eq!(
-        texts.len(),
-        3,
-        "a quiet board is one note, the counts and the keys"
-    );
-    assert_eq!(texts[0].trim_end(), "no tables yet");
-    assert_eq!(texts[1].trim_end(), "2 open · 1/4");
-    assert_eq!(texts[2], "^G open  ` toggle");
-    // A tile too narrow for both keys drops the last one whole.
-    let narrow: Vec<String> = daily_compact_lines(12, 3, &[], &quiet)
-        .iter()
-        .map(line_text)
-        .collect();
-    assert_eq!(narrow[2], "^G open");
+fn the_tables_take_the_rows_they_are_given_and_the_counts_name_the_key() {
+    // A quiet board is one note, whatever the rows.
+    let quiet: Vec<String> = feed_lines(40, &[], 3).iter().map(line_text).collect();
+    assert_eq!(quiet, vec!["no tables yet".to_string()]);
+    assert!(feed_lines(40, &[], 0).is_empty(), "no rows, no note");
 
-    let busy = props_with(0);
-    let texts: Vec<String> = daily_compact_lines(40, 4, &feed(6, DailyFeedState::Playing), &busy)
+    let busy: Vec<String> = feed_lines(40, &feed(6, DailyFeedState::Playing), 2)
         .iter()
         .map(line_text)
         .collect();
-    assert_eq!(texts.len(), 4, "rows past the area drop, the footer stays");
-    assert_eq!(texts[0], format!("● chess p0·q0{}0m", " ".repeat(40 - 15)));
-    assert!(texts[1].starts_with("● chess p1·q1"));
-    assert!(texts[2].starts_with("0 open"));
-    assert_eq!(texts[3], "^G open  ` toggle");
+    assert_eq!(busy.len(), 2, "rows past what the tile gives drop");
+    assert_eq!(busy[0], format!("● chess p0·q0{}0m", " ".repeat(40 - 15)));
+    assert!(busy[1].starts_with("● chess p1·q1"));
+
+    // The counts with the Lobby's key flush right.
+    let counts = line_text(&counts_line(22, &props_with(2)));
+    assert_eq!(counts, format!("2 open · 1/4{}^G", " ".repeat(22 - 12 - 2)));
 
     // An open challenge names the challenger alone behind the open marker;
     // a done table is the faint dot. Long names give way to the age.
@@ -74,4 +60,21 @@ fn compact_shape_is_the_feed_rows_and_one_footer() {
     assert!(line.ends_with("… 3h"), "{line:?}");
     let done = line_text(&feed_line(21, &feed(1, DailyFeedState::Done)[0]));
     assert!(done.starts_with("· chess p0·q0"), "{done:?}");
+}
+
+#[test]
+fn feed_ages_stay_flush_right_after_wide_names() {
+    for who in ["alice", "界·界", "☀️·👨‍👩‍👧"] {
+        let row = DailyFeedRow {
+            game: "chess",
+            who: who.to_string(),
+            state: DailyFeedState::Playing,
+            age: "2m".to_string(),
+        };
+        let line = feed_line(24, &row);
+        assert_eq!(line.width(), 24);
+        let text = line_text(&line);
+        let age_start = text.rfind("2m").expect("age");
+        assert_eq!(text_layout::width(&text[..age_start]), 22);
+    }
 }

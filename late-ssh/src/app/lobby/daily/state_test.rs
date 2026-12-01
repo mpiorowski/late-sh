@@ -204,8 +204,8 @@ async fn a_finished_match_tells_the_pet_win_or_loss_and_a_draw_tells_it_nothing(
     assert!(!tick.own_win && !tick.own_loss);
 }
 
-/// The #lounge strip goes up when a match is claimed, waits to appear while
-/// the viewer is reading, and queues the result once the match ends. The
+/// The live strip goes up when a match is claimed and queues the result
+/// once the match ends. The
 /// viewer sits on a replica that never wrote any of it: the claim and the
 /// resign land on another service over the same database, and reach this
 /// one through the `daily_match_changed` notify.

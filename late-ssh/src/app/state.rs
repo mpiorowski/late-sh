@@ -39,6 +39,7 @@ use crate::{
         chat::svc::ChatService,
         chat::{mod_modal, sheet_modal},
         common::primitives::{Banner, Screen},
+        common::terminal_colors,
         help_modal, hub, profile,
         profile::svc::ProfileService,
         profile_modal, settings_modal,
@@ -281,7 +282,7 @@ pub struct SessionConfig {
     pub initial_bonsai_decay_protection:
         Option<late_core::models::bonsai_decay_protection::BonsaiDecayProtection>,
     pub pet_service: crate::app::pet::svc::PetService,
-    pub initial_pet: Option<late_core::models::pet::PetCompanion>,
+    pub initial_pet: Option<crate::app::pet::svc::PetSnapshot>,
     pub aquarium_service: crate::app::hub::aquarium::svc::AquariumService,
     /// The tank's care at connect, with any starvation already settled.
     pub initial_aquarium_care: crate::app::hub::aquarium::svc::CareBootstrap,
@@ -539,6 +540,13 @@ pub struct App {
     pub(crate) show_poll_modal: bool,
     pub(crate) show_gild_modal: bool,
     pub(crate) show_bonsai_modal: bool,
+    /// The pet's care box (`pet/modal_ui.rs`).
+    pub(crate) show_pet_modal: bool,
+    /// The reef full screen (`a` on Home, `hub/aquarium/ui.rs`).
+    pub(crate) show_aquarium_modal: bool,
+    /// Whether the reef was last bound to the full view's water: the tick
+    /// rebinds it to the tile when the view closes, whoever closed it.
+    pub(crate) aquarium_bound_to_view: bool,
     pub(crate) show_lobby_modal: bool,
     pub(crate) show_ultimate_modal: bool,
     /// Edge detector for the cooldown label's ready flip: the countdown is
@@ -649,7 +657,7 @@ pub struct App {
     pub(crate) online_count: usize,
     pub(crate) active_friends: Vec<crate::app::chat::state::ActiveFriend>,
     /// The unread mention count the mentions list was last requested at
-    /// while Home hosts the attention guest (the list loads only on ask).
+    /// while Home shows the `now` tile (the list loads only on ask).
     pub(super) home_attention_listed_unread: Option<i64>,
     /// Last rendered clock text, compared on the ~1s tick so minute
     /// rollovers count as a render-visible change.
@@ -687,7 +695,7 @@ pub struct App {
     /// The box the pet was drawn in last frame, where it stood, and how far
     /// it could roam; `None` when no box was drawn. Gates the pet
     /// animation's frame cost in tick and places the cursor for the walk.
-    pub(crate) last_pet_frame: std::cell::Cell<Option<crate::app::pet::state::PetFrameInputs>>,
+    pub(crate) last_pet_frame: std::cell::Cell<Option<crate::app::pet::session::PetFrameInputs>>,
     /// The terminal cursor's last reported cell (0-based), for the pet to
     /// walk after. `None` until the terminal reports one.
     pub(crate) last_mouse: Option<(u16, u16)>,
@@ -776,8 +784,8 @@ pub struct App {
 
     pub(crate) music_prefix_armed: bool,
     pub(crate) room_section_prefix_armed: bool,
-    /// `s` was pressed on Home: the next digit opens that row of the
-    /// Live panel (`live/input.rs::open_from_prefix`).
+    /// `s` was pressed on Home: the next digit opens the `now` tile's row
+    /// wearing it (`zen::input::open_now_key`).
     pub(crate) live_prefix_armed: bool,
 
     /// Profile
@@ -821,7 +829,7 @@ pub struct App {
     pub(crate) guide: crate::app::deadchannel::guide::session::GuideSession,
 
     /// Cat companion
-    pub(crate) pet_state: crate::app::pet::state::PetState,
+    pub(crate) pet_state: crate::app::pet::session::PetState,
 
     /// Hub Shop
     pub(crate) quest_state: crate::app::hub::dailies::state::QuestState,
@@ -986,11 +994,11 @@ pub struct App {
     /// Lobby modal state spanning both game domains: cursor, claim-confirm,
     /// unseen-challenge glow.
     pub(crate) lobby: crate::app::lobby::state::LobbyState,
-    /// Daily correspondence games: lobby tile and board state.
+    /// Daily correspondence games: the `now` tile's tables and board state.
     pub(crate) daily: crate::app::lobby::daily::state::DailyState,
     /// Realm territory-conquest games: per-session snapshot + board state.
     pub(crate) realm: crate::app::door::realm::state::RealmState,
-    /// The live strip at the top of the #lounge card.
+    /// The live strip: what Home's `now` tile headlines.
     pub(crate) live: crate::app::live::state::LiveState,
     /// House tables: the fixed multiplayer tables behind the Lobby modal.
     pub(crate) house: crate::app::lobby::house::state::HouseState,
@@ -1031,9 +1039,10 @@ pub struct App {
     /// Consent lasts until this Artboard visit ends.
     pub(crate) artboard_content_accepted: bool,
     pub(crate) artboard_disclaimer_choices: std::cell::Cell<[Rect; 3]>,
-    /// A piece opened from its #lounge card, until the Artboard page may
-    /// show it (`open_gallery_piece`, `sync_dartboard_connection`).
-    pub(crate) pending_gallery_piece: Option<crate::app::artboard::gallery::svc::GalleryPiece>,
+    /// What a #lounge line opened in the gallery (a piece from its card,
+    /// the Vote listing from a vote call), until the Artboard page may
+    /// show it (`open_gallery_door`, `sync_dartboard_connection`).
+    pub(crate) pending_gallery_door: Option<crate::app::artboard::gallery::card::input::LoungeDoor>,
     /// Page-5 Profiles feed state (filter, selection, search). Work and
     /// Showcase data continue to live on `ChatState`; this stores only the
     /// page-level view state over their merged feed.
@@ -1070,6 +1079,9 @@ pub struct App {
     /// The terminal's own name for itself, from its XTVERSION reply; named
     /// in the session's wire summary log (`ssh.rs`).
     terminal_version: Option<String>,
+    /// The terminal's default foreground and background, from its OSC 10/11
+    /// replies (`common/terminal_colors.rs`).
+    pub(crate) terminal_colors: terminal_colors::TerminalColors,
     pub(crate) inline_image_symbol_mode: InlineImageSymbolMode,
     pub(crate) terminal_image_render_state: TerminalImageRenderState,
 
@@ -1226,6 +1238,8 @@ impl App {
         self.show_quit_confirm = false;
         self.show_hub_modal = false;
         self.show_bonsai_modal = false;
+        self.show_pet_modal = false;
+        self.show_aquarium_modal = false;
         self.show_lobby_modal = false;
         // Real sessions land in the clubhouse; the integration suite predates
         // that and drives flows from Home, so tests start there.
@@ -1518,31 +1532,11 @@ impl App {
             config.ring_service.clone(),
         );
 
-        let pet_state = if let Some(companion) = config.initial_pet {
-            crate::app::pet::state::PetState::new(
-                config.user_id,
-                config.pet_service.clone(),
-                companion,
-            )
-        } else {
-            crate::app::pet::state::PetState::new(
-                config.user_id,
-                config.pet_service.clone(),
-                late_core::models::pet::PetCompanion {
-                    id: uuid::Uuid::nil(),
-                    created: chrono::Utc::now(),
-                    updated: chrono::Utc::now(),
-                    user_id: config.user_id,
-                    adopted_at: None,
-                    name: None,
-                    species: late_core::models::pet::PetSpecies::Cat.as_str().to_string(),
-                    mood: late_core::models::pet::PetMood::Asleep.as_str().to_string(),
-                    mood_since: chrono::Utc::now(),
-                    last_petted: None,
-                    enabled: true,
-                },
-            )
-        };
+        let pet_state = crate::app::pet::session::PetState::new(
+            config.user_id,
+            config.pet_service.clone(),
+            config.initial_pet,
+        );
         let quest_state = crate::app::hub::dailies::state::QuestState::new(
             config.user_id,
             config.quest_service.clone(),
@@ -1566,15 +1560,10 @@ impl App {
             aquarium_care.sprout_visible(),
         );
         aquarium_state.set_hungry(aquarium_care.hungry());
-        // What the login settlement did while the user was away, or the tank
-        // it planted: said once, on the first screen. A loss outranks the
-        // sprout news.
+        // What the login settlement did while the user was away: said once,
+        // on the first screen. A loss outranks the sprout news. A tank
+        // planted by this connect says nothing: a new account has the tour.
         let aquarium_loss_banner = match config.initial_aquarium_care.lost.as_slice() {
-            [] if config.initial_aquarium_care.welcomed => {
-                Some(crate::app::common::primitives::Banner::info(
-                    "You have a tank, a fry and a sprout: click the tank or /aquarium feed daily, cut the sprout in /shop or let it root",
-                ))
-            }
             [] => match (
                 &config.initial_aquarium_care.rooted,
                 config.initial_aquarium_care.sprouted,
@@ -1696,6 +1685,9 @@ impl App {
             show_poll_modal: false,
             show_gild_modal: false,
             show_bonsai_modal: false,
+            show_pet_modal: false,
+            show_aquarium_modal: false,
+            aquarium_bound_to_view: false,
             show_lobby_modal: false,
             show_ultimate_modal: false,
             ultimate_cooldown_was_running: false,
@@ -2032,7 +2024,7 @@ impl App {
             artboard_interacting: false,
             artboard_content_accepted: false,
             artboard_disclaimer_choices: std::cell::Cell::default(),
-            pending_gallery_piece: None,
+            pending_gallery_door: None,
             dartboard_server,
             dartboard_provenance,
             artboard_snapshot_service,
@@ -2047,6 +2039,7 @@ impl App {
             multiplexer_term: terminal_images_disabled,
             windows_terminal: false,
             terminal_version: None,
+            terminal_colors: terminal_colors::TerminalColors::default(),
             inline_image_symbol_mode,
             terminal_image_render_state: TerminalImageRenderState::default(),
             notifier,
@@ -2308,7 +2301,7 @@ impl App {
         self.spectate_state = None;
     }
 
-    /// Enter on the previewed live row (or `o` on the live strip): the watch
+    /// Enter on the previewed live row (or the live strip's row): the watch
     /// takes the whole page and its chat docks beside it.
     pub(crate) fn open_watch(&mut self) {
         let Some(state) = self.spectate_state.as_mut() else {
@@ -2318,10 +2311,14 @@ impl App {
         state.open(self.live_games.open_watch(key, self.user_id));
         // One watch per game: a kept one of the same game is this one now.
         self.away_watches.retain(|away| away.key() != key);
-        // The pane's composer is the watch room's alone. A draft carried in
-        // from another room (a #lounge line half typed when the strip was
-        // clicked) would draw under the watch chat while Enter still sent it
-        // to the room it was started in.
+        self.drop_draft_from_another_room();
+    }
+
+    /// The watch pane's composer is the watch room's alone. A draft carried
+    /// in from another room (a #lounge line half typed when the strip or a
+    /// kept watch's row was clicked) would draw under the watch chat while
+    /// Enter still sent it to the room it was started in.
+    fn drop_draft_from_another_room(&mut self) {
         let keeps_draft = self
             .spectate_chat_room_id()
             .is_some_and(|room_id| self.chat.composer_room_id() == Some(room_id));
@@ -2347,8 +2344,8 @@ impl App {
         }
     }
 
-    /// Back onto the kept watch of `key` (the backtick cycle, `o` on the
-    /// live strip), in place of whatever the hub held: an open watch there
+    /// Back onto the kept watch of `key` (the backtick cycle, the live
+    /// strip's row), in place of whatever the hub held: an open watch there
     /// steps away in turn. The caller puts the hub on screen.
     pub(crate) fn resume_watch(&mut self, key: crate::app::door::spectate::state::LiveGameKey) {
         let Some(index) = self.away_watches.iter().position(|away| away.key() == key) else {
@@ -2359,6 +2356,7 @@ impl App {
         self.stop_spectating();
         state.resume();
         self.spectate_state = Some(state);
+        self.drop_draft_from_another_room();
     }
 
     /// Esc out of an open watch: back to the preview beside the rail.
@@ -2745,7 +2743,7 @@ impl App {
             self.artboard_content_accepted = false;
             self.deactivate_artboard_interaction();
             self.leave_dartboard();
-            self.pending_gallery_piece = None;
+            self.pending_gallery_door = None;
         }
 
         if self.screen == Screen::Lateania {
@@ -2852,13 +2850,12 @@ impl App {
             self.step_away_from_watch();
         }
         // Leaving Home writes any layout edit the debounce still holds,
-        // closes arrange mode and its pickers, and drops the ascii tiles'
+        // closes arrange mode and its picker, and drops the ascii tiles'
         // playback.
         if screen_changed && self.screen == Screen::Dashboard {
             self.flush_home_layout();
             self.home.arrange = false;
             self.home.close_kind_picker();
-            self.home.close_guest_picker();
             self.home.leave();
         }
         self.screen = screen;
@@ -3004,6 +3001,20 @@ impl App {
         }
     }
 
+    /// What the terminal reported about its own colors. A palette switch
+    /// (DEC 2031, a light/dark follow) asks again; the answers land here too.
+    fn apply_terminal_color_reports(&mut self, reports: terminal_colors::Reports) {
+        if let Some(fg) = reports.fg {
+            self.terminal_colors.fg = Some(fg);
+        }
+        if let Some(bg) = reports.bg {
+            self.terminal_colors.bg = Some(bg);
+        }
+        if reports.palette_changed {
+            terminal_colors::queue_query(&mut self.pending_terminal_commands);
+        }
+    }
+
     /// The terminal's XTVERSION name, when it answered the startup probe.
     pub(crate) fn terminal_version(&self) -> Option<&str> {
         self.terminal_version.as_deref()
@@ -3111,6 +3122,8 @@ impl App {
             || self.show_gild_modal
             || self.chat.cyberspace.modal_active()
             || self.show_bonsai_modal
+            || self.show_pet_modal
+            || self.show_aquarium_modal
             || self.show_lobby_modal
             || self.paper.modal.is_some()
             || self.comeback.is_open()
@@ -3134,6 +3147,11 @@ impl App {
 
     pub fn handle_input(&mut self, data: &[u8]) {
         use crate::app::common::away::{PresenceInput, paste_end, presence_input};
+        // The terminal reporting its colors, not a person: out before the
+        // away clock, the doors' raw passthrough, or the splash can read it.
+        let (data, reports) = terminal_colors::strip_reports(data);
+        self.apply_terminal_color_reports(reports);
+        let data: &[u8] = &data;
         if !data.is_empty() {
             self.last_input_at = Instant::now();
         }
@@ -3468,6 +3486,8 @@ impl App {
             self.screen == Screen::City,
             now_ms,
         );
+        let pet = self.pet_out().then(|| self.pet_state.portrait());
+        self.clubhouse.set_pet(pet);
         let record = late_core::models::presence::PresenceRecord {
             session_id: self.presence.session_id(),
             user_id: self.user_id,
@@ -3615,15 +3635,10 @@ impl App {
             .collect()
     }
 
-    /// Whether Home's now strip shows this frame: the center hosts it and
-    /// the #lounge card is up (the strip is the lounge's), or furniture
-    /// hosts it, where it shows whatever the room. A Live tile is the
-    /// panel, which does not animate.
-    pub(crate) fn home_strip_hosted(&self) -> bool {
-        use crate::app::zen::state::Guest;
-        self.on_home()
-            && self.home.hosts(Guest::Now)
-            && (!self.home.active_chat_hosts(Guest::Now) || self.lounge_card_shown())
+    /// Whether Home's `now` tile is up this frame: what reads the strip,
+    /// what waits on you and the live rows only pays off while it is.
+    pub(crate) fn home_shows_now(&self) -> bool {
+        self.on_home() && self.home.shows(crate::app::zen::state::TileKind::Now)
     }
 
     /// The user's ordered status bar: the draft while the settings modal is
@@ -3644,9 +3659,10 @@ impl App {
     /// the launch band elsewhere.
     fn aquarium_area_for_screen(&self) -> Rect {
         let (cols, rows) = self.size;
-        match self.reef_tile_inner() {
-            Some(inner) => inner,
-            None => aquarium_area_for_terminal(cols, rows),
+        match (self.show_aquarium_modal, self.reef_tile_inner()) {
+            (true, _) => crate::app::hub::aquarium::ui::full_view_water(self.content_area()),
+            (false, Some(inner)) => inner,
+            (false, None) => aquarium_area_for_terminal(cols, rows),
         }
     }
 
@@ -3676,6 +3692,7 @@ impl App {
 
     /// Re-bind the reef to the rect the current screen draws it in.
     pub(crate) fn sync_aquarium_bounds(&mut self) {
+        self.aquarium_bound_to_view = self.show_aquarium_modal;
         let area = self.aquarium_area_for_screen();
         self.aquarium_state.handle_resize(area.width, area.height);
     }
@@ -3686,14 +3703,15 @@ impl App {
         self.home_layout_dirty = true;
     }
 
-    /// Whether the pet shows: bought, and not put away with its Shop switch.
-    /// Every surface that draws it, pets it or asks for it reads this.
+    /// Whether the pet shows: every account has one, and `/pet away` puts
+    /// it away. Every surface that draws it, pets it or asks for it reads
+    /// this.
     pub(crate) fn pet_out(&self) -> bool {
-        self.shop_state.entitlements().has_pet_companion() && self.pet_state.enabled
+        self.pet_state.enabled
     }
 
-    /// Today's care, the pet gated on `pet_out`: what the attention guest
-    /// and the status line's Care count read.
+    /// Today's care, the pet gated on `pet_out`: what the `now` tile's care
+    /// row and the status line's Care count read.
     pub(crate) fn care_today(&self) -> crate::app::zen::attention::Care {
         use crate::app::zen::attention::{Care, Chore};
         let today = chrono::Utc::now().date_naive();
@@ -3704,48 +3722,23 @@ impl App {
         }
     }
 
-    /// What waits on you, for the attention guest (`zen/attention.rs`): the
-    /// daily matches on your move and the results you have not looked at,
-    /// the unread DMs and mentions (chat's `unread_dms` and
-    /// `unread_mentions`), and today's care still
-    /// due. Read each frame while the page hosts the guest and on each of
-    /// its keys.
+    /// What waits on you, for the `now` tile (`zen/attention.rs`): the
+    /// results you have not looked at, the unread DMs and mentions (chat's
+    /// `unread_dms` and `unread_mentions`), and today's care still due.
+    /// Read each frame while the page shows the tile. A match on your move
+    /// is a backtick stop instead (`workspace::cycle::stop_rows`).
     pub(crate) fn attention_items(&self) -> Vec<crate::app::zen::attention::Item> {
         use crate::app::zen::attention::{Chore, Inputs, Item, Match, items};
-        let other_player = |challenger_id: Uuid,
-                            challenger: &Option<String>,
-                            opponent: &Option<String>|
-         -> String {
-            let name = match challenger_id == self.user_id {
-                true => opponent,
-                false => challenger,
-            };
-            name.clone().unwrap_or_else(|| "someone".to_string())
-        };
-        let my_moves = self
-            .daily
-            .my_turn_matches()
-            .into_iter()
-            .map(|m| Match {
-                game: m.game.label(),
-                opponent: other_player(
-                    m.challenger_id,
-                    &m.challenger_username,
-                    &m.opponent_username,
-                ),
-            })
-            .collect();
         let results = self
             .daily
             .my_finished()
             .into_iter()
             .map(|m| Match {
                 game: m.game.label(),
-                opponent: other_player(
-                    m.challenger_id,
-                    &m.challenger_username,
-                    &m.opponent_username,
-                ),
+                opponent: m
+                    .opponent_of(self.user_id)
+                    .1
+                    .unwrap_or_else(|| "someone".to_string()),
             })
             .collect();
         let unread_dms = self.chat.unread_dms().into_iter().map(|dm| Item::Dm {
@@ -3766,7 +3759,6 @@ impl App {
         let unread = unread_dms.chain(unread_mentions).collect();
         let care = self.care_today();
         items(Inputs {
-            my_moves,
             results,
             unread,
             tank_due: care.tank == Chore::Due,
@@ -4470,40 +4462,6 @@ impl App {
         }
     }
 
-    pub fn voice_toggle_deafened(&mut self) -> Banner {
-        if !self.voice.is_joined(self.user_id) {
-            return Banner::error("Join voice first");
-        }
-        let deafened = !self.voice.deafened(self.user_id);
-        let sent = self
-            .paired_client_registry
-            .as_ref()
-            .is_some_and(|registry| {
-                registry.send_control_to_voice_cli(
-                    &self.session_token,
-                    PairControlMessage::VoiceSetDeafened { deafened },
-                )
-            });
-        if !sent {
-            return Banner::error("No paired CLI with voice support");
-        }
-        if let Some(room_id) = self.voice.current_room(self.user_id) {
-            self.voice_service.update_local_state(
-                room_id,
-                self.user_id,
-                self.username.clone(),
-                self.voice.muted(self.user_id),
-                deafened,
-                false,
-            );
-        }
-        if deafened {
-            Banner::success("Voice deafened")
-        } else {
-            Banner::success("Voice undeafened")
-        }
-    }
-
     /// Reset the terminal diff state so the next `render()` emits a full frame.
     /// Used after dropped SSH frames and by integration test helpers.
     pub fn reset_render(&mut self) {
@@ -4563,7 +4521,11 @@ impl App {
             buf.extend_from_slice(b"\x1b[?1000h\x1b[?1003h\x1b[?1006h");
         }
         // 2004h = bracketed paste mode (ESC[200~ ... ESC[201~) - always on.
-        buf.extend_from_slice(b"\x1b[?2004h");
+        // 2031h = palette change notifications (CSI ? 997 ; Ps n).
+        buf.extend_from_slice(b"\x1b[?2004h\x1b[?2031h");
+        // Ahead of every OSC 11 the render loop writes, so the answer is the
+        // terminal's own background, not the synced one.
+        buf.extend_from_slice(terminal_colors::QUERY);
         buf.extend_from_slice(&crate::app::files::terminal_image::xtversion_probe());
         buf.extend_from_slice(&iterm2_capabilities_probe());
         // DA1 last: nearly every terminal answers it, and replies arrive in
@@ -4575,12 +4537,15 @@ impl App {
     pub fn leave_alt_screen() -> Vec<u8> {
         let mut buf = Vec::new();
         buf.extend_from_slice(terminal_string_terminator());
+        // 2031l = disable palette change notifications
         // 2004l = disable bracketed paste
         // 1006l = disable SGR mouse tracking
         // 1003l = disable any-event mouse tracking
         // 1000l = disable basic mouse tracking
         // OSC 111 = reset terminal background color
-        buf.extend_from_slice(b"\x1b[?2004l\x1b[?1006l\x1b[?1003l\x1b[?1000l\x1b]111\x1b\\");
+        buf.extend_from_slice(
+            b"\x1b[?2031l\x1b[?2004l\x1b[?1006l\x1b[?1003l\x1b[?1000l\x1b]111\x1b\\",
+        );
         buf.extend_from_slice(POP_WINDOW_TITLE);
         for command in terminal_image_cleanup_commands() {
             buf.extend_from_slice(&command);
@@ -4602,11 +4567,7 @@ impl Drop for App {
         // An owner going offline leaves a sleeping pet on the profile. Only
         // the owner's session writes the row; another device still up
         // rewrites it on its next mood change.
-        if self.shop_state.entitlements().has_pet_companion() {
-            self.pet_state
-                .svc
-                .set_mood_task(self.user_id, late_core::models::pet::PetMood::Asleep);
-        }
+        self.pet_state.session_ended();
         // The device mark: when this terminal's keyboard went quiet, not when
         // the connection closed. A terminal parked open overnight and shut in
         // the morning left last night. Keyless sessions (ghost bots, tests)

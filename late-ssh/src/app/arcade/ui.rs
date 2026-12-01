@@ -1,3 +1,5 @@
+use crate::app::common::text_layout;
+
 use std::collections::{HashMap, HashSet};
 
 use late_core::models::leaderboard::{
@@ -20,6 +22,7 @@ use crate::{
         activity::event::ActivityGame,
         common::theme,
         files::terminal_image::{TerminalImageFrame, TerminalImageProtocol},
+        pet::ui::{Portrait, portrait_lines},
     },
     usernames::UsernameLookup,
 };
@@ -170,8 +173,8 @@ fn overlay_size(heading: &str, subtitle: &str, area: Rect) -> (u16, u16) {
     const MIN_WIDTH: u16 = 28;
     const MAX_WIDTH: u16 = 44;
 
-    let heading_cols = (heading.chars().count() as u16).saturating_add(2);
-    let subtitle_cols = subtitle.chars().count() as u16;
+    let heading_cols = (text_layout::width(heading) as u16).saturating_add(2);
+    let subtitle_cols = text_layout::width(subtitle) as u16;
     let overlay_w = heading_cols
         .max(subtitle_cols)
         .saturating_add(BORDER_LINES)
@@ -179,8 +182,11 @@ fn overlay_size(heading: &str, subtitle: &str, area: Rect) -> (u16, u16) {
         .min(area.width);
 
     let text_cols = overlay_w.saturating_sub(BORDER_LINES).max(1);
-    let subtitle_lines = subtitle_cols.div_ceil(text_cols).max(1);
-    let overlay_h = (BORDER_LINES + 1 + subtitle_lines).min(area.height);
+    let rows = Paragraph::new(vec![Line::raw(heading), Line::raw(subtitle)])
+        .wrap(Wrap { trim: false })
+        .line_count(text_cols)
+        .min(u16::MAX as usize) as u16;
+    let overlay_h = BORDER_LINES.saturating_add(rows).min(area.height);
 
     (overlay_w, overlay_h)
 }
@@ -326,6 +332,11 @@ pub struct ArcadeHubView<'a> {
     pub username: &'a str,
     /// The terminal's image protocol, for Chess Puzzle's PNG pieces.
     pub image_protocol: Option<TerminalImageProtocol>,
+    /// This session's pet while it is out, drawn beside an open game
+    /// (`draw_beside_pet`); `None` while it is not.
+    pub pet: Option<Portrait<'a>>,
+    /// The app's wall tick: the pet blinks and runs its tricks on it.
+    pub wall_tick: usize,
 }
 
 impl ArcadeHubView<'_> {
@@ -346,6 +357,62 @@ impl ArcadeHubView<'_> {
 /// re-decided as a literal at each call site.
 pub const SHOW_GAME_BOTTOM_BAR: bool = true;
 
+/// A pet's portrait (`portrait_lines`): three rows, at most eight columns.
+const PET_ROWS: u16 = 3;
+const PET_COLUMNS: u16 = 8;
+/// The corner an open game may share with the pet: its top right, the
+/// portrait plus a blank column either side and a blank row under it.
+/// Status and key bars sit at the bottom, so this corner never holds them.
+const PET_CORNER_WIDTH: u16 = PET_COLUMNS + 2;
+const PET_CORNER_HEIGHT: u16 = PET_ROWS + 1;
+
+/// Draw an open game with `draw`, then this session's pet in the top right
+/// corner of `area` when the game left that corner alone: every cell of it
+/// the same after the game drew as before. Every game centers its board (or
+/// fills the page), so the corner is spare margin exactly when the
+/// terminal has room for it; a small terminal or a wide board keeps the
+/// corner and the pet is not drawn. An egg is not drawn either. Decoration
+/// only: no keys, no clicks, no state.
+pub(super) fn draw_beside_pet(
+    frame: &mut Frame,
+    area: Rect,
+    pet: Option<Portrait<'_>>,
+    wall_tick: usize,
+    draw: impl FnOnce(&mut Frame),
+) {
+    let corner = Rect {
+        x: area.right().saturating_sub(PET_CORNER_WIDTH),
+        y: area.y,
+        width: PET_CORNER_WIDTH,
+        height: PET_CORNER_HEIGHT,
+    };
+    let fits = area.width >= PET_CORNER_WIDTH && area.height >= PET_CORNER_HEIGHT;
+    let hatched = pet.filter(|pet| pet.animal().is_some());
+    let (Some(pet), true) = (hatched, fits) else {
+        draw(frame);
+        return;
+    };
+    let cells = |frame: &mut Frame| {
+        let buffer = frame.buffer_mut();
+        corner
+            .positions()
+            .map(|position| buffer[position].clone())
+            .collect::<Vec<_>>()
+    };
+    let before = cells(frame);
+    draw(frame);
+    if cells(frame) != before {
+        return;
+    }
+    let seat = Rect {
+        x: corner.x + 1,
+        width: PET_COLUMNS,
+        height: PET_ROWS,
+        ..corner
+    };
+    frame.render_widget(Paragraph::new(portrait_lines(pet, wall_tick)), seat);
+}
+
 pub fn draw_arcade_hub(
     frame: &mut Frame,
     area: Rect,
@@ -354,12 +421,16 @@ pub fn draw_arcade_hub(
 ) {
     let show_bottom_bar = SHOW_GAME_BOTTOM_BAR;
     if view.arcade.is_playing_game {
-        match view.arcade.game_selection {
-            ArcadeGame::Puzzle(puzzle) => {
-                draw_puzzle(frame, area, view, puzzle, show_bottom_bar, terminal_images)
+        draw_beside_pet(frame, area, view.pet, view.wall_tick, |frame| {
+            match view.arcade.game_selection {
+                ArcadeGame::Puzzle(puzzle) => {
+                    draw_puzzle(frame, area, view, puzzle, show_bottom_bar, terminal_images)
+                }
+                ArcadeGame::Score(game) => {
+                    draw_score_game(frame, area, view, game, show_bottom_bar)
+                }
             }
-            ArcadeGame::Score(game) => draw_score_game(frame, area, view, game, show_bottom_bar),
-        }
+        });
         draw_rules_card(frame, area, view);
         return;
     }
@@ -684,7 +755,7 @@ fn wrap_names(names: &[String], width: usize) -> Vec<Vec<String>> {
     let mut row: Vec<String> = Vec::new();
     let mut used = 0usize;
     for name in names {
-        let cells = name.chars().count();
+        let cells = text_layout::width(name);
         if !row.is_empty() && used + 2 + cells > width {
             rows.push(std::mem::take(&mut row));
         }
@@ -986,7 +1057,9 @@ fn draw_game_entry(
         Span::styled(if is_selected { "> " } else { "  " }, title_style),
         Span::styled(format!("[ {} ]", entry.name), title_style),
     ];
-    let padding_len = entry.label_width.saturating_sub(entry.name.len() + 4);
+    let padding_len = entry
+        .label_width
+        .saturating_sub(text_layout::width(entry.name) + 4);
     title_line.push(Span::raw(" ".repeat(padding_len.max(1))));
     title_line.extend(entry.status);
     lines.push(Line::from(title_line));

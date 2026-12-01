@@ -11,7 +11,7 @@ use late_core::models::user::RadioStation;
 use crate::app::activity::event::ActivityGame;
 use crate::app::arcade::share::ShareCardKind;
 use crate::app::arcade::sliding_puzzle::svc::SlidingPuzzleArtLoad;
-use crate::app::artboard::gallery::svc::GalleryCardOutcome;
+use crate::app::artboard::gallery::svc::{GalleryCardOutcome, VoteCallOutcome};
 use crate::app::audio::client_state::ClientPlatform;
 use crate::app::audio::nudge::RadioNudgeSpot;
 use crate::app::audio::radio_meta::polled::PolledFeed;
@@ -38,6 +38,7 @@ use crate::app::door::zork::protocol::{Action as ZorkAction, Edition as ZorkEdit
 use crate::app::games::chips::svc::{GiftDrinkRefusal, RoundRefusal};
 use crate::app::leaderboard::svc::AwardAnnouncementOutcome;
 use crate::app::lobby::daily::svc::{DailyWinPayout, PoolShotOutcome, SnapshotRowError};
+use crate::app::pet::svc::{PetAction, PetActionResult, TreatBeat, VisitBeat};
 use crate::app::pot::svc::{PotRefusal, PotReminderOutcome};
 use crate::app::presence::svc::PulseSampleOutcome;
 use crate::app::referral::svc::{NewcomerMinuteResult, ReferralAttachOutcome, ReferralSettlement};
@@ -884,6 +885,7 @@ mod inner {
     use super::ShareCardKind;
     use super::SlidingPuzzleArtLoad;
     use super::StreakDay;
+    use super::VoteCallOutcome;
     use super::{
         ActivityGame, ArcadeDailyLoad, ArcadeDifficulty, ArcadeFinish, ArcadeMode,
         AwardAnnouncementOutcome, BioScreenOutcome, DailyPuzzle, DailyWinPayout, DoorCard,
@@ -912,6 +914,7 @@ mod inner {
     use super::{IrcHistoryOutcome, IrcHistoryRequest};
     use super::{NewcomerMinuteResult, ReferralAttachOutcome, ReferralSettlement, ReferralSource};
     use super::{NewsCardOutcome, NewsSaveOutcome, XMediaLookup};
+    use super::{PetAction, PetActionResult, TreatBeat, VisitBeat};
     use super::{PollOutcome, PolledFeed};
     use super::{Tenure, Tutorial};
     use super::{
@@ -1296,6 +1299,98 @@ mod inner {
             meter()
                 .u64_counter("late_ssh_bonsai_actions_total")
                 .with_description("Bonsai care actions, by action and how they settled")
+                .build()
+        })
+    }
+
+    fn pet_action_label(action: PetAction) -> &'static str {
+        match action {
+            PetAction::Pat => "pat",
+            PetAction::CountDay => "count_day",
+            PetAction::Hatch => "hatch",
+            PetAction::Grow => "grow",
+            PetAction::Earn => "earn",
+            PetAction::Give => "give",
+            PetAction::Play => "play",
+            PetAction::Practice => "practice",
+            PetAction::SeenVisits => "seen_visits",
+            PetAction::Species => "species",
+            PetAction::Reset => "reset",
+            PetAction::VisitPat => "visit_pat",
+            PetAction::VisitCall => "visit_call",
+        }
+    }
+
+    fn pet_action_result_label(result: PetActionResult) -> &'static str {
+        match result {
+            PetActionResult::Stored => "stored",
+            PetActionResult::Refused => "refused",
+            PetActionResult::Failed => "failed",
+        }
+    }
+
+    fn pet_treat_beat_label(beat: TreatBeat) -> &'static str {
+        match beat {
+            TreatBeat::Earned => "earned",
+            TreatBeat::Given => "given",
+            TreatBeat::Refused => "refused",
+        }
+    }
+
+    fn pet_visit_beat_label(beat: VisitBeat) -> &'static str {
+        match beat {
+            VisitBeat::Pat => "pat",
+            VisitBeat::Call => "call",
+            VisitBeat::Refused => "refused",
+        }
+    }
+
+    fn pet_actions_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_pet_actions_total")
+                .with_description("Pet commands and visits, by action and how they settled")
+                .build()
+        })
+    }
+
+    fn pet_days_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_pet_days_total")
+                .with_description("Days together counted: an owner's first key of a UTC day")
+                .build()
+        })
+    }
+
+    fn pet_stage_ups_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_pet_stage_ups_total")
+                .with_description("Pets entering a stage, by the stage entered")
+                .build()
+        })
+    }
+
+    fn pet_treats_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_pet_treats_total")
+                .with_description("Pet treats, by kind and beat (earned, given, refused)")
+                .build()
+        })
+    }
+
+    fn pet_visits_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_pet_visits_total")
+                .with_description("Visits to someone else's pet, by beat (pat, call, refused)")
                 .build()
         })
     }
@@ -1951,6 +2046,18 @@ mod inner {
                 .u64_counter("late_ssh_news_cards_total")
                 .with_description(
                     "News share cards in #lounge by outcome: posted, refused (room rules), post_failed, link_failed (posted but not pointed at its story)",
+                )
+                .build()
+        })
+    }
+
+    fn gallery_vote_calls_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_gallery_vote_calls_total")
+                .with_description(
+                    "Artboard gallery closing-week vote calls in #lounge by outcome: posted, refused (room rules), claim_failed, post_failed (claimed, so lost), link_failed (posted, but Enter on it opens nothing)",
                 )
                 .build()
         })
@@ -3645,6 +3752,21 @@ mod inner {
         gallery_cards_total().add(1, &[KeyValue::new("outcome", gallery_card_label(outcome))]);
     }
 
+    fn vote_call_label(outcome: VoteCallOutcome) -> &'static str {
+        match outcome {
+            VoteCallOutcome::Posted => "posted",
+            VoteCallOutcome::Refused => "refused",
+            VoteCallOutcome::ClaimFailed => "claim_failed",
+            VoteCallOutcome::PostFailed => "post_failed",
+            VoteCallOutcome::LinkFailed => "link_failed",
+        }
+    }
+
+    /// A closing-week vote call that was due and not already claimed.
+    pub fn record_gallery_vote_call(outcome: VoteCallOutcome) {
+        gallery_vote_calls_total().add(1, &[KeyValue::new("outcome", vote_call_label(outcome))]);
+    }
+
     /// Same shape as the News share: one counter for the submissions and one
     /// for the chips they minted, so the tracks that came in past the day's
     /// cap are visible beside the paid ones.
@@ -3764,6 +3886,38 @@ mod inner {
                 KeyValue::new("result", bonsai_action_result_label(result)),
             ],
         );
+    }
+
+    pub fn record_pet_action(action: PetAction, result: PetActionResult) {
+        pet_actions_total().add(
+            1,
+            &[
+                KeyValue::new("action", pet_action_label(action)),
+                KeyValue::new("result", pet_action_result_label(result)),
+            ],
+        );
+    }
+
+    pub fn record_pet_day() {
+        pet_days_total().add(1, &[]);
+    }
+
+    pub fn record_pet_stage_up(stage: late_core::models::pet::Stage) {
+        pet_stage_ups_total().add(1, &[KeyValue::new("stage", stage.as_str())]);
+    }
+
+    pub fn record_pet_treat(kind: late_core::models::pet::TreatKind, beat: TreatBeat) {
+        pet_treats_total().add(
+            1,
+            &[
+                KeyValue::new("kind", kind.as_str()),
+                KeyValue::new("beat", pet_treat_beat_label(beat)),
+            ],
+        );
+    }
+
+    pub fn record_pet_visit(beat: VisitBeat) {
+        pet_visits_total().add(1, &[KeyValue::new("beat", pet_visit_beat_label(beat))]);
     }
 
     /// A settled round. The price is burned whole, and the
@@ -4797,6 +4951,7 @@ mod inner {
     use super::ShareCardKind;
     use super::SlidingPuzzleArtLoad;
     use super::StreakDay;
+    use super::VoteCallOutcome;
     use super::{
         ActivityGame, ArcadeDailyLoad, ArcadeDifficulty, ArcadeFinish, ArcadeMode,
         AwardAnnouncementOutcome, BioScreenOutcome, DailyPuzzle, DailyWinPayout, DoorCard,
@@ -4825,6 +4980,7 @@ mod inner {
     use super::{IrcHistoryOutcome, IrcHistoryRequest};
     use super::{NewcomerMinuteResult, ReferralAttachOutcome, ReferralSettlement, ReferralSource};
     use super::{NewsCardOutcome, NewsSaveOutcome, XMediaLookup};
+    use super::{PetAction, PetActionResult, TreatBeat, VisitBeat};
     use super::{PollOutcome, PolledFeed};
     use super::{Tenure, Tutorial};
     use super::{
@@ -4941,6 +5097,7 @@ mod inner {
     pub fn record_news_save(_outcome: NewsSaveOutcome) {}
     pub fn record_news_card(_outcome: NewsCardOutcome) {}
     pub fn record_gallery_card(_outcome: GalleryCardOutcome) {}
+    pub fn record_gallery_vote_call(_outcome: VoteCallOutcome) {}
     pub fn record_song_queued(_reward: SongQueueReward) {}
     pub fn record_roll_call(
         _result: RollCallResult,
@@ -4955,6 +5112,11 @@ mod inner {
     pub fn record_gild_refused(_refusal: GildRefusal) {}
     pub(crate) fn record_chat_send_refused(_refusal: &SendRefusal) {}
     pub fn record_bonsai_action(_action: BonsaiAction, _result: BonsaiActionResult) {}
+    pub fn record_pet_action(_action: PetAction, _result: PetActionResult) {}
+    pub fn record_pet_day() {}
+    pub fn record_pet_stage_up(_stage: late_core::models::pet::Stage) {}
+    pub fn record_pet_treat(_kind: late_core::models::pet::TreatKind, _beat: TreatBeat) {}
+    pub fn record_pet_visit(_beat: VisitBeat) {}
     pub fn record_round_bought(_patrons: i64, _chips: i64) {}
     pub fn record_round_refused(_refusal: RoundRefusal) {}
     pub fn record_gift_drink_bought(_chips: i64) {}

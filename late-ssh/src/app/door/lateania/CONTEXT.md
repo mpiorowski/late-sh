@@ -279,7 +279,7 @@ The crown ladder, the damage formula, the pet share, and the ability scores are 
 - Adding a region to `REGIONS` also means placing it on the land map: a `Place` (or `Keep`) and a `Road` per real link, in `ui.rs`. `the_atlas_draws_every_road_in_the_world_and_invents_none` fails until you do, on purpose: the picture is authored, so a new country has to be drawn in rather than laid out for you (see `WORLDMAP.md`).
 - **Do not cite line numbers in this file.** They rot on the next edit and nothing catches it. Name the symbol instead (`can_cross_progression_gate`, `extend_kaelmyr`), which greps and survives.
 - Some comments in `world.rs` may lag current content scale. Trust current tests/data: ~2600 rooms across base/overworld/Frontier, the three living-world regions, housing, city districts, and the ~900-room Sundered Reaches (see the room-count test's per-region ranges).
-- `follow_task` is a toggle service command that input never calls: opens the Follow panel and uses `follow_to_task` / `stop_follow_task`.
+- Following has no toggle command: input opens the Follow panel and uses `follow_to_task` (picking the current companion again stops) / `stop_follow_task`.
 - `say_task` exists, but active Lateania has no typed command prompt.
 - Inventory snapshots include equipped items after pack items. Equip/use/sell mutations usually require the item to still be in `inventory`, so equipped-row activation is often a no-op.
 - Inventory rows wrap in the side panel and equipped rows include their worn slot, e.g. `[worn weapon]` or `[worn chest]`.

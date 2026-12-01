@@ -1,6 +1,6 @@
 # Video
 
-A YouTube video played inside the user's own terminal through the paired CLI's `mpv` (`late-cli/src/video.rs`, `late-cli/VIDEO.md`); not a byte of media crosses SSH. One player for the whole session, opened from three surfaces: a live stream's room (by itself, or `/watch`; "Live streams" below), a News story (`w` in the News room or the reader, `o` on the live strip or a Live row; `../chat/news/CONTEXT.md`) and a YouTube link in a chat message (Enter or a click on its thumbnail; `../chat/COMMANDS.md`). Held on `App::video`.
+A YouTube video played inside the user's own terminal through the paired CLI's `mpv` (`late-cli/src/video.rs`, `late-cli/VIDEO.md`); not a byte of media crosses SSH. One player for the whole session, opened from three surfaces: a live stream's room (by itself, or `/watch`; "Live streams" below), a News story (`w` in the News room or the reader, a News row on Home's `now` tile; `../chat/news/CONTEXT.md`) and a YouTube link in a chat message (Enter or a click on its thumbnail; `../chat/COMMANDS.md`). Held on `App::video`.
 
 ## Files
 

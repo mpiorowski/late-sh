@@ -974,6 +974,16 @@ fn handle_parsed_input_inner(app: &mut App, event: ParsedInput) {
         return;
     }
 
+    if app.show_pet_modal {
+        crate::app::pet::input::handle_modal_input(app, event);
+        return;
+    }
+
+    if app.show_aquarium_modal {
+        crate::app::hub::aquarium::input::handle_modal_input(app, event);
+        return;
+    }
+
     if app.show_lobby_modal {
         crate::app::lobby::modal_input::handle_input(app, event);
         return;
@@ -1780,13 +1790,15 @@ fn handle_byte_event(app: &mut App, ctx: InputContext, byte: u8) {
         return;
     }
 
-    // `s` then a digit opens that row of the Live panel. Any other key
-    // after `s` is swallowed, like `z`'s: a mistyped suffix must not jump
-    // rooms, switch pages or open the slash composer, so the prefix is
-    // spent here, ahead of every dispatcher below.
+    // `s` then a digit opens the `now` tile's row wearing that key. Any
+    // other key after `s` is swallowed, like `z`'s: a mistyped suffix must
+    // not jump rooms, switch pages or open the slash composer, so the
+    // prefix is spent here, ahead of every dispatcher below.
     if app.live_prefix_armed {
         app.live_prefix_armed = false;
-        crate::app::live::input::open_from_prefix(app, byte);
+        if let b'1'..=b'9' = byte {
+            crate::app::zen::input::open_now_key(app, usize::from(byte - b'0'));
+        }
         return;
     }
 
@@ -1955,6 +1967,14 @@ fn dispatch_escape(app: &mut App) {
     }
     if app.show_bonsai_modal {
         crate::app::bonsai::modal_input::handle_escape(app);
+        return;
+    }
+    if app.show_pet_modal {
+        crate::app::pet::input::handle_escape(app);
+        return;
+    }
+    if app.show_aquarium_modal {
+        crate::app::hub::aquarium::input::handle_escape(app);
         return;
     }
     if app.show_lobby_modal {
@@ -2634,28 +2654,23 @@ fn handle_mouse_scroll_over_screen(
     true
 }
 
-/// A left-click on the pet's render-recorded rect pets it. The rect is only
-/// set on frames where the box drew, so this is a no-op wherever the box is
-/// hidden.
+/// A left-click on the pet's tile as the frame recorded it: the pet, a
+/// treat in its pouch, its rows, its floor (`pet::input::handle_click`).
+/// The slots are only set on frames where the box drew, so this is a no-op
+/// wherever the box is hidden.
 fn handle_pet_click(app: &mut App, x: u16, y: u16) -> bool {
     // The box renders under the global modals; don't let clicks on a
     // modal that happens to overlap it fall through to the pet.
     if chat_scroll_clicks_blocked(app) {
         return false;
     }
-    if let Some(rect) = app.last_pet_rect.get()
-        && rect_contains(rect, x, y)
-    {
-        pet_the_pet_globally(app);
-        return true;
-    }
-    false
+    crate::app::pet::input::handle_click(app, x, y)
 }
 
 /// A left-click on the reef or the tank tile feeds it, the pet's way: a
 /// passing gesture on Home that never moves the focus. The tiles are read
 /// off the frame's rects, so the click lands wherever the water drew; the
-/// Live strip on the reef has had its turn by then (`handle_mouse_click`).
+/// `now` tile's rows have had their turn by then (`handle_mouse_click`).
 fn handle_tank_click(app: &mut App, x: u16, y: u16) -> bool {
     if !app.on_home() || chat_scroll_clicks_blocked(app) {
         return false;
@@ -2674,7 +2689,7 @@ fn handle_tank_click(app: &mut App, x: u16, y: u16) -> bool {
 }
 
 fn handle_mouse_click(app: &mut App, screen: Screen, mouse: MouseEvent) -> bool {
-    if mouse.kind != MouseEventKind::Down || mouse.button != Some(MouseButton::Left) {
+    if mouse.kind != MouseEventKind::Down {
         return false;
     }
     let Some(x) = mouse.x.checked_sub(1) else {
@@ -2683,21 +2698,25 @@ fn handle_mouse_click(app: &mut App, screen: Screen, mouse: MouseEvent) -> bool 
     let Some(y) = mouse.y.checked_sub(1) else {
         return false;
     };
+    match mouse.button {
+        Some(MouseButton::Left) => {}
+        // The one right click the app takes: on the pet's tile it opens
+        // the care box, under the same modal guard as the left one.
+        Some(MouseButton::Right) => {
+            return !chat_scroll_clicks_blocked(app)
+                && crate::app::pet::input::handle_right_click(app, x, y);
+        }
+        Some(MouseButton::Middle) | None => return false,
+    }
     // Petting the pet is a passing gesture, not a move: it takes the click
     // before the tile focus, so a click on the pet leaves the keys with the
     // chat tile the page opened on.
     if handle_pet_click(app, x, y) {
         return true;
     }
-    // The strip is a guest on the reef's tile, so it answers before the
-    // tank does: a click on it opens what it shows, the water around it
-    // feeds.
-    if !chat_scroll_clicks_blocked(app) && crate::app::live::input::open_from_click(app, x, y) {
-        return true;
-    }
-    // A Live tile is drawn under the same modals as the pet.
-    if !chat_scroll_clicks_blocked(app) && crate::app::live::input::open_from_panel_click(app, x, y)
-    {
+    // The `now` tile is drawn under the same modals as the pet: a click on
+    // a row opens it.
+    if !chat_scroll_clicks_blocked(app) && crate::app::zen::input::open_now_click(app, x, y) {
         return true;
     }
     if handle_tank_click(app, x, y) {
@@ -2914,6 +2933,8 @@ fn chat_scroll_clicks_blocked(app: &App) -> bool {
         || app.chat.cyberspace.modal_active()
         || app.show_quit_confirm
         || app.show_bonsai_modal
+        || app.show_pet_modal
+        || app.show_aquarium_modal
         || app.show_lobby_modal
         || app.icon_picker_open
 }
@@ -3110,7 +3131,7 @@ fn handle_status_bar_click(app: &mut App, mouse: MouseEvent) -> bool {
         StatusClick::HomeLayout => crate::app::zen::input::open_care(app),
         // Nothing up, or a result holding the strip: nothing to open.
         StatusClick::Live => {
-            crate::app::live::input::open_from_key(app);
+            crate::app::live::input::open_from_status_line(app);
         }
     }
     true
@@ -3340,6 +3361,8 @@ fn close_overlays_for_modal(app: &mut App) {
     app.show_gild_modal = false;
     app.gild_modal_state.close();
     app.show_bonsai_modal = false;
+    app.show_pet_modal = false;
+    app.show_aquarium_modal = false;
     app.show_lobby_modal = false;
     app.show_settings = false;
     app.show_quit_confirm = false;
@@ -3366,25 +3389,9 @@ pub(crate) fn open_message_search_modal_globally(app: &mut App, query: &str) {
 }
 
 fn open_settings_modal_globally(app: &mut App) {
-    clear_prefix_arms(app);
+    close_overlays_for_modal(app);
     // A piece picker left open over Home would take the modal's keys.
     app.piece_picker.close();
-    app.show_help = false;
-    app.show_mod_modal = false;
-    app.show_hub_modal = false;
-    app.show_profile_modal = false;
-    app.show_sheet_modal = false;
-    app.show_poll_modal = false;
-    app.poll_modal_state.close();
-    app.show_gild_modal = false;
-    app.gild_modal_state.close();
-    app.show_bonsai_modal = false;
-    app.show_lobby_modal = false;
-    app.show_quit_confirm = false;
-    close_icon_picker(app);
-    app.chat.close_overlay();
-    close_reader_and_player(app);
-    app.chat.cancel_room_jump();
     let device_artboard_disclaimer = app.artboard_disclaimer_enabled();
     app.settings_modal_state
         .open_from_profile(app.profile_state.profile(), device_artboard_disclaimer);
@@ -3397,67 +3404,22 @@ fn open_settings_modal_globally(app: &mut App) {
 /// shelf. It closes the modal stack the same way every other opener does,
 /// since a modal left up would cover the page it just went to.
 pub(crate) fn open_usermap_globally(app: &mut App) {
-    clear_prefix_arms(app);
-    app.show_help = false;
-    app.show_mod_modal = false;
-    app.show_profile_modal = false;
-    app.show_sheet_modal = false;
-    app.show_poll_modal = false;
-    app.poll_modal_state.close();
-    app.show_gild_modal = false;
-    app.gild_modal_state.close();
-    app.show_bonsai_modal = false;
-    app.show_lobby_modal = false;
-    app.show_hub_modal = false;
-    app.show_settings = false;
-    app.show_quit_confirm = false;
-    close_icon_picker(app);
-    app.chat.close_overlay();
-    close_reader_and_player(app);
-    app.chat.cancel_room_jump();
+    close_overlays_for_modal(app);
     app.set_screen(Screen::Profiles);
     app.directory_state
         .set_shelf(crate::app::directory::state::Shelf::Map);
 }
 
-/// Shared Shop entry point for Ctrl+S, `/shop`, and locked-feature nudges.
+/// Shared Shop entry point for Ctrl+S, `/shop`, and the status bar's Shop hint.
 pub(crate) fn open_shop_modal_globally(app: &mut App) {
-    clear_prefix_arms(app);
-    app.show_help = false;
-    app.show_mod_modal = false;
-    app.show_profile_modal = false;
-    app.show_sheet_modal = false;
-    app.show_poll_modal = false;
-    app.poll_modal_state.close();
-    app.show_gild_modal = false;
-    app.gild_modal_state.close();
-    app.show_bonsai_modal = false;
-    app.show_lobby_modal = false;
-    app.show_settings = false;
-    app.show_quit_confirm = false;
-    close_icon_picker(app);
-    app.chat.close_overlay();
-    close_reader_and_player(app);
-    app.chat.cancel_room_jump();
+    close_overlays_for_modal(app);
     app.show_hub_modal = true;
 }
 
-/// A click on the pet: it purrs for a bit, and the first click of the day
-/// pays (`PetState::pet`). The box only draws for a pet that is out, so the
-/// click can only land on one here; the service's claim decides the payout
-/// off the row, since another session may have put it away since.
-pub(crate) fn pet_the_pet_globally(app: &mut App) {
-    if !app.pet_out() {
-        return;
-    }
-    app.pet_state
-        .pet(std::time::Instant::now(), chrono::Utc::now().date_naive());
-}
-
-/// The tank's free daily meal, from any surface that shows it (`a` on its
-/// tile in arrange mode, a click on it, `/aquarium feed`, the attention
-/// row): the flakes are the immediate feedback, the chips banner follows
-/// when the service's event comes back.
+/// The tank's free daily meal, from any surface that shows it (a click on
+/// its tile, `f` or a click in the reef full screen, `/aquarium feed`): the
+/// flakes are the immediate feedback, the chips banner follows when the
+/// service's event comes back.
 pub(crate) fn feed_aquarium_globally(app: &mut App) {
     clear_prefix_arms(app);
     match app.aquarium_care.feed() {
@@ -3473,48 +3435,36 @@ pub(crate) fn feed_aquarium_globally(app: &mut App) {
     }
 }
 
-fn open_bonsai_modal_globally(app: &mut App) {
-    clear_prefix_arms(app);
-    app.show_help = false;
-    app.show_mod_modal = false;
-    app.show_hub_modal = false;
-    app.show_profile_modal = false;
-    app.show_sheet_modal = false;
-    app.show_poll_modal = false;
-    app.poll_modal_state.close();
-    app.show_gild_modal = false;
-    app.gild_modal_state.close();
-    app.show_bonsai_modal = false;
-    app.show_lobby_modal = false;
-    app.show_settings = false;
-    app.show_quit_confirm = false;
-    close_icon_picker(app);
-    app.chat.close_overlay();
-    close_reader_and_player(app);
-    app.chat.cancel_room_jump();
+/// Open the pet's care box over whatever is up (`pet::input::open_care`,
+/// whose callers gate it on the pet being out).
+pub(crate) fn open_pet_modal_globally(app: &mut App) {
+    close_overlays_for_modal(app);
+    // A piece picker left open over Home would take the modal's keys.
+    app.piece_picker.close();
+    app.show_pet_modal = true;
+}
+
+/// The reef full screen over Home (`a`, or the care row's chore), whether
+/// or not the layout has an aquarium tile. The simulation binds to the
+/// view's water at once, so the first frame is already the whole reef.
+pub(crate) fn open_aquarium_modal_globally(app: &mut App) {
+    close_overlays_for_modal(app);
+    // A piece picker left open over Home would take the modal's keys.
+    app.piece_picker.close();
+    app.show_aquarium_modal = true;
+    app.sync_aquarium_bounds();
+}
+
+/// Bonsai Care over Home (`w`, or the care row's chore).
+pub(crate) fn open_bonsai_modal_globally(app: &mut App) {
+    close_overlays_for_modal(app);
     app.show_bonsai_modal = true;
 }
 
 pub(crate) fn open_daily_modal_globally(app: &mut App) {
-    clear_prefix_arms(app);
+    close_overlays_for_modal(app);
     // A piece picker left open over Home would take the modal's keys.
     app.piece_picker.close();
-    app.show_help = false;
-    app.show_mod_modal = false;
-    app.show_hub_modal = false;
-    app.show_profile_modal = false;
-    app.show_sheet_modal = false;
-    app.show_poll_modal = false;
-    app.poll_modal_state.close();
-    app.show_gild_modal = false;
-    app.gild_modal_state.close();
-    app.show_bonsai_modal = false;
-    app.show_settings = false;
-    app.show_quit_confirm = false;
-    close_icon_picker(app);
-    app.chat.close_overlay();
-    close_reader_and_player(app);
-    app.chat.cancel_room_jump();
     app.lobby.mark_seen(&app.daily);
     app.show_lobby_modal = true;
 }
@@ -3715,6 +3665,8 @@ fn close_modals_for_page_change(app: &mut App) {
     app.show_gild_modal = false;
     app.gild_modal_state.close();
     app.show_bonsai_modal = false;
+    app.show_pet_modal = false;
+    app.show_aquarium_modal = false;
     app.show_settings = false;
     app.show_lobby_modal = false;
 }
@@ -3824,12 +3776,20 @@ fn handle_global_key(app: &mut App, ctx: InputContext, byte: u8) -> bool {
     }
 
     // The Artboard owns its letters. The paired-client hotkeys (`m` mute,
-    // `+`/`-` volume, `v` the music prefix) and `w` (Bonsai Care) stay off
-    // that page entirely, the way the voice chords do: the page spends
-    // those letters itself (`v` applauds a piece), and every one of them is
-    // a printable that a piece title may want. Only quit, the page
-    // switches, and the guide stay global there.
+    // `+`/`-` volume, `v` the music prefix) stay off that page entirely,
+    // the way the voice chords do: the page spends those letters itself
+    // (`v` applauds a piece), and every one of them is a printable that a
+    // piece title may want. Only quit, the page switches, and the guide
+    // stay global there.
     let global_letter_keys = ctx.screen != Screen::Artboard;
+    // Home's own letters, outside any composer: the `now` tile's `s`
+    // prefix, `@` to the Mentions row, and the keepsakes' keys (`w` the bonsai, `p` the pet's care
+    // box, `a` the reef full screen), which work whether or not the layout
+    // shows a tile for them.
+    let home_letter_keys = ctx.screen == Screen::Dashboard
+        && !ctx.chat_composing
+        && !ctx.feeds_processing
+        && !ctx.news_composing;
 
     match byte {
         b'q' | b'Q' => {
@@ -3920,16 +3880,13 @@ fn handle_global_key(app: &mut App, ctx: InputContext, byte: u8) -> bool {
             app.room_section_prefix_armed = true;
             true
         }
-        // The Live panel's prefix: Home only, where the panel draws its
-        // row numbers, and not while a pane that spends `s` is selected
+        // The `now` tile's prefix: Home only, where the tile draws its row
+        // keys, and not while a pane that spends `s` is selected
         // (RSS shares its entry, Discover cycles its sort, News saves its
         // story); on every other page `s` is the page's (the Directory's
         // search, the Clubhouse's seat).
         b's' | b'S'
-            if ctx.screen == Screen::Dashboard
-                && !ctx.chat_composing
-                && !ctx.feeds_processing
-                && !ctx.news_composing
+            if home_letter_keys
                 && !app.chat.room_jump_active
                 && !app.chat.feeds_selected
                 && !app.chat.discover_selected
@@ -3938,23 +3895,33 @@ fn handle_global_key(app: &mut App, ctx: InputContext, byte: u8) -> bool {
             app.live_prefix_armed = true;
             true
         }
-        b'w' | b'W'
-            if global_letter_keys
-                && !ctx.chat_composing
-                && !ctx.feeds_processing
-                && !ctx.news_composing =>
-        {
+        b'w' | b'W' if home_letter_keys => {
             open_bonsai_modal_globally(app);
             true
         }
-        b'o' | b'O'
-            if global_letter_keys
-                && !ctx.chat_composing
-                && !ctx.feeds_processing
-                && !ctx.news_composing
-                && app.home_strip_hosted() =>
+        // `p` on a selected message opens its author's profile, and the
+        // cyberspace pane composes with it: both keep it.
+        b'p' | b'P'
+            if home_letter_keys
+                && app.chat.selected_message_id.is_none()
+                && !app.chat.cyberspace_selected
+                && !app.chat.cyberspace_notifications_selected =>
         {
-            crate::app::live::input::open_from_key(app)
+            crate::app::pet::input::open_care_from_key(app);
+            true
+        }
+        b'a' | b'A' if home_letter_keys => {
+            open_aquarium_modal_globally(app);
+            true
+        }
+        // `@`: the rail's Mentions row, from anywhere on Home but a pane
+        // that types (the room jump, cyberspace's panes).
+        b'@' if home_letter_keys
+            && !app.chat.room_jump_active
+            && !app.chat.cyberspace_selected
+            && !app.chat.cyberspace_notifications_selected =>
+        {
+            crate::app::zen::input::open_mentions(app)
         }
         b'1'..=b'7' if !artboard_blocks_page_switch => handle_numbered_page_switch(app, byte),
         // `0` is the clubhouse. Pressed again on the clubhouse it goes

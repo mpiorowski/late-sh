@@ -9,6 +9,22 @@ notify, presence, the help modal, the ghost bots). Root
 
 ## 1. File map
 
+### Text geometry
+
+UI widths are terminal cells measured by Ratatui (`Span::width`, `Line::width`,
+`Text::width`); `common::text_layout` supplies that measurement for raw strings
+and shared grapheme-safe clipping, ellipses, padding, wrapping ranges and scrolling
+windows. Keep emoji selectors, combining marks and ZWJ sequences together, even
+when styles meet inside one grapheme: the base character's style owns the cluster.
+Wrapped heights and hit targets use the same `Paragraph` configuration and width
+as rendering; `Text::height` counts explicit rows only. Character limits, source
+indices, protocol byte counts and intentional artwork grids retain their own units.
+
+App-owned rental badge displays use `common::emoji::badge_presentation` before
+measurement. It selects fully qualified emoji supported by the existing `emojis`
+data, preserves unknown symbols and explicit text presentation, and never changes
+stored rental payloads or user-authored messages.
+
 ```text
 late-ssh/src/
   main.rs              starts SSH + API + background loops; subscribes LISTEN channels
@@ -214,6 +230,20 @@ one `session wire summary` line (`log_wire_summary`). How to read it:
   input parser consumes the replies. Kitty-family wins over iTerm2-family wins
   over Sixel; DA1 attribute 4 only fills in Sixel when nothing else was found.
   `TERM` of tmux disables raster previews entirely (no passthrough).
+- **Terminal colors.** The same setup asks for the default foreground and
+  background (`OSC 10;?`, `OSC 11;?`, `app/common/terminal_colors.rs`) ahead
+  of any OSC 11 the render loop writes, and turns on DEC mode 2031, whose
+  `CSI ? 997 ; Ps n` says the terminal switched palettes. The session asks
+  again on that notice and after every OSC 111 reset (while synced, an answer
+  was the theme's canvas, so the held background is dropped), one query a
+  frame however many notices arrive, and always behind the reset.
+  `App::terminal_colors` (`terminal_colors::TerminalColors`) reaches
+  the theme through `theme::set_terminal_colors` before each draw; only the
+  selection fill of a Reset-canvas palette on a light profile reads them
+  (`THEME.md`). Unanswered queries cost nothing: the selection stays reverse
+  video. `leave_alt_screen` and the CLI's `SESSION_MODES_OFF` turn 2031 off;
+  a session that ends without its teardown (a stall, a dropped link) leaves
+  it on for a plain `ssh` user, as it does the mouse modes.
 - **Rasters.** Chat rows always render the RGB block fallback; native image
   data is fetched lazily for the image modal and opt-in producers (none today).
   Kitty ids live in `0x4C000000..0x4CFFFFFF` with a dedicated z-index; an image
@@ -247,6 +277,12 @@ one `session wire summary` line (`log_wire_summary`). How to read it:
 - `Ctrl+R` (and `/redraw`) is the manual full repaint.
 
 ## 6. Input parsing
+
+`App::handle_input` first takes out the terminal's complete color reports
+(OSC 10/11 replies, DEC 2031 notices; `terminal_colors::strip_reports`), so
+they never reach a door's raw passthrough, the away clock, or the splash. A
+report split across two reads slips through as input, as a split latency
+probe reply does.
 
 SSH input runs through a persistent `vte::Parser` (`app/input.rs`), so CSI/SS3
 sequences and bracketed paste survive split reads. `is_likely_paste` treats a
@@ -425,11 +461,14 @@ interaction mode ignores mouse reports.
 | `Ctrl+S` | Shop (active games and editors keep their own `Ctrl+S`) |
 | `Ctrl+R` | Full repaint (redo inside the chat composer) |
 | `m`, `+`/`=`, `-`/`_` | Paired client mute and volume |
-| `w` | Bonsai care modal |
 | `` ` `` | Workspace cycle (`app/workspace/CONTEXT.md`) |
 | `/settings` `/lobby` `/edit` `/redraw` `/guide` `/picker` `/shop` | Composer fallbacks for chords a terminal swallows; each runs the key's function |
 | `/layout` | Home's layouts from any composer, Home first: `/layout` lists them, `/layout <name or 1-9>` loads one, `/layout save <name>` saves the page as one |
 | `Esc` | Close the top modal |
+
+`w` (Bonsai Care), `p` (the pet's care box), `a` (the reef full screen), `@`
+(Mentions), and `s` then a digit (the `now` tile's rows, its headline among
+them) are Home's keys, not global: `app/zen/CONTEXT.md`.
 
 `Ctrl+O/G/F/S` are ignored while a Settings text field is being edited.
 `Ctrl+Q` and bare `g` are unbound on purpose.

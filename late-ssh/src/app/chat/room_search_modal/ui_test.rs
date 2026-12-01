@@ -75,11 +75,3 @@ fn context_slot_layout_shrinks_sides_before_hit() {
     // Roomy panes cap context at 4 per side; extra rows go to the hit.
     assert_eq!(context_slot_layout(14), (4, 6));
 }
-
-#[test]
-fn truncate_tail_keeps_text_before_match() {
-    assert_eq!(truncate_tail_to_width("short", 10), "short");
-    assert_eq!(truncate_tail_to_width("abcdefgh", 5), "…efgh");
-    assert_eq!(truncate_tail_to_width("abc", 0), "");
-    assert_eq!(truncate_tail_to_width("abc", 1), "…");
-}

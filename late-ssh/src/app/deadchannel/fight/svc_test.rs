@@ -848,12 +848,13 @@ async fn a_crossing_takes_the_sleepers_bits_and_the_sleeper_answers_for_them() {
         .expect("the row");
     assert_eq!(closed.outcome, Some(AmbushOutcome::Won));
     assert_eq!(closed.bits_moved, 170);
-    // The wire names who lost what to whom, tom by mention, as he is now.
-    let line = wire_line(&test_db, "@mira crossed").await;
+    // The wire names who lost what to whom, tom by mention, as he is now;
+    // mira crossed him, so she is named and not rung.
+    let line = wire_line(&test_db, "mira crossed").await;
     assert_eq!(
         line.body,
         format!(
-            "@mira crossed @{tom_now} at step {} and won. @{tom_now} never woke and lost 170 bits to @mira.",
+            "mira crossed @{tom_now} at step {} and won. @{tom_now} never woke and lost 170 bits to mira.",
             sheet.road.path.len()
         )
     );
@@ -942,11 +943,11 @@ async fn a_crossing_takes_the_sleepers_bits_and_the_sleeper_answers_for_them() {
     assert_eq!(answered.answer_to, Some(rival.ambush_id));
     assert_eq!(answered.outcome, Some(AmbushOutcome::Won));
     assert_eq!(answered.bits_moved, 170);
-    let line = wire_line(&test_db, &format!("@{tom_name} answered")).await;
+    let line = wire_line(&test_db, &format!("{tom_name} answered")).await;
     assert_eq!(
         line.body,
         format!(
-            "@{tom_name} answered @{mira_name} and won. @{mira_name} lost 170 bits to @{tom_name}."
+            "{tom_name} answered @{mira_name} and won. @{mira_name} lost 170 bits to {tom_name}."
         )
     );
     mentioned(&test_db, mira, &line).await;
@@ -1003,11 +1004,11 @@ async fn going_down_at_a_crossing_pays_the_sleeper_and_owes_no_answer() {
         .expect("the row");
     assert_eq!(closed.outcome, Some(AmbushOutcome::Lost));
     assert_eq!(closed.bits_moved, -120);
-    let line = wire_line(&test_db, "@mira crossed").await;
+    let line = wire_line(&test_db, "mira crossed").await;
     assert_eq!(
         line.body,
         format!(
-            "@mira crossed @{tom_name} at step {} and went down. @{tom_name} never woke. @mira lost their signal and 120 bits to @{tom_name}.",
+            "mira crossed @{tom_name} at step {} and went down. @{tom_name} never woke. mira lost their signal and 120 bits to @{tom_name}.",
             sheet.road.path.len()
         )
     );

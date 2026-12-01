@@ -20,7 +20,7 @@ use super::{
     chat::{mod_modal, room_info_modal, room_search_modal, sheet_modal},
     common::{
         primitives::{Banner, BannerKind, Screen, draw_banner},
-        theme,
+        terminal_colors, text_layout, theme,
         time::clock_text,
     },
     help_modal, icon_picker, profile_modal, quit_confirm, settings_modal,
@@ -150,11 +150,6 @@ struct DrawContext<'a> {
     /// Every live game on a watchable door: the hub rail's live rows and
     /// the watch view's header.
     live_rows: Vec<crate::app::door::spectate::state::LiveRow>,
-    /// The same games as the Live panel lists them, with who is
-    /// watching each, and the panel's click slot.
-    live_panel_rows: Vec<crate::app::live::panel::LivePanelRow>,
-    live_panel_now: chrono::DateTime<chrono::Utc>,
-    live_panel_hit: &'a crate::app::live::panel::LivePanelHit,
     /// People with a watch open on this player's own running game on the
     /// watchable door whose screen is up, for its frame title and watcher
     /// chat.
@@ -290,7 +285,6 @@ struct DrawContext<'a> {
     show_hub_modal: bool,
     aquarium_state: &'a crate::app::hub::aquarium::state::AquariumState,
     aquarium_care: &'a crate::app::hub::aquarium::state::AquariumCare,
-    pet_state: &'a crate::app::pet::state::PetState,
     leaderboard_page: &'a crate::app::leaderboard::state::LeaderboardPageState,
     quest_state: &'a crate::app::hub::dailies::state::QuestState,
     shop_state: &'a crate::app::hub::shop::state::ShopState,
@@ -310,6 +304,10 @@ struct DrawContext<'a> {
     /// against the pinned rail list, which lives on the pane.
     cyberspace_modal: Option<&'a chat::cyberspace::state::State>,
     show_bonsai_modal: bool,
+    /// The care box's pen, `Some` while the box is up.
+    pet_care: Option<crate::app::pet::ui::PetView<'a>>,
+    /// The reef full screen, `Some` while it is up.
+    reef_view: Option<crate::app::hub::aquarium::ui::TankView<'a>>,
     show_lobby_modal: bool,
     lobby: &'a crate::app::lobby::state::LobbyState,
     daily: &'a crate::app::lobby::daily::state::DailyState,
@@ -404,18 +402,18 @@ struct DrawContext<'a> {
     home_layouts: &'a crate::app::zen::presets::Layouts,
     layout_list: Option<&'a crate::app::zen::presets::LayoutList>,
     home_chat_tiles: Vec<crate::app::zen::ui::ZenChatTile<'a>>,
-    /// The now strip for the Home tile hosting it as a guest (`None` on
-    /// the page's chat: the card carries it itself).
-    guest_live_strip: Option<crate::app::live::state::LiveStripView<'a>>,
+    /// What Home's `now` tile lists, while the page holds one.
+    home_now: Option<crate::app::zen::now_ui::NowView<'a>>,
     home_pet_strip: Option<crate::app::pet::ui::PetView<'a>>,
+    /// This session's pet while it is out, for the corner beside an open
+    /// Arcade game.
+    arcade_pet: Option<crate::app::pet::ui::Portrait<'a>>,
     home_active_friends: &'a [crate::app::chat::state::ActiveFriend],
     /// Today's board posts for the banner over Home's tiles; empty on a day
     /// the board has nothing.
     home_board_day: Vec<crate::app::calendar::banner::DayPost>,
     /// The day of headcount buckets for the pulse tile (`PresenceSession::history`).
     pulse_history: crate::app::presence::svc::History,
-    /// What waits on you, for the attention guest (`App::attention_items`).
-    attention: Vec<crate::app::zen::attention::Item>,
     /// The room each Home tile keeps to, while arrange mode names them.
     home_only_labels: Vec<Option<String>>,
     /// The pane beside this player's own running game, published for the
@@ -432,13 +430,16 @@ impl App {
         use crate::app::door::hub::state::HubGame;
         let home_care = self.care_today();
         let pet_out = self.pet_out();
-        // Only Home draws these, and only a page hosting attention reads
-        // its list: every other frame skips the work.
-        let attention =
-            match self.on_home() && self.home.hosts(crate::app::zen::state::Guest::Attention) {
-                true => self.attention_items(),
-                false => Vec::new(),
-            };
+        // Only a page showing the `now` tile reads what it lists: every
+        // other frame skips the work.
+        let home_shows_now = self.home_shows_now();
+        let (now_stops, now_attention) = match home_shows_now {
+            true => (
+                crate::app::workspace::cycle::stop_rows(self),
+                self.attention_items(),
+            ),
+            false => (Vec::new(), Vec::new()),
+        };
         let home_only_labels = match self.on_home() && self.home.arrange {
             true => self.home.only_labels(&self.chat.rooms),
             false => Vec::new(),
@@ -476,8 +477,7 @@ impl App {
         // them this frame can't leave a stale target behind.
         self.last_pet_rect.set(None);
         self.last_pet_frame.set(None);
-        self.live.hit.set(None);
-        self.live.panel_hit.set(None);
+        self.home.now_hits.borrow_mut().clear();
         self.own_chat_hit.set(None);
         self.own_chat_undrawn.set(false);
         self.chat.last_composer_rect.set(None);
@@ -545,9 +545,24 @@ impl App {
             } else {
                 b"\x1b]111\x1b\\".to_vec()
             };
+            // While synced, an OSC 11 answer was the theme's canvas, not the
+            // terminal's own: forget it and ask again once the reset puts the
+            // terminal's back. A query a palette notice queued this frame
+            // would go out ahead of the reset and bring the canvas back, so
+            // it is dropped for the one behind the reset.
+            if current_bg.is_none() {
+                self.terminal_colors.bg = None;
+                self.pending_terminal_commands
+                    .retain(|command| command != terminal_colors::QUERY);
+            }
             self.pending_terminal_commands.push(cmd);
+            if current_bg.is_none() {
+                terminal_colors::queue_query(&mut self.pending_terminal_commands);
+            }
             self.last_terminal_bg = current_bg;
         }
+        // After the sync above, which may just have dropped a stale background.
+        theme::set_terminal_colors(self.terminal_colors);
 
         let area = Rect::new(0, 0, self.size.0, self.size.1);
         // Draft-aware live preview: the user-arranged bottom-left components;
@@ -740,38 +755,43 @@ impl App {
         // The live games on the watchable doors: the hub rail's live rows,
         // and a live strip source.
         let live_rows = self.live_games.live_rows();
-        let live_panel_now = chrono::Utc::now();
-        let live_panel_rows = crate::app::live::panel::rows(
-            &self.chat.live_streams,
-            &live_rows,
-            self.chat.news.all_articles(),
-            self.chat.news.reads(),
-            self.live_games.open_watches(),
-            live_panel_now,
-        );
-        // The strip is drawn where Home hosts it: on the page's chat it is
-        // the #lounge card's alone (another room's card never carries it);
-        // on furniture it shows whatever the room.
-        let strip_hosted = self.home_strip_hosted();
-        let chat_hosts_strip = self
-            .home
-            .active_chat_hosts(crate::app::zen::state::Guest::Now);
-        let home_live_strip = if strip_hosted {
-            self.live.view(
-                &self.daily,
-                &self.audio,
-                self.paired_source,
-                &self.chat.live_streams,
-                &live_rows,
-                &self.live_games,
-                &self.realm,
-            )
-        } else {
-            None
-        };
-        let (dashboard_live_strip, guest_live_strip) = match chat_hosts_strip {
-            true => (home_live_strip, None),
-            false => (None, home_live_strip),
+        let home_now = match home_shows_now {
+            true => {
+                let live_now = chrono::Utc::now();
+                Some(crate::app::zen::now_ui::NowView {
+                    stops: now_stops,
+                    attention: now_attention,
+                    strip: self.live.view(
+                        &self.daily,
+                        &self.audio,
+                        &self.chat.live_streams,
+                        &live_rows,
+                        &self.live_games,
+                        &self.realm,
+                    ),
+                    fresh: self.live.fresh(),
+                    live_rows: crate::app::live::panel::rows(
+                        &self.chat.live_streams,
+                        &live_rows,
+                        self.chat.news.all_articles(),
+                        self.chat.news.reads(),
+                        self.live_games.open_watches(),
+                        self.live.showing(),
+                        crate::app::live::pick::Viewer {
+                            user_id: self.user_id,
+                            username: &self.profile_state.profile().username,
+                        },
+                        live_now,
+                    ),
+                    live_now,
+                    tables: crate::app::lobby::daily::panel::daily_feed_rows(&self.daily),
+                    counts: crate::app::lobby::daily::panel::daily_panel_props(
+                        &self.daily,
+                        self.lobby.glow(),
+                    ),
+                })
+            }
+            false => None,
         };
         let dashboard_voice_channel_id = shell_active_room
             .and_then(|room_id| self.chat.voice_channels_by_room_id.get(&room_id))
@@ -819,7 +839,6 @@ impl App {
                 .view(
                     &self.daily,
                     &self.audio,
-                    self.paired_source,
                     &self.chat.live_streams,
                     &live_rows,
                     &self.live_games,
@@ -917,8 +936,6 @@ impl App {
             translation_hidden: &self.chat.translation_hidden,
             spoilers_revealed: &self.chat.spoilers_revealed,
             active_poll: dashboard_active_poll,
-            live_strip: dashboard_live_strip,
-            live_strip_hit: &self.live.hit,
             stream_room_drawn: Some(&self.chat.last_stream_room_drawn),
             stream_video,
             stream_switch,
@@ -1536,6 +1553,7 @@ impl App {
             pet_rect_slot: Some(&self.last_pet_rect),
             frame_slot: Some(&self.last_pet_frame),
         });
+        let arcade_pet = pet_out.then(|| self.pet_state.portrait());
         // The clubhouse has no chat panel: #lounge messages float over their
         // authors' heads and the shared composer block pins to the bottom.
         // Both are only assembled while that screen is up.
@@ -1606,6 +1624,8 @@ impl App {
             || self.show_gild_modal
             || self.chat.cyberspace.modal_active()
             || self.show_bonsai_modal
+            || self.show_pet_modal
+            || self.show_aquarium_modal
             || self.show_lobby_modal
             || self.paper.modal_visible()
             || self.comeback.is_open()
@@ -1631,6 +1651,8 @@ impl App {
             || self.show_gild_modal
             || self.chat.cyberspace.modal_active()
             || self.show_bonsai_modal
+            || self.show_pet_modal
+            || self.show_aquarium_modal
             || self.show_lobby_modal
             || self.paper.modal_visible()
             || self.comeback.is_open()
@@ -1736,9 +1758,6 @@ impl App {
                         greendragon_live,
                         spectate_state: self.spectate_state.as_ref(),
                         live_rows,
-                        live_panel_rows,
-                        live_panel_now,
-                        live_panel_hit: &self.live.panel_hit,
                         own_watchers,
                         held_watchers,
                         watch_chat_view,
@@ -1846,7 +1865,6 @@ impl App {
                         show_hub_modal: self.show_hub_modal,
                         aquarium_state: &self.aquarium_state,
                         aquarium_care: &self.aquarium_care,
-                        pet_state: &self.pet_state,
                         leaderboard_page: &self.leaderboard_page,
                         quest_state: &self.quest_state,
                         shop_state: &self.shop_state,
@@ -1866,6 +1884,17 @@ impl App {
                             .modal_active()
                             .then_some(&self.chat.cyberspace),
                         show_bonsai_modal: self.show_bonsai_modal,
+                        pet_care: self.show_pet_modal.then_some(crate::app::pet::ui::PetView {
+                            state: &self.pet_state,
+                            pet_rect_slot: Some(&self.last_pet_rect),
+                            frame_slot: Some(&self.last_pet_frame),
+                        }),
+                        reef_view: self.show_aquarium_modal.then_some(
+                            crate::app::hub::aquarium::ui::TankView {
+                                state: &self.aquarium_state,
+                                care: &self.aquarium_care,
+                            },
+                        ),
                         show_lobby_modal: self.show_lobby_modal,
                         lobby: &self.lobby,
                         daily: &self.daily,
@@ -1962,12 +1991,12 @@ impl App {
                         home_layouts: &self.home_layouts,
                         layout_list: self.layout_list.as_ref(),
                         home_chat_tiles,
-                        guest_live_strip,
+                        home_now,
                         home_pet_strip,
+                        arcade_pet,
                         home_active_friends: &self.active_friends,
                         home_board_day,
                         pulse_history: self.presence.history.clone(),
-                        attention,
                         home_only_labels,
                         own_chat_hit: &self.own_chat_hit,
                     },
@@ -2255,7 +2284,6 @@ impl App {
             // Home: its rail, chat and panels as tiles, inside the
             // frame.
             Screen::Dashboard => {
-                let strip_hit = ctx.dashboard_view.live_strip_hit;
                 let home = crate::app::zen::ui::HomeView {
                     chat_view: ctx.chat_view,
                     dashboard_view: ctx.dashboard_view,
@@ -2276,13 +2304,7 @@ impl App {
                         radio_source_count: ctx.radio_source_count,
                         marquee_tick: ctx.marquee_tick,
                     },
-                    strip: ctx.guest_live_strip.take().map(|strip| {
-                        crate::app::zen::ui::StripGuest {
-                            strip,
-                            hit: strip_hit,
-                        }
-                    }),
-                    attention: &ctx.attention,
+                    now: ctx.home_now.take(),
                     only_labels: &ctx.home_only_labels,
                     bonsai: ctx.bonsai,
                     tank: crate::app::hub::aquarium::ui::TankView {
@@ -2299,15 +2321,8 @@ impl App {
                         history: &ctx.pulse_history,
                     },
                     date: ctx.status_data.date_full,
-                    daily: ctx.daily,
-                    lobby_glow: ctx.lobby.glow(),
                     activity: ctx.chat_state.activity_ticker(),
                     board_day: &ctx.home_board_day,
-                    live_panel: crate::app::live::panel::LivePanelProps {
-                        rows: &ctx.live_panel_rows,
-                        hit: ctx.live_panel_hit,
-                        now: ctx.live_panel_now,
-                    },
                     wall_tick: ctx.marquee_tick,
                     ascii_clock: ctx.ascii_clock,
                 };
@@ -2652,6 +2667,8 @@ impl App {
                         user_id: ctx.user_id,
                         username: ctx.clubhouse_own_username,
                         image_protocol: ctx.terminal_image_protocol,
+                        pet: ctx.arcade_pet,
+                        wall_tick: ctx.marquee_tick,
                     },
                     terminal_images,
                 );
@@ -2793,7 +2810,9 @@ impl App {
                 BannerKind::Info => theme::AMBER(),
             };
             // leading space (1) + icon (2) + message + border padding (4)
-            let msg_w = (banner.message.len() as u16) + 7;
+            let msg_w = text_layout::width(&banner.message)
+                .saturating_add(7)
+                .min(u16::MAX as usize) as u16;
             let toast_w = msg_w.max(20).min(inner.width);
             // Centred, not right-aligned: screens with a right-hand info rail
             // (the realm board's territory/points panel, for one) had their
@@ -2825,10 +2844,6 @@ impl App {
                 inner,
                 crate::app::hub::ui::HubDrawProps {
                     shop_state: ctx.shop_state,
-                    pet: crate::app::hub::shop::ui::ShopPet {
-                        species: ctx.pet_state.species,
-                        enabled: ctx.pet_state.enabled,
-                    },
                     aquarium_care: ctx.aquarium_care,
                 },
             );
@@ -2867,6 +2882,19 @@ impl App {
 
         if ctx.show_bonsai_modal {
             bonsai::modal_ui::draw(frame, inner, ctx.bonsai, ctx.marquee_tick);
+        }
+
+        if let Some(pet_care) = &ctx.pet_care {
+            crate::app::pet::modal_ui::draw(frame, inner, pet_care);
+        }
+
+        if let Some(reef_view) = &ctx.reef_view {
+            crate::app::hub::aquarium::ui::draw_full_view(
+                frame,
+                inner,
+                reef_view,
+                chrono::Utc::now().date_naive(),
+            );
         }
 
         if ctx.show_lobby_modal {

@@ -2,12 +2,13 @@
 //! the YouTube queue, so the room sees what it is and who brought it, and
 //! can tune in with a key. The thumbnail sits in the picture column,
 //! painted as symbols picked for the viewer's terminal (`render_picture`), a
-//! drawn screen until it has loaded; the words beside it are the title, the
+//! play mark until it has loaded; the words beside it are the title, the
 //! channel and length, and who queued it and where it stands.
+
+use crate::app::common::text_layout;
 
 use anyhow::Result;
 use image::RgbaImage;
-use late_core::models::user::AudioSource;
 use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},
@@ -23,7 +24,7 @@ use crate::app::{
     files::inline_image::{InlineImageRenderSettings, render_rgba_preview},
     live::{
         pick::{LiveCandidate, LiveSource},
-        ui::{HintPart, PICTURE_COLS, PICTURE_ROWS, StripBody, key_hint_spans, truncate_chars},
+        ui::{PICTURE_COLS, PICTURE_ROWS, StripBody},
     },
 };
 
@@ -46,9 +47,6 @@ pub struct TrackStripView {
     /// The thumbnail as this session's terminal paints it; `None` until it
     /// has loaded, or when it could not be fetched.
     pub picture: Option<Vec<Line<'static>>>,
-    /// Whether the viewer is on the YouTube source already: the key then
-    /// opens the booth instead of tuning in.
-    pub listening: bool,
 }
 
 /// Every track in the booth, playing or waiting, stamped with when it was
@@ -85,19 +83,13 @@ pub(crate) fn render_picture(
 pub(crate) fn view(
     snapshot: &QueueSnapshot,
     item_id: Uuid,
-    listening_on: AudioSource,
     picture: Option<Vec<Line<'static>>>,
 ) -> Option<TrackStripView> {
-    let listening = match listening_on {
-        AudioSource::Youtube => true,
-        AudioSource::Radio => false,
-    };
     if let Some(item) = snapshot.current.as_ref().filter(|item| item.id == item_id) {
         return Some(TrackStripView {
             item: item.clone(),
             place: TrackPlace::Playing,
             picture,
-            listening,
         });
     }
     let ahead = snapshot.queue.iter().position(|item| item.id == item_id)?;
@@ -109,7 +101,6 @@ pub(crate) fn view(
         item: snapshot.queue[ahead].clone(),
         place,
         picture,
-        listening,
     })
 }
 
@@ -117,11 +108,9 @@ pub(crate) fn body(budget: usize, track: &TrackStripView) -> StripBody {
     StripBody {
         picture: match &track.picture {
             Some(picture) => picture.clone(),
-            None => screen_lines(),
+            None => play_mark_lines(),
         },
         words: word_rows(budget, track),
-        hint: hint_spans(budget, track),
-        glow: glow(track),
     }
 }
 
@@ -137,56 +126,32 @@ pub(crate) fn glow(track: &TrackStripView) -> bool {
 pub(crate) fn compact_spans(rest: u16, track: &TrackStripView) -> Vec<Span<'static>> {
     let rest = usize::from(rest);
     let lead = format!("booth {} · ", submitter(track));
-    let lead = truncate_chars(&lead, rest);
-    let left = rest.saturating_sub(lead.chars().count());
+    let lead = text_layout::ellipsize(&lead, rest);
+    let left = rest.saturating_sub(text_layout::width(&lead));
     vec![
         Span::styled(lead, Style::default().fg(theme::TEXT_DIM())),
         Span::styled(
-            truncate_chars(&title(track), left),
+            text_layout::ellipsize(&title(track), left),
             Style::default().fg(theme::TEXT()),
         ),
     ]
 }
 
-/// A drawn screen with a play mark, the size a thumbnail takes, for a track
-/// whose thumbnail has not loaded or could not be fetched.
-fn screen_lines() -> Vec<Line<'static>> {
-    const SCREEN_ROWS: usize = THUMBNAIL_ROWS as usize;
-    let inner = usize::from(PICTURE_COLS) - 2;
-    let frame = Style::default().fg(theme::BORDER_DIM());
-    let edge = |left: &str, right: &str| {
-        Line::from(Span::styled(
-            format!("{left}{}{right}", "─".repeat(inner)),
-            frame,
-        ))
-    };
-    let mut lines = vec![edge("╭", "╮")];
-    for row in 1..SCREEN_ROWS - 1 {
-        let middle = if row == SCREEN_ROWS / 2 {
-            let lead = (inner - 1) / 2;
-            vec![
-                Span::styled("│".to_string(), frame),
-                Span::raw(" ".repeat(lead)),
-                Span::styled(
-                    "▶".to_string(),
-                    Style::default()
-                        .fg(theme::AMBER())
-                        .add_modifier(Modifier::BOLD),
-                ),
-                Span::raw(" ".repeat(inner - 1 - lead)),
-                Span::styled("│".to_string(), frame),
-            ]
-        } else {
-            vec![
-                Span::styled("│".to_string(), frame),
-                Span::raw(" ".repeat(inner)),
-                Span::styled("│".to_string(), frame),
-            ]
-        };
-        lines.push(Line::from(middle));
-    }
-    lines.push(edge("╰", "╯"));
-    lines
+/// A play mark across the picture column, for a track whose thumbnail has
+/// not loaded or could not be fetched.
+fn play_mark_lines() -> Vec<Line<'static>> {
+    let cols = usize::from(PICTURE_COLS);
+    let lead = (cols - 1) / 2;
+    vec![Line::from(vec![
+        Span::raw(" ".repeat(lead)),
+        Span::styled(
+            "▶".to_string(),
+            Style::default()
+                .fg(theme::AMBER())
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::raw(" ".repeat(cols - 1 - lead)),
+    ])]
 }
 
 /// The words beside the picture, one entry per picture row: the title, the
@@ -197,27 +162,17 @@ fn word_rows(budget: usize, track: &TrackStripView) -> Vec<Vec<Span<'static>>> {
         return rows;
     }
     rows[1] = vec![Span::styled(
-        truncate_chars(&title(track), budget),
+        text_layout::ellipsize(&title(track), budget),
         Style::default()
             .fg(theme::TEXT())
             .add_modifier(Modifier::BOLD),
     )];
     rows[2] = vec![Span::styled(
-        truncate_chars(&about(&track.item), budget),
+        text_layout::ellipsize(&about(&track.item), budget),
         Style::default().fg(theme::TEXT_DIM()),
     )];
     rows[3] = event_spans(budget, track);
     rows
-}
-
-/// How to tune in, or to open the booth for a viewer already on YouTube.
-fn hint_spans(budget: usize, track: &TrackStripView) -> Vec<Span<'static>> {
-    let action = if track.listening {
-        " or click for the booth"
-    } else {
-        " or click to tune in"
-    };
-    key_hint_spans(budget, &[HintPart::Key("o"), HintPart::Text(action)])
 }
 
 fn title(track: &TrackStripView) -> String {
@@ -253,8 +208,8 @@ fn event_spans(budget: usize, track: &TrackStripView) -> Vec<Span<'static>> {
         TrackPlace::UpNext => " queued it · up next".to_string(),
         TrackPlace::Behind(ahead) => format!(" queued it · #{} in line", ahead + 1),
     };
-    let name = truncate_chars(&submitter(track), budget);
-    let left = budget.saturating_sub(name.chars().count());
+    let name = text_layout::ellipsize(&submitter(track), budget);
+    let left = budget.saturating_sub(text_layout::width(&name));
     vec![
         Span::styled(
             name,
@@ -263,7 +218,7 @@ fn event_spans(budget: usize, track: &TrackStripView) -> Vec<Span<'static>> {
                 .add_modifier(Modifier::BOLD),
         ),
         Span::styled(
-            truncate_chars(&standing, left),
+            text_layout::ellipsize(&standing, left),
             Style::default().fg(theme::TEXT()),
         ),
     ]

@@ -6,6 +6,8 @@
 //! the same time, and a claim on empty land, which is not news, never
 //! knocks a real moment off the strip.
 
+use crate::app::common::text_layout;
+
 use chrono::{DateTime, Utc};
 use ratatui::{
     style::{Modifier, Style},
@@ -17,7 +19,7 @@ use crate::app::{
     common::theme,
     live::{
         pick::{LiveCandidate, LiveSource},
-        ui::{HintPart, PICTURE_COLS, PICTURE_ROWS, StripBody, key_hint_spans, truncate_chars},
+        ui::{PICTURE_ROWS, StripBody},
     },
 };
 
@@ -71,14 +73,6 @@ pub(crate) fn body(budget: usize, strip: &RealmStripView) -> StripBody {
     StripBody {
         picture: picture(),
         words: word_rows(budget, strip),
-        hint: key_hint_spans(
-            budget,
-            &[
-                HintPart::Key("o"),
-                HintPart::Text(" or click to enter the realm"),
-            ],
-        ),
-        glow: glow(strip),
     }
 }
 
@@ -91,12 +85,12 @@ pub(crate) fn glow(strip: &RealmStripView) -> bool {
 pub(crate) fn compact_spans(rest: u16, strip: &RealmStripView) -> Vec<Span<'static>> {
     let rest = usize::from(rest);
     let lead = format!("realm {} · ", strip.item.name.to_lowercase());
-    let lead = truncate_chars(&lead, rest);
-    let left = rest.saturating_sub(lead.chars().count());
+    let lead = text_layout::ellipsize(&lead, rest);
+    let left = rest.saturating_sub(text_layout::width(&lead));
     vec![
         Span::styled(lead, Style::default().fg(theme::TEXT_DIM())),
         Span::styled(
-            truncate_chars(&headline(strip), left),
+            text_layout::ellipsize(&headline(strip), left),
             Style::default().fg(theme::TEXT()),
         ),
     ]
@@ -157,13 +151,13 @@ fn word_rows(budget: usize, strip: &RealmStripView) -> Vec<Vec<Span<'static>>> {
         return rows;
     }
     rows[1] = vec![Span::styled(
-        truncate_chars(&format!("Realm · {}", strip.item.name), budget),
+        text_layout::ellipsize(&format!("Realm · {}", strip.item.name), budget),
         Style::default()
             .fg(theme::TEXT())
             .add_modifier(Modifier::BOLD),
     )];
     rows[2] = vec![Span::styled(
-        truncate_chars(&headline(strip), budget),
+        text_layout::ellipsize(&headline(strip), budget),
         Style::default()
             .fg(theme::AMBER())
             .add_modifier(Modifier::BOLD),
@@ -183,7 +177,7 @@ fn word_rows(budget: usize, strip: &RealmStripView) -> Vec<Vec<Span<'static>>> {
         (n, false) => format!("{n} alive · {:.0}% claimed", strip.item.claimed * 100.0),
     };
     rows[3] = vec![Span::styled(
-        truncate_chars(&standing, budget),
+        text_layout::ellipsize(&standing, budget),
         Style::default().fg(theme::TEXT_DIM()),
     )];
     rows
@@ -200,26 +194,18 @@ const WORLD: [&str; 5] = [
 ];
 
 fn picture() -> Vec<Line<'static>> {
-    let inner = usize::from(PICTURE_COLS) - 2;
-    let frame = Style::default().fg(theme::BORDER_DIM());
-    let edge = |left: &str, right: &str| {
-        Line::from(Span::styled(
-            format!("{left}{}{right}", "\u{2500}".repeat(inner)),
-            frame,
-        ))
-    };
-    let mut lines = vec![edge("\u{256d}", "\u{256e}")];
-    for row in WORLD {
-        let mut spans = vec![Span::styled("\u{2502}".to_string(), frame)];
-        spans.extend(
-            row.chars()
-                .map(|ch| Span::styled(ch.to_string(), glyph(ch))),
-        );
-        spans.push(Span::styled("\u{2502}".to_string(), frame));
-        lines.push(Line::from(spans));
-    }
-    lines.push(edge("\u{2570}", "\u{256f}"));
-    lines
+    WORLD
+        .iter()
+        .map(|row| {
+            let mut spans = vec![Span::raw(" ")];
+            spans.extend(
+                row.chars()
+                    .map(|ch| Span::styled(ch.to_string(), glyph(ch))),
+            );
+            spans.push(Span::raw(" "));
+            Line::from(spans)
+        })
+        .collect()
 }
 
 fn glyph(ch: char) -> Style {

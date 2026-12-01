@@ -5,6 +5,8 @@
 //! words beside it are the door, where the player is and who else is
 //! watching, and who is playing.
 
+use crate::app::common::text_layout;
+
 use chrono::{DateTime, Utc};
 use ratatui::{
     style::{Modifier, Style},
@@ -15,7 +17,7 @@ use crate::app::{
     common::theme,
     live::{
         pick::{LiveCandidate, LiveSource},
-        ui::{HintPart, PICTURE_COLS, PICTURE_ROWS, StripBody, key_hint_spans, truncate_chars},
+        ui::{PICTURE_ROWS, StripBody},
     },
 };
 
@@ -36,8 +38,8 @@ pub struct DoorGameStripView {
 
 /// Every live game on the watchable doors' rosters, stamped with when it
 /// started: a game is news when it starts. The rosters come from the door
-/// hosts, so every replica reads the same stamps. The viewer's own games are
-/// offered like anyone else's: a live surface never filters the viewer out.
+/// hosts, so every replica reads the same stamps. The viewer's own game is
+/// offered too; the strip leaves it out (`live::pick::Viewer::owns`).
 pub(crate) fn candidates(live: &[LiveRow]) -> Vec<LiveCandidate> {
     live.iter()
         .filter_map(|row| {
@@ -75,11 +77,6 @@ pub(crate) fn body(budget: usize, strip: &DoorGameStripView) -> StripBody {
     StripBody {
         picture: picture(strip.key.game()),
         words: word_rows(budget, strip),
-        hint: key_hint_spans(
-            budget,
-            &[HintPart::Key("o"), HintPart::Text(" or click to watch")],
-        ),
-        glow: glow(),
     }
 }
 
@@ -92,12 +89,12 @@ pub(crate) fn glow() -> bool {
 pub(crate) fn compact_spans(rest: u16, strip: &DoorGameStripView) -> Vec<Span<'static>> {
     let rest = usize::from(rest);
     let lead = format!("{} {} · ", strip.key.game().slug(), strip.player);
-    let lead = truncate_chars(&lead, rest);
-    let left = rest.saturating_sub(lead.chars().count());
+    let lead = text_layout::ellipsize(&lead, rest);
+    let left = rest.saturating_sub(text_layout::width(&lead));
     vec![
         Span::styled(lead, Style::default().fg(theme::TEXT_DIM())),
         Span::styled(
-            truncate_chars(&whereabouts(&strip.entry), left),
+            text_layout::ellipsize(&whereabouts(&strip.entry), left),
             Style::default().fg(theme::TEXT()),
         ),
     ]
@@ -117,10 +114,10 @@ fn whereabouts(entry: &LiveGame) -> String {
 /// vocabulary.
 fn picture(game: SpectateGame) -> Vec<Line<'static>> {
     match game {
-        SpectateGame::Dcss => framed(&DCSS_ROOM, dcss_glyph),
-        SpectateGame::Nethack => framed(&NETHACK_ROOM, nethack_glyph),
-        SpectateGame::Brogue => framed(&BROGUE_CAVE, brogue_glyph),
-        SpectateGame::Zork => framed(&WHITE_HOUSE, zork_glyph),
+        SpectateGame::Dcss => drawn(&DCSS_ROOM, dcss_glyph),
+        SpectateGame::Nethack => drawn(&NETHACK_ROOM, nethack_glyph),
+        SpectateGame::Brogue => drawn(&BROGUE_CAVE, brogue_glyph),
+        SpectateGame::Zork => drawn(&WHITE_HOUSE, zork_glyph),
     }
 }
 
@@ -214,28 +211,20 @@ fn player_style() -> Style {
         .add_modifier(Modifier::BOLD)
 }
 
-/// `rows` framed like a screen, each glyph styled by `glyph`.
-fn framed(rows: &[&str], glyph: fn(char) -> Style) -> Vec<Line<'static>> {
-    let inner = usize::from(PICTURE_COLS) - 2;
-    let frame = Style::default().fg(theme::BORDER_DIM());
-    let edge = |left: &str, right: &str| {
-        Line::from(Span::styled(
-            format!("{left}{}{right}", "─".repeat(inner)),
-            frame,
-        ))
-    };
-    let mut lines = vec![edge("╭", "╮")];
-    for row in rows {
-        let mut spans = vec![Span::styled("│".to_string(), frame)];
-        spans.extend(
-            row.chars()
-                .map(|ch| Span::styled(ch.to_string(), glyph(ch))),
-        );
-        spans.push(Span::styled("│".to_string(), frame));
-        lines.push(Line::from(spans));
-    }
-    lines.push(edge("╰", "╯"));
-    lines
+/// `rows` across the picture column, unframed and a column in from each
+/// edge, each glyph styled by `glyph`.
+fn drawn(rows: &[&str], glyph: fn(char) -> Style) -> Vec<Line<'static>> {
+    rows.iter()
+        .map(|row| {
+            let mut spans = vec![Span::raw(" ")];
+            spans.extend(
+                row.chars()
+                    .map(|ch| Span::styled(ch.to_string(), glyph(ch))),
+            );
+            spans.push(Span::raw(" "));
+            Line::from(spans)
+        })
+        .collect()
 }
 
 /// The words beside the picture, one entry per picture row: the door, where
@@ -246,7 +235,7 @@ fn word_rows(budget: usize, strip: &DoorGameStripView) -> Vec<Vec<Span<'static>>
         return rows;
     }
     rows[1] = vec![Span::styled(
-        truncate_chars(strip.key.game().label(), budget),
+        text_layout::ellipsize(strip.key.game().label(), budget),
         Style::default()
             .fg(theme::TEXT())
             .add_modifier(Modifier::BOLD),
@@ -256,7 +245,7 @@ fn word_rows(budget: usize, strip: &DoorGameStripView) -> Vec<Vec<Span<'static>>
         watching => format!(" · {watching} watching"),
     };
     rows[2] = vec![Span::styled(
-        truncate_chars(&format!("{}{watching}", whereabouts(&strip.entry)), budget),
+        text_layout::ellipsize(&format!("{}{watching}", whereabouts(&strip.entry)), budget),
         Style::default().fg(theme::TEXT_DIM()),
     )];
     rows[3] = player_spans(budget, strip);
@@ -265,8 +254,8 @@ fn word_rows(budget: usize, strip: &DoorGameStripView) -> Vec<Vec<Span<'static>>
 
 /// `mat is playing`, the player in amber.
 fn player_spans(budget: usize, strip: &DoorGameStripView) -> Vec<Span<'static>> {
-    let name = truncate_chars(&strip.player, budget);
-    let left = budget.saturating_sub(name.chars().count());
+    let name = text_layout::ellipsize(&strip.player, budget);
+    let left = budget.saturating_sub(text_layout::width(&name));
     vec![
         Span::styled(
             name,
@@ -275,7 +264,7 @@ fn player_spans(budget: usize, strip: &DoorGameStripView) -> Vec<Span<'static>> 
                 .add_modifier(Modifier::BOLD),
         ),
         Span::styled(
-            truncate_chars(" is playing", left),
+            text_layout::ellipsize(" is playing", left),
             Style::default().fg(theme::TEXT()),
         ),
     ]

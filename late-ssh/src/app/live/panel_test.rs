@@ -5,6 +5,14 @@ use chrono::TimeZone;
 use late_core::models::article::Article;
 use std::collections::HashSet;
 
+/// A viewer with nothing live of their own.
+fn nobody() -> Viewer<'static> {
+    Viewer {
+        user_id: Uuid::nil(),
+        username: "nobody",
+    }
+}
+
 fn no_reads() -> Reads {
     Reads::Loaded(HashSet::new())
 }
@@ -41,10 +49,15 @@ fn game_on(
     }
 }
 
+/// The rows in four slots numbered from `s1`, as text.
 fn texts(rows: &[LivePanelRow]) -> Vec<String> {
-    panel_lines(WIDTH, rows, now())
+    texts_in(rows, 4, 1)
+}
+
+fn texts_in(rows: &[LivePanelRow], slots: usize, first_number: usize) -> Vec<String> {
+    panel_lines(WIDTH, rows, slots, first_number, now())
         .iter()
-        .map(|line| {
+        .map(|(line, _, _)| {
             line.spans
                 .iter()
                 .map(|span| span.content.as_ref())
@@ -99,10 +112,10 @@ fn article(shared_by: &str, title: &str, shared_at: DateTime<Utc>) -> ArticleFee
     }
 }
 
-/// Four slots always: the game in the first column, where its player is,
-/// the watchers when there are any, and the row's key at the right; the
-/// time in until the host has read a place; blank slots after. The handle
-/// is not on the row.
+/// The game in the first column, where its player is, the watchers when
+/// there are any, and the row's key at the right; the time in until the
+/// host has read a place. The handle is not on the row, and a slot with no
+/// row draws nothing.
 #[test]
 fn a_row_names_what_where_and_how_many_watch_in_the_rails_width() {
     let rows = [
@@ -114,10 +127,9 @@ fn a_row_names_what_where_and_how_many_watch_in_the_rails_width() {
     assert_eq!(
         texts(&rows),
         vec![
-            "dcss    XL3 La… ·3 s1".to_string(),
-            "nethack 12m in     s2".to_string(),
-            "brogue  Depth… ·12 s3".to_string(),
-            String::new(),
+            "\u{2022} dcss    XL3 … ·3 s1".to_string(),
+            "\u{2022} nethack 12m in   s2".to_string(),
+            "\u{2022} brogue  Dep… ·12 s3".to_string(),
         ]
     );
     for line in texts(&rows) {
@@ -131,7 +143,7 @@ fn a_row_names_what_where_and_how_many_watch_in_the_rails_width() {
 fn a_long_place_is_cut_to_the_room_left() {
     let rows = [game("mat", "XL27 Zig:27 somewhere", 1, 100)];
 
-    assert_eq!(texts(&rows)[0], "dcss    XL27… ·100 s1");
+    assert_eq!(texts(&rows)[0], "\u{2022} dcss    XL… ·100 s1");
 }
 
 /// More rows than slots: the last slot counts the rest, and a click there
@@ -144,11 +156,104 @@ fn more_rows_than_slots_fold_the_rest_into_the_last_row() {
         .collect();
 
     let lines = texts(&rows);
-    assert_eq!(lines[2], "dcss    XL1 D:1    s3");
+    assert_eq!(lines[2], "\u{2022} dcss    XL1 D:1  s3");
     assert_eq!(lines[3], "+3 more");
-    let targets = hit_targets(&rows);
+    let targets: Vec<Option<PanelTarget>> = panel_lines(WIDTH, &rows, 4, 1, now())
+        .into_iter()
+        .map(|(_, _, target)| target)
+        .collect();
     assert_eq!(targets[2], Some(rows[2].target()));
     assert_eq!(targets[3], None);
+}
+
+/// The tile numbers its rows across its sections, so the panel's keys start
+/// where the tile says; `s` takes one digit, so a row past `s9` has no key
+/// and opens by its click alone.
+#[test]
+fn the_keys_count_on_from_the_tile_and_stop_at_s9() {
+    let rows = [
+        game("ava", "XL1 D:1", 1, 0),
+        game_on(SpectateGame::Nethack, "bob", "Xp1", 1, 0),
+    ];
+
+    assert_eq!(
+        texts_in(&rows, 2, 9),
+        vec![
+            "\u{2022} dcss    XL1 D:1  s9".to_string(),
+            format!(
+                "\u{2022} nethack Xp1{}",
+                " ".repeat(usize::from(WIDTH) - 13)
+            ),
+        ]
+    );
+}
+
+/// What the strip shows as the headline is listed there, not again here: a
+/// stream or a game on the strip leaves its row out.
+#[test]
+fn the_headline_is_not_listed_twice() {
+    let streams = [stream("dax", "late night coding", Some(ago(1)))];
+    let games = [door_game(SpectateGame::Dcss, "mat", 12, "XL3 Lair:2")];
+    let open_watches = OpenWatches::new();
+    let key = LiveGameKey::new(SpectateGame::Dcss, "mat").expect("a handle");
+
+    let listed = rows(
+        &streams,
+        &games,
+        &[],
+        &no_reads(),
+        &open_watches,
+        Some(LiveSource::DoorGame(key)),
+        nobody(),
+        now(),
+    );
+
+    assert_eq!(
+        texts(&listed),
+        vec!["\u{2022} stream  dax … ·3 s1".to_string()]
+    );
+}
+
+/// The viewer's own stream and own door game are never listed for them:
+/// a watch of yourself shows nothing you are not already doing. Anyone
+/// else's are, and so is a game whose player the roster could not name.
+#[test]
+fn the_viewers_own_stream_and_game_are_not_listed_for_them() {
+    let mine = stream("mat", "my own show", Some(ago(1)));
+    let theirs = stream("dax", "late night coding", Some(ago(2)));
+    let mut my_game = door_game(SpectateGame::Nethack, "matp", 3, "Dlvl:1");
+    my_game.username = Some("mat".to_string());
+    let mut their_game = door_game(SpectateGame::Dcss, "eggy", 5, "XL3 Lair:2");
+    their_game.username = Some("eggy".to_string());
+    let unnamed = door_game(SpectateGame::Brogue, "ghost", 9, "D4");
+    let me = Viewer {
+        user_id: mine.user_id,
+        username: "mat",
+    };
+
+    let listed = rows(
+        &[mine, theirs.clone()],
+        &[my_game, their_game.clone(), unnamed.clone()],
+        &[],
+        &no_reads(),
+        &OpenWatches::new(),
+        None,
+        me,
+        now(),
+    );
+
+    let targets: Vec<Option<PanelTarget>> = panel_lines(WIDTH, &listed, 4, 1, now())
+        .into_iter()
+        .map(|(_, _, target)| target)
+        .collect();
+    assert_eq!(
+        targets,
+        vec![
+            Some(PanelTarget::Stream(theirs.user_id)),
+            Some(PanelTarget::DoorGame(their_game.key)),
+            Some(PanelTarget::DoorGame(unnamed.key)),
+        ]
+    );
 }
 
 /// Each kind is newest first and the kinds are grouped, streams, games,
@@ -182,20 +287,30 @@ fn each_kind_is_newest_first_and_stale_or_pending_things_are_not_listed() {
         &articles,
         &no_reads(),
         &open_watches,
+        None,
+        nobody(),
         now(),
     );
 
     assert_eq!(
         texts(&rows),
         vec![
-            "stream  dax la… ·3 s1".to_string(),
-            "nethack Xp1 Dlvl:1 s2".to_string(),
-            "dcss    XL3 La… ·1 s3".to_string(),
-            "news    the fre… \u{25cf} s4".to_string(),
+            "\u{2022} stream  dax … ·3 s1".to_string(),
+            "\u{2022} nethack Xp1 Dlv… s2".to_string(),
+            "\u{2022} dcss    XL3 … ·1 s3".to_string(),
+            "\u{2022} news    the f… \u{25cf} s4".to_string(),
         ]
     );
-    assert_eq!(rows[0].target(), PanelTarget::Stream(streams[0].user_id));
-    assert_eq!(rows[3].target(), PanelTarget::News(articles[1].article.id));
+    let targets: Vec<Option<PanelTarget>> = panel_lines(WIDTH, &rows, 4, 1, now())
+        .into_iter()
+        .map(|(_, _, target)| target)
+        .collect();
+    assert_eq!(targets[0], Some(PanelTarget::Stream(streams[0].user_id)));
+    assert_eq!(
+        targets[3],
+        Some(PanelTarget::News(articles[1].article.id)),
+        "each drawn row opens what it names"
+    );
 }
 
 /// The dot follows the News badge's rule: a share the reader has read
@@ -205,16 +320,27 @@ fn each_kind_is_newest_first_and_stale_or_pending_things_are_not_listed() {
 fn a_share_is_dotted_while_unread() {
     let articles = [article("ann", "the freshest", ago(2))];
     let open_watches = OpenWatches::new();
-    let text_at =
-        |reads: Reads| texts(&rows(&[], &[], &articles, &reads, &open_watches, now()))[0].clone();
+    let text_at = |reads: Reads| {
+        texts(&rows(
+            &[],
+            &[],
+            &articles,
+            &reads,
+            &open_watches,
+            None,
+            nobody(),
+            now(),
+        ))[0]
+            .clone()
+    };
 
-    assert_eq!(text_at(no_reads()), "news    the fre… \u{25cf} s1");
+    assert_eq!(text_at(no_reads()), "\u{2022} news    the f… \u{25cf} s1");
     assert_eq!(
         text_at(Reads::Loaded(HashSet::from([articles[0].article.id]))),
-        "news    the fresh… s1",
+        "\u{2022} news    the fre… s1",
         "a read article carries no dot"
     );
-    assert_eq!(text_at(Reads::Loading), "news    the fresh… s1");
+    assert_eq!(text_at(Reads::Loading), "\u{2022} news    the fre… s1");
 }
 
 /// The floor rule: every kind with something gets a row, the leftover goes
@@ -239,8 +365,8 @@ fn every_kind_keeps_a_row_and_the_leftover_goes_by_priority() {
         .map(|n| article("ann", &format!("n{n}"), ago(n)))
         .collect();
     let open_watches = OpenWatches::new();
-    // The word after the kind: the streamer, the game's status, the
-    // title; the count row's `+N`.
+    // The word after the mark and the kind: the streamer, the game's
+    // status, the title; the count row's `+N`.
     let heads = |rows: &[LivePanelRow]| -> Vec<String> {
         texts(rows)
             .into_iter()
@@ -248,7 +374,7 @@ fn every_kind_keeps_a_row_and_the_leftover_goes_by_priority() {
                 let mut words = line.split_whitespace();
                 match words.next() {
                     Some(count) if count.starts_with('+') => count.to_string(),
-                    Some(_) => words.next().unwrap_or("").to_string(),
+                    Some(_) => words.nth(1).unwrap_or("").to_string(),
                     None => String::new(),
                 }
             })
@@ -263,6 +389,8 @@ fn every_kind_keeps_a_row_and_the_leftover_goes_by_priority() {
             &articles,
             &no_reads(),
             &open_watches,
+            None,
+            nobody(),
             now()
         )),
         vec!["s0", "g0", "n0", "+9"]
@@ -275,6 +403,8 @@ fn every_kind_keeps_a_row_and_the_leftover_goes_by_priority() {
             &articles,
             &no_reads(),
             &open_watches,
+            None,
+            nobody(),
             now()
         )),
         vec!["s0", "g0", "n0", "+5"]
@@ -287,6 +417,8 @@ fn every_kind_keeps_a_row_and_the_leftover_goes_by_priority() {
             &articles,
             &no_reads(),
             &open_watches,
+            None,
+            nobody(),
             now()
         )),
         vec!["g0", "n0", "n1", "+2"]
@@ -299,6 +431,8 @@ fn every_kind_keeps_a_row_and_the_leftover_goes_by_priority() {
             &articles,
             &no_reads(),
             &open_watches,
+            None,
+            nobody(),
             now()
         )),
         vec!["n0", "n1", "n2", "n3"]
@@ -312,22 +446,17 @@ fn every_kind_keeps_a_row_and_the_leftover_goes_by_priority() {
             &[],
             &no_reads(),
             &open_watches,
+            None,
+            nobody(),
             now()
         )),
-        vec!["s0", "s1", "g0", ""]
+        vec!["s0", "s1", "g0"]
     );
 }
 
+/// A quiet house lists nothing: the tile gives the rows to its tables.
 #[test]
-fn nobody_playing_says_so_in_the_first_slot_alone() {
-    assert_eq!(
-        texts(&[]),
-        vec![
-            "nobody playing".to_string(),
-            String::new(),
-            String::new(),
-            String::new()
-        ]
-    );
-    assert_eq!(hit_targets(&[]), [None; LIVE_PANEL_ROWS]);
+fn a_quiet_house_lists_nothing() {
+    assert!(texts(&[]).is_empty());
+    assert!(panel_lines(WIDTH, &[game("ava", "XL1", 1, 0)], 0, 1, now()).is_empty());
 }

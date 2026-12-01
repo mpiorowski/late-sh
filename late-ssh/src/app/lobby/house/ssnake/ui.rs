@@ -1,3 +1,5 @@
+use crate::app::common::text_layout;
+
 use ratatui::{
     Frame,
     layout::{Alignment, Constraint, Layout, Rect},
@@ -40,16 +42,6 @@ const SIDEBAR_WIDTH: u16 = 28;
 /// its own left border. Every line is fitted to this so none of them wrap,
 /// which is what lets `sidebar_height` count rows exactly.
 const SIDEBAR_TEXT_WIDTH: usize = SIDEBAR_WIDTH as usize - 2;
-
-/// Truncate to `width` columns, marking the cut so a clipped name does not
-/// read as someone's actual handle.
-fn fit(text: &str, width: usize) -> String {
-    if text.chars().count() <= width {
-        return text.to_string();
-    }
-    let kept: String = text.chars().take(width.saturating_sub(1)).collect();
-    format!("{kept}…")
-}
 
 // ── Arena palette ──────────────────────────────────────────────
 // Very block, up to five snakes. Walls keep the DOS brick-brown of the
@@ -368,8 +360,7 @@ fn cell_colors(snapshot: &SsnakeSnapshot, level: &SsnakeLevel) -> Vec<Color> {
     }
     // Heads last so they stay visible over walls and the other body while a
     // fresh collision plays out its death shrink.
-    for seat_index in 0..MAX_SEATS {
-        let player = &snapshot.players[seat_index];
+    for (seat_index, player) in snapshot.players.iter().enumerate() {
         if let Some(head) = player.body.first().copied() {
             let color = match player.motion {
                 Motion::Dying => body_color(seat_index),
@@ -430,7 +421,7 @@ fn info_lines(state: &State, usernames: &UsernameLookup<'_>) -> Vec<Line<'static
     lines.push(Line::raw(""));
     lines.push(info_label_value(
         "Arena",
-        fit(
+        text_layout::ellipsize(
             snapshot
                 .level
                 .as_ref()
@@ -531,7 +522,7 @@ fn control_block(seated: bool) -> Vec<Line<'static>> {
             key_hint(key, desc)
         } else {
             Line::from(Span::styled(
-                format!("{key:<12}{desc}"),
+                format!("{}{desc}", text_layout::pad_right(key, 12)),
                 Style::default().fg(theme::TEXT_FAINT()),
             ))
         }
@@ -579,7 +570,7 @@ fn player_lines(seat: usize, state: &State, usernames: &UsernameLookup<'_>) -> V
     // Row 1 spends 2 cols on the self marker and 7 on the colour, so a long
     // handle has to be cut: letting it wrap would silently add a row and
     // push the bottom of the sidebar off the pane.
-    let name = fit(
+    let name = text_layout::ellipsize(
         &match user {
             Some(uid) => usernames
                 .get(&uid)

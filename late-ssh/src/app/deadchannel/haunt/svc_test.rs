@@ -3,7 +3,7 @@ use crate::{
     app::{
         common::primitives::Screen,
         state::App,
-        zen::state::{Dir, Guest, Look, Node, RiceLayout, TileKind, ZenState},
+        zen::state::{Dir, Look, Node, RiceLayout, TileKind, ZenState},
     },
     test_helpers::{make_app, new_test_db},
 };
@@ -70,22 +70,6 @@ async fn a_burst_waits_for_an_away_session_to_come_back() {
     app.sent_away = false;
     assert!(app.sync_away());
     assert!(clock_on_screen(&app));
-}
-
-/// A hosted guest takes the whole tile while it has something to say.
-#[tokio::test]
-async fn a_burst_skips_a_presence_tile_hosting_a_guest() {
-    let (_db, mut app) = app_showing_the_clock("haunt-clock-guest").await;
-    let presence = app
-        .home
-        .rice
-        .root
-        .leaf_kinds()
-        .iter()
-        .position(|kind| *kind == TileKind::Presence)
-        .expect("the stock Home has a presence tile");
-    assert!(app.home.rice.root.toggle_guest(presence, Guest::Attention));
-    assert!(!clock_on_screen(&app));
 }
 
 #[tokio::test]

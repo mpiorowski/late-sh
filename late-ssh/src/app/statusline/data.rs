@@ -7,7 +7,7 @@
 
 use late_core::models::statusline::{StatusComponent, StatusVariant};
 
-use crate::app::common::primitives::{thousands, truncate_cells};
+use crate::app::common::{primitives::thousands, text_layout};
 
 /// Columns any title on the bar gets: the station's track and the live
 /// strip's line alike, cut with an ellipsis past it. A segment fits whole or
@@ -112,7 +112,7 @@ impl<'a> StatusData<'a> {
             StatusComponent::Turns => {
                 (self.turns_waiting > 0).then(|| self.turns_waiting.to_string())
             }
-            StatusComponent::Station => Some(truncate_cells(
+            StatusComponent::Station => Some(text_layout::ellipsize(
                 match shows_track(variant) {
                     // Track first, station as the fallback: a source with no
                     // live metadata still names itself rather than going blank.
@@ -132,7 +132,9 @@ impl<'a> StatusData<'a> {
             }
             StatusComponent::Care => (self.care_due > 0).then(|| self.care_due.to_string()),
             StatusComponent::Voice => self.voice.map(str::to_string),
-            StatusComponent::Live => self.live.map(|live| truncate_cells(live, TITLE_COLS)),
+            StatusComponent::Live => self
+                .live
+                .map(|live| text_layout::ellipsize(live, TITLE_COLS)),
             StatusComponent::Username => Some(self.username.to_string()),
             StatusComponent::Date => Some(
                 match date_format(variant) {

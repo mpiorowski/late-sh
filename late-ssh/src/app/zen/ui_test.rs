@@ -1,9 +1,10 @@
+use crate::app::common::text_layout;
+
 use super::{chat_tile_title, draw_board_day, draw_tile_chrome, hint_line_fitting, hints_shown};
 use crate::app::common::primitives::hint_line;
 use crate::app::zen::layout::Chrome;
 use crate::app::zen::state::{TileKind, TileTitle};
 use ratatui::{Terminal, backend::TestBackend, layout::Rect};
-use unicode_width::UnicodeWidthStr;
 
 #[test]
 fn no_title_names_a_key_outside_arrange_mode() {
@@ -34,13 +35,21 @@ fn a_key_that_works_only_on_the_focused_tile_shows_only_there() {
         hints_shown(chat, true, true),
         vec![("[ ]", "cycle"), ("ctrl+/", "room")]
     );
-    // The tank names its click on every tile and takes `a` only focused.
-    let tank = TileKind::Tank.hints();
-    assert_eq!(hints_shown(tank, true, false), vec![("click", "feed")]);
-    assert_eq!(
-        hints_shown(tank, true, true),
-        vec![("a", "feed"), ("click", "feed")]
-    );
+    // The tank and the pet name their house key and their click on every
+    // tile, focused or not: `a` and `p` work the same off the tile.
+    for (kind, named) in [
+        (TileKind::Tank, [("a", "reef"), ("click", "feed")]),
+        (TileKind::Aquarium, [("a", "reef"), ("click", "feed")]),
+        (TileKind::Pet, [("p", "care"), ("click", "pet")]),
+    ] {
+        for focused in [false, true] {
+            assert_eq!(
+                hints_shown(kind.hints(), true, focused),
+                named.to_vec(),
+                "{kind:?}"
+            );
+        }
+    }
     // The rail takes clicks on its rows and no key, so it names none.
     assert_eq!(hints_shown(TileKind::Rooms.hints(), true, true), vec![]);
 }
@@ -75,7 +84,7 @@ fn a_stream_chat_tile_title_keeps_the_watcher_count_on_a_narrow_tile() {
     // Four cells go to the corners and the title's padding spaces.
     let title = chat_tile_title("#mat-live", Some("[12]"), 20);
     assert_eq!(title, "chat · #ma… [12]");
-    assert_eq!(UnicodeWidthStr::width(title.as_str()), 16);
+    assert_eq!(text_layout::width(title.as_str()), 16);
 }
 
 /// The board's day reads at the left of its row with the board's key
@@ -117,19 +126,20 @@ fn the_boards_day_banner_is_the_posts_left_and_the_key_right() {
     assert!(row.ends_with("7 for the board "), "{row:?}");
 }
 
-/// The top row of a narrow lobby tile wearing `title`, as text.
-fn lobby_top_row(title: TileTitle) -> String {
+/// The top row of a narrow `now` tile wearing `title` in arrange mode, as
+/// text.
+fn now_top_row(title: TileTitle) -> String {
     let mut terminal = Terminal::new(TestBackend::new(23, 4)).expect("terminal");
     terminal
         .draw(|frame| {
             draw_tile_chrome(
                 frame,
                 Rect::new(0, 0, 23, 4),
-                TileKind::Lobby,
+                TileKind::Now,
                 false,
                 title,
-                "lobby",
-                &hints_shown(TileKind::Lobby.hints(), true, false),
+                "now",
+                &hints_shown(TileKind::Now.hints(), true, false),
                 false,
                 false,
                 &Chrome::Rules { arrange: false },
@@ -141,15 +151,15 @@ fn lobby_top_row(title: TileTitle) -> String {
         .collect()
 }
 
-/// In the right column's width the lobby's name and its key both fit, the rule
-/// between them; the rule alone drops every word; hidden draws nothing on
-/// the row.
+/// In the right column's width the tile's name and its first key fit, the
+/// rule between them, and the keys that do not fit drop whole; the rule
+/// alone drops every word; hidden draws nothing on the row.
 #[test]
-fn the_three_title_modes_on_a_narrow_lobby() {
-    assert_eq!(lobby_top_row(TileTitle::Named), " ── lobby ─── ^G open  ");
+fn the_three_title_modes_on_a_narrow_now_tile() {
+    assert_eq!(now_top_row(TileTitle::Named), " ── now ─── s1-9 open  ");
     assert_eq!(
-        lobby_top_row(TileTitle::Rule),
+        now_top_row(TileTitle::Rule),
         format!(" {} ", "─".repeat(21))
     );
-    assert_eq!(lobby_top_row(TileTitle::Hidden), " ".repeat(23));
+    assert_eq!(now_top_row(TileTitle::Hidden), " ".repeat(23));
 }

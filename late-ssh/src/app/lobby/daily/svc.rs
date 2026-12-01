@@ -108,7 +108,7 @@ pub struct DailyMatchItem {
     pub turn_deadline_at: Option<DateTime<Utc>>,
     /// Chess moves or battleship shots — "how far along is this match".
     pub move_count: usize,
-    /// The row's last write: the claim, then every move. The #lounge strip
+    /// The row's last write: the claim, then every move. The live strip
     /// features the match with the newest one.
     pub updated: DateTime<Utc>,
     /// The position as a spectator sees it (`live.rs`).

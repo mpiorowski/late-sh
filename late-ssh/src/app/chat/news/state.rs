@@ -256,7 +256,7 @@ impl State {
     }
 
     /// The shared snapshot, ignoring the shelf and any mine-only filter:
-    /// what the Live panel, the Home headlines tile and the paper read. The shelf
+    /// what Home's `now` tile, the Home headlines tile and the paper read. The shelf
     /// is the reader's own and never rides these.
     pub fn all_articles(&self) -> &[ArticleFeedItem] {
         &self.source_articles
@@ -685,7 +685,7 @@ impl State {
     }
 
     /// Whether the selected card is a video: the one case `w` in the News
-    /// room is "watch" and not the global Bonsai shortcut.
+    /// room is "watch" and not Home's Bonsai key.
     pub(crate) fn selected_card_is_watchable(&self) -> bool {
         self.selected_item()
             .is_some_and(|item| is_watchable(&item.article.url))

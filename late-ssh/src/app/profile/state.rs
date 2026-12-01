@@ -222,7 +222,7 @@ pub(crate) fn profile_params_from_profile(profile: &Profile) -> ProfileParams {
         screensaver: profile.screensaver,
         artboard_disclaimer: profile.artboard_disclaimer,
         terminal_images: profile.terminal_images,
-        hidden_award_categories: profile.hidden_award_categories.clone(),
+        chat_badges: profile.chat_badges.clone(),
         show_flag_fallback: profile.show_flag_fallback,
         translate_to: profile.translate_to,
         auto_translate: profile.auto_translate,

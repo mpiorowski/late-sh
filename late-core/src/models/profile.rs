@@ -6,20 +6,22 @@ use uuid::Uuid;
 
 use super::chips::INITIAL_CHIP_BALANCE;
 use super::message_translation::TranslateLang;
+use super::profile_award::ChatBadgePicks;
 use super::statusline::{
     StatusComponentSetting, default_statusline_components, statusline_components_json,
 };
 use super::user::{
-    LandingPage, Screensaver, TerminalImagesMode, User, extract_artboard_disclaimer,
-    extract_auto_restart, extract_auto_translate, extract_bio, extract_country,
-    extract_enable_background_color, extract_favorite_room_ids, extract_favorite_theme_ids,
-    extract_hidden_award_categories, extract_ide, extract_keep_composer_focused,
-    extract_landing_page, extract_langs, extract_notify_bell, extract_notify_cooldown_mins,
-    extract_notify_format, extract_notify_kinds, extract_os, extract_paper_at_login,
-    extract_screensaver, extract_show_flag_fallback, extract_start_with_music_muted,
-    extract_statusline_components, extract_terminal, extract_terminal_images,
-    extract_text_brightness_adjustment, extract_theme_id, extract_timezone,
-    extract_translate_mine_to_en, extract_translate_to, normalize_text_brightness_adjustment,
+    LandingPage, Screensaver, TerminalImagesMode, User, chat_badge_picks_json,
+    extract_artboard_disclaimer, extract_auto_restart, extract_auto_translate, extract_bio,
+    extract_chat_badge_picks, extract_country, extract_enable_background_color,
+    extract_favorite_room_ids, extract_favorite_theme_ids, extract_ide,
+    extract_keep_composer_focused, extract_landing_page, extract_langs, extract_notify_bell,
+    extract_notify_cooldown_mins, extract_notify_format, extract_notify_kinds, extract_os,
+    extract_paper_at_login, extract_screensaver, extract_show_flag_fallback,
+    extract_start_with_music_muted, extract_statusline_components, extract_terminal,
+    extract_terminal_images, extract_text_brightness_adjustment, extract_theme_id,
+    extract_timezone, extract_translate_mine_to_en, extract_translate_to,
+    normalize_text_brightness_adjustment,
 };
 
 #[derive(Clone, Debug)]
@@ -67,7 +69,8 @@ pub struct Profile {
     /// Ask before showing potentially NSFW Artboard content on each visit.
     pub artboard_disclaimer: bool,
     pub terminal_images: TerminalImagesMode,
-    pub hidden_award_categories: Vec<String>,
+    /// Tweak: the award badges the chat label carries, and their order.
+    pub chat_badges: ChatBadgePicks,
     /// Tweak: show text labels instead of flag emoji in the shop Flags tab.
     pub show_flag_fallback: bool,
     /// Target language for chat message translation (`t` and auto mode).
@@ -118,7 +121,7 @@ impl Default for Profile {
             screensaver: Screensaver::DEFAULT,
             artboard_disclaimer: true,
             terminal_images: TerminalImagesMode::Auto,
-            hidden_award_categories: Vec::new(),
+            chat_badges: ChatBadgePicks::Auto,
             show_flag_fallback: false,
             translate_to: TranslateLang::En,
             auto_translate: false,
@@ -155,7 +158,7 @@ pub struct ProfileParams {
     pub screensaver: Screensaver,
     pub artboard_disclaimer: bool,
     pub terminal_images: TerminalImagesMode,
-    pub hidden_award_categories: Vec<String>,
+    pub chat_badges: ChatBadgePicks,
     pub show_flag_fallback: bool,
     pub translate_to: TranslateLang,
     pub auto_translate: bool,
@@ -231,7 +234,7 @@ impl Profile {
                 .collect::<Vec<_>>(),
         )?;
         let favorite_theme_ids_json = serde_json::to_value(&params.favorite_theme_ids)?;
-        let hidden_award_categories_json = serde_json::to_value(&params.hidden_award_categories)?;
+        let chat_badges_json = chat_badge_picks_json(&params.chat_badges);
         let statusline_components_json = statusline_components_json(&params.statusline_components);
         let cooldown = params.notify_cooldown_mins.max(0);
         let bio = params.bio.trim().to_string();
@@ -302,7 +305,7 @@ impl Profile {
                          'favorite_theme_ids', $24::jsonb,
                          'paper_at_login', $25::bool,
                          'terminal_images', $26::text,
-                         'hidden_award_categories', $27::jsonb,
+                         'chat_badges', $27::jsonb,
                          'statusline_components', $28::jsonb,
                          'artboard_disclaimer', $29::bool,
                          'screensaver', $30::text,
@@ -338,7 +341,7 @@ impl Profile {
                     &favorite_theme_ids_json,
                     &params.paper_at_login,
                     &params.terminal_images.as_str(),
-                    &hidden_award_categories_json,
+                    &chat_badges_json,
                     &statusline_components_json,
                     &params.artboard_disclaimer,
                     &params.screensaver.as_str(),
@@ -379,7 +382,7 @@ impl Profile {
             screensaver: extract_screensaver(&user.settings),
             artboard_disclaimer: extract_artboard_disclaimer(&user.settings),
             terminal_images: extract_terminal_images(&user.settings),
-            hidden_award_categories: extract_hidden_award_categories(&user.settings),
+            chat_badges: extract_chat_badge_picks(&user.settings),
             show_flag_fallback: extract_show_flag_fallback(&user.settings),
             translate_to: extract_translate_to(&user.settings),
             auto_translate: extract_auto_translate(&user.settings),

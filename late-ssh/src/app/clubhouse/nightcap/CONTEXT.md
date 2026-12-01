@@ -76,8 +76,8 @@ the seated speak. See `clubhouse/CONTEXT.md` for the parent slice.
   `/summary` and the like cannot target the room from its own screen, and
   it is not selectable anywhere else.
 - **The wall keeps the last lines only.** `ui.rs` draws at most `MAX_LINES`
-  (10) messages of the tail, oldest at the top, each word-wrapped the way
-  the composer wraps it (`build_composer_rows`, newlines kept) with
+  (10) messages of the tail, oldest at the top, each word-wrapped
+  (`composer::wrap_read_only`, newlines kept) with
   continuation rows indented under the name; the newest messages take the
   rows there are. No timestamps: a line is lit by its age (`age_styles`),
   bright within the hour, dim within the day, faint and italic after that,

@@ -1,10 +1,10 @@
 use late_core::models::deadchannel_spawn::{Spawn, SpawnHit, SpawnKind, SpawnOutcome};
 use uuid::Uuid;
 
-use super::slipped_line;
+use super::slain_line;
 use crate::app::deadchannel::lounge::state::{hits_needed, lifetime_secs};
 
-fn slipped(kind: SpawnKind, hitters: &[&str]) -> Spawn {
+fn slain(kind: SpawnKind, hitters: &[&str]) -> Spawn {
     Spawn {
         id: Uuid::now_v7(),
         kind,
@@ -19,21 +19,21 @@ fn slipped(kind: SpawnKind, hitters: &[&str]) -> Spawn {
             .collect(),
         spawned_at_ms: 1_000,
         expires_at_ms: 1_000 + lifetime_secs(kind) * 1_000,
-        ended_at_ms: Some(1_000 + lifetime_secs(kind) * 1_000),
-        outcome: Some(SpawnOutcome::Slipped),
+        ended_at_ms: Some(2_000),
+        outcome: Some(SpawnOutcome::Slain),
     }
 }
 
+/// The hitters did it themselves, so the wire names them without
+/// ringing them.
 #[test]
-fn a_spawn_nobody_hit_slips_away_unsaid() {
-    assert_eq!(slipped_line(&slipped(SpawnKind::Flicker, &[])), None);
-    assert_eq!(slipped_line(&slipped(SpawnKind::Howler, &[])), None);
-}
-
-#[test]
-fn a_howler_hit_short_of_three_names_who_hit_it() {
+fn a_spawn_put_down_names_the_hitters_without_mentioning_them() {
     assert_eq!(
-        slipped_line(&slipped(SpawnKind::Howler, &["tom", "dax"])).as_deref(),
-        Some("a howler slipped past the lounge. @tom and @dax hit it; it needed three.")
+        slain_line(&slain(SpawnKind::Howler, &["tom", "dax", "mira"])),
+        "tom, dax and mira put down a howler in the lounge. a crystal each."
+    );
+    assert_eq!(
+        slain_line(&slain(SpawnKind::Flicker, &["tom"])),
+        "tom put down a flicker in the lounge."
     );
 }

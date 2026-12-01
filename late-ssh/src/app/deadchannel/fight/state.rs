@@ -93,8 +93,8 @@ use super::data::{
     self, BRIGHT_LINE, CACHE_LINES, CLEAR_LINE, CROSSING_TAKE_PERCENT, CRYSTAL_LINE, DRAFT_LINE,
     DRINK_CRYSTALS, DRINK_SIGNAL_PER_LEVEL, DROP_LINES, FOES, FoeKind, FoeTier, GARNISH_PERCENT,
     HEARD_LINE, Intent, KILL_LINES, LOAN_FEE_PERCENT, LOCKER_FEE_PERCENT, MARK_BONUS_CAP,
-    MAX_LEVEL, NEAR_MISS_SIGNAL, OLD_SIGNAL, PATCHED_TODAY_LINE, RATIONS_PER_DAY, RULES, RUN_LINES,
-    Rules, SIGNAL_PER_LEVEL, SLAIN_LINE, START_BITS, STATIC_LINE, STEPPED_DOWN_LINE, percent_up,
+    MAX_LEVEL, OLD_SIGNAL, PATCHED_TODAY_LINE, RATIONS_PER_DAY, RULES, RUN_LINES, Rules,
+    SIGNAL_PER_LEVEL, SLAIN_LINE, START_BITS, STATIC_LINE, STEPPED_DOWN_LINE, percent_up,
 };
 use super::policy;
 use super::road::{self, Mark, Node, Road, RoadRun, Trace};
@@ -492,7 +492,8 @@ pub struct Sheet {
     /// Glyphs put down, ever. Exact where exp is not: a death keeps most
     /// of the exp, so exp alone cannot say "never won".
     pub kills: i32,
-    /// Today's tally, zeroed by the day roll: the wire's last-ration line.
+    /// Today's tally, zeroed by the day roll: `kills_today` is the day's
+    /// count on the sheet and the share card, nothing reads `runs_today`.
     pub kills_today: i32,
     pub runs_today: i32,
     /// The highest level ever reached; a mark resets `level`, never this.
@@ -981,9 +982,10 @@ pub struct Outcome {
 }
 
 /// What the wire hears about one command (GAME.md, "The wire sees the
-/// news, never the play-by-play"): every result worth a story, and
-/// nothing else. A kill, a round, a run, a purchase are the runner's
-/// business. The service formats these; the sheet decides them.
+/// news, never the play-by-play"): the few results worth a story, and
+/// nothing else. A kill, a round, a run, a purchase and the day's road
+/// are the runner's business. The service formats these; the sheet
+/// decides them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum News {
     /// The signal dropped at `step` of the road; the street took
@@ -1008,18 +1010,6 @@ pub enum News {
     SteppedOff,
     /// The runner's first glyph, ever.
     FirstBlood { foe: &'static str },
-    /// A bright glyph put down.
-    BrightDown { foe: &'static str },
-    /// A win with `signal` at or under [`NEAR_MISS_SIGNAL`].
-    NearMiss { foe: &'static str, signal: i32 },
-    /// The last step of the road is taken and what it met is over: the
-    /// day's card.
-    RoadWalked {
-        kills: i32,
-        runs: i32,
-        signal: i32,
-        max_signal: i32,
-    },
 }
 
 impl Sheet {
@@ -1569,59 +1559,34 @@ impl Sheet {
         true
     }
 
-    /// The news in `applied`, in the order the wire prints it. At most one
-    /// story line per win (a level, else first blood, else a near miss:
-    /// the biggest one), then the day's card if this was the road's last
-    /// step and it ended standing. A dropped signal is its own line and
-    /// ends the day by itself.
-    pub fn news(&self, applied: &Applied) -> Vec<News> {
-        let mut news = Vec::new();
+    /// The news in `applied`: at most one line. A win is news only when it
+    /// gained a level or was the first glyph ever (the level outranks it).
+    pub fn news(&self, applied: &Applied) -> Option<News> {
         match applied {
-            Applied::Lost { bits_lost } => {
-                news.push(News::Dropped {
-                    bits_lost: *bits_lost,
-                    step: self.step() - 1,
-                });
-                return news;
-            }
-            Applied::Downed { rival, bits_lost } => {
-                news.push(News::Downed {
-                    rival: rival.clone(),
-                    step: self.crossing_step(rival),
-                    bits_lost: *bits_lost,
-                });
-                return news;
-            }
-            Applied::Ambushed { rival, .. } => news.push(News::Ambushed {
+            Applied::Lost { bits_lost } => Some(News::Dropped {
+                bits_lost: *bits_lost,
+                step: self.step() - 1,
+            }),
+            Applied::Downed { rival, bits_lost } => Some(News::Downed {
+                rival: rival.clone(),
+                step: self.crossing_step(rival),
+                bits_lost: *bits_lost,
+            }),
+            Applied::Ambushed { rival, .. } => Some(News::Ambushed {
                 rival: rival.clone(),
                 step: self.crossing_step(rival),
             }),
-            Applied::Slain { marks } => news.push(News::Slain { marks: *marks }),
-            Applied::Won {
-                foe,
-                leveled,
-                bright,
-                ..
-            } => {
-                if let Some(level) = leveled {
-                    news.push(News::Leveled { level: *level });
-                } else if self.kills == 1 {
-                    news.push(News::FirstBlood { foe });
-                } else if *bright {
-                    news.push(News::BrightDown { foe });
-                } else if self.signal <= NEAR_MISS_SIGNAL {
-                    news.push(News::NearMiss {
-                        foe,
-                        signal: self.signal,
-                    });
-                }
-            }
-            Applied::Escaped | Applied::Cleared { .. } | Applied::Cached { .. } => {}
-            Applied::Reset => {
-                news.push(News::SteppedOff);
-                return news;
-            }
-            Applied::Refused(_)
+            Applied::Slain { marks } => Some(News::Slain { marks: *marks }),
+            Applied::Won { foe, leveled, .. } => match leveled {
+                Some(level) => Some(News::Leveled { level: *level }),
+                None if self.kills == 1 => Some(News::FirstBlood { foe }),
+                None => None,
+            },
+            Applied::Reset => Some(News::SteppedOff),
+            Applied::Escaped
+            | Applied::Cleared { .. }
+            | Applied::Cached { .. }
+            | Applied::Refused(_)
             | Applied::Started { .. }
             | Applied::Resumed
             | Applied::Crossed { .. }
@@ -1640,17 +1605,8 @@ impl Sheet {
             | Applied::Pocketed { .. }
             | Applied::Staked { .. }
             | Applied::Collected { .. }
-            | Applied::RingFought { .. } => return news,
+            | Applied::RingFought { .. } => None,
         }
-        if self.rations_left == 0 {
-            news.push(News::RoadWalked {
-                kills: self.kills_today,
-                runs: self.runs_today,
-                signal: self.signal,
-                max_signal: self.max_signal(),
-            });
-        }
-        news
     }
 
     /// The step a fight with `rival` was on: the last one taken, for a

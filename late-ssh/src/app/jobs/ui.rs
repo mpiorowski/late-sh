@@ -2,6 +2,8 @@
 //! detail pane, the same frame the Profiles section uses, the "for you"
 //! lines a person's own card prints, and the post form over the page.
 
+use crate::app::common::text_layout;
+
 use crate::app::common::mouse_ui::{self, Surface};
 use crate::app::directory::mouse::{Pane, Target};
 use late_core::models::job_posting::{JobPosting, JobSource};
@@ -239,7 +241,7 @@ fn row_lines(
     )];
     let age_width: usize = age.iter().map(|span| span.width()).sum();
     let head_budget = width.saturating_sub(1 + age_width + 2);
-    let company = truncate_to_width(&posting.company, head_budget);
+    let company = text_layout::ellipsize(&posting.company, head_budget);
     let role_budget = head_budget.saturating_sub(Span::raw(&company).width() + 3);
     let first = vec![
         Span::styled(gutter, gutter_style),
@@ -251,7 +253,7 @@ fn row_lines(
         ),
         Span::styled(" · ", faint),
         Span::styled(
-            truncate_to_width(&posting.title, role_budget),
+            text_layout::ellipsize(&posting.title, role_budget),
             Style::default().fg(if selected {
                 theme::TEXT_BRIGHT()
             } else {
@@ -268,7 +270,10 @@ fn row_lines(
     }
     lines.push(Line::from(vec![
         Span::raw(" "),
-        Span::styled(truncate_to_width(&second, width.saturating_sub(1)), dim),
+        Span::styled(
+            text_layout::ellipsize(&second, width.saturating_sub(1)),
+            dim,
+        ),
     ]));
 
     if !short {
@@ -289,7 +294,7 @@ fn row_lines(
             vec![
                 Span::raw(" "),
                 Span::styled(
-                    truncate_to_width(&tags, tags_budget),
+                    text_layout::ellipsize(&tags, tags_budget),
                     Style::default().fg(theme::AMBER_DIM()),
                 ),
             ],
@@ -450,7 +455,7 @@ pub(crate) fn for_you_lines(matches: &[&JobPosting], width: usize) -> Vec<Line<'
         lines.push(Line::from(vec![
             Span::styled("  ", faint),
             Span::styled(
-                truncate_to_width(&match_line(posting, ROW_TAGS), width.saturating_sub(2)),
+                text_layout::ellipsize(&match_line(posting, ROW_TAGS), width.saturating_sub(2)),
                 Style::default().fg(theme::TEXT()),
             ),
         ]));
@@ -472,31 +477,6 @@ fn released_or_posted(posting: &JobPosting) -> chrono::DateTime<chrono::Utc> {
             .and_utc(),
         None => posting.posted_at,
     }
-}
-
-fn truncate_to_width(text: &str, width: usize) -> String {
-    if width == 0 {
-        return String::new();
-    }
-    if Span::raw(text).width() <= width {
-        return text.to_string();
-    }
-    if width == 1 {
-        return "…".to_string();
-    }
-    let budget = width - 1;
-    let mut out = String::new();
-    let mut used = 0usize;
-    for ch in text.chars() {
-        let cw = Span::raw(ch.to_string()).width();
-        if used + cw > budget {
-            break;
-        }
-        out.push(ch);
-        used += cw;
-    }
-    out.push('…');
-    out
 }
 
 fn display_link(url: &str) -> String {

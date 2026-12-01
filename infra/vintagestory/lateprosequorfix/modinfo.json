@@ -1,0 +1,12 @@
+{
+  "type": "code",
+  "modid": "lateprosequorfix",
+  "name": "late.sh Prosequor leftovers",
+  "version": "1.2.0",
+  "description": "Strips the removed Prosequor mod's keys from items in player inventories and in containers players use, and ignores them everywhere else, so those items stack, fill troughs, and match recipes again.",
+  "authors": ["late.sh"],
+  "side": "Server",
+  "requiredOnClient": false,
+  "requiredOnServer": true,
+  "dependencies": { "game": "1.22.0" }
+}

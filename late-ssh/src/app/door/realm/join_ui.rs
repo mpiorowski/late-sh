@@ -2,6 +2,8 @@
 //! one thing to settle before marching in, and the one thing it must not do
 //! is let two players wear the same colour.
 
+use crate::app::common::text_layout;
+
 use ratatui::{
     Frame,
     layout::{Constraint, Flex, Layout, Rect},
@@ -13,7 +15,6 @@ use ratatui::{
 use crate::app::common::theme;
 
 use super::state::{PLAYER_PALETTES, RealmJoinDraft};
-use super::ui::truncate;
 
 pub(crate) fn draw_join_overlay(frame: &mut Frame, area: Rect, draft: &RealmJoinDraft) {
     let width = 58u16.min(area.width);
@@ -22,7 +23,7 @@ pub(crate) fn draw_join_overlay(frame: &mut Frame, area: Rect, draft: &RealmJoin
     lines.push(Line::from(Span::styled(
         format!(
             "   {}",
-            truncate(&draft.game_name, text_width.saturating_sub(3))
+            text_layout::ellipsize(&draft.game_name, text_width.saturating_sub(3))
         ),
         Style::default()
             .fg(theme::TEXT_BRIGHT())
@@ -110,7 +111,7 @@ fn color_cell(
         ));
     }
     spans.push(Span::styled(
-        format!(" {:<8}", palette.name),
+        format!(" {}", text_layout::pad_right(palette.name, 8)),
         Style::default().fg(match (held.is_some(), is_selected) {
             (true, _) => theme::TEXT_FAINT(),
             (false, true) => theme::TEXT_BRIGHT(),
@@ -121,11 +122,11 @@ fn color_cell(
     // rest of the cell.
     let room = width.saturating_sub(15);
     let worn = match held {
-        Some((_, who)) => truncate(who, room),
+        Some((_, who)) => text_layout::ellipsize(who, room),
         None => String::new(),
     };
     spans.push(Span::styled(
-        format!(" {worn:<room$}"),
+        format!(" {}", text_layout::pad_right(&worn, room)),
         Style::default().fg(theme::TEXT_FAINT()),
     ));
     spans
@@ -174,7 +175,9 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
     let mut lines = Vec::new();
     let mut line = String::new();
     for word in text.split_whitespace() {
-        if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > width.max(1) {
+        if !line.is_empty()
+            && text_layout::width(&line) + 1 + text_layout::width(word) > width.max(1)
+        {
             lines.push(std::mem::take(&mut line));
         }
         if !line.is_empty() {

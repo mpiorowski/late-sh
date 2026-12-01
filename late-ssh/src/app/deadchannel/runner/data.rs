@@ -12,14 +12,14 @@
 /// out, and who is talking. Story first and short: a new runner reads the
 /// wire, not a room description. The keys on the street are
 /// the undercity guide's (`guide/data.rs`), which opens by itself on the
-/// first descent, so the welcome names none of them. The runner is
-/// mentioned by name, so the message lands in their mentions too. One
+/// first descent, so the welcome names none of them. The runner is named,
+/// not mentioned: they just joined and are looking at the room. One
 /// message, one paragraph per line; the chat renderer keeps the breaks.
 /// The join's conditional insert is the once-only claim, so this needs
 /// none of its own.
 pub(crate) fn welcome(username: &str) -> String {
     [
-        format!("@{username}. you got through. welcome to the wire."),
+        format!("{username}. you got through. welcome to the wire."),
         "there's a city under the clubhouse. the rain down there falls as static, the alleys \
          are dead channels, and out in the dark are the glyphs: things made of the same \
          characters your terminal draws. at the bottom of it all something old is still \

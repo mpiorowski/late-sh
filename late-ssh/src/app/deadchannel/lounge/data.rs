@@ -1,17 +1,19 @@
-//! The lounge's copy and art: what the wire says when a glyph goes down
-//! or slips away, what the scene answers a hit, and the faces the scene
+//! The lounge's copy and art: what the wire says when a glyph goes down,
+//! what the scene answers a hit, and the faces the scene
 //! draws. Placeholder copy at feed-template standards, design review
 //! pending with the rest of the phase 2 copy. Every noun passes the
 //! screenshot test.
 
 use late_core::models::deadchannel_spawn::{Spawn, SpawnKind};
 
-use super::state::{mentions, pay_for};
+use super::state::{names, pay_for};
 use crate::app::deadchannel::fight::state::Leavings;
 
-/// The wire's line for a spawn put down.
+/// The wire's line for a spawn put down. The hitters are named, not
+/// mentioned: they were there when it went down, and a line about what
+/// they did does not ring them.
 pub(crate) fn slain_line(spawn: &Spawn) -> String {
-    let who = mentions(spawn);
+    let who = names(spawn);
     let kind = spawn.kind.as_str();
     match pay_for(spawn.kind) {
         Leavings::Cache => format!("{who} put down a {kind} in the lounge."),
@@ -19,24 +21,6 @@ pub(crate) fn slain_line(spawn: &Spawn) -> String {
             format!("{who} put down a {kind} in the lounge. a crystal each.")
         }
     }
-}
-
-/// The wire's line for a spawn that slipped away, when anyone hit it.
-/// One nobody touched slips away unsaid: a line naming nobody is noise
-/// on the wire.
-pub(crate) fn slipped_line(spawn: &Spawn) -> Option<String> {
-    if spawn.hits.is_empty() {
-        return None;
-    }
-    let kind = spawn.kind.as_str();
-    let who = mentions(spawn);
-    let needed = match spawn.kind {
-        SpawnKind::Flicker => "one",
-        SpawnKind::Howler => "three",
-    };
-    Some(format!(
-        "a {kind} slipped past the lounge. {who} hit it; it needed {needed}."
-    ))
 }
 
 /// The spawn's face, three rows of nine cells: the big one the hitters

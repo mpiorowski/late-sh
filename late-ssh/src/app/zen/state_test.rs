@@ -75,18 +75,18 @@ fn one_press_moves_a_row_split_by_exactly_one_column_at_every_width() {
 fn a_deep_column_split_moves_one_row_and_a_row_only_tree_has_no_height() {
     let area = Rect::new(0, 0, 160, 44);
     let mut root = RiceLayout::default().root;
-    // Leaves run bonsai, aquarium, chat, clock, pet, lobby, live, music.
-    // Live sits in a column inside a column inside the rail; only the
-    // split directly above it moves, so the tiles above it and the left
-    // column stay put, and music alone gives up the row.
+    // Leaves run bonsai, aquarium, chat, clock, pet, now, music. Now
+    // sits in a column inside a column inside the rail; only the split
+    // directly above it moves, so the tiles above it and the left column
+    // stay put, and music alone gives up the row.
     let before = heights(&root, area, 1);
-    assert!(root.resize_leaf(6, Dir::Column, 1, area, Gaps::uniform(1)));
+    assert!(root.resize_leaf(5, Dir::Column, 1, area, Gaps::uniform(1)));
     let after = heights(&root, area, 1);
-    assert_eq!(after[6], before[6] + 1, "live gains one row");
-    for leaf in 0..6 {
+    assert_eq!(after[5], before[5] + 1, "now gains one row");
+    for leaf in 0..5 {
         assert_eq!(after[leaf], before[leaf], "leaf {leaf} is untouched");
     }
-    assert_eq!(after[7] + 1, before[7], "music gives up the row");
+    assert_eq!(after[6] + 1, before[6], "music gives up the row");
 
     let mut row_only = Node::split(
         Dir::Row,
@@ -671,125 +671,108 @@ fn a_fixed_split_keeps_its_cells_at_every_width_and_a_share_still_reads_as_a_num
     assert_eq!(from_json(Some(&json)), fixed);
 }
 
+/// A page arranged around the `lobby` and `live` tiles, the two the `now`
+/// tile grew out of: both read as `now`, and the fold makes them one. Two
+/// stacked in a column become one tile with both their rows, grown to
+/// `FOLDED_NOW_ROWS` and its rule when they had fewer (the old stock's
+/// pair had ten), so the strip's picture fits; what sits under them gives
+/// up those rows. Any other past the first closes. The guests they hosted
+/// are forgotten, as is a kind this build no longer knows.
 #[test]
-fn a_guest_lives_on_one_tile_and_toggling_moves_it_or_takes_it_off() {
-    let mut root = Node::split(
-        Dir::Column,
-        500,
-        Node::hosting(TileKind::Chat, &[Guest::Now]),
-        Node::hosting(TileKind::Aquarium, &[Guest::Attention]),
-    );
-    assert_eq!(root.host_of(Guest::Now), Some(0));
-    // Toggled on the reef, the strip moves there, beside the reef's
-    // attention: one host per guest, any of the guests per tile, kept in
-    // `Guest::ALL` order whichever came first.
-    assert!(root.toggle_guest(1, Guest::Now));
-    assert_eq!(root.host_of(Guest::Now), Some(1));
-    assert_eq!(
-        root.leaf_guests(),
-        vec![vec![], vec![Guest::Now, Guest::Attention]]
-    );
-    // Toggled on its host, it goes; the other stays.
-    assert!(root.toggle_guest(1, Guest::Now));
-    assert_eq!(root.host_of(Guest::Now), None);
-    assert_eq!(root.leaf_guests(), vec![vec![], vec![Guest::Attention]]);
-
-    // Guests are part of the stored layout; a leaf without any writes
-    // none, so layouts stored before guests stay as they were.
-    let layout = RiceLayout {
-        root,
-        look: RiceLayout::default().look,
+fn stored_lobby_and_live_tiles_read_as_now_and_fold_into_one() {
+    let look = RiceLayout::default().look;
+    let first = |rows: u16| serde_json::json!({ "first": rows });
+    let stacked = |lobby: u16, live: u16| {
+        serde_json::json!({
+            "root": {
+                "node": "split", "dir": "column", "share": first(lobby),
+                "first": { "node": "leaf", "kind": "lobby", "guests": ["attention"] },
+                "second": {
+                    "node": "split", "dir": "column", "share": first(live),
+                    "first": { "node": "leaf", "kind": "live" },
+                    "second": { "node": "leaf", "kind": "bonsai" },
+                },
+            },
+            "look": look,
+        })
     };
-    let json = layout.to_json();
-    assert_eq!(from_json(Some(&json)), layout);
-    assert!(
-        json["root"]["first"].get("guests").is_none(),
-        "a tile without guests writes none: {json}"
-    );
-}
+    let folded = |rows: u16| RiceLayout {
+        root: Node::split_first(
+            Dir::Column,
+            rows,
+            Node::leaf(TileKind::Now),
+            Node::leaf(TileKind::Bonsai),
+        ),
+        look: look.clone(),
+    };
 
-#[test]
-fn a_layout_saved_with_a_guest_list_keeps_the_guests_still_known() {
-    // Layouts saved with a `guests` list, `live` and `banner` among them,
-    // read as the guests this build knows.
-    let stored = serde_json::json!({
+    let mut layout = from_json(Some(&stacked(5, 5)));
+    assert_eq!(
+        layout.root.leaf_kinds(),
+        vec![TileKind::Now, TileKind::Now, TileKind::Bonsai]
+    );
+    layout.fold_into_now();
+    assert_eq!(
+        layout,
+        folded(FOLDED_NOW_ROWS + 1),
+        "the old stock's ten grow"
+    );
+
+    let mut layout = from_json(Some(&stacked(8, 9)));
+    layout.fold_into_now();
+    assert_eq!(layout, folded(17), "a taller pair keeps both its rows");
+
+    // Side by side, the second goes and its sibling takes its place.
+    let apart = serde_json::json!({
         "root": {
-            "node": "leaf",
-            "kind": "aquarium",
-            "guests": ["live", "banner", "now", "lobby"],
+            "node": "split", "dir": "row", "share": 500,
+            "first": { "node": "leaf", "kind": "live" },
+            "second": {
+                "node": "split", "dir": "column", "share": 500,
+                "first": { "node": "leaf", "kind": "chat" },
+                "second": { "node": "leaf", "kind": "lobby" },
+            },
         },
-        "look": RiceLayout::default().look,
+        "look": look,
     });
-    let layout = from_json(Some(&stored));
+    let mut layout = from_json(Some(&apart));
+    layout.fold_into_now();
     assert_eq!(
-        layout.root.leaf_guests(),
-        vec![vec![Guest::Now, Guest::Attention]]
+        layout.root.leaf_kinds(),
+        vec![TileKind::Now, TileKind::Chat]
     );
-    // A tile that hosted the lobby, the guest attention grew out of, under
-    // the one `guest` key of the builds that hosted one, hosts attention.
-    let lobby_host = serde_json::json!({
-        "root": { "node": "leaf", "kind": "chat", "guest": "lobby" },
-        "look": RiceLayout::default().look,
-    });
-    assert_eq!(
-        from_json(Some(&lobby_host)).root.leaf_guests(),
-        vec![vec![Guest::Attention]]
-    );
+
     // The inbox kind is gone: a layout that had one keeps its shape, the
     // slot reading as blank space.
     let had_inbox = serde_json::json!({
         "root": { "node": "leaf", "kind": "inbox" },
-        "look": RiceLayout::default().look,
+        "look": look,
     });
     assert_eq!(
         from_json(Some(&had_inbox)).root.leaf_kinds(),
         vec![TileKind::Blank]
     );
-    let only_gone = serde_json::json!({
-        "root": { "node": "leaf", "kind": "chat", "guests": ["banner"] },
-        "look": RiceLayout::default().look,
-    });
-    assert_eq!(
-        from_json(Some(&only_gone)).root.leaf_guests(),
-        vec![Vec::<Guest>::new()]
-    );
 }
 
 #[test]
-fn the_stock_home_is_the_rail_the_reef_over_the_chat_and_the_right_column() {
-    // The stock is fixed and the same for every account: the column's
-    // panels with the pet over the bonsai, and an unowned reef or pet
-    // draws the shop's note in its tile.
+fn the_stock_home_is_the_rail_the_reef_and_the_pet_over_the_chat_and_the_right_column() {
+    // The stock is fixed and the same for every account: the reef and the
+    // pet share the band over the chat, the column's panels end on the
+    // bonsai, and a pet put away draws its note in its tile.
     let home = RiceLayout::home();
     assert_eq!(
         home.root.leaf_kinds(),
         vec![
             TileKind::Rooms,
             TileKind::Aquarium,
+            TileKind::Pet,
             TileKind::Chat,
             TileKind::Presence,
             TileKind::Visualizer,
             TileKind::Music,
-            TileKind::Lobby,
-            TileKind::Live,
-            TileKind::Pet,
+            TileKind::Now,
             TileKind::Bonsai,
         ]
-    );
-    assert_eq!(
-        home.root.leaf_guests()[1],
-        vec![Guest::Now],
-        "the reef hosts the strip, so the chat never loses a row to it"
-    );
-    assert_eq!(
-        home.root.leaf_guests()[6],
-        vec![Guest::Attention],
-        "the lobby hosts attention: what waits on you takes the tables' tile"
-    );
-    assert_eq!(
-        home.root.leaf_guests()[2],
-        Vec::<Guest>::new(),
-        "the board's day is the banner over the tree, not a guest"
     );
     let titles: Vec<TileTitle> = (0..home.root.leaf_count())
         .map(|ordinal| home.root.title_at(ordinal))
@@ -799,16 +782,24 @@ fn the_stock_home_is_the_rail_the_reef_over_the_chat_and_the_right_column() {
         vec![
             TileTitle::Hidden,
             TileTitle::Hidden,
+            TileTitle::Hidden,
             TileTitle::Named,
             TileTitle::Hidden,
             TileTitle::Named,
             TileTitle::Named,
             TileTitle::Named,
             TileTitle::Named,
-            TileTitle::Named,
-            TileTitle::Named,
         ],
-        "only the rail, the reef and the presence rows take their title off"
+        "only the rail, the band over the chat and the presence rows take their title off"
+    );
+    let lounge = ChatRoomBinding::Permanent(REEF_ROOM.to_string());
+    let kept: Vec<usize> = (0..home.root.leaf_count())
+        .filter(|ordinal| home.root.only_at(*ordinal) == lounge)
+        .collect();
+    assert_eq!(
+        kept,
+        vec![1, 2],
+        "the band keeps to #lounge, so the chat has its rows in every other room"
     );
 
     let zen = ZenState::new(home.clone(), Some(home));
@@ -823,9 +814,8 @@ fn the_stock_home_is_the_rail_the_reef_over_the_chat_and_the_right_column() {
         "the stock chat is bound to no room: it shows the rail's"
     );
     assert!(!zen.arrange, "Home is furniture until Ctrl+E");
-    assert!(!zen.active_chat_hosts(Guest::Now));
-    assert!(zen.hosts(Guest::Now));
     assert!(!zen.kind_allowed(TileKind::Rooms), "one rail per page");
+    assert!(!zen.kind_allowed(TileKind::Now), "one `now` tile per page");
 
     // The stock zen layout has no rail, so any tile of it may become one.
     let zen_layout = ZenState::new(RiceLayout::default(), Some(RiceLayout::default()));
@@ -1101,7 +1091,7 @@ fn a_tile_goes_down_only_for_a_room_the_account_still_holds() {
 }
 
 /// A tile kept away is off the page for everything that asks what is up:
-/// the work its kind wakes for and the guest it hosts. Arrange mode brings
+/// the work its kind wakes for, the `now` tile's lists. Arrange mode brings
 /// every tile back so it can be reached.
 #[test]
 fn a_tile_kept_away_is_off_the_page_until_arrange_mode() {
@@ -1110,7 +1100,7 @@ fn a_tile_kept_away_is_off_the_page_until_arrange_mode() {
             root: Node::split(
                 Dir::Column,
                 500,
-                Node::hosting(TileKind::Aquarium, &[Guest::Now]),
+                Node::leaf(TileKind::Aquarium),
                 Node::split(
                     Dir::Column,
                     500,
@@ -1118,8 +1108,13 @@ fn a_tile_kept_away_is_off_the_page_until_arrange_mode() {
                     Node::split(
                         Dir::Column,
                         500,
-                        Node::leaf(TileKind::Ascii),
-                        Node::leaf(TileKind::Chat),
+                        Node::leaf(TileKind::Now),
+                        Node::split(
+                            Dir::Column,
+                            500,
+                            Node::leaf(TileKind::Ascii),
+                            Node::leaf(TileKind::Chat),
+                        ),
                     ),
                 ),
             ),
@@ -1131,31 +1126,23 @@ fn a_tile_kept_away_is_off_the_page_until_arrange_mode() {
         (
             page.hidden_tiles(),
             page.shows(TileKind::Aquarium),
-            page.hosts(Guest::Now),
+            page.shows(TileKind::Now),
             page.paints_on_half_edge(),
             page.pieces().len(),
         )
     };
-    assert_eq!(
-        up(&page),
-        (vec![false, false, false, false], true, true, true, 1)
-    );
+    assert_eq!(up(&page), (vec![false; 5], true, true, true, 1));
 
-    assert!(page.set_kept_away(vec![true, true, true, false]));
+    let kept = vec![true, true, true, true, false];
+    assert!(page.set_kept_away(kept.clone()));
     assert!(
-        !page.set_kept_away(vec![true, true, true, false]),
+        !page.set_kept_away(kept.clone()),
         "the same mask is no change"
     );
-    assert_eq!(
-        up(&page),
-        (vec![true, true, true, false], false, false, false, 0)
-    );
+    assert_eq!(up(&page), (kept, false, false, false, 0));
 
     page.arrange = true;
-    assert_eq!(
-        up(&page),
-        (vec![false, false, false, false], true, true, true, 1)
-    );
+    assert_eq!(up(&page), (vec![false; 5], true, true, true, 1));
 }
 
 #[test]

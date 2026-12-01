@@ -57,8 +57,7 @@ cursor on it.
   the kind in every line, the scene is dressed in amber
   (`fight/ui.rs::bright_dress`), and the step is marked `BrightWon` on
   the run when it goes down.
-- The wire hears a bright kill (`News::BrightDown`), after a level and a
-  first kill, ahead of a near miss.
+- The wire does not hear a bright kill; the crystal is the runner's own news.
 - At the gate a glyph's node is the Old Signal and a bright node is
   still the bright glyph of 15.
 

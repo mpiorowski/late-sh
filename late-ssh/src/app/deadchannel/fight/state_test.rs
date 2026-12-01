@@ -1,3 +1,5 @@
+use crate::app::common::text_layout;
+
 use chrono::NaiveDate;
 use late_core::models::deadchannel_runner::DeadchannelRunner;
 use rand::{SeedableRng, rngs::StdRng};
@@ -349,84 +351,58 @@ fn the_wire_hears_only_the_results_worth_a_story() {
     };
     let won = |leveled| won_as(leveled, false);
 
-    // An ordinary kill mid-day: nothing.
+    // An ordinary kill, a bright one, one on the last of the signal: the
+    // runner's business.
     let mut sheet = fresh();
     sheet.kills = 4;
+    sheet.signal = 2;
     sheet.rations_left = 5;
-    assert_eq!(sheet.news(&won(None)), vec![]);
-    assert_eq!(sheet.news(&Applied::Escaped), vec![]);
-    assert_eq!(sheet.news(&Applied::Round), vec![]);
-    assert_eq!(sheet.news(&Applied::Played { card: Card::Strike }), vec![]);
-    assert_eq!(sheet.news(&Applied::Cleared { cards: 3 }), vec![]);
+    assert_eq!(sheet.news(&won(None)), None);
+    assert_eq!(sheet.news(&won_as(None, true)), None);
+    assert_eq!(sheet.news(&Applied::Escaped), None);
+    assert_eq!(sheet.news(&Applied::Round), None);
+    assert_eq!(sheet.news(&Applied::Played { card: Card::Strike }), None);
+    assert_eq!(sheet.news(&Applied::Cleared { cards: 3 }), None);
 
-    // The first glyph ever.
+    // A level is news, bright or not.
+    assert_eq!(
+        sheet.news(&won_as(Some(2), true)),
+        Some(News::Leveled { level: 2 })
+    );
+
+    // The first glyph ever; a level outranks it.
     sheet.kills = 1;
     assert_eq!(
         sheet.news(&won(None)),
-        vec![News::FirstBlood { foe: "hiss" }]
+        Some(News::FirstBlood { foe: "hiss" })
     );
+    assert_eq!(sheet.news(&won(Some(2))), Some(News::Leveled { level: 2 }));
 
-    // A bright glyph put down outranks a near miss; a level outranks it.
+    // The road's last step says nothing on the wire.
     sheet.kills = 4;
-    sheet.signal = 2;
-    assert_eq!(
-        sheet.news(&won_as(None, true)),
-        vec![News::BrightDown { foe: "hiss" }]
-    );
-    assert_eq!(
-        sheet.news(&won_as(Some(2), true)),
-        vec![News::Leveled { level: 2 }]
-    );
-
-    // A win on the last of the signal; a level outranks it.
-    assert_eq!(
-        sheet.news(&won(None)),
-        vec![News::NearMiss {
-            foe: "hiss",
-            signal: 2
-        }]
-    );
-    assert_eq!(sheet.news(&won(Some(2))), vec![News::Leveled { level: 2 }]);
-
-    // The road's last step, a fight won or escaped or a quiet node taken,
-    // closes the day with the card, after whatever story the win was.
     sheet.rations_left = 0;
-    sheet.kills_today = 7;
-    sheet.runs_today = 2;
-    let card = News::RoadWalked {
-        kills: 7,
-        runs: 2,
-        signal: 2,
-        max_signal: 10,
-    };
-    assert_eq!(
-        sheet.news(&won(None)),
-        vec![
-            News::NearMiss {
-                foe: "hiss",
-                signal: 2
-            },
-            card.clone()
-        ]
-    );
-    assert_eq!(sheet.news(&Applied::Escaped), vec![card.clone()]);
+    assert_eq!(sheet.news(&won(None)), None);
+    assert_eq!(sheet.news(&Applied::Escaped), None);
     assert_eq!(
         sheet.news(&Applied::Cached {
             bits: 9,
             garnished: 0
         }),
-        vec![card]
+        None
     );
 
-    // A dropped signal is its own line and the day's last word.
+    // A dropped signal is news.
     sheet.signal = 0;
     assert_eq!(
         sheet.news(&Applied::Lost { bits_lost: 30 }),
-        vec![News::Dropped {
+        Some(News::Dropped {
             bits_lost: 30,
             step: 10
-        }]
+        })
     );
+
+    // A step off the ledge is.
+    assert_eq!(sheet.news(&Applied::Reset), Some(News::SteppedOff));
 }
 
 #[test]
@@ -650,10 +626,7 @@ fn the_bright_glyph_is_harder_pays_double_bits_and_leaves_a_crystal() {
     );
     assert_eq!(sheet.crystals, 1);
     assert_eq!(won.lines.last().map(String::as_str), Some(CRYSTAL_LINE));
-    assert_eq!(
-        sheet.news(&won.applied),
-        vec![News::BrightDown { foe: "dead pixels" }]
-    );
+    assert_eq!(sheet.news(&won.applied), None);
     assert_eq!(
         sheet.road.path.last().map(|trace| trace.mark),
         Some(Mark::BrightWon)
@@ -1023,7 +996,7 @@ fn patch_buys_the_signal_back_and_refuses_down_waiting_full_or_short() {
     );
     assert_eq!((sheet.signal, sheet.bits), (30, 46));
     assert!(sheet.road.patched, "the day's patch is spent");
-    assert!(sheet.news(&patched.applied).is_empty());
+    assert_eq!(sheet.news(&patched.applied), None);
 
     let full = sheet.apply(Command::Patch, &mut rng);
     assert_eq!(full.applied, Applied::Refused(Refusal::NothingToPatch));
@@ -1308,7 +1281,7 @@ fn every_glyph_wears_a_five_by_three_face() {
             assert_eq!(row.chars().count(), 5, "{}: {row:?}", foe.name);
             for ch in row.chars() {
                 assert!(
-                    unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0) <= 1,
+                    text_layout::char_width(ch) <= 1,
                     "{}: wide glyph {ch:?}",
                     foe.name
                 );
@@ -1476,7 +1449,7 @@ fn putting_the_old_signal_down_leaves_a_mark_and_starts_the_climb_over() {
         "{:?}",
         outcome.lines
     );
-    assert_eq!(sheet.news(&outcome.applied), vec![News::Slain { marks: 1 }]);
+    assert_eq!(sheet.news(&outcome.applied), Some(News::Slain { marks: 1 }));
     assert_eq!(
         (sheet.attack(), sheet.defense()),
         (2, 2),
@@ -1827,7 +1800,7 @@ fn stepping_off_the_ledge_starts_the_runner_over_and_keeps_the_debt() {
         "{:?}",
         outcome.lines
     );
-    assert_eq!(sheet.news(&outcome.applied), vec![News::SteppedOff]);
+    assert_eq!(sheet.news(&outcome.applied), Some(News::SteppedOff));
 
     // A runner with nothing to lose has no fall to take: the second step
     // changes nothing and the wire hears nothing.
@@ -1835,7 +1808,7 @@ fn stepping_off_the_ledge_starts_the_runner_over_and_keeps_the_debt() {
     let again = sheet.apply(Command::Reset, &mut rng);
     assert_eq!(again.applied, Applied::Refused(Refusal::NothingToLose));
     assert_eq!(sheet, before);
-    assert_eq!(sheet.news(&again.applied), Vec::new());
+    assert_eq!(sheet.news(&again.applied), None);
 
     // Not as a way back on the wire before the roll.
     let mut down = fresh();
@@ -2279,7 +2252,7 @@ fn a_level_that_owes_a_card_holds_the_road_until_one_is_taken() {
         },
         "a pick moves the deck and nothing else"
     );
-    assert_eq!(sheet.news(&drafted.applied), vec![]);
+    assert_eq!(sheet.news(&drafted.applied), None);
     assert_eq!(sheet.draft(), None);
     assert_eq!(
         sheet
@@ -2754,10 +2727,10 @@ fn putting_a_sleeper_down_reports_the_stake_and_moves_nothing_on_the_sheet() {
     let (step, _) = crossing_at(&sheet);
     assert_eq!(
         sheet.news(&outcome.applied),
-        vec![News::Ambushed {
+        Some(News::Ambushed {
             rival: tom(340, false).rival,
             step: Some(step)
-        }]
+        })
     );
 }
 
@@ -2796,11 +2769,11 @@ fn going_down_to_a_sleeper_is_the_full_fall_with_the_bits_going_to_them() {
     let (step, _) = crossing_at(&sheet);
     assert_eq!(
         sheet.news(&outcome.applied),
-        vec![News::Downed {
+        Some(News::Downed {
             rival: tom(340, false).rival,
             step: Some(step),
             bits_lost: 120
-        }]
+        })
     );
 }
 
@@ -2855,10 +2828,10 @@ fn an_answer_spends_nothing_and_is_refused_down_waiting_or_with_nobody_to_answer
     );
     assert_eq!(
         sheet.news(&won.applied),
-        vec![News::Ambushed {
+        Some(News::Ambushed {
             rival: tom(90, true).rival,
             step: None
-        }]
+        })
     );
 
     // Down: refused.

@@ -213,7 +213,7 @@ impl App {
 
         // Services
         // Only the page and its modals read the session's own month; Home's
-        // strip and Live panel read the replica's shared board snapshot.
+        // `now` tile reads the replica's shared board snapshot.
         changed |= self.calendar.tick(
             self.screen == Screen::Calendars || self.calendar.modal.is_some(),
             late_core::models::calendar::effective_timezone(
@@ -549,14 +549,6 @@ impl App {
                 ) => {}
             }
         }
-        // The strip waits for a reader only where it moves the messages:
-        // on the page's chat card. On furniture it covers, and nothing
-        // waits.
-        let reading = self.lounge_card_shown()
-            && self
-                .home
-                .active_chat_hosts(crate::app::zen::state::Guest::Now)
-            && self.chat.selected_message_id.is_some();
         let daily_tick = self.daily.tick();
         changed |= daily_tick.changed;
         let picture_settings = self.inline_image_render_settings();
@@ -566,15 +558,21 @@ impl App {
             &self.chat.live_streams,
             &self.live_games.live_rows(),
             &self.realm,
-            reading,
             picture_settings,
+            crate::app::live::pick::Viewer {
+                user_id: self.user_id,
+                username: &self.profile_state.profile().username,
+            },
         );
         if let Some(b) = daily_tick.banner {
             self.banner = Some(b);
             changed = true;
         }
         if daily_tick.own_win {
-            self.pet_state.note_win(Instant::now());
+            self.pet_state.note_win(
+                Instant::now(),
+                crate::app::activity::event::GameFamily::Match,
+            );
         }
         if daily_tick.own_loss {
             self.pet_state.note_loss(Instant::now());
@@ -1079,10 +1077,10 @@ impl App {
                     changed = true;
                 }
             }
-            // Mentions load when asked for and after a stamp. A page hosting
-            // the attention guest asks whenever the unread count moves, so a
-            // new mention lands in its list.
-            if self.on_home() && self.home.hosts(crate::app::zen::state::Guest::Attention) {
+            // Mentions load when asked for and after a stamp. A page showing
+            // the `now` tile asks whenever the unread count moves, so a new
+            // mention lands in its list.
+            if self.home_shows_now() {
                 let unread = self.chat.notifications.unread_count();
                 if self.home_attention_listed_unread != Some(unread) {
                     self.chat.notifications.list();
@@ -1201,21 +1199,31 @@ impl App {
         if let Some(at) = self.chat.last_own_send_at() {
             self.pet_state.note_spoke(at);
         }
-        changed |= self.pet_state.tick(crate::app::pet::state::PetTick {
+        let utc_now = chrono::Utc::now();
+        let pet_ticked = self.pet_state.tick(crate::app::pet::session::PetTick {
             wall_tick: self.marquee_tick,
             now: Instant::now(),
-            ambient: crate::app::pet::state::Ambient {
+            ambient: crate::app::pet::session::Ambient {
                 last_input: self.last_input_at,
                 music_playing: self.music_playing(),
             },
             frame: pet_frame,
             cursor: self.last_mouse,
-            persist: self.shop_state.entitlements().has_pet_companion(),
+            out: self.pet_out(),
+            today: utc_now.date_naive(),
+            day_age: std::time::Duration::from_secs(u64::from(
+                chrono::Timelike::num_seconds_from_midnight(&utc_now),
+            )),
         });
+        changed |= pet_ticked.changed;
+        if let Some(banner) = pet_ticked.banner {
+            self.banner = Some(banner);
+            changed = true;
+        }
         if let Some(inputs) = pet_frame {
             changed |= anim_half
                 && crate::app::pet::ui::frame_changed(
-                    self.pet_state.mood(),
+                    self.pet_state.body(),
                     inputs.neighbours,
                     self.pet_state.perch(),
                     self.pet_state.animation_ticks(),
@@ -1228,6 +1236,12 @@ impl App {
         // Hunger is the day's care read fresh each step, so the UTC
         // rollover sinks the fish without any event.
         self.aquarium_state.set_hungry(self.aquarium_care.hungry());
+        // The full view closed (its own key, or any modal that took its
+        // place): the reef goes back to the tile's size.
+        if self.aquarium_bound_to_view != self.show_aquarium_modal {
+            self.sync_aquarium_bounds();
+            changed = true;
+        }
         if anim_quarter && self.aquarium_visible() {
             self.aquarium_state.tick();
             changed = true;
@@ -1283,7 +1297,7 @@ impl App {
                                 difficulty.clone(),
                             );
                         }
-                        self.pet_state.note_win(Instant::now());
+                        self.pet_state.note_win(Instant::now(), game.family());
                         None
                     }
                     // Any other win of the session's own, and any death: the
@@ -1292,12 +1306,12 @@ impl App {
                     // names only the winner of a win and one player of a
                     // draw, so it cannot tell pride from a draw or reach the
                     // loser at all.
-                    ActivityKind::GameWon { .. }
-                    | ActivityKind::GameScored { .. }
-                    | ActivityKind::BossSlain { .. }
+                    ActivityKind::GameWon { game, .. }
+                    | ActivityKind::GameScored { game, .. }
+                    | ActivityKind::BossSlain { game, .. }
                         if user_id == self.user_id =>
                     {
-                        self.pet_state.note_win(Instant::now());
+                        self.pet_state.note_win(Instant::now(), game.family());
                         None
                     }
                     ActivityKind::GameLost { .. } if user_id == self.user_id => {
@@ -1314,10 +1328,9 @@ impl App {
                     }
                     // And for the pet: the first pet of the day paid.
                     ActivityKind::PetPetted if user_id == self.user_id => {
-                        Some(crate::app::common::primitives::Banner::success(&format!(
-                            "Petted (+{} chips)",
-                            crate::app::pet::svc::PET_CHIP_BONUS
-                        )))
+                        Some(crate::app::common::primitives::Banner::success(
+                            &self.pet_state.petted_line(),
+                        ))
                     }
                     // The streak's fry: the sim learns which species to draw
                     // small; the shop snapshot reload brings the new count.
@@ -1402,9 +1415,9 @@ impl App {
         // static eq strip, which the frame diff then drops.
         changed |= anim_half
             && (self.show_bonsai_modal || (self.on_home() && self.home.paints_on_half_edge()));
-        // The live strip draws a shooter's cue: the aim is stored, the
+        // The `now` tile draws a shooter's cue: the aim is stored, the
         // half-tick edge paints it.
-        changed |= anim_half && self.home_strip_hosted() && self.live.aiming();
+        changed |= anim_half && self.home_shows_now() && self.live.aiming();
 
         // Home's marquees: track rows and the friends row scroll while their
         // text overflows. The marquee moves at most once per
@@ -1542,7 +1555,7 @@ impl App {
             || self.screen == Screen::City
             || crate::app::door::hub::state::animates(self)
             || crate::app::deadchannel::lounge::svc::animates(self)
-            || (self.home_strip_hosted() && self.live.aiming())
+            || (self.home_shows_now() && self.live.aiming())
             || (self.on_home() && self.home.paints_on_half_edge())
             || self.lively_ascii_visible()
             || self.last_pet_frame.get().is_some()
@@ -1606,13 +1619,13 @@ impl App {
             .any(|piece| cadence(piece) == Cadence::Quarter)
     }
 
-    /// Whether the reef is actually on screen: Home draws it in a
-    /// reef-form aquarium tile, owned or not (an unowned tank steps under
-    /// the shop note), and no other page draws it at all. Shared by the
+    /// Whether the reef is actually on screen: the full view is up, or
+    /// Home draws it in a reef-form aquarium tile, and no other page draws
+    /// it at all. Shared by the
     /// sim's step gate in tick() and the wake cadence, so an aquarium owner
     /// browsing other screens pays no fish frames.
     fn aquarium_visible(&self) -> bool {
-        self.reef_tile_inner().is_some()
+        self.show_aquarium_modal || self.reef_tile_inner().is_some()
     }
 
     /// A paired client is playing and unmuted: the same reading a music
@@ -1623,17 +1636,6 @@ impl App {
             None => false,
             Some(client) => !client.muted,
         }
-    }
-
-    /// Whether Home is showing the #lounge card, the one surface that
-    /// carries the live strip.
-    pub(crate) fn lounge_card_shown(&self) -> bool {
-        self.screen == Screen::Dashboard
-            && crate::app::render::dashboard_home_selected(
-                self.chat.lounge_room_id(),
-                self.chat.selected_room_id,
-                self.chat.synthetic_entry_selected(),
-            )
     }
 
     fn inline_image_render_settings(&self) -> InlineImageRenderSettings {
@@ -1679,13 +1681,16 @@ impl App {
             self.attention_spot = spot;
             crate::metrics::record_place_visit(self.screen, place, tenure);
         }
-        crate::metrics::record_attention(
-            self.screen,
-            place,
-            self.attention_presence(),
-            tenure,
-            seconds,
-        );
+        let presence = self.attention_presence();
+        crate::metrics::record_attention(self.screen, place, presence, tenure, seconds);
+        // The pet's door treat counts the same seconds: keys landing, in a
+        // door.
+        match presence {
+            crate::metrics::Presence::Active => {
+                self.pet_state.note_active_seconds(self.screen, seconds);
+            }
+            crate::metrics::Presence::Idle => {}
+        }
     }
 
     /// How old the account behind this session is right now, for the

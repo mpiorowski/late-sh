@@ -134,16 +134,98 @@ pub(crate) fn cycle_game_workspace(app: &mut App) -> bool {
     let Some(current) = current_stop(app) else {
         return false;
     };
+    let next = next_workspace(&stops(app), current);
+    go_to(app, next)
+}
+
+/// One stop the cycle reaches, as Home's `now` tile lists it: a glyph for
+/// what kind of stop it is and a few words for which one. Backtick walks
+/// them in this order, and a click on the row goes straight there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct StopRow {
+    pub stop: GameWorkspace,
+    pub glyph: &'static str,
+    pub label: String,
+}
+
+/// Every stop past the base, in the cycle's order, with its words.
+pub(crate) fn stop_rows(app: &App) -> Vec<StopRow> {
+    stops(app)
+        .into_iter()
+        .map(|stop| {
+            let (glyph, label) = stop_words(app, stop);
+            StopRow { stop, glyph, label }
+        })
+        .collect()
+}
+
+/// A click on a stop's row: straight to that stop, the way backtick would
+/// land on it. From Home, so the chain starts there. A stop gone since the
+/// frame (the turn passed, the seat was lost) does nothing.
+pub(crate) fn hop_to(app: &mut App, stop: GameWorkspace) -> bool {
+    if current_stop(app).is_none() || !stops(app).contains(&stop) {
+        return false;
+    }
+    go_to(app, stop)
+}
+
+/// What a stop's row says: `▶ chess vs eggy` for a board on your move, the
+/// table's name, the puzzle's, the door's, `watch dcss eggy` for a watch.
+fn stop_words(app: &App, stop: GameWorkspace) -> (&'static str, String) {
+    match stop {
+        GameWorkspace::Base => ("·", "home".to_string()),
+        GameWorkspace::DailyBoard(match_id) => {
+            let opponent = app
+                .daily
+                .my_turn_matches()
+                .into_iter()
+                .find(|item| item.id == match_id)
+                .map(|item| {
+                    let (_, other) = app.daily.opponent_of(item);
+                    format!(
+                        "{} vs {}",
+                        item.game.label(),
+                        other.as_deref().unwrap_or("someone")
+                    )
+                });
+            ("▶", opponent.unwrap_or_else(|| "your move".to_string()))
+        }
+        GameWorkspace::HouseTable(table) => ("♠", table.display_name().to_lowercase()),
+        GameWorkspace::Arcade(puzzle) => ("◇", puzzle.title().to_lowercase()),
+        GameWorkspace::Door(screen) => {
+            let name = crate::app::door::hub::state::HubGame::ALL
+                .into_iter()
+                .find(|game| game.live_screen(app) == Some(screen))
+                .map(|game| game.label().to_lowercase())
+                .unwrap_or_else(|| "a door game".to_string());
+            ("▸", name)
+        }
+        GameWorkspace::Watch(key) => (
+            "◉",
+            format!("watch {} {}", key.game().slug(), key.playname()),
+        ),
+    }
+}
+
+/// Every stop past the base, in the cycle's order.
+fn stops(app: &App) -> Vec<GameWorkspace> {
     let my_turn_ids: Vec<Uuid> = app
         .daily
         .my_turn_matches()
         .iter()
         .map(|item| item.id)
         .collect();
-    let seated_tables = app.house.my_seated_tables();
-    let arcade_stops = unfinished_daily_stops(app);
-    let door_stops = crate::app::door::hub::state::live_doors(app);
-    let watches = watch_keys(app);
+    stop_list(
+        &my_turn_ids,
+        &app.house.my_seated_tables(),
+        &unfinished_daily_stops(app),
+        &crate::app::door::hub::state::live_doors(app),
+        &watch_keys(app),
+    )
+}
+
+/// Leave the current stop for `next`.
+fn go_to(app: &mut App, next: GameWorkspace) -> bool {
     let base = Screen::Dashboard;
     // Preserve where the first stop in the hop chain was opened from so
     // `q`/`Esc` still returns there after any number of backtick hops. Arcade
@@ -159,14 +241,6 @@ pub(crate) fn cycle_game_workspace(app: &mut App) -> bool {
         Screen::HouseTable => app.house.return_screen,
         _ => base,
     };
-    let next = next_workspace(
-        &my_turn_ids,
-        &seated_tables,
-        &arcade_stops,
-        &door_stops,
-        &watches,
-        current,
-    );
     // Hopping out of an active Arcade puzzle closes the view (the board
     // itself is already saved move-by-move), mirroring how a kept seat
     // outlives a closed table view.
@@ -286,20 +360,16 @@ fn watch_keys(app: &App) -> Vec<LiveGameKey> {
     keys
 }
 
-/// The stop after `current` in `[base, boards..., tables..., arcade...,
-/// doors..., watches...]`. A current stop missing from the list (the turn just passed,
-/// the seat was lost, the puzzle got solved, the dungeon run ended) restarts
-/// from the front so the hop chain keeps draining the queue instead of
-/// bailing home early.
-fn next_workspace(
+/// The stops past the base in the cycle's order: `[boards..., tables...,
+/// arcade..., doors..., watches...]`.
+fn stop_list(
     my_turn_ids: &[Uuid],
     seated_tables: &[HouseTable],
     arcade_stops: &[DailyPuzzle],
     door_stops: &[Screen],
     watches: &[LiveGameKey],
-    current: GameWorkspace,
-) -> GameWorkspace {
-    let stops: Vec<GameWorkspace> = my_turn_ids
+) -> Vec<GameWorkspace> {
+    my_turn_ids
         .iter()
         .copied()
         .map(GameWorkspace::DailyBoard)
@@ -307,7 +377,14 @@ fn next_workspace(
         .chain(arcade_stops.iter().copied().map(GameWorkspace::Arcade))
         .chain(door_stops.iter().copied().map(GameWorkspace::Door))
         .chain(watches.iter().copied().map(GameWorkspace::Watch))
-        .collect();
+        .collect()
+}
+
+/// The stop after `current` in `[base, stops...]`. A current stop missing
+/// from the list (the turn just passed, the seat was lost, the puzzle got
+/// solved, the dungeon run ended) restarts from the front so the hop chain
+/// keeps draining the queue instead of bailing home early.
+fn next_workspace(stops: &[GameWorkspace], current: GameWorkspace) -> GameWorkspace {
     let next = match current {
         GameWorkspace::Base => stops.first(),
         current => match stops.iter().position(|stop| *stop == current) {

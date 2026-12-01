@@ -2,6 +2,27 @@ use super::*;
 use crate::app::door::spectate::state::SpectateGame;
 use late_core::models::leaderboard::DailyPuzzle;
 
+/// The stop after `current` over the legs as the cycle lists them.
+fn next(
+    my_turn_ids: &[Uuid],
+    seated_tables: &[HouseTable],
+    arcade_stops: &[DailyPuzzle],
+    door_stops: &[Screen],
+    watches: &[LiveGameKey],
+    current: GameWorkspace,
+) -> GameWorkspace {
+    next_workspace(
+        &stop_list(
+            my_turn_ids,
+            seated_tables,
+            arcade_stops,
+            door_stops,
+            watches,
+        ),
+        current,
+    )
+}
+
 fn id(n: u128) -> Uuid {
     Uuid::from_u128(n)
 }
@@ -9,7 +30,7 @@ fn id(n: u128) -> Uuid {
 #[test]
 fn from_home_enters_first_board() {
     assert_eq!(
-        next_workspace(&[id(1), id(2)], &[], &[], &[], &[], GameWorkspace::Base),
+        next(&[id(1), id(2)], &[], &[], &[], &[], GameWorkspace::Base),
         GameWorkspace::DailyBoard(id(1))
     );
 }
@@ -17,7 +38,7 @@ fn from_home_enters_first_board() {
 #[test]
 fn from_home_with_no_stops_stays_home() {
     assert_eq!(
-        next_workspace(&[], &[], &[], &[], &[], GameWorkspace::Base),
+        next(&[], &[], &[], &[], &[], GameWorkspace::Base),
         GameWorkspace::Base
     );
 }
@@ -26,11 +47,11 @@ fn from_home_with_no_stops_stays_home() {
 fn advances_through_boards_then_wraps_home() {
     let ids = [id(1), id(2)];
     assert_eq!(
-        next_workspace(&ids, &[], &[], &[], &[], GameWorkspace::DailyBoard(id(1))),
+        next(&ids, &[], &[], &[], &[], GameWorkspace::DailyBoard(id(1))),
         GameWorkspace::DailyBoard(id(2))
     );
     assert_eq!(
-        next_workspace(&ids, &[], &[], &[], &[], GameWorkspace::DailyBoard(id(2))),
+        next(&ids, &[], &[], &[], &[], GameWorkspace::DailyBoard(id(2))),
         GameWorkspace::Base
     );
 }
@@ -40,7 +61,7 @@ fn board_no_longer_my_turn_restarts_from_front() {
     // Just moved on match 1: it left the my-turn list, so the next hop
     // goes to the front of what's still waiting.
     assert_eq!(
-        next_workspace(
+        next(
             &[id(2), id(3)],
             &[],
             &[],
@@ -55,7 +76,7 @@ fn board_no_longer_my_turn_restarts_from_front() {
 #[test]
 fn last_board_gone_and_queue_empty_lands_home() {
     assert_eq!(
-        next_workspace(&[], &[], &[], &[], &[], GameWorkspace::DailyBoard(id(1))),
+        next(&[], &[], &[], &[], &[], GameWorkspace::DailyBoard(id(1))),
         GameWorkspace::Base
     );
 }
@@ -64,7 +85,7 @@ fn last_board_gone_and_queue_empty_lands_home() {
 fn seated_tables_slot_after_your_turn_boards() {
     let tables = [HouseTable::Poker, HouseTable::Tron];
     assert_eq!(
-        next_workspace(
+        next(
             &[id(1)],
             &tables,
             &[],
@@ -75,7 +96,7 @@ fn seated_tables_slot_after_your_turn_boards() {
         GameWorkspace::HouseTable(HouseTable::Poker)
     );
     assert_eq!(
-        next_workspace(
+        next(
             &[id(1)],
             &tables,
             &[],
@@ -86,7 +107,7 @@ fn seated_tables_slot_after_your_turn_boards() {
         GameWorkspace::HouseTable(HouseTable::Tron)
     );
     assert_eq!(
-        next_workspace(
+        next(
             &[id(1)],
             &tables,
             &[],
@@ -102,11 +123,11 @@ fn seated_tables_slot_after_your_turn_boards() {
 fn tables_only_cycle_works_without_boards() {
     let tables = [HouseTable::Blackjack];
     assert_eq!(
-        next_workspace(&[], &tables, &[], &[], &[], GameWorkspace::Base),
+        next(&[], &tables, &[], &[], &[], GameWorkspace::Base),
         GameWorkspace::HouseTable(HouseTable::Blackjack)
     );
     assert_eq!(
-        next_workspace(
+        next(
             &[],
             &tables,
             &[],
@@ -121,7 +142,7 @@ fn tables_only_cycle_works_without_boards() {
 #[test]
 fn lost_seat_restarts_from_front() {
     assert_eq!(
-        next_workspace(
+        next(
             &[id(1)],
             &[HouseTable::Tron],
             &[],
@@ -138,7 +159,7 @@ fn arcade_stops_slot_after_house_tables() {
     let tables = [HouseTable::Poker];
     let arcade = [DailyPuzzle::Sudoku, DailyPuzzle::Solitaire];
     assert_eq!(
-        next_workspace(
+        next(
             &[],
             &tables,
             &arcade,
@@ -149,7 +170,7 @@ fn arcade_stops_slot_after_house_tables() {
         GameWorkspace::Arcade(DailyPuzzle::Sudoku)
     );
     assert_eq!(
-        next_workspace(
+        next(
             &[],
             &tables,
             &arcade,
@@ -160,7 +181,7 @@ fn arcade_stops_slot_after_house_tables() {
         GameWorkspace::Arcade(DailyPuzzle::Solitaire)
     );
     assert_eq!(
-        next_workspace(
+        next(
             &[],
             &tables,
             &arcade,
@@ -176,11 +197,11 @@ fn arcade_stops_slot_after_house_tables() {
 fn arcade_only_cycle_works_without_lobby_stops() {
     let arcade = [DailyPuzzle::LeWord];
     assert_eq!(
-        next_workspace(&[], &[], &arcade, &[], &[], GameWorkspace::Base),
+        next(&[], &[], &arcade, &[], &[], GameWorkspace::Base),
         GameWorkspace::Arcade(DailyPuzzle::LeWord)
     );
     assert_eq!(
-        next_workspace(
+        next(
             &[],
             &[],
             &arcade,
@@ -197,7 +218,7 @@ fn live_doors_slot_last_then_wrap_home() {
     let arcade = [DailyPuzzle::Sudoku];
     let doors = [Screen::Dcss, Screen::Nethack];
     assert_eq!(
-        next_workspace(
+        next(
             &[],
             &[],
             &arcade,
@@ -208,7 +229,7 @@ fn live_doors_slot_last_then_wrap_home() {
         GameWorkspace::Door(Screen::Dcss)
     );
     assert_eq!(
-        next_workspace(
+        next(
             &[],
             &[],
             &arcade,
@@ -219,7 +240,7 @@ fn live_doors_slot_last_then_wrap_home() {
         GameWorkspace::Door(Screen::Nethack)
     );
     assert_eq!(
-        next_workspace(
+        next(
             &[],
             &[],
             &arcade,
@@ -237,7 +258,7 @@ fn door_only_cycle_hops_between_dungeons() {
     // hop lands in the other one.
     let doors = [Screen::Nethack, Screen::Brogue];
     assert_eq!(
-        next_workspace(
+        next(
             &[],
             &[],
             &[],
@@ -248,7 +269,7 @@ fn door_only_cycle_hops_between_dungeons() {
         GameWorkspace::Door(Screen::Brogue)
     );
     assert_eq!(
-        next_workspace(
+        next(
             &[],
             &[],
             &[],
@@ -266,11 +287,11 @@ fn recently_detached_lateania_leads_the_door_stops() {
     // the roguelikes, then the cycle wraps home.
     let doors = [Screen::Lateania, Screen::Dcss];
     assert_eq!(
-        next_workspace(&[], &[], &[], &doors, &[], GameWorkspace::Base),
+        next(&[], &[], &[], &doors, &[], GameWorkspace::Base),
         GameWorkspace::Door(Screen::Lateania)
     );
     assert_eq!(
-        next_workspace(
+        next(
             &[],
             &[],
             &[],
@@ -281,7 +302,7 @@ fn recently_detached_lateania_leads_the_door_stops() {
         GameWorkspace::Door(Screen::Dcss)
     );
     assert_eq!(
-        next_workspace(
+        next(
             &[],
             &[],
             &[],
@@ -302,7 +323,7 @@ fn native_remakes_slot_after_the_roguelikes() {
     // home off its tail.
     let doors = [Screen::Dcss, Screen::Darkroom, Screen::GreenDragon];
     assert_eq!(
-        next_workspace(
+        next(
             &[],
             &[],
             &[],
@@ -313,7 +334,7 @@ fn native_remakes_slot_after_the_roguelikes() {
         GameWorkspace::Door(Screen::Darkroom)
     );
     assert_eq!(
-        next_workspace(
+        next(
             &[],
             &[],
             &[],
@@ -324,7 +345,7 @@ fn native_remakes_slot_after_the_roguelikes() {
         GameWorkspace::Door(Screen::GreenDragon)
     );
     assert_eq!(
-        next_workspace(
+        next(
             &[],
             &[],
             &[],
@@ -341,7 +362,7 @@ fn ended_door_run_restarts_from_front() {
     // The dungeon run ended while detached: its stop left the list, so the
     // next hop drains the rest of the queue instead of bailing home.
     assert_eq!(
-        next_workspace(
+        next(
             &[id(1)],
             &[],
             &[],
@@ -358,7 +379,7 @@ fn solved_arcade_stop_restarts_from_front() {
     // Just solved the sudoku: it left the unfinished list, so the next
     // hop goes back to the front of what's still waiting.
     assert_eq!(
-        next_workspace(
+        next(
             &[id(1)],
             &[],
             &[DailyPuzzle::Nonogram],
@@ -383,7 +404,7 @@ fn open_watches_are_the_last_stops_before_home() {
         LiveGameKey::new(SpectateGame::Dcss, "crawler").expect("a handle"),
         LiveGameKey::new(SpectateGame::Nethack, "digger").expect("a handle"),
     ];
-    let hop = |current| next_workspace(&[], &[], &[], &doors, &watches, current);
+    let hop = |current| next(&[], &[], &[], &doors, &watches, current);
     assert_eq!(
         hop(GameWorkspace::Door(Screen::Dcss)),
         watch(SpectateGame::Dcss, "crawler")
@@ -397,7 +418,7 @@ fn open_watches_are_the_last_stops_before_home() {
         GameWorkspace::Base
     );
     assert_eq!(
-        next_workspace(&[], &[], &[], &[], &watches, GameWorkspace::Base),
+        next(&[], &[], &[], &[], &watches, GameWorkspace::Base),
         watch(SpectateGame::Dcss, "crawler")
     );
 }

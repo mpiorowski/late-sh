@@ -1,46 +1,42 @@
-//! Home's Live panel: what the house can watch or read right
-//! now, one row per thing, four rows, under its `── live ──` rule. Three
+//! What the house can watch or read right now, one row per thing, as the
+//! Home `now` tile lists it under the headline (`../zen/now.rs`). Three
 //! kinds today: a stream that has gone live (who, the title, how many are
 //! watching), a live game on a watchable door (which game, where its
 //! player is or how long they have been in, how many have the watch open;
 //! who is playing is the watch's to say, a handle is long and the row is
 //! not), and a News share still fresh (the title, and a dot while it is
 //! unread), still in view after its card in #lounge has scrolled away.
-//! Every row says what it is in its first column, `stream`, the game's
-//! name or `news`, each kind in its own color, so a glance tells the rows
+//! Every row leads with the event mark (`ui::EVENT_MARK`, the headline's
+//! too) and says what it is next, `stream`, the game's name or `news`, the
+//! mark and the word in the kind's own color, so a glance tells the rows
 //! apart.
 //! A deadchannel run or fight lands here as a new [`LivePanelRow`] variant
 //! with its own row text and its own [`PanelTarget`] for the click.
 //!
-//! The four rows are shared by the floor rule (`arrange`): every kind with
-//! something gets one row first, then the leftover goes by priority,
-//! streams before games before news, and what does not fit folds into a
-//! `+N more` row. So two streams never push the games off the panel, and a
-//! stream and a game never push the one fresh link off it. The rows that
-//! made it are then shown grouped, streams on top, games, news last,
-//! newest first within a kind: the floor rule decides what is on the
-//! panel, not where.
+//! The tile hands the rows however many slots it can spare, and the floor
+//! rule (`rows`, then `panel_lines`) shares them: every kind with something
+//! gets one row first, then the leftover goes by priority, streams before
+//! games before news, and what does not fit folds into a `+N more` row. So
+//! two streams never push the games off, and a stream and a game never
+//! push the one fresh link off. The rows that made it are then shown
+//! grouped, streams on top, games, news last, newest first within a kind:
+//! the floor rule decides what is listed, not where.
 //!
-//! Every row ends in its key, `s1` to `s4`, drawn the way the music panel
-//! draws `v1` to `v5`: `s` then the digit opens it from the keyboard
-//! (`input::open_from_prefix`), and a click on the row
-//! opens it the way the strip's click does (`input::open_from_panel_click`),
-//! both off the targets the draw records in `LiveState::panel_hit`.
+//! Every row ends in its key, `s` and the number the tile gives it, drawn
+//! the way the music panel draws `v1` to `v5`: `s` then the digit opens it
+//! from the keyboard and a click on the row opens it, both off the targets
+//! the tile's draw records (`../zen/input.rs`, `open_now_key`).
 
-use std::cell::Cell;
+use crate::app::common::text_layout;
 
 use chrono::{DateTime, Duration, Utc};
 use late_core::models::article::ArticleFeedItem;
 use ratatui::{
-    Frame,
-    layout::Rect,
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::Paragraph,
 };
 use uuid::Uuid;
 
-use super::ui::truncate_chars;
 use crate::app::chat::news::state::{Reads, is_unread_at};
 use crate::app::common::theme;
 use crate::app::door::spectate::{
@@ -50,18 +46,16 @@ use crate::app::door::spectate::{
 };
 use crate::app::stream::registry::LiveStreamView;
 
-/// Rows under the rule. The rule is the title, so this is all rows.
-pub(crate) const LIVE_PANEL_HEIGHT: u16 = 4;
-pub(crate) const LIVE_PANEL_ROWS: usize = LIVE_PANEL_HEIGHT as usize;
+use super::pick::{LiveSource, Viewer};
+use super::ui::EVENT_MARK;
 
-/// Where the panel drew this frame and the target on each of its rows,
-/// render-recorded for the click that opens one.
-pub(crate) type LivePanelHit = Cell<Option<(Rect, [Option<PanelTarget>; LIVE_PANEL_ROWS])>>;
 /// How long a News share stays on the panel: reading it is still possible
 /// long after, but after an hour it is the News room's, not the room's.
 pub(crate) const NEWS_LIFETIME: Duration = Duration::hours(1);
 /// The row's key at the right edge, `s1`, and the space before it.
 const KEY_COLS: usize = 3;
+/// The last row number a key reaches: `s` takes one digit.
+pub(crate) const LAST_KEYED_ROW: usize = 9;
 /// The first column: what the row is. `stream`, the game's name
 /// (`nethack` fills it), or `news`.
 const KIND_COLS: usize = 7;
@@ -131,32 +125,29 @@ pub enum PanelTarget {
     News(Uuid),
 }
 
-/// What the panel draws this frame: its rows, in panel order, and where it
-/// records the click targets.
-pub(crate) struct LivePanelProps<'a> {
-    pub rows: &'a [LivePanelRow],
-    /// Written by the draw: the body rect and the target on each of its
-    /// rows (`None` for a blank slot or the `+N more` row).
-    pub hit: &'a LivePanelHit,
-    pub now: DateTime<Utc>,
-}
-
-/// The panel's rows in panel order: the floor rule over the streams that
-/// have gone live (a pending one has no stamp and is not listed, so the
-/// panel never points at a black screen), the watchable doors' live games
-/// with the open-watch count on each, and the News shares younger than
-/// [`NEWS_LIFETIME`] (unread against `reads`), each kind newest first,
-/// the kinds in `rank` order.
+/// The rows in floor order: the floor rule over the streams that have gone
+/// live (a pending one has no stamp and is not listed, so the tile never
+/// points at a black screen), the watchable doors' live games with the
+/// open-watch count on each, and the News shares younger than
+/// [`NEWS_LIFETIME`] (unread against `reads`), each kind newest first, the
+/// kinds in `rank` order. What the strip shows as the headline (`headline`)
+/// is left out: the tile lists it there. So are the `viewer`'s own stream
+/// and game (`Viewer::owns`).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn rows(
     streams: &[LiveStreamView],
     live: &[LiveRow],
     articles: &[ArticleFeedItem],
     reads: &Reads,
     open_watches: &OpenWatches,
+    headline: Option<LiveSource>,
+    viewer: Viewer<'_>,
     now: DateTime<Utc>,
 ) -> Vec<LivePanelRow> {
     let mut streams: Vec<(DateTime<Utc>, LivePanelRow)> = streams
         .iter()
+        .filter(|stream| !viewer.owns(LiveSource::Stream(stream.user_id), live))
+        .filter(|stream| headline != Some(LiveSource::Stream(stream.user_id)))
         .filter_map(|stream| {
             let went_live_at = stream.went_live_at?;
             Some((
@@ -173,6 +164,8 @@ pub(crate) fn rows(
         .collect();
     let mut games: Vec<(u64, LivePanelRow)> = live
         .iter()
+        .filter(|row| !viewer.owns(LiveSource::DoorGame(row.key), live))
+        .filter(|row| headline != Some(LiveSource::DoorGame(row.key)))
         .map(|row| {
             (
                 row.entry.started_unix,
@@ -210,13 +203,10 @@ pub(crate) fn rows(
 }
 
 /// The floor rule. `kinds` is each kind's rows newest first, in `rank`
-/// order. The first row of every kind that has one makes the panel, then
-/// every kind's rest in rank order, as far as the slots go (the draw shows
-/// the first four, three and a `+N more` when there are more): so the
-/// floors always make the panel and the leftover slot goes to the
-/// highest-ranked kind with a second row. The rows that made it come out
-/// grouped by rank, streams on top, newest first within a kind (the sort
-/// is stable); the rest follow in floor order, they only count.
+/// order. The first row of every kind that has one comes first, then every
+/// kind's rest in rank order: so whatever the slots, the floors are listed
+/// before any kind's second row, and the leftover goes to the
+/// highest-ranked kind with a second row. `panel_lines` groups what made it.
 fn arrange<const KINDS: usize>(kinds: [Vec<LivePanelRow>; KINDS]) -> Vec<LivePanelRow> {
     let mut arranged = Vec::with_capacity(kinds.iter().map(Vec::len).sum());
     let mut rests: Vec<std::vec::IntoIter<LivePanelRow>> = Vec::with_capacity(KINDS);
@@ -230,61 +220,58 @@ fn arrange<const KINDS: usize>(kinds: [Vec<LivePanelRow>; KINDS]) -> Vec<LivePan
     for rest in rests {
         arranged.extend(rest);
     }
-    let shown = shown_rows(arranged.len());
-    arranged[..shown].sort_by_key(LivePanelRow::rank);
     arranged
 }
 
-pub(crate) fn draw_live_inline(frame: &mut Frame, area: Rect, props: &LivePanelProps<'_>) {
-    if area.width == 0 || area.height == 0 {
-        return;
+/// The rows in `slots` lines, each with the digit it wears and what a click
+/// or that key opens: all
+/// of them when they fit, else one fewer than the slots and a `+N more`
+/// line that opens nothing, or the first alone in a single slot. The rows that made it show grouped by kind,
+/// streams on top, newest first within a kind (the sort is stable). Each
+/// row's key is `s` and its number, counting from `first_number`; a row
+/// past `s9` has none. Nothing at all is no lines: the tile says nothing of
+/// a quiet house.
+pub(crate) fn panel_lines(
+    width: u16,
+    rows: &[LivePanelRow],
+    slots: usize,
+    first_number: usize,
+    now: DateTime<Utc>,
+) -> Vec<(Line<'static>, Option<usize>, Option<PanelTarget>)> {
+    if slots == 0 {
+        return Vec::new();
     }
-    let lines = panel_lines(area.width, props.rows, props.now);
-    frame.render_widget(Paragraph::new(lines), area);
-    props.hit.set(Some((area, hit_targets(props.rows))));
-}
-
-/// The target behind each of the four slots: a row's where one is drawn,
-/// none under `+N more`, a blank slot, or `nobody playing`.
-fn hit_targets(rows: &[LivePanelRow]) -> [Option<PanelTarget>; LIVE_PANEL_ROWS] {
-    let mut targets = [None; LIVE_PANEL_ROWS];
-    for (slot, row) in rows.iter().take(shown_rows(rows.len())).enumerate() {
-        targets[slot] = Some(row.target());
-    }
-    targets
-}
-
-/// How many rows draw as rows: all of them when they fit, else one fewer
-/// than the slots, the last slot saying how many more there are.
-fn shown_rows(count: usize) -> usize {
-    if count <= LIVE_PANEL_ROWS {
-        count
-    } else {
-        LIVE_PANEL_ROWS - 1
-    }
-}
-
-/// The four slots: a row per live thing, `+N more` in the last slot when
-/// they do not all fit, `nobody playing` alone when there is nothing, and
-/// blank slots after, so the panel never changes shape.
-fn panel_lines(width: u16, rows: &[LivePanelRow], now: DateTime<Utc>) -> Vec<Line<'static>> {
-    let faint = Style::default().fg(theme::TEXT_FAINT());
-    let mut lines = Vec::with_capacity(LIVE_PANEL_ROWS);
-    if rows.is_empty() {
-        lines.push(Line::from(Span::styled("nobody playing", faint)));
-    }
-    let shown = shown_rows(rows.len());
-    for (slot, row) in rows.iter().take(shown).enumerate() {
-        lines.push(row_line(usize::from(width), slot + 1, row, now));
-    }
-    if rows.len() > shown {
-        lines.push(Line::from(Span::styled(
-            format!("+{} more", rows.len() - shown),
-            faint,
-        )));
-    }
-    while lines.len() < LIVE_PANEL_ROWS {
-        lines.push(Line::default());
+    // All of them when they fit, else all but one with `+N more` closing
+    // them, or the first alone in a single slot.
+    let shown = match (rows.len() <= slots, slots) {
+        (true, _) => rows.len(),
+        (false, 1) => 1,
+        (false, _) => slots - 1,
+    };
+    let mut listed: Vec<&LivePanelRow> = rows[..shown].iter().collect();
+    listed.sort_by_key(|row| row.rank());
+    let mut lines: Vec<(Line<'static>, Option<usize>, Option<PanelTarget>)> = listed
+        .into_iter()
+        .enumerate()
+        .map(|(index, row)| {
+            let number = first_number + index;
+            let key = (number <= LAST_KEYED_ROW).then_some(number);
+            (
+                row_line(usize::from(width), key, row, now),
+                key,
+                Some(row.target()),
+            )
+        })
+        .collect();
+    if rows.len() > shown && slots > 1 {
+        lines.push((
+            Line::from(Span::styled(
+                format!("+{} more", rows.len() - shown),
+                Style::default().fg(theme::TEXT_FAINT()),
+            )),
+            None,
+            None,
+        ));
     }
     lines
 }
@@ -299,16 +286,22 @@ enum Edge {
 /// The unread mark on a link's row.
 const UNREAD: &str = "\u{25cf}";
 
-/// `stream  dax late… ·3 s1`, `nethack Xp3 Dlvl:4 s2`, `news    a titl…
-/// ● s3`: what it is, then the middle, then the edge, then the row's
-/// key at the right, `s` and its number, in the music panel's key style.
-/// The first column names the kind in the kind's color: `stream` in
+/// `• stream  dax late… ·3 s1`, `• nethack Xp3 Dlvl:4 s2`, `• news    a
+/// titl… ● s3`: the event mark, what it is, then the middle, then the edge,
+/// then the row's key at the right, `s` and its number, in the music
+/// panel's key style (blank past the last digit a key reaches).
+/// The mark and the kind take the kind's color: `stream` in
 /// amber, since someone is on air; the game's name, since which game it
 /// is matters more than who is in it; `news` faint, since a link is not
 /// happening. The middle is the streamer and the title, where the player
 /// is (or `12m in`; the handle is left to the watch's header), or the
 /// link's title. It takes whatever the first column and the edge leave.
-fn row_line(width: usize, number: usize, row: &LivePanelRow, now: DateTime<Utc>) -> Line<'static> {
+fn row_line(
+    width: usize,
+    number: Option<usize>,
+    row: &LivePanelRow,
+    now: DateTime<Utc>,
+) -> Line<'static> {
     let (kind, kind_style, middle, edge) = match row {
         LivePanelRow::Stream {
             username,
@@ -357,17 +350,26 @@ fn row_line(width: usize, number: usize, row: &LivePanelRow, now: DateTime<Utc>)
         Edge::Unread(true) => format!(" {UNREAD}"),
         Edge::Unread(false) => String::new(),
     };
-    let room = width.saturating_sub(KIND_COLS + 1 + edge.chars().count() + KEY_COLS);
-    let middle = truncate_chars(&middle, room);
+    let room = width.saturating_sub(
+        text_layout::width(EVENT_MARK) + KIND_COLS + 1 + text_layout::width(&edge) + KEY_COLS,
+    );
+    let middle = text_layout::ellipsize(&middle, room);
     Line::from(vec![
-        Span::styled(format!("{kind:<KIND_COLS$} "), kind_style),
+        Span::styled(EVENT_MARK, kind_style),
         Span::styled(
-            format!("{middle:<room$}"),
+            format!("{} ", text_layout::pad_right(kind, KIND_COLS)),
+            kind_style,
+        ),
+        Span::styled(
+            text_layout::pad_right(&middle, room),
             Style::default().fg(theme::TEXT_FAINT()),
         ),
         Span::styled(edge, Style::default().fg(theme::AMBER_DIM())),
         Span::styled(
-            format!(" s{number}"),
+            match number {
+                Some(number) => format!(" s{number}"),
+                None => " ".repeat(KEY_COLS),
+            },
             Style::default()
                 .fg(theme::AMBER_DIM())
                 .add_modifier(Modifier::BOLD),

@@ -1,6 +1,7 @@
 //! Keys for Home's tiles: arrange mode's layout keys, the keys of the
-//! focused tile while arranging (`TileKey`: the attention guest's rows,
-//! an ascii tile's pieces, a chat's rooms, the tank's feed), and Home's
+//! focused tile while arranging (`TileKey`: an ascii tile's pieces, a
+//! chat's rooms), what the `now` tile's rows open (its `s` digits and its
+//! clicks), `@` to the Mentions row, and Home's
 //! named layouts (the digit, the `L` list, `/layout`, `/zen`). Outside
 //! arrange mode Home's own keys serve the page's chat, so nothing here
 //! runs. In arrange mode a key not owned here is swallowed, so a stray
@@ -14,11 +15,10 @@ use ratatui::layout::Position;
 use uuid::Uuid;
 
 use super::attention::{Chore, Item as AttentionItem};
+use super::now::NowTarget;
 use super::presets::{LayoutCommand, LayoutList, Layouts, LayoutsError, NameEdit};
 use super::state::{ChatRoomBinding, ChatTileSource};
-use super::state::{
-    Dir, GuestPick, KindPick, MAX_TILES, OnlyPick, TakenBy, TileHint, TileKey, TileKind,
-};
+use super::state::{Dir, KindPick, MAX_TILES, OnlyPick, TakenBy, TileHint, TileKey, TileKind};
 use crate::app::{
     chat::{self, state::RoomSlot},
     common::primitives::Banner,
@@ -36,20 +36,16 @@ pub fn handle_home_event(app: &mut App, event: &ParsedInput) -> bool {
     if app.music_prefix_armed {
         return false;
     }
-    // The same for `s`, the Live panel's prefix (`HouseKey::OpenLive`):
+    // The same for `s`, the `now` tile's prefix (`HouseKey::OpenRow`):
     // `app/input.rs` spends it on the digit after it, which the layout
     // digits here must not take.
     if app.live_prefix_armed {
         return false;
     }
-    // The pickers own every key while one is up (Esc closes it in
+    // The picker owns every key while it is up (Esc closes it in
     // `dispatch_escape`), so nothing under it moves.
     if app.home.kind_picker.is_some() {
         handle_kind_picker(app, event);
-        return true;
-    }
-    if app.home.guest_picker.is_some() {
-        handle_guest_picker(app, event);
         return true;
     }
     // Alt+digit: that layout in one chord, the shortcut for `Ctrl+E` then
@@ -193,7 +189,6 @@ pub(crate) fn toggle_home_arrange(app: &mut App) {
     app.piece_picker.close();
     app.home.arrange = arrange;
     app.home.close_kind_picker();
-    app.home.close_guest_picker();
     // The mode brings every tile up and takes the footer's row, so the
     // reef's rect moves with it.
     app.sync_aquarium_bounds();
@@ -211,7 +206,7 @@ pub(crate) fn toggle_home_arrange(app: &mut App) {
 }
 
 /// Esc in arrange mode, from `dispatch_escape` in `app/input.rs`: peels a
-/// typed layout name, the layouts list, then a picker, then leaves the
+/// typed layout name, the layouts list, then the picker, then leaves the
 /// mode.
 pub fn handle_escape(app: &mut App) {
     if let Some(list) = app.layout_list.as_mut() {
@@ -222,10 +217,6 @@ pub fn handle_escape(app: &mut App) {
     }
     if app.home.kind_picker.is_some() {
         app.home.close_kind_picker();
-        return;
-    }
-    if app.home.guest_picker.is_some() {
-        app.home.close_guest_picker();
         return;
     }
     toggle_home_arrange(app);
@@ -367,18 +358,22 @@ pub(crate) fn load_home_layout(app: &mut App) {
     );
 }
 
-/// The status line's care click: the `home` layout and, with the tank due,
-/// the chat in the room the reef keeps to, so the click lands on a reef that
-/// can take the meal.
+/// The status line's care click: the `home` layout and, with the tank or the
+/// pet due, the chat in the room that tile keeps to, so the click lands on a
+/// reef that can take the meal or a pet that can take the pat.
 pub(crate) fn open_care(app: &mut App) {
     load_home_layout(app);
-    if app.care_today().tank != Chore::Due {
-        return;
-    }
-    let Some(reef) = app.home.first_tile_of(TileKind::Aquarium) else {
+    let care = app.care_today();
+    let waiting = [(care.tank, TileKind::Aquarium), (care.pet, TileKind::Pet)]
+        .into_iter()
+        .find(|(chore, _)| *chore == Chore::Due);
+    let Some((_, kind)) = waiting else {
         return;
     };
-    let only = app.home.rice.root.only_at(reef);
+    let Some(tile) = app.home.first_tile_of(kind) else {
+        return;
+    };
+    let only = app.home.rice.root.only_at(tile);
     match only.joined_room(&app.chat.rooms).map(|room| room.id) {
         Some(room_id) if app.home_chat_room_id() != Some(room_id) => {
             pick_for_active_chat(app, RoomSlot::Room(room_id));
@@ -501,21 +496,14 @@ fn house_letter(byte: u8) -> bool {
 }
 
 /// The focused tile's own keys in arrange mode, where every tile takes the
-/// focus: the keys its guests take while hosted (attention's rows ahead
-/// of its host), then the tile's own, the one table the title's hints
-/// come from (`Guest::hints`, `TileKind::hints`). None of them collide
-/// with the layout keys, which are uppercase or punctuation, `b` `g` `t`
-/// aside.
+/// focus: the one table the title's hints come from (`TileKind::hints`).
+/// None of them collide with the layout keys, which are uppercase or
+/// punctuation, `b` `g` `t` aside.
 fn handle_tile_keys(app: &mut App, byte: u8) -> bool {
     let Some(kind) = app.home.focused_kind() else {
         return false;
     };
-    let hosted = app.home.focused_guests();
-    let hints = hosted
-        .iter()
-        .flat_map(|guest| guest.hints())
-        .chain(kind.hints());
-    for hint in hints {
+    for hint in kind.hints() {
         let key = match hint {
             TileHint::Takes(key) if key.takes(byte) => *key,
             TileHint::Takes(_) | TileHint::Names(_) => continue,
@@ -527,11 +515,9 @@ fn handle_tile_keys(app: &mut App, byte: u8) -> bool {
     false
 }
 
-/// What a tile key does with a byte of its own. Attention with no rows is
-/// down, so its keys fall through to the host's.
+/// What a tile key does with a byte of its own.
 fn act(app: &mut App, key: TileKey, byte: u8) -> bool {
     match key {
-        TileKey::Attend => handle_attention(app, byte),
         TileKey::PickPiece => {
             if matches!(byte, b'\r' | b'\n') {
                 crate::app::ascii::picker::input::open(app);
@@ -544,10 +530,6 @@ fn act(app: &mut App, key: TileKey, byte: u8) -> bool {
             }
             true
         }
-        TileKey::Feed => {
-            crate::app::input::feed_aquarium_globally(app);
-            true
-        }
         TileKey::CycleRoom => {
             cycle_room(app, if byte == b']' { 1 } else { -1 });
             true
@@ -555,40 +537,54 @@ fn act(app: &mut App, key: TileKey, byte: u8) -> bool {
     }
 }
 
-/// The attention guest's rows while it is up on the focused tile: `j` `k`
-/// move, Enter does the row's act (`AttentionItem::act`): the lobby for
-/// a match, the room for a DM or a mention, the
-/// tank's meal, the tree's water, the pet's pat. False with the list
-/// empty, since the guest is down and the host has the keys.
-fn handle_attention(app: &mut App, byte: u8) -> bool {
-    let items = app.attention_items();
-    if items.is_empty() {
-        return false;
+/// `s` then a digit on Home: the `now` tile row wearing that key, as it
+/// was drawn last frame. False when no row wears it.
+pub(crate) fn open_now_key(app: &mut App, number: usize) -> bool {
+    let target = app.home.now_hits.borrow().numbered(number);
+    match target {
+        Some(target) => act_on_now(app, target),
+        None => false,
     }
-    match byte {
-        b'j' | b'J' => {
-            let last = items.len() - 1;
-            app.home.attention_selected = (app.home.attention_selected + 1).min(last);
-            true
-        }
-        b'k' | b'K' => {
-            app.home.attention_selected = app.home.attention_selected.saturating_sub(1);
-            true
-        }
-        b'\r' | b'\n' => {
-            let selected = app.home.attention_selected.min(items.len() - 1);
-            act_on_attention(app, items[selected].clone());
-            true
-        }
-        _ => false,
+}
+
+/// A click on the `now` tile: the row under it. False off the tile's rows.
+pub(crate) fn open_now_click(app: &mut App, x: u16, y: u16) -> bool {
+    let target = app.home.now_hits.borrow().at(x, y);
+    match target {
+        Some(target) => act_on_now(app, target),
+        None => false,
     }
+}
+
+/// What a `now` row opens: the stop (backtick's hop, straight there), what
+/// waits on you answered, the strip's source, the live row, the Lobby.
+fn act_on_now(app: &mut App, target: NowTarget) -> bool {
+    match target {
+        NowTarget::Stop(stop) => crate::app::workspace::cycle::hop_to(app, stop),
+        NowTarget::Hop => crate::app::workspace::cycle::cycle_game_workspace(app),
+        NowTarget::Attention(item) => {
+            act_on_attention(app, item);
+            true
+        }
+        NowTarget::Headline(source) => crate::app::live::input::open_source(app, source),
+        NowTarget::Live(target) => crate::app::live::input::open_panel_target(app, target),
+        NowTarget::Lobby => {
+            crate::app::input::open_daily_modal_globally(app);
+            true
+        }
+    }
+}
+
+/// `@` on Home: the rail's Mentions row in the page's chat, where every
+/// mention waits.
+pub(crate) fn open_mentions(app: &mut App) -> bool {
+    pick_for_active_chat(app, RoomSlot::Notifications);
+    true
 }
 
 fn act_on_attention(app: &mut App, item: AttentionItem) {
     match item {
-        AttentionItem::YourMove { .. } | AttentionItem::Result { .. } => {
-            crate::app::input::open_daily_modal_globally(app);
-        }
+        AttentionItem::Result { .. } => crate::app::input::open_daily_modal_globally(app),
         AttentionItem::Dm { room_id, .. } => open_message_target(app, room_id, None),
         AttentionItem::Mention {
             room_id,
@@ -602,13 +598,10 @@ fn act_on_attention(app: &mut App, item: AttentionItem) {
                 .mark_read_for_messages(vec![message_id]);
             open_message_target(app, room_id, Some(message_id));
         }
-        AttentionItem::FeedTank => crate::app::input::feed_aquarium_globally(app),
-        AttentionItem::WaterTree => {
-            let _ = app
-                .bonsai
-                .request(crate::app::bonsai::state::BonsaiAction::Water);
-        }
-        AttentionItem::PetPet => crate::app::input::pet_the_pet_globally(app),
+        // A chore opens its companion's modal, as its Home key does.
+        AttentionItem::FeedTank => crate::app::input::open_aquarium_modal_globally(app),
+        AttentionItem::WaterTree => crate::app::input::open_bonsai_modal_globally(app),
+        AttentionItem::PetPet => crate::app::pet::input::open_care_from_key(app),
     }
 }
 
@@ -671,10 +664,6 @@ fn handle_rice(app: &mut App, event: &ParsedInput) -> bool {
         }
         b' ' => {
             app.home.open_kind_picker();
-            return true;
-        }
-        b'+' => {
-            app.home.open_guest_picker();
             return true;
         }
         b'S' => {
@@ -772,25 +761,6 @@ fn handle_kind_picker(app: &mut App, event: &ParsedInput) {
             KindPick::ChatFull => {
                 app.banner = Some(Banner::info("That is every chat tile the page holds"));
             }
-        },
-        _ => {}
-    }
-}
-
-/// The guest picker: `j` `k` and the arrows move, Enter or `space` puts
-/// the row's guest on the focused tile (or takes the tile's own off) and
-/// keeps the picker up, everything else is swallowed.
-fn handle_guest_picker(app: &mut App, event: &ParsedInput) {
-    let byte = event_byte(event);
-    match (event, byte) {
-        (ParsedInput::Arrow(b'A'), _) | (_, Some(b'k')) => app.home.move_guest_picker(-1),
-        (ParsedInput::Arrow(b'B'), _) | (_, Some(b'j')) => app.home.move_guest_picker(1),
-        (_, Some(b'\r' | b'\n' | b' ')) => match app.home.pick_guest() {
-            GuestPick::Changed => {
-                app.sync_aquarium_bounds();
-                app.mark_home_layout_dirty();
-            }
-            GuestPick::Unchanged => {}
         },
         _ => {}
     }
