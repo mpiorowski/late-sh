@@ -325,7 +325,8 @@ fn care_line(
 ) -> (Line<'static>, Vec<(Range<u16>, NowTarget)>) {
     // Built only with a chore due, and every chore wears the care glyph.
     let head = format!("{} ", chores[0].0.glyph());
-    let room = width.saturating_sub(text_layout::width(&head));
+    let head_cols = text_layout::width(&head);
+    let room = width.saturating_sub(head_cols);
     let parts: Vec<(String, &'static str, NowTarget)> = chores
         .iter()
         .map(|(item, key)| {
@@ -347,11 +348,8 @@ fn care_line(
         _ => (false, 1),
     };
     let word_style = Style::default().fg(theme::TEXT_BRIGHT());
-    let mut spans = vec![Span::styled(
-        head.clone(),
-        Style::default().fg(theme::AMBER()),
-    )];
-    let mut at = text_layout::width(&head);
+    let mut spans = vec![Span::styled(head, Style::default().fg(theme::AMBER()))];
+    let mut at = head_cols;
     let mut hits: Vec<(Range<u16>, NowTarget)> = Vec::with_capacity(parts.len());
     for (index, (label, key, target)) in parts.into_iter().enumerate() {
         if index > 0 {

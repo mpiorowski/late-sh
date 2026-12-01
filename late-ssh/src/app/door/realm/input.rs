@@ -614,7 +614,8 @@ pub(crate) fn open_realm(app: &mut App) {
     enter_board(app, game_id, Screen::Games);
 }
 
-/// `o` or a click on the live strip while it shows a realm moment: the board
+/// Opening the live strip while it shows a realm moment (its row on Home's
+/// `now` tile, or the status line's Live segment): the board
 /// of that world, to play or to watch, the way the hub card opens it. `false`
 /// when there is nothing to open: the viewer is on that board already, or
 /// the world left the listing since the last tick.

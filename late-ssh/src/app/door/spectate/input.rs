@@ -133,8 +133,9 @@ pub fn handle_escape(app: &mut App) {
     }
 }
 
-/// `o` or a click on the live strip while it shows a live game: open the
-/// watch on it, on the Games screen. A watch already on that game, on the
+/// Opening a live game from the live strip or a live row (their rows on
+/// Home's `now` tile, or the status line's Live segment): open the watch on
+/// it, on the Games screen. A watch already on that game, on the
 /// hub or stepped away from, keeps its stream. `false` when the game is no
 /// longer listed.
 pub fn open_live_game(app: &mut App, key: LiveGameKey) -> bool {

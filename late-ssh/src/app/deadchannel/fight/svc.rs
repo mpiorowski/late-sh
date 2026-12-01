@@ -787,24 +787,18 @@ impl FightService {
                 };
                 format!("{me}'s signal dropped at step {step} of the road. {took}")
             }
-            News::Ambushed {
-                rival,
-                step: Some(step),
-            } => {
+            News::Ambushed { rival, step } => {
                 let them = format!("@{}", self.wire_name(&rival).await);
                 let lost = match taken {
                     0 => "lost nothing".to_string(),
                     n => format!("lost {n} bits to {me}"),
                 };
-                format!("{me} crossed {them} at step {step} and won. {them} never woke and {lost}.")
-            }
-            News::Ambushed { rival, step: None } => {
-                let them = format!("@{}", self.wire_name(&rival).await);
-                let lost = match taken {
-                    0 => "lost nothing".to_string(),
-                    n => format!("lost {n} bits to {me}"),
-                };
-                format!("{me} answered {them} and won. {them} {lost}.")
+                match step {
+                    Some(step) => format!(
+                        "{me} crossed {them} at step {step} and won. {them} never woke and {lost}."
+                    ),
+                    None => format!("{me} answered {them} and won. {them} {lost}."),
+                }
             }
             News::Downed {
                 rival,

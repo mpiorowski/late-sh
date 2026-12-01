@@ -3730,27 +3730,16 @@ impl App {
     /// is a backtick stop instead (`workspace::cycle::stop_rows`).
     pub(crate) fn attention_items(&self) -> Vec<crate::app::zen::attention::Item> {
         use crate::app::zen::attention::{Chore, Inputs, Item, Match, items};
-        let other_player = |challenger_id: Uuid,
-                            challenger: &Option<String>,
-                            opponent: &Option<String>|
-         -> String {
-            let name = match challenger_id == self.user_id {
-                true => opponent,
-                false => challenger,
-            };
-            name.clone().unwrap_or_else(|| "someone".to_string())
-        };
         let results = self
             .daily
             .my_finished()
             .into_iter()
             .map(|m| Match {
                 game: m.game.label(),
-                opponent: other_player(
-                    m.challenger_id,
-                    &m.challenger_username,
-                    &m.opponent_username,
-                ),
+                opponent: m
+                    .opponent_of(self.user_id)
+                    .1
+                    .unwrap_or_else(|| "someone".to_string()),
             })
             .collect();
         let unread_dms = self.chat.unread_dms().into_iter().map(|dm| Item::Dm {

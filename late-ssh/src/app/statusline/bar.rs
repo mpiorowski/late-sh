@@ -138,7 +138,7 @@ pub(crate) const HOME_ARRANGE_KEYS: [(&str, &str); 14] = [
 
 /// The keys as one compact line: each key amber, its word dim, two spaces
 /// between pairs and nothing around them.
-pub(crate) fn keys_line(keys: &[(&str, &str)]) -> Line<'static> {
+fn keys_line(keys: &[(&str, &str)]) -> Line<'static> {
     let key = Style::default()
         .fg(theme::AMBER_DIM())
         .add_modifier(Modifier::BOLD);

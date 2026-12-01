@@ -148,10 +148,7 @@ pub(crate) fn shows(spawn: &Spawn, now_ms: i64) -> bool {
 /// The names of everyone who hit, joined the way the scene and the wire
 /// say them: "tom", "tom and dax", "tom, dax and mira".
 pub(crate) fn names(spawn: &Spawn) -> String {
-    joined(spawn.hits.iter().map(|hit| hit.username.clone()).collect())
-}
-
-fn joined(names: Vec<String>) -> String {
+    let names: Vec<String> = spawn.hits.iter().map(|hit| hit.username.clone()).collect();
     match names.as_slice() {
         [] => String::new(),
         [one] => one.clone(),

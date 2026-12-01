@@ -72,7 +72,7 @@ The blackjack event channel is created eagerly in `HouseTableRegistry::new` (not
 
 - **Lobby modal section** (`../modal_ui.rs`): a fixed `house tables` block at the bottom of the list — always five rows (stable chrome), name + tagline + occupancy (`empty` / `2 seated` / `2 seated · in round`) read from the singleton watch snapshots via `HouseTableRegistry::occupancy`. Enter opens the table; the entry rows are `LobbyEntry::House` appended after live games.
 - **Screen::HouseTable**: outside the Tab cycle, entered only from the modal (or backtick). Chat-surface behavior comes from the two rosters in `app/input.rs` (`screen_has_chat_pane` + `embedded_chat_room_id`); the central gates there keep composing and chat overlays away from `house::input::handle_event`, so this module never re-checks them. Esc peels: selected table-chat message → close to modal. `compose_room_switch_allowed` stays Dashboard-only.
-- **Backtick**: `GameWorkspace::HouseTable(HouseTable)`: tables where you hold a seat slot after the your-turn daily boards, roster order (`../../workspace/cycle.rs::next_workspace`, unit-tested pure).
+- **Backtick**: `GameWorkspace::HouseTable(HouseTable)`: tables where you hold a seat slot after the your-turn daily boards, roster order (`../../workspace/cycle.rs::stop_list` and `next_workspace`, unit-tested pure).
 
 ## 6. Known gaps / deferred
 

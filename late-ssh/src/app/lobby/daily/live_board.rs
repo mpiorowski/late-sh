@@ -1,4 +1,4 @@
-//! The live board: one daily match painted small, for the #lounge strip
+//! The live board: one daily match painted small, for the live strip
 //! (`live_strip.rs`). Grid boards as two-column cells; pool on its own tiny
 //! half-block table (`fit_cloth`) with the shooter's guide and cue stick
 //! while an aim is fresh.

@@ -776,39 +776,35 @@ impl Node {
     /// tile. What sits under the pair gives up the rows it grows by.
     fn merge_stacked_now(&mut self) {
         let Node::Split {
-            dir: Dir::Column,
-            share: Share::First { first: upper },
+            dir,
+            share,
             first,
             second,
         } = self
         else {
-            if let Node::Split { first, second, .. } = self {
-                first.merge_stacked_now();
-                second.merge_stacked_now();
-            }
             return;
         };
-        let stacked = matches!(
-            **first,
-            Node::Leaf {
-                kind: TileKind::Now,
-                ..
-            }
-        ) && matches!(
-            &**second,
-            Node::Split {
-                dir: Dir::Column,
-                share: Share::First { .. },
-                first: lower,
-                ..
-            } if matches!(**lower, Node::Leaf { kind: TileKind::Now, .. })
-        );
-        if stacked
+        if let (Dir::Column, Share::First { first: upper }) = (dir, share)
+            && matches!(
+                **first,
+                Node::Leaf {
+                    kind: TileKind::Now,
+                    ..
+                }
+            )
             && let Node::Split {
+                dir: Dir::Column,
                 share: Share::First { first: lower },
+                first: lower_tile,
                 second: rest,
-                ..
             } = &mut **second
+            && matches!(
+                **lower_tile,
+                Node::Leaf {
+                    kind: TileKind::Now,
+                    ..
+                }
+            )
         {
             *upper = (*upper + *lower).max(FOLDED_NOW_ROWS + 1);
             let rest = std::mem::replace(&mut **rest, Node::leaf(TileKind::Blank));

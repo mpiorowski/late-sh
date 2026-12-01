@@ -180,10 +180,7 @@ fn stop_words(app: &App, stop: GameWorkspace) -> (&'static str, String) {
                 .into_iter()
                 .find(|item| item.id == match_id)
                 .map(|item| {
-                    let other = match item.challenger_id == app.user_id {
-                        true => &item.opponent_username,
-                        false => &item.challenger_username,
-                    };
+                    let (_, other) = app.daily.opponent_of(item);
                     format!(
                         "{} vs {}",
                         item.game.label(),

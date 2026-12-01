@@ -125,7 +125,7 @@ pub struct DailyState {
     live_results: Vec<LiveResult>,
 }
 
-/// A match that just ended, as the #lounge strip shows it: the position it
+/// A match that just ended, as the live strip shows it: the position it
 /// ended on and the result line. `item.updated` is the finish time, the
 /// stamp the strip queues it by.
 struct LiveResult {
@@ -961,7 +961,7 @@ impl DailyState {
                 };
                 // A match you are not in, finishing while you are not watching
                 // it, is news for the lobby snapshot and not for this frame:
-                // the #lounge strip takes its final board off the snapshot.
+                // the live strip takes its final board off the snapshot.
                 let changed = reloaded || banner.is_some();
                 // On a pool board the shot that ended the rack has not been
                 // watched yet, so the news waits for it — otherwise the result
