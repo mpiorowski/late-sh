@@ -18,8 +18,9 @@ pub struct ArcadeState {
     pub rules_open: bool,
 }
 
-impl ArcadeState {
-    pub fn new() -> Self {
+/// The page as a session first finds it: the lobby, on its first game.
+impl Default for ArcadeState {
+    fn default() -> Self {
         Self {
             game_selection: ArcadeGame::Puzzle(DailyPuzzle::LeWord),
             is_playing_game: false,

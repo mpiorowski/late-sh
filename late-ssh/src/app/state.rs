@@ -1907,7 +1907,7 @@ impl App {
             ultimate_state: crate::app::ultimates::UltimateState::with_cooldowns(
                 config.initial_ultimate_cooldowns,
             ),
-            arcade: crate::app::arcade::state::ArcadeState::new(),
+            arcade: crate::app::arcade::state::ArcadeState::default(),
             door_delete_confirm: false,
             lateania_slot_cursor: 0,
             lateania_slots_seen: crate::app::door::lateania::svc::SlotList::Loading,

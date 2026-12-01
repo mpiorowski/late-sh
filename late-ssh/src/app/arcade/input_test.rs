@@ -210,7 +210,7 @@ async fn the_rules_card_holds_arrows_and_clicks_off_the_board() {
 
     assert!(handle_key(&mut app, b'!'));
     assert!(handle_event(&mut app, &click));
-    for arrow in [b'A', b'B', b'C', b'D'] {
+    for arrow in *b"ABCD" {
         assert!(handle_arrow(&mut app, arrow));
     }
     assert_eq!(app.sliding_puzzle_state.board(), board.as_slice());
