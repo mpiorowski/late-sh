@@ -163,6 +163,7 @@ Per-day rates (`simulate_day`):
 - Dry day: `water_stress += 11` (clamp 0..120), `vigor -= 7` (floor 0).
 - Watered day: `water_stress -= 4` (floor 0), `vigor += 2` (cap 100).
 - Watering action (`water`): `water_stress -= 35` (floor 0), `vigor += 18` (cap 100), plus a growth wave.
+- Pinch: `vigor -= 2`. Cut: `vigor -= 4`, except a fresh trim, which is free: every segment the cut removes is `Growing` or `Wired` and at most `FRESH_SHOOT_MAX_AGE` (3) waves old, about two days. Snipping new extension is upkeep; cutting established wood or pinched foliage still costs. Without it a finished shape could never reach full vigor, since every watering grows shoots that cost more to remove than the watering gave.
 
 Current death model:
 - If `water_stress >= 100` and `vigor == 0`, the tree is marked dead and weak tips become deadwood.
@@ -182,7 +183,7 @@ shift-tab  select previous live branch
 wheel      scroll-select previous/next live branch
 ←↓↑→ / hjkl steer selected tip's future growth
 y / u      steer selected tip up-left / up-right
-x          prune selected branch
+x          prune selected branch (free on fresh growth, see section 5)
 p          pinch selected tip toward a leaf pad; needs 3 pinches over time
 s          split selected tip on next growth if both target cells are open
 c          copy share snippet
