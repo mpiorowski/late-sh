@@ -1831,7 +1831,7 @@ fn settings_help_lines() -> Vec<String> {
         "  Language search matches English/native names and stored codes. Profile Langs uses the tag picker".to_string(),
         "  Interaction mode offers Keyboard, Mouse, Hybrid; Keyboard disables clicks and wheel input".to_string(),
         "  Statusline Label and component options use ◂/▸; Brief and Auto-hide are toggles".to_string(),
-        "  Chat badges: click toggles".to_string(),
+        "  Chat badges: click picks or unpicks a row".to_string(),
         "  Country/timezone/Target language/Interaction mode: Enter or click a result applies; Esc/[x] cancels".to_string(),
         "  RSS: click subscriptions to select; Add, Remove, Refresh manage them".to_string(),
         "  Account: click fields, choices and buttons; typed confirmations still apply".to_string(),
@@ -1883,6 +1883,8 @@ fn settings_help_lines() -> Vec<String> {
             .to_string(),
         "  Display".to_string(),
         "    Plain glyphs                  for fonts without flags or Nerd Font: text labels instead of flag emoji in chat badges and Shop Flags, and Nerd Font icons left out of chat messages and reactions"
+            .to_string(),
+        "    Chat badges                   the award badges on your chat label, at most 3. Auto shows your first 3; Enter picks or unpicks a badge, Shift+Up/Down or [ ] reorders the picks, r goes back to auto. A game counts once, at its best badge"
             .to_string(),
         "  Startup".to_string(),
         "    Land on                       where a session starts: Clubhouse (default) or Home; first sessions always start in the Clubhouse"

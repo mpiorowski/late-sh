@@ -7519,10 +7519,13 @@ async fn unfavoriting_the_open_game_room_moves_the_draft_with_the_screen() {
     assert_eq!(app.chat.composer_room_id(), Some(lounge.id));
 }
 
-/// The Chat badges picker lists every badge; a game's ladder is one row, and
-/// hiding it stores every rung so no lower one takes its place.
+/// The Chat badges picker lists every badge, a game's ladder as one row.
+/// Picking leaves auto and stores the row keys in label order; a fourth pick
+/// is refused, `[` moves a pick up a slot, and `r` goes back to auto.
 #[tokio::test]
-async fn chat_badges_picker_hides_a_whole_game_ladder() {
+async fn chat_badges_picker_picks_orders_and_resets_the_label() {
+    use late_core::models::profile_award::ChatBadgePicks;
+
     let test_db = new_test_db().await;
     let user = create_test_user(&test_db.db, "badge-picker-it").await;
     let mut app = make_app(test_db.db.clone(), user.id, "badge-picker-flow-it");
@@ -7532,48 +7535,64 @@ async fn chat_badges_picker_hides_a_whole_game_ladder() {
     wait_for_render_contains(&mut app, "badge-picker-it").await;
     app.handle_input(b"\t\t\t");
     wait_for_render_contains(&mut app, "Chat badges").await;
-    wait_for_render_contains(&mut app, "all shown").await;
+    wait_for_render_contains(&mut app, "auto \u{21b5}").await;
     // Tweaks rows: background, brightness, composer, interaction mode, plain
     // glyphs, terminal images, then Chat badges.
     app.handle_input(b"jjjjjj\r");
     // The heading fits the dialog whole, not cut at its border.
-    wait_for_render_contains(&mut app, "Earn it, hide it. Games show their top badge.").await;
+    wait_for_render_contains(&mut app, "Auto: your first 3. Pick to choose and order.").await;
     wait_for_render_contains(&mut app, "LMG LKN LYS LKA").await;
 
-    // Picker rows in label order: the eight monthly rows, then Lateania.
+    // Stock rows in label order: the eight monthly rows, then Lateania.
+    // Each pick moves to the top, so the cursor follows it there.
     app.handle_input(b"jjjjjjjj\r");
+    wait_for_render_contains(&mut app, "1 of 3 picked").await;
+    // Below the picks sit the rest in stock order: Arcade Wins, then Top
+    // Chips, then Lateris, each one step down from the last pick.
+    app.handle_input(b"j\r");
+    app.handle_input(b"j\r");
+    wait_for_render_contains(&mut app, "3 of 3 picked").await;
+    // A fourth pick (Lateris) is refused.
+    app.handle_input(b"j\r");
+    // Back on Top Chips, slot 3: `[` lifts it to slot 2.
+    app.handle_input(b"k[");
+    let user_id = user.id;
+    let picks = move |db: late_core::db::Db| async move {
+        let client = db.get().await.expect("db client");
+        let stored = User::get(&client, user_id)
+            .await
+            .expect("load user")
+            .expect("user exists");
+        late_core::models::user::extract_chat_badge_picks(&stored.settings)
+    };
     let db = test_db.db.clone();
     wait_until(
         || {
             let db = db.clone();
             async move {
-                let client = db.get().await.expect("db client");
-                let stored = User::get(&client, user.id)
-                    .await
-                    .expect("load user")
-                    .expect("user exists");
-                late_core::models::user::extract_hidden_award_categories(&stored.settings)
-                    == vec![
-                        "lateania_archdemon".to_string(),
-                        "lateania_frontier_king".to_string(),
-                        "lateania_sundering_deep".to_string(),
-                        "lateania_kaethyr_ascendant".to_string(),
-                    ]
+                picks(db).await
+                    == ChatBadgePicks::Picked(vec![
+                        "lateania_archdemon",
+                        "top_chips",
+                        "arcade_wins",
+                    ])
             }
         },
-        "the whole Lateania ladder to be hidden",
+        "three picks, the last moved up a slot",
     )
     .await;
 
-    app.handle_input(b"\x1b");
-    wait_for_render_contains(&mut app, "1 hidden").await;
-    // Closing the picker restores top-level tab navigation.
-    app.handle_input(b"\t");
-    wait_for_render_contains(&mut app, "Keyhints").await;
-    assert_eq!(
-        app.settings_modal_state.selected_tab(),
-        crate::app::settings_modal::state::Tab::Statusline
-    );
+    app.handle_input(b"r");
+    wait_for_render_contains(&mut app, "Auto: your first 3").await;
+    let db = test_db.db.clone();
+    wait_until(
+        || {
+            let db = db.clone();
+            async move { picks(db).await == ChatBadgePicks::Auto }
+        },
+        "the picks to go back to auto",
+    )
+    .await;
 }
 
 /// Ctrl+H / Ctrl+L and the wheel over the rail scroll it without changing

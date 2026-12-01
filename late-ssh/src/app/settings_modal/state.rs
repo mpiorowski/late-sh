@@ -4,7 +4,9 @@ use super::mouse::{Field, MouseState, Target};
 use chrono::{DateTime, Utc};
 use late_core::models::message_translation::TranslateLang;
 use late_core::models::profile::{Profile, ProfileParams};
-use late_core::models::profile_award::{ChatBadgeRow, chat_badge_rows};
+use late_core::models::profile_award::{
+    CHAT_LABEL_BADGE_LIMIT, ChatBadgePicks, ChatBadgeRow, chat_badge_rows,
+};
 use late_core::models::rss_feed::RssFeed;
 use late_core::models::statusline::{
     LabelMode, StatusComponent, StatusComponentSetting, StatusVariant,
@@ -908,30 +910,98 @@ impl SettingsModalState {
         self.chat_badges_index = (self.chat_badges_index as isize + delta).clamp(0, last) as usize;
     }
 
-    /// Whether a picker row shows on the chat label: a row is hidden only
-    /// when every category it covers is hidden.
-    pub(crate) fn chat_badge_row_shown(&self, row: &ChatBadgeRow) -> bool {
-        !row.categories.iter().all(|category| {
-            self.draft
-                .hidden_award_categories
-                .iter()
-                .any(|hidden| hidden == category)
-        })
+    pub(crate) fn chat_badge_picks(&self) -> &ChatBadgePicks {
+        &self.draft.chat_badges
     }
 
-    /// Flip the selected row: hiding stores every category the row covers
-    /// (all rungs of a game ladder), showing removes them all.
+    /// The picker's rows as drawn: the picks first, in label order, each
+    /// with its slot (1-based), then every other row in the stock order.
+    pub(crate) fn chat_badge_lines(&self) -> Vec<(ChatBadgeRow, Option<usize>)> {
+        let rows = chat_badge_rows();
+        let picked: &[&'static str] = match &self.draft.chat_badges {
+            ChatBadgePicks::Auto => &[],
+            ChatBadgePicks::Picked(keys) => keys,
+        };
+        let mut lines: Vec<(ChatBadgeRow, Option<usize>)> = picked
+            .iter()
+            .enumerate()
+            .filter_map(|(slot, key)| {
+                let row = rows.iter().find(|row| row.key == *key)?;
+                Some((row.clone(), Some(slot + 1)))
+            })
+            .collect();
+        lines.extend(
+            rows.into_iter()
+                .filter(|row| !picked.contains(&row.key))
+                .map(|row| (row, None)),
+        );
+        lines
+    }
+
+    /// Pick or unpick the row under the cursor. The first pick leaves auto;
+    /// a fourth pick is refused. The cursor follows the row as it moves
+    /// between the picks and the rest.
     pub(crate) fn toggle_chat_badge(&mut self) {
-        let Some(row) = chat_badge_rows().into_iter().nth(self.chat_badges_index) else {
+        let Some((row, _)) = self
+            .chat_badge_lines()
+            .into_iter()
+            .nth(self.chat_badges_index)
+        else {
             return;
         };
-        let shown = self.chat_badge_row_shown(&row);
-        let hidden = &mut self.draft.hidden_award_categories;
-        hidden.retain(|category| !row.categories.contains(&category.as_str()));
-        if shown {
-            hidden.extend(row.categories.iter().map(ToString::to_string));
+        let mut keys = match &self.draft.chat_badges {
+            ChatBadgePicks::Auto => Vec::new(),
+            ChatBadgePicks::Picked(keys) => keys.clone(),
+        };
+        match keys.iter().position(|key| *key == row.key) {
+            Some(at) => {
+                keys.remove(at);
+            }
+            None if keys.len() < CHAT_LABEL_BADGE_LIMIT => keys.push(row.key),
+            None => return,
         }
+        self.draft.chat_badges = ChatBadgePicks::Picked(keys);
+        self.follow_chat_badge(row.key);
         self.save();
+    }
+
+    /// Move the picked row under the cursor one slot earlier or later on the
+    /// label. Rows that are not picked have no slot to move.
+    pub(crate) fn move_chat_badge(&mut self, delta: isize) {
+        let ChatBadgePicks::Picked(keys) = &mut self.draft.chat_badges else {
+            return;
+        };
+        let from = self.chat_badges_index;
+        if from >= keys.len() {
+            return;
+        }
+        let to = (from as isize + delta).clamp(0, keys.len() as isize - 1) as usize;
+        if to == from {
+            return;
+        }
+        keys.swap(from, to);
+        self.chat_badges_index = to;
+        self.save();
+    }
+
+    /// Back to the automatic first three.
+    pub(crate) fn reset_chat_badges(&mut self) {
+        if self.draft.chat_badges == ChatBadgePicks::Auto {
+            return;
+        }
+        self.draft.chat_badges = ChatBadgePicks::Auto;
+        self.chat_badges_index = 0;
+        self.save();
+    }
+
+    fn follow_chat_badge(&mut self, key: &str) {
+        if let Some(index) = self
+            .chat_badge_lines()
+            .iter()
+            .position(|(row, _)| row.key == key)
+        {
+            self.chat_badges_index = index;
+        }
     }
 
     pub(crate) fn statusline_index(&self) -> usize {
@@ -2688,7 +2758,7 @@ impl SettingsModalState {
             screensaver: draft.screensaver,
             artboard_disclaimer: draft.artboard_disclaimer,
             terminal_images: draft.terminal_images,
-            hidden_award_categories: draft.hidden_award_categories.clone(),
+            chat_badges: draft.chat_badges.clone(),
             show_flag_fallback: draft.show_flag_fallback,
             translate_to: draft.translate_to,
             auto_translate: draft.auto_translate,

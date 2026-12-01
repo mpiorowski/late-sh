@@ -2135,12 +2135,14 @@ fn statusline_row_style(selected: bool, focused: bool, enabled: bool) -> Style {
 }
 
 /// Every badge a chat label can carry, one row each (a game's ladder is one
-/// row showing only its top rung), with a show/hide switch. The list scrolls
-/// to keep the cursor visible on short terminals.
+/// row showing only its top rung): the picks on top with their slot, then the
+/// rest. The list scrolls to keep the cursor visible on short terminals.
 fn draw_chat_badges_dialog(frame: &mut Surface<'_>, area: Rect, state: &SettingsModalState) {
-    let rows = late_core::models::profile_award::chat_badge_rows();
+    use late_core::models::profile_award::{CHAT_LABEL_BADGE_LIMIT, ChatBadgePicks};
+
+    let lines = state.chat_badge_lines();
     // rows + heading + blank + 2 footer lines + borders.
-    let popup = centered_rect(58, rows.len() as u16 + 7, area);
+    let popup = centered_rect(58, lines.len() as u16 + 7, area);
     frame.render_widget(Clear, popup);
 
     let block = Block::default()
@@ -2166,28 +2168,35 @@ fn draw_chat_badges_dialog(frame: &mut Surface<'_>, area: Rect, state: &Settings
     .split(inner);
 
     let width = inner.width as usize;
+    let heading = match state.chat_badge_picks() {
+        ChatBadgePicks::Auto => {
+            format!("Auto: your first {CHAT_LABEL_BADGE_LIMIT}. Pick to choose and order.")
+        }
+        ChatBadgePicks::Picked(keys) => format!(
+            "{} of {CHAT_LABEL_BADGE_LIMIT} picked, shown in this order.",
+            keys.len()
+        ),
+    };
     frame.render_widget(
         Paragraph::new(Line::from(vec![
             Span::raw("  "),
-            Span::styled(
-                "Earn it, hide it. Games show their top badge.",
-                Style::default().fg(theme::TEXT_DIM()),
-            ),
+            Span::styled(heading, Style::default().fg(theme::TEXT_DIM())),
         ])),
         layout[0],
     );
 
+    let auto = *state.chat_badge_picks() == ChatBadgePicks::Auto;
     let visible = layout[2].height as usize;
     let selected_index = state.chat_badges_index();
     let offset = state
         .mouse
-        .pane(layout[2], Pane::Badges, rows.len(), selected_index);
-    let lines: Vec<Line> = rows
+        .pane(layout[2], Pane::Badges, lines.len(), selected_index);
+    let rendered: Vec<Line> = lines
         .iter()
         .enumerate()
         .skip(offset)
         .take(visible)
-        .map(|(idx, row)| {
+        .map(|(idx, (row, slot))| {
             state.mouse.hit(
                 Rect::new(
                     layout[2].x,
@@ -2198,11 +2207,13 @@ fn draw_chat_badges_dialog(frame: &mut Surface<'_>, area: Rect, state: &Settings
                 Target::Badge(idx),
             );
             let selected = selected_index == idx;
-            let shown = state.chat_badge_row_shown(row);
             let marker = if selected { ">" } else { " " };
-            let checkbox = if shown { "[x]" } else { "[ ]" };
+            let slot_text = match slot {
+                Some(slot) => format!("[{slot}]"),
+                None => "[ ]".to_string(),
+            };
             let text = format!(
-                " {marker} {checkbox} {} {}",
+                " {marker} {slot_text} {} {}",
                 text_layout::pad_right(row.label, 22),
                 row.codes
             );
@@ -2211,7 +2222,7 @@ fn draw_chat_badges_dialog(frame: &mut Surface<'_>, area: Rect, state: &Settings
                     .fg(theme::TEXT_BRIGHT())
                     .patch(theme::selection_style())
                     .add_modifier(Modifier::BOLD)
-            } else if shown {
+            } else if slot.is_some() || auto {
                 Style::default().fg(theme::TEXT())
             } else {
                 Style::default().fg(theme::TEXT_FAINT())
@@ -2219,19 +2230,25 @@ fn draw_chat_badges_dialog(frame: &mut Surface<'_>, area: Rect, state: &Settings
             Line::from(Span::styled(text_layout::pad_right(&text, width), style))
         })
         .collect();
-    frame.render_widget(Paragraph::new(lines), layout[2]);
+    frame.render_widget(Paragraph::new(rendered), layout[2]);
 
+    let key = |text: &'static str| Span::styled(text, Style::default().fg(theme::AMBER_DIM()));
+    let hint = |text: &'static str| Span::styled(text, Style::default().fg(theme::TEXT_DIM()));
     let footer_top = Line::from(vec![
         Span::raw(" "),
-        Span::styled("↑↓", Style::default().fg(theme::AMBER_DIM())),
-        Span::styled(" select  ", Style::default().fg(theme::TEXT_DIM())),
-        Span::styled("↵", Style::default().fg(theme::AMBER_DIM())),
-        Span::styled(" show / hide", Style::default().fg(theme::TEXT_DIM())),
+        key("↑↓"),
+        hint(" select  "),
+        key("↵"),
+        hint(" pick / unpick  "),
+        key("⇧↑↓"),
+        hint(" order"),
     ]);
     let footer_bottom = Line::from(vec![
         Span::raw(" "),
-        Span::styled("Esc", Style::default().fg(theme::AMBER_DIM())),
-        Span::styled(" close", Style::default().fg(theme::TEXT_DIM())),
+        key("r"),
+        hint(" auto  "),
+        key("Esc"),
+        hint(" close"),
     ]);
     frame.render_widget(Paragraph::new(footer_top), layout[3]);
     frame.render_widget(Paragraph::new(footer_bottom), layout[4]);
@@ -3449,16 +3466,13 @@ fn notify_format_span(format: Option<&str>) -> ValueSpan {
     )
 }
 
-/// The "Chat badges" row: how many badge rows are hidden, Enter to edit.
+/// The "Chat badges" row: auto, or the picked codes in label order.
 fn chat_badges_span(state: &SettingsModalState) -> ValueSpan {
-    let rows = late_core::models::profile_award::chat_badge_rows();
-    let hidden = rows
-        .iter()
-        .filter(|row| !state.chat_badge_row_shown(row))
-        .count();
-    let text = match hidden {
-        0 => "all shown ↵".to_string(),
-        hidden => format!("{hidden} hidden ↵"),
+    use late_core::models::profile_award::ChatBadgePicks;
+    let text = match state.chat_badge_picks() {
+        ChatBadgePicks::Auto => "auto ↵".to_string(),
+        ChatBadgePicks::Picked(keys) if keys.is_empty() => "none ↵".to_string(),
+        ChatBadgePicks::Picked(keys) => format!("{} picked ↵", keys.len()),
     };
     ValueSpan {
         text,

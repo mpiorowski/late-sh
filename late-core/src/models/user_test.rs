@@ -987,15 +987,27 @@ fn terminal_images_tweak_reads_back_and_defaults_to_auto() {
 }
 
 #[test]
-fn hidden_award_categories_keep_only_real_badges() {
-    use crate::models::user::extract_hidden_award_categories;
+fn chat_badge_picks_keep_real_rows_in_order_up_to_three() {
+    use crate::models::profile_award::ChatBadgePicks;
+    use crate::models::user::extract_chat_badge_picks;
+    // Unknown keys, non-strings, a ladder's upper rung (not a row key) and
+    // repeats drop out; the order holds and the list stops at three.
     assert_eq!(
-        extract_hidden_award_categories(&json!({
-            "hidden_award_categories": ["late_time", "not_a_badge", 7, "lateania_archdemon"]
+        extract_chat_badge_picks(&json!({
+            "chat_badges": ["late_time", "not_a_badge", 7, "lateania_frontier_king",
+                            "lateania_archdemon", "late_time", "snake", "tetris"]
         })),
-        vec!["late_time".to_string(), "lateania_archdemon".to_string()]
+        ChatBadgePicks::Picked(vec!["late_time", "lateania_archdemon", "snake"])
     );
-    assert!(extract_hidden_award_categories(&json!({})).is_empty());
+    assert_eq!(
+        extract_chat_badge_picks(&json!({ "chat_badges": [] })),
+        ChatBadgePicks::Picked(Vec::new())
+    );
+    assert_eq!(extract_chat_badge_picks(&json!({})), ChatBadgePicks::Auto);
+    assert_eq!(
+        extract_chat_badge_picks(&json!({ "chat_badges": null })),
+        ChatBadgePicks::Auto
+    );
 }
 
 /// The map's three slices come from this one query: everybody who set a
