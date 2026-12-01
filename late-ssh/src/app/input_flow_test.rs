@@ -7564,7 +7564,12 @@ async fn chat_badges_picker_picks_orders_and_resets_the_label() {
         .collect();
     assert_eq!(
         labels,
-        vec!["Lateania bosses", "NetHack", "Green Dragon Slayer", "Brogue"]
+        vec![
+            "Lateania bosses",
+            "NetHack",
+            "Green Dragon Slayer",
+            "Brogue"
+        ]
     );
 
     // Each pick moves to the top, so the cursor follows it there.
