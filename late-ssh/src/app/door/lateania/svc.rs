@@ -1088,6 +1088,8 @@ pub struct PortalView {
 /// for a foe they'd never even seen yet.
 #[derive(Clone, Debug)]
 pub struct BoardView {
+    /// "Quest Board" at a board, or the quest-giver's own name.
+    pub title: String,
     pub entries: Vec<BoardEntryView>,
 }
 
@@ -3187,7 +3189,21 @@ struct EscortState {
     max_hp: i32,
 }
 
-/// A posted bounty: offered at `board` (a capital square) and tracked per player.
+/// What a quest pays on top of its gold.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum QuestReward {
+    /// Gold (and any title) only: the capital boards.
+    Gold,
+    /// A rare piece of gear matched to the claimer's level at the moment of
+    /// claiming (`WorldState::level_rare_reward`): the quest-givers' pay.
+    LevelRare,
+    /// One of Kaldervik's Legendary ice finds, matched to the claimer's
+    /// level (`frost_find_for_level`): the Frostfjord quest-givers' pay.
+    FrostFind,
+}
+
+/// A posted bounty: offered at `board` (a capital square, or the room a
+/// quest-giver stands in) and tracked per player.
 struct BoardQuest {
     id: u32,
     board: RoomId,
@@ -3195,6 +3211,8 @@ struct BoardQuest {
     objective: Objective,
     reward_gold: i64,
     reward_title: Option<&'static str>,
+    /// What else the quest pays: nothing, a level-matched rare, or an ice find.
+    reward: QuestReward,
     repeat: Repeat,
     blurb: &'static str,
     /// Where the work is and how to walk there, in plain words. The blurb sets
@@ -3228,6 +3246,7 @@ const BOARD_QUESTS: &[BoardQuest] = &[
         },
         reward_gold: 120,
         reward_title: None,
+        reward: QuestReward::Gold,
         repeat: Repeat::Daily,
         blurb: "Skeletons walk the crypt below Tasmania. Put five back to rest.",
         hint: "The crypt mouth opens from Tasmania's own square - but the living dark needs the Archdemon's fall before it will let you in.",
@@ -3244,6 +3263,7 @@ const BOARD_QUESTS: &[BoardQuest] = &[
         },
         reward_gold: 150,
         reward_title: None,
+        reward: QuestReward::Gold,
         repeat: Repeat::Daily,
         blurb: "The chapel will pay for three relics recovered from the Catacombs.",
         hint: "Relics drop from the dead of the Sunken Catacombs, entered from Tasmania's square once the Archdemon has fallen.",
@@ -3259,6 +3279,7 @@ const BOARD_QUESTS: &[BoardQuest] = &[
         },
         reward_gold: 60,
         reward_title: Some("Crypt-Delver"),
+        reward: QuestReward::Gold,
         repeat: Repeat::Once,
         blurb: "No one has mapped the new crypt. Descend, and live to tell of it.",
         hint: "The way down lies in Tasmania's square itself; it opens only to a Bane of the Archdemon.",
@@ -3275,6 +3296,7 @@ const BOARD_QUESTS: &[BoardQuest] = &[
         },
         reward_gold: 130,
         reward_title: None,
+        reward: QuestReward::Gold,
         repeat: Repeat::Daily,
         blurb: "Dire wolves harry the lake road. Cull four from the Thornwood.",
         hint: "The Thornwood opens from Melvanala's lakeside square - post-Archdemon country; its packs are no roadside wolves.",
@@ -3291,6 +3313,7 @@ const BOARD_QUESTS: &[BoardQuest] = &[
         },
         reward_gold: 160,
         reward_title: None,
+        reward: QuestReward::Gold,
         repeat: Repeat::Daily,
         blurb: "Bring back three spoils taken from the Thornwood Hollows.",
         hint: "Spoils drop from the beasts and fae of the Thornwood Hollows, below Melvanala's square, once the Archdemon has fallen.",
@@ -3306,6 +3329,7 @@ const BOARD_QUESTS: &[BoardQuest] = &[
         },
         reward_gold: 60,
         reward_title: Some("Wood-Warden"),
+        reward: QuestReward::Gold,
         repeat: Repeat::Once,
         blurb: "Step beneath the eaves and find your way to the heart-tree's grove.",
         hint: "The Hollows open from Melvanala's square, to a Bane of the Archdemon.",
@@ -3322,6 +3346,7 @@ const BOARD_QUESTS: &[BoardQuest] = &[
         },
         reward_gold: 140,
         reward_title: None,
+        reward: QuestReward::Gold,
         repeat: Repeat::Daily,
         blurb: "Things lie in wait in the flooded caves. Clear four of them out.",
         hint: "The flooded caves open from Matlatesh's square - post-Archdemon country, the hardest of the three living darks.",
@@ -3338,6 +3363,7 @@ const BOARD_QUESTS: &[BoardQuest] = &[
         },
         reward_gold: 170,
         reward_title: None,
+        reward: QuestReward::Gold,
         repeat: Repeat::Daily,
         blurb: "Salvage three finds from the depths of the Drowned Caverns.",
         hint: "Salvage drops from the aberrations of the Drowned Caverns, below Matlatesh's square, once the Archdemon has fallen.",
@@ -3353,6 +3379,7 @@ const BOARD_QUESTS: &[BoardQuest] = &[
         },
         reward_gold: 70,
         reward_title: Some("Deep-Walker"),
+        reward: QuestReward::Gold,
         repeat: Repeat::Once,
         blurb: "Find the tide-mouth beneath Matlatesh and enter the drowned dark.",
         hint: "The Caverns open from Matlatesh's square, to a Bane of the Archdemon.",
@@ -3369,6 +3396,7 @@ const BOARD_QUESTS: &[BoardQuest] = &[
         },
         reward_gold: 220,
         reward_title: Some("Crypt Shepherd"),
+        reward: QuestReward::Gold,
         repeat: Repeat::Once,
         blurb: "An old priest must bless the crypt. Keep him alive and see him in.",
         hint: "Brother Aldric waits by this board; the Catacombs he must reach open from Tasmania's square, past the Archdemon's gate.",
@@ -3385,6 +3413,7 @@ const BOARD_QUESTS: &[BoardQuest] = &[
         },
         reward_gold: 220,
         reward_title: Some("Wood-Shepherd"),
+        reward: QuestReward::Gold,
         repeat: Repeat::Once,
         blurb: "A scholar would study the heart-tree. Guard her through the Hollows.",
         hint: "Mira waits by this board; the Hollows she studies open from Melvanala's square, past the Archdemon's gate.",
@@ -3401,6 +3430,7 @@ const BOARD_QUESTS: &[BoardQuest] = &[
         },
         reward_gold: 240,
         reward_title: Some("Tide Shepherd"),
+        reward: QuestReward::Gold,
         repeat: Repeat::Once,
         blurb: "Old Pell knows the tides. Bring him safe to the drowned dark.",
         hint: "Old Pell waits by this board; the Caverns he would dive open from Matlatesh's square, past the Archdemon's gate.",
@@ -3418,6 +3448,7 @@ const BOARD_QUESTS: &[BoardQuest] = &[
         },
         reward_gold: 360,
         reward_title: None,
+        reward: QuestReward::Gold,
         repeat: Repeat::Daily,
         blurb: "The Reaches vomit up their dead onto the shore. Put six of the drowned down again.",
         hint: "The drowned walk the Drowned Crypts on the old road below Duskhollow - and thicker still in the Reaches, for those who hold the sea-gate.",
@@ -3434,6 +3465,7 @@ const BOARD_QUESTS: &[BoardQuest] = &[
         },
         reward_gold: 400,
         reward_title: None,
+        reward: QuestReward::Gold,
         repeat: Repeat::Daily,
         blurb: "Restless revenants stalk the sunken cities. Lay five of them to their long rest.",
         hint: "Revenants stalk the Drowned Crypts below Duskhollow and the frozen heights of Frostspire, on the old road east of Embergate.",
@@ -3449,6 +3481,7 @@ const BOARD_QUESTS: &[BoardQuest] = &[
         },
         reward_gold: 140,
         reward_title: Some("Reach-Walker"),
+        reward: QuestReward::Gold,
         repeat: Repeat::Once,
         blurb: "A drowned realm lies beyond the desert's edge. Pass the sea-gate and set foot in it.",
         hint: "The sea-gate stands in Matlatesh's shallows; it opens only to a Bane of the King Who Was Promised Nothing.",
@@ -3464,6 +3497,7 @@ const BOARD_QUESTS: &[BoardQuest] = &[
         },
         reward_gold: 600,
         reward_title: Some("Sounder of the Deep"),
+        reward: QuestReward::Gold,
         repeat: Repeat::Once,
         blurb: "Few return from the floor of all seas. Reach the Sundering Deep and prove it can be done.",
         hint: "The Sundering Deep is the floor of the Sundered Reaches - twenty zones down from the sea-gate.",
@@ -3480,6 +3514,7 @@ const BOARD_QUESTS: &[BoardQuest] = &[
         },
         reward_gold: 300,
         reward_title: Some("Ash-Walker"),
+        reward: QuestReward::Gold,
         repeat: Repeat::Once,
         blurb: "A burnt continent lies below the drowned wound. Descend the ash-gate and set foot on Kaelmyr.",
         hint: "The ash-gate descends from Yssgar's drowned chamber at the bottom of the Reaches; it opens only to a Bane of Yssgar.",
@@ -3496,6 +3531,7 @@ const BOARD_QUESTS: &[BoardQuest] = &[
         },
         reward_gold: 700,
         reward_title: None,
+        reward: QuestReward::Gold,
         repeat: Repeat::Daily,
         blurb: "The Reaches' dead wash up and rise again on the burnt strand. Put six of the cinder-dead down.",
         hint: "The cinder-dead shamble along Kaelmyr's Cinderfall Shore, just past the ash-gate.",
@@ -3512,6 +3548,7 @@ const BOARD_QUESTS: &[BoardQuest] = &[
         },
         reward_gold: 760,
         reward_title: None,
+        reward: QuestReward::Gold,
         repeat: Repeat::Daily,
         blurb: "The ash-shamans keep their pyres lit with the living. Scatter four of the Emberkin from the terraces.",
         hint: "The Emberkin keep their pyres in the caldera terraces west of the Cinderfall Shore.",
@@ -3528,6 +3565,7 @@ const BOARD_QUESTS: &[BoardQuest] = &[
         },
         reward_gold: 720,
         reward_title: None,
+        reward: QuestReward::Gold,
         repeat: Repeat::Daily,
         blurb: "Relics of the world's first age wash up on the cinder shore. Bring back three from Kaelmyr.",
         hint: "Shore relics drop from the dead along Kaelmyr's Cinderfall Shore, past the ash-gate.",
@@ -3543,6 +3581,7 @@ const BOARD_QUESTS: &[BoardQuest] = &[
         },
         reward_gold: 1200,
         reward_title: Some("Throne-Seeker of Kaelmyr"),
+        reward: QuestReward::Gold,
         repeat: Repeat::Once,
         blurb: "Kaethyr the Unquenched has ruled the ash since the Sundering. Walk to his burning throne and look upon it.",
         hint: "The Unquenched Throne stands near Kaelmyr's far end - a long march east and down through the ash.",
@@ -3559,10 +3598,402 @@ const BOARD_QUESTS: &[BoardQuest] = &[
         },
         reward_gold: 820,
         reward_title: None,
+        reward: QuestReward::Gold,
         repeat: Repeat::Daily,
         blurb: "The Hollow Choir sings to wake the drowned god beneath the wound. Silence four of the choristers.",
         hint: "The Hollow Choir sings in Kaelmyr's deepest zones, on the way to the Sundering Wound.",
         suggested_level: 78,
+        requires: &[KAELMYR_GATE_TITLE],
+    },
+    // ---- The quest-givers: named townsfolk with their own postings ------
+    BoardQuest {
+        id: 23,
+        board: 2,
+        title: "Goblin Trouble",
+        objective: Objective::Bounty {
+            name_contains: "goblin",
+            count: 6,
+        },
+        reward_gold: 40,
+        reward_title: None,
+        reward: QuestReward::LevelRare,
+        repeat: Repeat::Daily,
+        blurb: "Goblins keep raiding the carts on the King's Road. Hauk wants six of them gone.",
+        hint: "Goblins skulk along the King's Road just south of Embergate's gate.",
+        suggested_level: 4,
+        requires: &[],
+    },
+    BoardQuest {
+        id: 24,
+        board: 2,
+        title: "Highway Robbery",
+        objective: Objective::Bounty {
+            name_contains: "bandit",
+            count: 5,
+        },
+        reward_gold: 70,
+        reward_title: None,
+        reward: QuestReward::LevelRare,
+        repeat: Repeat::Daily,
+        blurb: "Road bandits are robbing travellers in broad daylight. Hauk wants five of them dealt with.",
+        hint: "The bandits work the King's Road past the first milestones south of Embergate.",
+        suggested_level: 8,
+        requires: &[],
+    },
+    BoardQuest {
+        id: 25,
+        board: 2,
+        title: "The Webbed Wood",
+        objective: Objective::Bounty {
+            name_contains: "spider",
+            count: 5,
+        },
+        reward_gold: 110,
+        reward_title: None,
+        reward: QuestReward::LevelRare,
+        repeat: Repeat::Daily,
+        blurb: "Giant spiders have strung the Whisperwood paths with web. Clear five of them out.",
+        hint: "Whisperwood lies down the King's Road; the spiders nest among its old trees.",
+        suggested_level: 12,
+        requires: &[],
+    },
+    BoardQuest {
+        id: 26,
+        board: 2,
+        title: "Cold Feet",
+        objective: Objective::Bounty {
+            name_contains: "wendigo",
+            count: 4,
+        },
+        reward_gold: 220,
+        reward_title: None,
+        reward: QuestReward::LevelRare,
+        repeat: Repeat::Weekly,
+        blurb: "Something rime-clawed has been taking travellers on the Frostspire road. Hauk wants four wendigo heads.",
+        hint: "The wendigo hunt the Frostspire Ascent, on the climb toward the Wyrm of Frostspire.",
+        suggested_level: 25,
+        requires: &[],
+    },
+    BoardQuest {
+        id: 27,
+        board: super::world::SILVAEL_BASE,
+        title: "Raiders of the Hollow",
+        objective: Objective::Bounty {
+            name_contains: "Hollow-Elf Raider",
+            count: 6,
+        },
+        reward_gold: 300,
+        reward_title: None,
+        reward: QuestReward::LevelRare,
+        repeat: Repeat::Daily,
+        blurb: "Hollow-elf raiders strike at Silvael's foragers from the deep glades. The warden wants six of them stopped.",
+        hint: "Hollow-Elf Raiders roam the glades of Aelunor, through the Wildwood Gate behind Silvael's square.",
+        suggested_level: 30,
+        requires: &[],
+    },
+    BoardQuest {
+        id: 28,
+        board: super::world::SILVAEL_BASE,
+        title: "Tricks and Thorns",
+        objective: Objective::Bounty {
+            name_contains: "Faerie Trickster",
+            count: 6,
+        },
+        reward_gold: 320,
+        reward_title: None,
+        reward: QuestReward::LevelRare,
+        repeat: Repeat::Daily,
+        blurb: "Faerie tricksters have been leading Silvael's children astray. Ithrandel asks you to end six of their games.",
+        hint: "The tricksters dance through Aelunor's glades beyond the Wildwood Gate.",
+        suggested_level: 32,
+        requires: &[],
+    },
+    BoardQuest {
+        id: 29,
+        board: super::world::SILVAEL_BASE,
+        title: "Ride Down the Wild Hunt",
+        objective: Objective::Bounty {
+            name_contains: "Wild Hunt Rider",
+            count: 3,
+        },
+        reward_gold: 600,
+        reward_title: None,
+        reward: QuestReward::LevelRare,
+        repeat: Repeat::Weekly,
+        blurb: "The Wild Hunt rides closer to Silvael every night. Unhorse three of its riders.",
+        hint: "The riders of the Wild Hunt range the deepest glades of Aelunor.",
+        suggested_level: 42,
+        requires: &[],
+    },
+    BoardQuest {
+        id: 30,
+        board: super::world::LAKES_BASE,
+        title: "Reed and Fang",
+        objective: Objective::Bounty {
+            name_contains: "marsh-adder",
+            count: 6,
+        },
+        reward_gold: 180,
+        reward_title: None,
+        reward: QuestReward::LevelRare,
+        repeat: Repeat::Daily,
+        blurb: "Marsh-adders have been biting the pilots' ankles in the reed-mazes. Old Maren wants six fewer of them.",
+        hint: "The adders hide in the reed labyrinths of the Sunderlakes, a few meres in from this landing.",
+        suggested_level: 18,
+        requires: &[],
+    },
+    BoardQuest {
+        id: 31,
+        board: super::world::LAKES_BASE,
+        title: "Nets of the Dead",
+        objective: Objective::Bounty {
+            name_contains: "net-wraith",
+            count: 5,
+        },
+        reward_gold: 240,
+        reward_title: None,
+        reward: QuestReward::LevelRare,
+        repeat: Repeat::Daily,
+        blurb: "Drowned fishers tangled in their own nets haunt the meres. Set five of them free.",
+        hint: "The net-wraiths drift through the first meres of the Sunderlakes.",
+        suggested_level: 22,
+        requires: &[],
+    },
+    BoardQuest {
+        id: 32,
+        board: super::world::BROCELIANDE_BASE,
+        title: "Boar Season",
+        objective: Objective::Bounty {
+            name_contains: "forest-boar",
+            count: 6,
+        },
+        reward_gold: 150,
+        reward_title: None,
+        reward: QuestReward::LevelRare,
+        repeat: Repeat::Daily,
+        blurb: "The forest-boars are rooting up the woodwards' gardens. Corwen wants six brought down.",
+        hint: "Bristling forest-boars roam the first oakwoods of Broceliande past this gate.",
+        suggested_level: 18,
+        requires: &[],
+    },
+    BoardQuest {
+        id: 33,
+        board: super::world::BROCELIANDE_BASE,
+        title: "Poachers in the Greenwood",
+        objective: Objective::Bounty {
+            name_contains: "poacher",
+            count: 5,
+        },
+        reward_gold: 200,
+        reward_title: None,
+        reward: QuestReward::LevelRare,
+        repeat: Repeat::Daily,
+        blurb: "Poachers are snaring the Greenwood's beasts before the tamers can reach them. Stop five.",
+        hint: "Briar-tangled poachers lurk in Broceliande's first zones.",
+        suggested_level: 20,
+        requires: &[],
+    },
+    BoardQuest {
+        id: 34,
+        board: super::archipelago::VILLAGE_BASE,
+        title: "Glass and Claw",
+        objective: Objective::Bounty {
+            name_contains: "glass-shell crab",
+            count: 6,
+        },
+        reward_gold: 1200,
+        reward_title: None,
+        reward: QuestReward::LevelRare,
+        repeat: Repeat::Daily,
+        blurb: "The glass-shell crabs are cutting the captain's hulls to ribbons. Crack six of them.",
+        hint: "Step through the waystone to the Isle of Glass Sands; the crabs scuttle along its fused shore.",
+        suggested_level: 80,
+        requires: &[],
+    },
+    BoardQuest {
+        id: 35,
+        board: super::archipelago::VILLAGE_BASE,
+        title: "Sunstruck Marauders",
+        objective: Objective::Bounty {
+            name_contains: "sunstruck marauder",
+            count: 5,
+        },
+        reward_gold: 1500,
+        reward_title: None,
+        reward: QuestReward::LevelRare,
+        repeat: Repeat::Daily,
+        blurb: "Sun-mad marauders are raiding the island landings. Ysolde will pay for five of them.",
+        hint: "The marauders hold the Isle of Glass Sands, through the waystone.",
+        suggested_level: 82,
+        requires: &[],
+    },
+    BoardQuest {
+        id: 36,
+        board: super::world::THORNVEIL_BASE,
+        title: "Lurkers in the Mist",
+        objective: Objective::Bounty {
+            name_contains: "eaves-lurker",
+            count: 6,
+        },
+        reward_gold: 700,
+        reward_title: None,
+        reward: QuestReward::LevelRare,
+        repeat: Repeat::Daily,
+        blurb: "Eaves-lurkers drag scouts off the mist-line. Rowan wants six of them answered for.",
+        hint: "The lurkers haunt the Mistgate Eaves, Thornveil's first zone, right below this gate.",
+        suggested_level: 60,
+        requires: &[],
+    },
+    BoardQuest {
+        id: 37,
+        board: super::world::THORNVEIL_BASE,
+        title: "The Weeping Boughs",
+        objective: Objective::Bounty {
+            name_contains: "bough-wraith",
+            count: 5,
+        },
+        reward_gold: 800,
+        reward_title: None,
+        reward: QuestReward::LevelRare,
+        repeat: Repeat::Daily,
+        blurb: "The wraiths of the Weeping Boughs have taken two of the woodwards' scouts. Put five to rest.",
+        hint: "Descend past the Mistgate Eaves to the Weeping Boughs, Thornveil's second zone.",
+        suggested_level: 62,
+        requires: &[],
+    },
+    BoardQuest {
+        id: 38,
+        board: super::world::KALDERVIK_LONGHALL,
+        title: "Wolves at the Door",
+        objective: Objective::Bounty {
+            name_contains: "frost-maned wolf",
+            count: 6,
+        },
+        reward_gold: 900,
+        reward_title: None,
+        reward: QuestReward::FrostFind,
+        repeat: Repeat::Daily,
+        blurb: "The White Pack has started coming up to the palisade at night. The jarl wants six of its wolves dead.",
+        hint: "The frost-maned wolves run the Wolfhowe Slopes, the second fjord below the Frost Gate.",
+        suggested_level: 68,
+        requires: &[KAELMYR_GATE_TITLE],
+    },
+    BoardQuest {
+        id: 39,
+        board: super::world::KALDERVIK_LONGHALL,
+        title: "Lay the Barrow-Dead",
+        objective: Objective::Bounty {
+            name_contains: "draugr",
+            count: 8,
+        },
+        reward_gold: 1000,
+        reward_title: None,
+        reward: QuestReward::FrostFind,
+        repeat: Repeat::Daily,
+        blurb: "Draugr have been walking out of the barrows and down to the hold. Put eight of them back in the ground.",
+        hint: "The rime-bearded draugr rise in the Draugr Barrows, the third fjord.",
+        suggested_level: 70,
+        requires: &[KAELMYR_GATE_TITLE],
+    },
+    BoardQuest {
+        id: 40,
+        board: super::world::KALDERVIK_LONGHALL,
+        title: "The Giant's Throne",
+        objective: Objective::Bounty {
+            name_contains: "Thrymgar",
+            count: 1,
+        },
+        reward_gold: 2000,
+        reward_title: Some("Jotunsbane"),
+        reward: QuestReward::FrostFind,
+        repeat: Repeat::Weekly,
+        blurb: "A frost-jotun sits a glacier throne and calls himself king of the fjords. The jarl wants him unthroned.",
+        hint: "Thrymgar holds Jotun's Hall, the tenth fjord, in its deepest chamber.",
+        suggested_level: 78,
+        requires: &[KAELMYR_GATE_TITLE],
+    },
+    BoardQuest {
+        id: 41,
+        board: super::world::KALDERVIK_HARBOR,
+        title: "Something Under the Ice",
+        objective: Objective::Bounty {
+            name_contains: "Leviathan-Calf",
+            count: 1,
+        },
+        reward_gold: 1200,
+        reward_title: None,
+        reward: QuestReward::FrostFind,
+        repeat: Repeat::Weekly,
+        blurb: "Something huge and pale has been surfacing through the strand ice after dark. Brenna wants it found and killed.",
+        hint: "The Pale Leviathan-Calf hunts the Rimewater Strand, the first fjord, but only by night.",
+        suggested_level: 68,
+        requires: &[KAELMYR_GATE_TITLE],
+    },
+    BoardQuest {
+        id: 42,
+        board: super::world::KALDERVIK_HARBOR,
+        title: "The Frozen Fleet",
+        objective: Objective::Bounty {
+            name_contains: "drowned oarsman",
+            count: 6,
+        },
+        reward_gold: 1100,
+        reward_title: None,
+        reward: QuestReward::FrostFind,
+        repeat: Repeat::Daily,
+        blurb: "The dead crews of the frozen fleet are rowing again, and their oars are cracking the harbor ice. Stop six.",
+        hint: "The drowned oarsmen man the Sunken Longships, the eleventh fjord.",
+        suggested_level: 78,
+        requires: &[KAELMYR_GATE_TITLE],
+    },
+    BoardQuest {
+        id: 43,
+        board: super::world::KALDERVIK_SKALD_HEARTH,
+        title: "A Verse for the White Mammoth",
+        objective: Objective::Bounty {
+            name_contains: "White Mammoth",
+            count: 1,
+        },
+        reward_gold: 1500,
+        reward_title: None,
+        reward: QuestReward::FrostFind,
+        repeat: Repeat::Weekly,
+        blurb: "Sigvar's saga has a verse for every beast of the ice but one: the White Mammoth. Give him an ending for it.",
+        hint: "The White Mammoth roams the Isbreen Tundra, the eighth fjord, after dark.",
+        suggested_level: 76,
+        requires: &[KAELMYR_GATE_TITLE],
+    },
+    BoardQuest {
+        id: 44,
+        board: super::world::KALDERVIK_SKALD_HEARTH,
+        title: "A Verse for the Rime Wyrm",
+        objective: Objective::Bounty {
+            name_contains: "Rime Wyrm",
+            count: 1,
+        },
+        reward_gold: 2500,
+        reward_title: Some("Wyrm-Singer of Kaldervik"),
+        reward: QuestReward::FrostFind,
+        repeat: Repeat::Weekly,
+        blurb: "The oldest verse on the hearth wall is about the Rime Wyrm, and it has no end. Sigvar wants one.",
+        hint: "The Rime Wyrm coils in the Isvald Glacier, the twelfth and deepest fjord, and wakes only at night.",
+        suggested_level: 82,
+        requires: &[KAELMYR_GATE_TITLE],
+    },
+    BoardQuest {
+        id: 45,
+        board: super::world::KALDERVIK_SKALD_HEARTH,
+        title: "The Length of the Ice",
+        objective: Objective::Reach {
+            zone: "Isvald Glacier",
+        },
+        reward_gold: 1500,
+        reward_title: Some("Walker of the Frostfjords"),
+        reward: QuestReward::FrostFind,
+        repeat: Repeat::Once,
+        blurb: "No one from the hold has walked the whole length of the fjords and come back. Be the first, and Sigvar will carve your name.",
+        hint: "Descend fjord by fjord from the Frost Gate until you stand in the Isvald Glacier.",
+        suggested_level: 76,
         requires: &[KAELMYR_GATE_TITLE],
     },
 ];
@@ -3785,8 +4216,13 @@ fn board_entry(q: &BoardQuest, ready: bool, locked: bool) -> BoardEntryView {
         blurb: q.blurb.to_string(),
         objective: q.objective.describe(),
         reward: format!(
-            "{} gold{}",
+            "{} gold{}{}",
             q.reward_gold,
+            match q.reward {
+                QuestReward::Gold => "",
+                QuestReward::LevelRare => " + a rare item for your level",
+                QuestReward::FrostFind => " + a Legendary ice find for your level",
+            },
             match q.reward_title {
                 Some(t) => format!(" + title: {t}"),
                 None => String::new(),
@@ -3804,6 +4240,56 @@ fn board_entry(q: &BoardQuest, ready: bool, locked: bool) -> BoardEntryView {
 /// adventurer is never handed work in a land that will refuse them the door.
 fn board_quest_locked(q: &BoardQuest, titles: &[String]) -> bool {
     !titles_include_all(titles, q.requires)
+}
+
+/// The rare piece a quest-giver pays out, matched to the claimer's level at
+/// the moment of claiming, in a random slot. Once a character has opened the
+/// Frontier it is a realm-catalog piece two tiers past the kit the crown
+/// ladder expects at their level (a real upgrade, unlike the market's lagged
+/// stock), still capped by the gate titles so a quest cannot hand out a
+/// continent the character has not opened. Before that it is one of the
+/// authored Rare-or-better pieces, chosen by level from weakest to strongest.
+fn level_rare_reward(p: &PlayerState) -> Option<u32> {
+    use rand::seq::SliceRandom;
+    let mut rng = rand::thread_rng();
+    let slot = *Slot::WEARABLE.choose(&mut rng)?;
+    if let Some(cap) = p.market_title_cap() {
+        let tier = (expected_kit_tier(p.level) + 2).clamp(1, cap);
+        return Some(super::items::market_item_id(tier, slot));
+    }
+    let mut pool: Vec<&Item> = super::items::ITEMS
+        .iter()
+        .filter(|it| {
+            it.slot().is_some()
+                && matches!(
+                    it.rarity,
+                    super::items::Rarity::Rare
+                        | super::items::Rarity::Epic
+                        | super::items::Rarity::Legendary
+                )
+        })
+        .collect();
+    if pool.is_empty() {
+        return None;
+    }
+    pool.sort_by_key(|it| (it.power(), it.id));
+    // Level 1 reaches the weakest rare, level 40 the strongest; a small
+    // random step either side keeps two claims from always paying the same.
+    let top = pool.len() - 1;
+    let at = (p.level.clamp(1, 40) as usize - 1) * top / 39;
+    let jitter = rng.gen_range(0..=2usize);
+    let idx = (at + jitter).saturating_sub(1).min(top);
+    Some(pool[idx].id)
+}
+
+/// The Kaldervik ice find a Frostfjord quest pays: the zone matched to the
+/// claimer's level (zone 0 at L66 and below, one zone per two levels after,
+/// the glacier's at L88+), either of its two pieces at random.
+fn frost_find_for_level(level: i32) -> u32 {
+    let zones = super::items::FROSTFJORD_ZONE_WORDS.len() as i32;
+    let zone = ((level - 66) / 2).clamp(0, zones - 1) as usize;
+    let pair = super::items::frostfjord_find_ids(zone);
+    pair[rand::thread_rng().gen_range(0..2)]
 }
 
 // ---- Live mobs, and the world state they live in -------------------------
@@ -4908,6 +5394,12 @@ impl WorldState {
         super::world::is_reaches_room(from) && super::world::is_kaelmyr_room(dest)
     }
 
+    /// The seawall stair: stepping from Yssgar's Reaches chamber up into
+    /// Kaldervik Hold (and so the Frostfjords), which the same Bane opens.
+    fn is_frostfjord_gateway(&self, from: RoomId, dest: RoomId) -> bool {
+        super::world::is_reaches_room(from) && super::world::is_kaldervik_room(dest)
+    }
+
     fn can_cross_progression_gate(&mut self, user_id: Uuid, from: RoomId, dest: RoomId) -> bool {
         if from == FIRST_DUNGEON_GATE_FROM
             && dest == FIRST_DUNGEON_GATE_TO
@@ -4967,6 +5459,18 @@ impl WorldState {
                 user_id,
                 LogKind::System,
                 "The wound stays shut against you. Only one who has drowned Yssgar - a crowned Bane of Yssgar, the Sundering Deep - may descend into Kaelmyr.".to_string(),
+            );
+            return false;
+        }
+
+        if self.is_frostfjord_gateway(from, dest)
+            && !self.player_has_title(user_id, KAELMYR_GATE_TITLE)
+        {
+            self.clear_frontier_descent_pending(user_id);
+            self.log_to(
+                user_id,
+                LogKind::System,
+                "The seawall stair is choked with ice that will not break for you. Kaldervik opens only to a crowned Bane of Yssgar, the Sundering Deep.".to_string(),
             );
             return false;
         }
@@ -5241,6 +5745,8 @@ impl WorldState {
             || (self.is_reaches_gateway(from, dest)
                 && !self.player_has_title(user_id, REACHES_GATE_TITLE))
             || (self.is_kaelmyr_gateway(from, dest)
+                && !self.player_has_title(user_id, KAELMYR_GATE_TITLE))
+            || (self.is_frostfjord_gateway(from, dest)
                 && !self.player_has_title(user_id, KAELMYR_GATE_TITLE))
     }
 
@@ -5905,6 +6411,13 @@ impl WorldState {
             if safe {
                 self.use_bank(user_id);
             }
+        } else if feat.kind == FeatureKind::QuestGiver {
+            self.log_to(
+                user_id,
+                LogKind::System,
+                "Their postings are open: pick one and press Enter to take it, or to claim a finished one."
+                    .to_string(),
+            );
         } else if feat.kind == FeatureKind::Smith {
             self.log_to(
                 user_id,
@@ -6069,9 +6582,17 @@ impl WorldState {
             return;
         }
         let level = self.players[&user_id].level;
+        let prize = match q.reward {
+            QuestReward::Gold => None,
+            QuestReward::LevelRare => self.players.get(&user_id).and_then(level_rare_reward),
+            QuestReward::FrostFind => Some(frost_find_for_level(level)),
+        };
         if let Some(p) = self.players.get_mut(&user_id) {
             p.board_progress.retain(|(id, _)| *id != quest_id);
             p.gold += q.reward_gold;
+            if let Some(id) = prize {
+                p.inventory.push(id);
+            }
             // Repeatable bounties go on cooldown; one-offs are done for good.
             if q.repeat == Repeat::Once {
                 p.board_done.push(q.id);
@@ -6085,6 +6606,17 @@ impl WorldState {
             LogKind::Loot,
             format!("Bounty claimed: {} (+{} gold).", q.title, q.reward_gold),
         );
+        if let Some(it) = prize.and_then(item) {
+            self.log_to(
+                user_id,
+                LogKind::Loot,
+                format!(
+                    "Your reward: {} ({}). It is in your pack.",
+                    it.name,
+                    it.rarity.label()
+                ),
+            );
+        }
         if let Some(title) = q.reward_title {
             self.award_title(user_id, title.to_string(), level);
         }
@@ -6261,7 +6793,9 @@ impl WorldState {
             self.log_to(
                 user_id,
                 LogKind::Loot,
-                format!("Objective met - {title}. Return to the board to claim your reward."),
+                format!(
+                    "Objective met - {title}. Return to whoever posted it to claim your reward."
+                ),
             );
             self.dirty = true;
         }
@@ -11313,8 +11847,13 @@ impl WorldState {
 
             let board = features_at(player.room)
                 .iter()
-                .any(|f| f.kind == FeatureKind::Board)
-                .then(|| BoardView {
+                .find(|f| matches!(f.kind, FeatureKind::Board | FeatureKind::QuestGiver))
+                .map(|f| BoardView {
+                    title: if f.kind == FeatureKind::QuestGiver {
+                        f.name.to_string()
+                    } else {
+                        "Quest Board".to_string()
+                    },
                     entries: self.board_entries(*user_id, player.room),
                 });
 

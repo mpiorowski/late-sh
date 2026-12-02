@@ -45,7 +45,7 @@ Core shape:
 
 Current game scale:
 - `seed_world()` starts at Embergate room `1`.
-- The world holds ~11110 rooms across the capitals, the overworld, the Frontier, the three living-world regions, and the continents (the Sundered Reaches, Kaelmyr, the Sunderlakes, Broceliande, Aelunor and its city Silvael, the Shattered Archipelago, Thornveil Falls, the Wildbound Waste). `WORLD.md` describes each land: its room and mob id ranges, how it is carved, and what it is for.
+- The world holds ~12270 rooms across the capitals, the overworld, the Frontier, the three living-world regions, and the continents (the Sundered Reaches, Kaelmyr, the Sunderlakes, Broceliande, Aelunor and its city Silvael, the Shattered Archipelago, Thornveil Falls, Kaldervik and its Frostfjords, the Wildbound Waste). `WORLD.md` describes each land: its room and mob id ranges, how it is carved, and what it is for.
 
 ---
 

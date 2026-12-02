@@ -1124,7 +1124,7 @@ impl State {
                     .unwrap_or_default();
                 self.svc.interact_task(self.user_id, self.cursor);
                 match kind.as_str() {
-                    "board" => self.set_panel(Panel::Board),
+                    "board" | "quest" => self.set_panel(Panel::Board),
                     "smith" | "alms" => self.set_panel(Panel::Services),
                     _ => {}
                 }

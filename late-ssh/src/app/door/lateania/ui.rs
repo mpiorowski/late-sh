@@ -637,6 +637,7 @@ fn biome_style(biome: super::world::Biome) -> (char, Color) {
         Biome::Ash => ('%', Color::Rgb(165, 85, 70)),
         Biome::Cavern => ('\u{00b7}', Color::Rgb(125, 115, 135)), // ·
         Biome::Badlands => (':', Color::Rgb(165, 125, 80)),
+        Biome::Snow => ('*', Color::Rgb(215, 230, 240)),
     }
 }
 
@@ -720,6 +721,14 @@ fn field_ground(biome: super::world::Biome, hx: i32, hy: i32) -> (char, Color) {
             3..=5 => (',', Color::Rgb(150, 115, 74)),
             _ => ('.', Color::Rgb(135, 104, 68)),
         },
+        // Frostfjords: drifted snow, pressure-ice and the odd black pool.
+        Biome::Snow => match b {
+            0 => ('\u{2744}', Color::Rgb(225, 240, 250)), // ❄
+            1 => ('\u{2248}', Color::Rgb(60, 80, 110)),   // ≈ black water
+            2..=3 => ('*', Color::Rgb(200, 215, 230)),
+            4..=6 => ('\'', Color::Rgb(180, 195, 212)),
+            _ => ('.', Color::Rgb(165, 180, 198)),
+        },
     }
 }
 
@@ -742,6 +751,7 @@ fn is_service_room(id: u32) -> bool {
                     | FeatureKind::CraftStation(_)
                     | FeatureKind::Smith
                     | FeatureKind::Alms
+                    | FeatureKind::QuestGiver
             )
         })
 }
@@ -1245,6 +1255,12 @@ const PLACES: &[Place] = &[
         row: 12,
         at: At::Centered(39),
     },
+    // North out of the same chamber as Kaelmyr, so drawn off the Reaches.
+    Place {
+        region: "Kaldervik, the Frostfjords",
+        row: 9,
+        at: At::Starts(54),
+    },
 ];
 
 const ROADS: &[Road] = &[
@@ -1337,6 +1353,12 @@ const ROADS: &[Road] = &[
         b: "Kaelmyr, the Ashen Reach",
         from: (10, 39),
         legs: &[Leg::Down(1)],
+    },
+    Road {
+        a: "The Sundered Reaches",
+        b: "Kaldervik, the Frostfjords",
+        from: (9, 51),
+        legs: &[Leg::Right(2)],
     },
     Road {
         a: "Embergate & the King's Road",
@@ -2205,7 +2227,7 @@ fn draw_world_map(frame: &mut Frame, area: Rect, state: &State, view: &PlayerVie
         }
     }
     // Fixed order so the key doesn't reshuffle as you pan.
-    const BIOME_ORDER: [(Biome, &str); 9] = [
+    const BIOME_ORDER: [(Biome, &str); 10] = [
         (Biome::Heartland, "heartland"),
         (Biome::Plains, "plains"),
         (Biome::Urban, "town"),
@@ -2215,6 +2237,7 @@ fn draw_world_map(frame: &mut Frame, area: Rect, state: &State, view: &PlayerVie
         (Biome::Ash, "ash"),
         (Biome::Cavern, "caves"),
         (Biome::Badlands, "badlands"),
+        (Biome::Snow, "snow"),
     ];
     let mut key: Vec<Span> = vec![Span::styled(
         "terrain  ",
@@ -4423,7 +4446,7 @@ fn draw_board_screen(frame: &mut Frame, area: Rect, state: &State, view: &Player
     frame.render_widget(
         Paragraph::new(vec![
             Line::from(Span::styled(
-                "Quest Board",
+                board.title.clone(),
                 Style::default()
                     .fg(theme::AMBER_GLOW())
                     .add_modifier(Modifier::BOLD),
@@ -6534,7 +6557,7 @@ fn board_panel(view: &PlayerView, cursor: usize) -> (Vec<Line<'static>>, Option<
     };
     let mut sel_line = None;
     let mut lines = vec![Line::from(Span::styled(
-        "Quest Board",
+        board.title.clone(),
         Style::default()
             .fg(theme::AMBER_GLOW())
             .add_modifier(Modifier::BOLD),
@@ -8189,7 +8212,7 @@ fn rarity_color(rarity: &str) -> Color {
 fn interactable_color(kind: &str) -> ratatui::style::Color {
     match kind {
         "fountain" => theme::SUCCESS(),
-        "bank" | "board" | "stable" | "clerk" | "smith" | "alms" => theme::AMBER_GLOW(),
+        "bank" | "board" | "stable" | "clerk" | "smith" | "alms" | "quest" => theme::AMBER_GLOW(),
         // Villagers (Genesys) get their own colour so they stand out at a
         // glance from every other lookable thing in the room.
         "villager" => theme::BOT(),
@@ -8212,7 +8235,15 @@ fn is_craft_station(kind: &str) -> bool {
 fn is_actionable_feature(kind: &str) -> bool {
     matches!(
         kind,
-        "fountain" | "bank" | "board" | "stable" | "clerk" | "villager" | "smith" | "alms"
+        "fountain"
+            | "bank"
+            | "board"
+            | "stable"
+            | "clerk"
+            | "villager"
+            | "smith"
+            | "alms"
+            | "quest"
     ) || is_craft_station(kind)
 }
 

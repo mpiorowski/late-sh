@@ -358,6 +358,13 @@ const REGIONS: &[(&str, RoomId, RoomId, &str, &str)] = &[
         "off the World-Oak Crown",
     ),
     (
+        "Kaldervik, the Frostfjords",
+        FROSTFJORD_BASE,
+        FROSTFJORD_HOLD_BASE + FROSTFJORD_HOLD_ROOMS,
+        "endgame",
+        "north of Yssgar's chamber",
+    ),
+    (
         "Portal Villages",
         super::archipelago::VILLAGE_BASE,
         super::archipelago::VILLAGE_BASE + 1000,
@@ -447,6 +454,12 @@ const LAND_CHAINS: &[(&str, RoomId, RoomId, usize)] = &[
         THORNVEIL_BASE,
         THORNVEIL_ZONE_STRIDE,
         THORNVEIL_ZONES,
+    ),
+    (
+        "Kaldervik, the Frostfjords",
+        FROSTFJORD_BASE,
+        FROSTFJORD_ZONE_STRIDE,
+        FROSTFJORD_ZONES,
     ),
 ];
 
@@ -580,6 +593,10 @@ pub enum FeatureKind {
     /// A talking villager (Genesys): examine it to ask them a question and
     /// hear their one line back, sometimes plain color, sometimes a real clue.
     Villager,
+    /// A quest-giver: a named townsfolk with their own postings. Examine them
+    /// to open the same picker a quest board does; their quests pay gold
+    /// plus a rare item matched to the claimer's level (`svc::QuestReward`).
+    QuestGiver,
     /// Embergate's master smith: examine it to open the tempering ledger,
     /// where gold tempers a gear slot (`services::TEMPER_RANKS`).
     Smith,
@@ -603,6 +620,7 @@ impl FeatureKind {
             Self::CraftStation(skill) => skill.station(),
             Self::Portal => "portal",
             Self::Villager => "villager",
+            Self::QuestGiver => "quest",
             Self::Smith => "smith",
             Self::Alms => "alms",
         }
@@ -756,6 +774,61 @@ pub const FEATURES: &[Feature] = &[
         "the banker's grille",
         FeatureKind::Bank,
         EMBERGATE_BANK_DESC,
+    ),
+    // ---- Quest-givers: named townsfolk with their own postings ------------
+    feat(
+        2,
+        "Hauk the Roadwarden",
+        FeatureKind::QuestGiver,
+        "A grizzled roadwarden nurses a mug by the Gilded Flagon's fire, a battered ledger of jobs open on the table beside him. He pays for work on the roads out of Embergate, and he pays better than coin: the wardens keep a strongroom of gear for those who earn it.",
+    ),
+    feat(
+        SILVAEL_BASE,
+        "Ithrandel, warden of the Starlit Square",
+        FeatureKind::QuestGiver,
+        "A high elf warden in moss-green mail stands beneath the silver boughs, watching the Wildwood Gate. Silvael asks favours of outsiders rarely, and rewards them from its own armouries when it does.",
+    ),
+    feat(
+        LAKES_BASE,
+        "Old Maren the Lake-Pilot",
+        FeatureKind::QuestGiver,
+        "A weathered lake-pilot sits on an upturned boat, splicing rope and keeping an eye on the water. She knows every mere of the Sunderlakes and what lurks in them, and she has a chest of salvage for anyone who makes the lakes safer.",
+    ),
+    feat(
+        BROCELIANDE_BASE,
+        "Corwen Hartsblood, the forest-gate huntsman",
+        FeatureKind::QuestGiver,
+        "A lean huntsman with a longbow across his back leans on the woodward-holt's rail. He keeps the forest gate and the peace beneath the oaks, and pays in gear the woodwards have no further use for.",
+    ),
+    feat(
+        super::archipelago::VILLAGE_BASE,
+        "Captain Ysolde of Lantern Cove",
+        FeatureKind::QuestGiver,
+        "A one-eyed sea captain holds court on the jetty under a string of paper lanterns, charts of the isles weighted down with shells. She hires hard hands for the islands and pays in plunder.",
+    ),
+    feat(
+        THORNVEIL_BASE,
+        "Rowan Dripmoss, the mist-line scout",
+        FeatureKind::QuestGiver,
+        "A scout in a cloak of woven moss crouches by the falls-gate fire, wringing out her hood. She maps the falls for the woodwards above and pays from their stores for every danger cleared.",
+    ),
+    feat(
+        KALDERVIK_LONGHALL,
+        "Jarl Asvor of Kaldervik",
+        FeatureKind::QuestGiver,
+        "The jarl of the hold sits at the head of the longhall's fire, a grey-bearded giant with a chipped axe across his knees. He has lost too many of his folk to the fjords, and he pays from the hold's own hoard of ice-forged gear for every horror put down.",
+    ),
+    feat(
+        KALDERVIK_HARBOR,
+        "Brenna the Net-Mender",
+        FeatureKind::QuestGiver,
+        "A net-mender with frost in her braids works by the harbor's lean-to. She sees what moves under the ice and what washes up from the frozen fleet, and she pays in salvage pulled from the deep.",
+    ),
+    feat(
+        KALDERVIK_SKALD_HEARTH,
+        "Sigvar the Skald",
+        FeatureKind::QuestGiver,
+        "The hold's skald keeps the fire and the sagas both. He wants new verses: the names of the great beasts of the fjords, and proof that someone has walked the whole length of the ice and come home.",
     ),
     // ---- Embergate's gold services (see `services.rs`) -------------------
     feat(
@@ -1802,6 +1875,110 @@ pub const VILLAGERS: &[Feature] = &[
         FeatureKind::Villager,
         "Bandits used to work this road. Haven't seen one in an age - whatever's scaring them off, I don't want to meet it either.",
     ),
+    // ---- Kaldervik, the Frostfjords: twelve waysteads and the hold --------
+    // Every fjord zone is a braided maze, so each waystead is cell 0.
+    feat(
+        FROSTFJORD_BASE,
+        "a frost-bitten fisher mending a sealskin coat",
+        FeatureKind::Villager,
+        "Rimewater's the gentle end of the fjords. The seals here only bite when you're stupid about it.",
+    ),
+    feat(
+        FROSTFJORD_BASE + FROSTFJORD_ZONE_STRIDE,
+        "a trapper counting wolf-pelts by the fire",
+        FeatureKind::Villager,
+        "Hear that howling? That's the White Pack. If it stops, run.",
+    ),
+    feat(
+        FROSTFJORD_BASE + 2 * FROSTFJORD_ZONE_STRIDE,
+        "a grave-warden with a sprig of rowan in her hat",
+        FeatureKind::Villager,
+        "Don't open the barrow doors. The dead in there were buried angry, and the frost kept them that way.",
+    ),
+    feat(
+        FROSTFJORD_BASE + 3 * FROSTFJORD_ZONE_STRIDE,
+        "a cliff-climber chalking her hands",
+        FeatureKind::Villager,
+        "The gale up on Galeskjold sings through the rocks. Some of the singing isn't the wind.",
+    ),
+    feat(
+        FROSTFJORD_BASE + 4 * FROSTFJORD_ZONE_STRIDE,
+        "an ice-cutter resting on his long saw",
+        FeatureKind::Villager,
+        "You can see the old sea through the cave walls in there. Something in it looks back.",
+    ),
+    feat(
+        FROSTFJORD_BASE + 5 * FROSTFJORD_ZONE_STRIDE,
+        "a sledge-driver whose dogs refuse to go further",
+        FeatureKind::Villager,
+        "My dogs won't take the pass. I trust them more than I trust myself.",
+    ),
+    feat(
+        FROSTFJORD_BASE + 6 * FROSTFJORD_ZONE_STRIDE,
+        "a young rune-carver copying the stones",
+        FeatureKind::Villager,
+        "The stones still remember the end of the saga. They just won't sing it while anyone living is listening.",
+    ),
+    feat(
+        FROSTFJORD_BASE + 7 * FROSTFJORD_ZONE_STRIDE,
+        "a herder wrapped in mammoth wool",
+        FeatureKind::Villager,
+        "The great herds cross the Isbreen every winter. Stand still and they walk around you. Run and they don't.",
+    ),
+    feat(
+        FROSTFJORD_BASE + 8 * FROSTFJORD_ZONE_STRIDE,
+        "a star-gazer lying flat in the snow",
+        FeatureKind::Villager,
+        "Up on the Auroral Reach the lights come down close enough to dance with. Don't take their hands.",
+    ),
+    feat(
+        FROSTFJORD_BASE + 9 * FROSTFJORD_ZONE_STRIDE,
+        "a deserter from the jotun-cult, hood pulled low",
+        FeatureKind::Villager,
+        "They pray to the giant on the glacier throne. I stopped praying when I saw what he eats.",
+    ),
+    feat(
+        FROSTFJORD_BASE + 10 * FROSTFJORD_ZONE_STRIDE,
+        "a salvager prying a shield from the ice",
+        FeatureKind::Villager,
+        "The whole fleet froze in one night, oars still in the water. The crews never noticed they were dead.",
+    ),
+    feat(
+        FROSTFJORD_BASE + 11 * FROSTFJORD_ZONE_STRIDE,
+        "an old woman who says she was born on the glacier",
+        FeatureKind::Villager,
+        "The ice has a heart. It beats once a winter. You'll hear it if you go down far enough.",
+    ),
+    feat(
+        KALDERVIK_STAIR,
+        "a hold-guard stamping warmth into his boots",
+        FeatureKind::Villager,
+        "Up from the drowned deep, are you? Welcome to Kaldervik. Keep your fire close and your axe closer.",
+    ),
+    feat(
+        KALDERVIK_LONGHALL,
+        "a serving-woman ladling stew from a great pot",
+        FeatureKind::Villager,
+        "Eat. Whatever you're about to do out on the ice, you'll do it better with something hot in you.",
+    ),
+    feat(
+        KALDERVIK_HARBOR,
+        "a boy fishing through a hole in the harbor ice",
+        FeatureKind::Villager,
+        "I caught something yesterday that had too many eyes. Brenna made me throw it back.",
+    ),
+    feat(
+        KALDERVIK_SKALD_HEARTH,
+        "an apprentice skald practising her verses",
+        FeatureKind::Villager,
+        "Every rune on these walls is someone's story. Sigvar says there's room left for yours.",
+    ),
+    feat(
+        KALDERVIK_FROST_GATE,
+        "a gate-warden blowing on a horn to warm it",
+        FeatureKind::Villager,
+        "If you hear the horn twice, come back up the steps. Don't stop to ask why.",
+    ),
     // ---- Thornveil Falls' twelve falls-gates (rooms 34000+) ---------------
     // Every zone is a braided maze (see `thornveil_zone_is_cavern`), so its
     // entrance is always cell 0 and these ids are exact and stable.
@@ -2142,6 +2319,7 @@ pub const CONTINENT_WAYSTONES: &[(&str, RoomId)] = &[
     ("the Sundered Reaches sea-gate", REACHES_BASE),
     ("Cinderfall Shore, Kaelmyr", KAELMYR_BASE),
     ("Last Watch, the Wildbound Waste", WILDBOUND_BASE),
+    ("Kaldervik Hold, the Frostfjords", KALDERVIK_LONGHALL),
 ];
 
 /// Every destination the Ways can offer: the mainland continent gates first,
@@ -5730,6 +5908,13 @@ pub fn seed_world() -> World {
     // Crown boss room.
     extend_thornveil(&mut rooms, &mut spawns, &mut behaviors);
 
+    // Append Kaldervik, the Frostfjords: twelve frozen fjord zones (rooms
+    // 36000+) and the hold-town of Kaldervik (37500+), hung north out of
+    // Yssgar's chamber beside Kaelmyr's descent and gated by the same Bane.
+    // Runs after Kaelmyr so the hold takes a free exit, not Kaelmyr's Down.
+    extend_frostfjords(&mut rooms, &mut spawns, &mut behaviors);
+    hang_frostfjords(&mut rooms, &spawns);
+
     // Append the Wildbound Waste: a Felucca-style pvp continent (rooms
     // 30000+) of three chained biomes - Duskmire Wood, the Hollowdeep, and
     // the Scorched Flats - hung off the Sahra Wastes' Sand-Wyrm's Maw. Every
@@ -7365,6 +7550,9 @@ enum Band {
     /// rather than the Archipelago's deliberately hotter one, since the two
     /// are meant to read as equivalent choices, not a harder/easier pair.
     Thornveil,
+    /// Kaldervik's Frostfjords: the second parallel track beside Kaelmyr,
+    /// on the same row for the same reason as Thornveil.
+    Frostfjord,
 }
 
 fn band_of(id: u32) -> Band {
@@ -7380,6 +7568,8 @@ fn band_of(id: u32) -> Band {
         Band::Archipelago
     } else if (THORNVEIL_SPAWN_ID_START..THORNVEIL_SPAWN_ID_START + 20_000).contains(&id) {
         Band::Thornveil
+    } else if (FROSTFJORD_SPAWN_ID_START..FROSTFJORD_SPAWN_ID_START + 20_000).contains(&id) {
+        Band::Frostfjord
     } else {
         Band::Overworld
     }
@@ -7426,6 +7616,8 @@ fn tune_spawn_balance(spawns: &mut [MobSpawn]) {
             // land it's an alternative to, not a harder or easier clone of it.
             (Band::Thornveil, true) => (5, 6, 4, 5, 4, 3),
             (Band::Thornveil, false) => (4, 5, 2, 3, 3, 2),
+            (Band::Frostfjord, true) => (5, 6, 4, 5, 4, 3),
+            (Band::Frostfjord, false) => (4, 5, 2, 3, 3, 2),
         };
         spawn.max_hp = scale_i32(spawn.max_hp, hp_num, hp_den);
         spawn.damage = scale_i32(spawn.damage, dmg_num, dmg_den);
@@ -7438,6 +7630,7 @@ fn tune_spawn_balance(spawns: &mut [MobSpawn]) {
                     | Band::Kaelmyr
                     | Band::Archipelago
                     | Band::Thornveil
+                    | Band::Frostfjord
             );
             spawn.respawn_secs = if endgame {
                 scale_u64(spawn.respawn_secs, 3, 4).max(60)
@@ -9664,6 +9857,16 @@ pub fn region_layout(id: RoomId) -> Option<RegionPlacement> {
             THORNVEIL_ZONES,
         ));
     }
+    if is_frostfjord_room(id) {
+        return Some(multi(
+            "frostfjord",
+            FROSTFJORD_BASE,
+            FROSTFJORD_W,
+            FROSTFJORD_H,
+            0,
+            FROSTFJORD_ZONES,
+        ));
+    }
     None
 }
 
@@ -9735,6 +9938,8 @@ pub enum Biome {
     Cavern,
     /// The Frontier and the Sundered Reaches: broken, hostile ground.
     Badlands,
+    /// Kaldervik's Frostfjords: snow, ice and black water.
+    Snow,
 }
 
 pub fn biome_of(id: RoomId) -> Biome {
@@ -9745,6 +9950,7 @@ pub fn biome_of(id: RoomId) -> Biome {
             "lakes" => lakes_zone_is_cavern(p.zone as usize),
             "broceliande" => broceliande_zone_is_cavern(p.zone as usize),
             "thornveil" => thornveil_zone_is_cavern(p.zone as usize),
+            "frostfjord" => frostfjord_zone_is_cavern(p.zone as usize),
             _ => false,
         };
         if cavern_zone {
@@ -9754,6 +9960,7 @@ pub fn biome_of(id: RoomId) -> Biome {
             "catacombs" | "caverns" => Biome::Cavern,
             "thornwood" | "broceliande" | "aelunor" | "thornveil" => Biome::Forest,
             "kaelmyr" => Biome::Ash,
+            "frostfjord" => Biome::Snow,
             "lakes" => Biome::Water,
             "reaches" | "frontier" => Biome::Badlands,
             // The Waste's three biomes are three different lands: bramble
@@ -9772,6 +9979,9 @@ pub fn biome_of(id: RoomId) -> Biome {
         return Biome::Islands;
     }
     if super::archipelago::is_village_room(id) {
+        return Biome::Urban;
+    }
+    if is_kaldervik_hold_room(id) {
         return Biome::Urban;
     }
     if (super::housing::HOUSING_BASE..super::housing::HOUSING_BASE + 1000).contains(&id) {
@@ -11105,6 +11315,661 @@ fn thornveil_gate_room(rooms: &HashMap<RoomId, Room>, spawns: &[MobSpawn]) -> Op
                 .contains_key(&BROCELIANDE_BASE)
                 .then_some(BROCELIANDE_BASE)
         })
+}
+
+// ---- Kaldervik, the Frostfjords (rooms 36000+) -----------------------------
+//
+//   The frozen northern arm of the drowned sea. When Yssgar fell and the
+//   Sundering's waters drained, the cold that the old sea had held at bay
+//   came down from the north and locked the far inlets in ice: a country of
+//   black water between white cliffs, where the wind never stops howling
+//   down the fjords and the dead of old longships still keep their barrows.
+//
+//   A parallel late track beside Kaelmyr, the way Thornveil Falls is: it is
+//   reached from the same chamber (Yssgar's, north out of the deepest room of
+//   the Sundered Reaches) and gated by the same title (the Bane of Yssgar),
+//   but its tier band sits a step above Thornveil's, so the two side lands
+//   are not the same choice twice. Its draw is cold loot: two Legendary ice
+//   finds per zone (`items::frostfjord_find_ids`, t=57..68, from the top of
+//   Kaelmyr's ladder into the Archipelago's) dropped by each zone's notable
+//   and by its rare elite, a single night-prowling ice beast per zone
+//   (`FROSTFJORD_RARES`, `MobBehavior::Hunter`) that is tougher than the
+//   notable and carries the finds as its whole table.
+//
+//   Twelve zones of braided mazes (`carve_maze`, never a grid; every zone a
+//   maze so each entrance is cell 0 and the gate villagers' ids are exact),
+//   chained deepest-room -> next-entrance by a descent. The hold-town of
+//   Kaldervik (`FROSTFJORD_HOLD_BASE`, five safe rooms) stands between the
+//   Reaches and the first fjord, with the region's quest-givers.
+
+pub const FROSTFJORD_BASE: RoomId = 36_000;
+const FROSTFJORD_W: usize = 12;
+const FROSTFJORD_H: usize = 8;
+const FROSTFJORD_ZONES: usize = FROSTFJORD_ZONES_DATA.len();
+/// A fresh spawn-id band clear of every other region (Thornveil sits at
+/// 1,000,000..1,020,000, Wildbound at 1,500,000+). Rides Kaelmyr's row in
+/// `tune_spawn_balance` through `Band::Frostfjord`.
+const FROSTFJORD_SPAWN_ID_START: u32 = 1_100_000;
+const FROSTFJORD_SEED: u64 = 0xF10D_C01D_7135_u64;
+/// Each zone reserves this many room ids (a `FROSTFJORD_W`x`FROSTFJORD_H` field).
+pub const FROSTFJORD_ZONE_STRIDE: u32 = (FROSTFJORD_W * FROSTFJORD_H) as u32;
+/// The hold-town of Kaldervik: five fixed safe rooms past the fjord fields.
+pub const FROSTFJORD_HOLD_BASE: RoomId = 37_500;
+pub const FROSTFJORD_HOLD_ROOMS: RoomId = 5;
+/// The hold's rooms by role.
+pub const KALDERVIK_STAIR: RoomId = FROSTFJORD_HOLD_BASE;
+pub const KALDERVIK_LONGHALL: RoomId = FROSTFJORD_HOLD_BASE + 1;
+pub const KALDERVIK_HARBOR: RoomId = FROSTFJORD_HOLD_BASE + 2;
+pub const KALDERVIK_SKALD_HEARTH: RoomId = FROSTFJORD_HOLD_BASE + 3;
+pub const KALDERVIK_FROST_GATE: RoomId = FROSTFJORD_HOLD_BASE + 4;
+
+/// Every zone is a braided maze, so every entrance is cell 0 (see the block
+/// comment). Kept as a named predicate like `thornveil_zone_is_cavern`.
+const fn frostfjord_zone_is_cavern(_z: usize) -> bool {
+    false
+}
+
+/// The fjord fields (not the hold-town).
+pub fn is_frostfjord_room(id: RoomId) -> bool {
+    (FROSTFJORD_BASE..FROSTFJORD_BASE + FROSTFJORD_ZONES as u32 * FROSTFJORD_ZONE_STRIDE)
+        .contains(&id)
+}
+
+/// The hold-town of Kaldervik.
+pub fn is_kaldervik_hold_room(id: RoomId) -> bool {
+    (FROSTFJORD_HOLD_BASE..FROSTFJORD_HOLD_BASE + FROSTFJORD_HOLD_ROOMS).contains(&id)
+}
+
+/// The whole land, fields and hold together: what the Bane of Yssgar gates.
+pub fn is_kaldervik_room(id: RoomId) -> bool {
+    is_frostfjord_room(id) || is_kaldervik_hold_room(id)
+}
+
+/// One theme per fjord zone for the resist/weak pass. The cold is in the
+/// names and the loot, not in a dozen Frost walls: only the glacier at the
+/// bottom shrugs off Frost, so a Frost-school character is not shut out of
+/// the whole land. Six weak schools, at most three zones each, four resist
+/// zones (`the_school_census_stays_inside_its_declared_bands`).
+const FROSTFJORD_ZONE_THEMES: [ZoneTheme; FROSTFJORD_ZONES] = [
+    ZoneTheme::Tidal,     // Rimewater Strand
+    ZoneTheme::Beastwild, // Wolfhowe Slopes
+    ZoneTheme::Undead,    // Draugr Barrows
+    ZoneTheme::Storm,     // Galeskjold Cliffs
+    ZoneTheme::Crystal,   // Hrimglass Caves
+    ZoneTheme::Haunted,   // Mournwind Pass
+    ZoneTheme::Resonant,  // Skaldsong Hollow
+    ZoneTheme::Beastwild, // Isbreen Tundra
+    ZoneTheme::Fae,       // Auroral Reach
+    ZoneTheme::Profane,   // Jotun's Hall
+    ZoneTheme::Haunted,   // Sunken Longships
+    ZoneTheme::Frozen,    // Isvald Glacier
+];
+
+/// Twelve fjord zones: (zone, adjective, ground, landmark, creatures, three
+/// mob names, notable). Zone names must not start with "The ".
+#[allow(clippy::type_complexity)]
+const FROSTFJORD_ZONES_DATA: [(&str, &str, &str, &str, &str, [&str; 3], &str); 12] = [
+    (
+        "Rimewater Strand",
+        "rime-crusted",
+        "frozen shingle",
+        "the black mouth of the first fjord, where sea-ice grinds against the shore",
+        "shore-reavers",
+        [
+            "a rime-crusted shore-reaver",
+            "a tusked fjord seal",
+            "a brine-frozen husk",
+        ],
+        "Hrolfa Ice-Anchor, the Strand-Keeper",
+    ),
+    (
+        "Wolfhowe Slopes",
+        "wind-scoured",
+        "packed snow",
+        "a hill of cairns where the wolf-packs sing to the cold moon",
+        "the white packs",
+        [
+            "a frost-maned wolf",
+            "a snow-pelt stalker",
+            "a howling pack-runner",
+        ],
+        "Vargmor, Mother of the White Pack",
+    ),
+    (
+        "Draugr Barrows",
+        "grave-silent",
+        "frost-heaved barrow-earth",
+        "a ring of sunken burial mounds, their stone doors rimed shut",
+        "the barrow-dead",
+        [
+            "a rime-bearded draugr",
+            "a barrow-wight",
+            "a grave-frost thrall",
+        ],
+        "Hallgrim the Unburied, Draugr-Jarl",
+    ),
+    (
+        "Galeskjold Cliffs",
+        "storm-lashed",
+        "ice-glazed ledge",
+        "sheer white cliffs where the gale screams through a hundred stone flutes",
+        "storm-callers",
+        [
+            "a gale-harpy",
+            "a stormbound skald-ghost",
+            "a cliff-crag gull-fiend",
+        ],
+        "Skjoldra, Voice of the Gale",
+    ),
+    (
+        "Hrimglass Caves",
+        "glass-bright",
+        "clear blue ice",
+        "a cathedral of ice so clear the drowned sea shows through its walls",
+        "ice-shapes",
+        [
+            "a hrimglass sentinel",
+            "a shard-skittering crawler",
+            "an ice-mirror shade",
+        ],
+        "the Hrimglass Colossus",
+    ),
+    (
+        "Mournwind Pass",
+        "howling",
+        "wind-polished rock",
+        "a narrow pass where the wind carries voices that have no throats",
+        "the wind-dead",
+        [
+            "a mournwind wraith",
+            "a pass-haunting revenant",
+            "a lost sledge-driver's ghost",
+        ],
+        "the Keening Widow of the Pass",
+    ),
+    (
+        "Skaldsong Hollow",
+        "echoing",
+        "hoarfrost-furred stone",
+        "a hollow whose standing stones still hum the last verse of a lost saga",
+        "the song-bound",
+        [
+            "a rune-singing stone-warden",
+            "an echo-skald",
+            "a hoarfrost chanter",
+        ],
+        "Ormr Saga-Breaker",
+    ),
+    (
+        "Isbreen Tundra",
+        "white and endless",
+        "crusted tundra snow",
+        "a plain where mammoth bones stand up out of the snow like ribs of a ship",
+        "the tundra herds",
+        [
+            "a woolly tundra mammoth",
+            "a frost-tusk boar",
+            "a snow-blind sabrecat",
+        ],
+        "Kongsbrand, the Great Tusk",
+    ),
+    (
+        "Auroral Reach",
+        "light-washed",
+        "aurora-lit snowfield",
+        "a high snowfield where the northern lights hang low enough to touch",
+        "the aurora-born",
+        [
+            "an aurora wisp",
+            "a lightborn huldra",
+            "a sky-dancer sprite",
+        ],
+        "Nordlys, the Veil-Queen",
+    ),
+    (
+        "Jotun's Hall",
+        "giant-wrought",
+        "frost-split flagstone",
+        "a roofless hall built for giants, its throne carved from a single glacier",
+        "the jotun-cult",
+        [
+            "a frost-jotun thane",
+            "a rime-priest of the giants",
+            "a jotun's hound",
+        ],
+        "Thrymgar the Frost-Jotun",
+    ),
+    (
+        "Sunken Longships",
+        "ice-locked",
+        "frozen deck-timber",
+        "a fleet of longships frozen into the fjord mid-voyage, dragon-prows rimed white",
+        "the drowned crews",
+        [
+            "a drowned oarsman",
+            "an ice-locked shield-maiden",
+            "a longship's frozen helmsman",
+        ],
+        "Admiral Skeggi of the Frozen Fleet",
+    ),
+    (
+        "Isvald Glacier",
+        "glacier-blue",
+        "ancient glacier ice",
+        "the heart of the glacier itself, a blue cavern that has never seen the sun",
+        "the glacier's children",
+        [
+            "a glacier-born rimeling",
+            "an ice-hearted golem",
+            "a frost-wyrmling",
+        ],
+        "Isvaldr, the Glacier's Heart",
+    ),
+];
+
+/// One rare ice elite per fjord zone: a lone beast that only prowls after
+/// dark (`MobBehavior::Hunter`), tougher than the zone's notable, whose whole
+/// table is the zone's two Legendary ice finds. Not a boss: it carries no
+/// title and no crown, only the loot.
+const FROSTFJORD_RARES: [&str; FROSTFJORD_ZONES] = [
+    "the Pale Leviathan-Calf",
+    "the Starving Moon-Wolf",
+    "the Hoarfrost Draugr-King's Shade",
+    "the Gale-Roc",
+    "the Living Hrimglass",
+    "the Wailing Ice-Hag",
+    "the Runebound Frost-Troll",
+    "the White Mammoth",
+    "the Aurora Stag",
+    "the Jotun-Blooded Berserker",
+    "the Ghost of the Ice-Fleet's Flagship",
+    "the Rime Wyrm",
+];
+
+/// Paragraph prose for a fjord room: cold, wind and black water. Hits the
+/// >=180-char multi-sentence bar and varies by cell index.
+fn frostfjord_desc(adj: &str, ground: &str, feature: &str, creature: &str, idx: u32) -> String {
+    const TERRAIN: [&str; 5] = [
+        "You pick your way across {adj} ground where {ground} creaks underfoot, and the wind comes howling down the fjord without a breath of pause.",
+        "The way runs {adj} and treacherous here, the {ground} slick under a skin of new frost that the pale sun never thaws.",
+        "This {adj} stretch offers little footing but {ground}, and every breath you draw comes back to you as smoke.",
+        "Black water laps somewhere below this {adj} shelf, and the {ground} groans as the tide shifts the ice beneath it.",
+        "Snow drives sideways across the {adj} reach, burying the {ground} and filling your tracks almost as soon as you make them.",
+    ];
+    const FEATURE: [&str; 5] = [
+        "Ahead lies {feature}, half-hidden in blowing snow.",
+        "Off the path stands {feature}, a landmark for the few who come this far north.",
+        "Out of the white rises {feature}, older than any saga that names it.",
+        "Beside the way rests {feature}, glittering with a rime that has not melted in a thousand winters.",
+        "Through the haze of spindrift you make out {feature}, grey against the grey sky.",
+    ];
+    const ATMOS: [&str; 5] = [
+        "Somewhere in the white {creature} call to one another, and the wind tears the sound to pieces.",
+        "The cold here has teeth of its own, and {creature} have left their marks in the snow.",
+        "Nothing moves but the drifting snow, yet you feel {creature} watching from beyond it.",
+        "A hush lies under the howl of the wind; {creature} hunt these fjords, and the storm hides their coming.",
+        "The only warmth is your own breath, and {creature} can smell it from a long way off.",
+    ];
+    let i = idx as usize;
+    let t = TERRAIN[i % 5]
+        .replace("{adj}", adj)
+        .replace("{ground}", ground);
+    let f = FEATURE[(i / 5) % 5].replace("{feature}", feature);
+    let a = ATMOS[(i / 7 + i) % 5].replace("{creature}", creature);
+    format!("{t} {f} {a}")
+}
+
+/// The fjords' named places, filling in the non-entrance, non-boss cells.
+const FROSTFJORD_PLACES: [&str; 10] = [
+    "Ice Shelf",
+    "Cairn Rise",
+    "Spindrift Hollow",
+    "Seal Rocks",
+    "Frozen Ford",
+    "Wind Gap",
+    "Snow Barrow",
+    "Rime Ledge",
+    "Black Water Edge",
+    "Drift Hollow",
+];
+
+/// A regular fjord mob's loot: one realm tier per zone, t=45..56, the upper
+/// half of Kaelmyr's ladder. The land's own identity is its ice finds, which
+/// only the notable and the rare elite carry.
+fn frostfjord_loot(z: usize) -> &'static [u32] {
+    super::items::realm_loot(45 + z as i32)
+}
+
+/// A fjord notable's loot: the zone's base table plus its two ice finds.
+fn frostfjord_notable_loot(z: usize) -> &'static [u32] {
+    static TABLES: OnceLock<Vec<Vec<u32>>> = OnceLock::new();
+    let tables = TABLES.get_or_init(|| {
+        (0..FROSTFJORD_ZONES)
+            .map(|zone| {
+                let mut v = frostfjord_loot(zone).to_vec();
+                v.extend(super::items::frostfjord_find_ids(zone));
+                v
+            })
+            .collect()
+    });
+    tables[z.min(FROSTFJORD_ZONES - 1)].as_slice()
+}
+
+/// A fjord rare elite's loot: nothing but the zone's two ice finds.
+fn frostfjord_rare_loot(z: usize) -> &'static [u32] {
+    static TABLES: OnceLock<Vec<[u32; 2]>> = OnceLock::new();
+    let tables = TABLES.get_or_init(|| {
+        (0..FROSTFJORD_ZONES)
+            .map(super::items::frostfjord_find_ids)
+            .collect()
+    });
+    tables[z.min(FROSTFJORD_ZONES - 1)].as_slice()
+}
+
+/// Build the Frostfjords: twelve braided-maze zones chained by descents, the
+/// hold-town of Kaldervik in front of them, and the whole land hung north
+/// out of Yssgar's chamber in the Sundered Reaches. Runs after Kaelmyr, so
+/// Yssgar's room already has its Down exit and the hold takes another.
+#[allow(clippy::needless_range_loop, clippy::type_complexity)]
+fn extend_frostfjords(
+    rooms: &mut HashMap<RoomId, Room>,
+    spawns: &mut Vec<MobSpawn>,
+    behaviors: &mut HashMap<u32, MobBehavior>,
+) {
+    let (w, h) = (FROSTFJORD_W, FROSTFJORD_H);
+    let n = w * h;
+    let mut spawn_id: u32 = FROSTFJORD_SPAWN_ID_START;
+    let mut prev_exit: Option<RoomId> = None;
+
+    for (z, &(zname, adj, ground, feature, creature, mob_names, boss)) in
+        FROSTFJORD_ZONES_DATA.iter().enumerate()
+    {
+        let zbase = FROSTFJORD_BASE + (z as u32) * FROSTFJORD_ZONE_STRIDE;
+        // A step above Thornveil's 30..41 on the same coefficients and the
+        // same Kaelmyr band row, so the fjords read later than the falls.
+        let tier = (z + 38) as i32;
+        let mut rng =
+            MazeRng::new(FROSTFJORD_SEED ^ (z as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        debug_assert!(!frostfjord_zone_is_cavern(z));
+        let open = carve_maze(w, h, &mut rng);
+        let dist = maze_distances(&open, w, h, 0);
+        let reachable: Vec<bool> = (0..n).map(|c| dist[c] != usize::MAX).collect();
+        let cell_exits: Vec<Vec<(Dir, usize)>> = (0..n)
+            .map(|c| {
+                let mut v = Vec::new();
+                if !reachable[c] {
+                    return v;
+                }
+                for d in 0..4 {
+                    if open[c][d]
+                        && let Some(nb) = maze_neighbor(c, d, w, h)
+                    {
+                        v.push((DIRS[d], nb));
+                    }
+                }
+                v
+            })
+            .collect();
+        let entrance = 0usize;
+
+        let deepest = (0..n)
+            .filter(|&c| reachable[c])
+            .max_by_key(|&c| dist[c])
+            .unwrap_or(entrance);
+        // The rare elite dens at a mid-depth corridor cell, away from both
+        // the gate and the notable's chamber.
+        let half = dist[deepest] / 2;
+        let rare_cell = (0..n)
+            .filter(|&c| reachable[c] && c != entrance && c != deepest)
+            .min_by_key(|&c| (dist[c].abs_diff(half), c))
+            .unwrap_or(deepest);
+        let zone: &'static str = Box::leak(zname.to_string().into_boxed_str());
+
+        for cell in 0..n {
+            if !reachable[cell] {
+                continue;
+            }
+            let id = zbase + cell as u32;
+            let is_entrance = cell == entrance;
+            let is_boss = cell == deepest && cell != entrance;
+            let degree = cell_exits[cell].len();
+            let exits: HashMap<Dir, RoomId> = cell_exits[cell]
+                .iter()
+                .map(|(d, nb)| (*d, zbase + *nb as u32))
+                .collect();
+            let name: &'static str = if is_entrance {
+                Box::leak(format!("{zname} - the Waystead").into_boxed_str())
+            } else if is_boss {
+                Box::leak(format!("{zname} - the Frozen Heart").into_boxed_str())
+            } else {
+                Box::leak(format!("{zname} - {}", FROSTFJORD_PLACES[cell % 10]).into_boxed_str())
+            };
+            let desc: &'static str = Box::leak(
+                frostfjord_desc(adj, ground, feature, creature, cell as u32).into_boxed_str(),
+            );
+            rooms.insert(
+                id,
+                Room {
+                    id,
+                    name,
+                    desc,
+                    zone,
+                    // Every zone's waystead is a safe haven (a turf hut and a
+                    // fire), so the fjords can be taken a zone at a time.
+                    safe: is_entrance,
+                    pvp: false,
+                    exits,
+                },
+            );
+            if is_entrance {
+                continue;
+            }
+
+            let depth = dist[cell] as i32;
+            let theme = FROSTFJORD_ZONE_THEMES[z];
+            if cell == rare_cell {
+                // The rare ice elite: a notable's health and more, the bite
+                // of a strong regular, and the ice finds as its whole table.
+                spawns.push(MobSpawn {
+                    id: spawn_id,
+                    name: FROSTFJORD_RARES[z],
+                    home: id,
+                    max_hp: 3600 + tier * 260,
+                    damage: 110 + tier * 4 + depth,
+                    xp: 1500 + tier * 110,
+                    respawn_secs: 90,
+                    loot: frostfjord_rare_loot(z),
+                    boss: false,
+                    profile: DamageProfile::new(DamageType::Frost, theme.resist(), theme.weak()),
+                });
+                behaviors.insert(spawn_id, MobBehavior::Hunter);
+                spawn_id += 1;
+                continue;
+            }
+            // Behaviour by maze-role, on Thornveil's coefficients.
+            let (mob_name, behavior, boss_mob, hp, dmg) = if is_boss {
+                (
+                    boss,
+                    MobBehavior::Brute,
+                    true,
+                    2800 + tier * 225,
+                    112 + tier * 5,
+                )
+            } else if degree == 1 {
+                (
+                    mob_names[0],
+                    MobBehavior::Ambusher,
+                    false,
+                    1650 + tier * 60 + depth * 6,
+                    100 + tier * 3 + depth,
+                )
+            } else if degree >= 3 {
+                (
+                    mob_names[1],
+                    if rng.chance(50) {
+                        MobBehavior::PackHunter
+                    } else {
+                        MobBehavior::Summoner
+                    },
+                    false,
+                    1750 + tier * 68 + depth * 6,
+                    102 + tier * 4 + depth,
+                )
+            } else {
+                // Leave some corridors to the wind.
+                if rng.chance(35) {
+                    continue;
+                }
+                let behavior = match rng.below(4) {
+                    0 => MobBehavior::Wanderer,
+                    1 => MobBehavior::Patroller,
+                    2 => MobBehavior::Hunter,
+                    _ => MobBehavior::Caster(DamageType::Frost),
+                };
+                (
+                    mob_names[2],
+                    behavior,
+                    false,
+                    1650 + tier * 60 + depth * 6,
+                    100 + tier * 3 + depth,
+                )
+            };
+            let attack = match behavior {
+                MobBehavior::Caster(school) => school,
+                _ => DamageType::Physical,
+            };
+            // Weak-forward like every themed land: the notable wears the
+            // zone's weakness but never its resist.
+            let profile = if boss_mob {
+                DamageProfile::new(attack, None, theme.weak())
+            } else {
+                DamageProfile::new(attack, theme.resist(), theme.weak())
+            };
+            spawns.push(MobSpawn {
+                id: spawn_id,
+                name: mob_name,
+                home: id,
+                max_hp: hp,
+                damage: dmg,
+                xp: if boss_mob {
+                    1200 + tier * 95
+                } else {
+                    360 + tier * 38 + depth * 5
+                },
+                respawn_secs: if boss_mob { 600 } else { 90 },
+                loot: if boss_mob {
+                    frostfjord_notable_loot(z)
+                } else {
+                    frostfjord_loot(z)
+                },
+                boss: boss_mob,
+                profile,
+            });
+            behaviors.insert(spawn_id, behavior);
+            spawn_id += 1;
+        }
+
+        // Chain: the prior zone's frozen heart descends to this waystead.
+        let entrance_id = zbase + entrance as u32;
+        if let Some(prev) = prev_exit {
+            if let Some(r) = rooms.get_mut(&prev) {
+                r.exits.insert(Dir::Down, entrance_id);
+            }
+            if let Some(r) = rooms.get_mut(&entrance_id) {
+                r.exits.insert(Dir::Up, prev);
+            }
+        }
+        prev_exit = Some(zbase + deepest as u32);
+    }
+
+    extend_kaldervik_hold(rooms);
+}
+
+/// The hold-town of Kaldervik: a seawall stair up out of Yssgar's chamber,
+/// a longhall, an ice harbor, a skald's hearth, and the frost gate that
+/// descends into the first fjord. All safe; the quest-givers stand here.
+fn extend_kaldervik_hold(rooms: &mut HashMap<RoomId, Room>) {
+    const ZONE: &str = "Kaldervik Hold";
+    for (id, name, desc) in [
+        (
+            KALDERVIK_STAIR,
+            "Kaldervik Hold - the Seawall Stair",
+            "A stair of black basalt climbs out of the drowned deep and up a seawall \
+             crusted white with old spray. Halfway up, the warm stink of the Sundered \
+             Reaches gives way to a wind so cold it hurts to breathe. Iron rings are \
+             set into the wall where the hold's watch once moored their boats, before \
+             the sea drew back. The longhall's smoke rises from the top of the stair.",
+        ),
+        (
+            KALDERVIK_LONGHALL,
+            "Kaldervik Hold - the Longhall",
+            "A long turf-roofed hall built from the ribs of beached ships, its dragon-\
+             carved posts black with a century of hearth-smoke. A fire runs the length \
+             of the floor in a stone trench, and the folk of the hold eat, argue, and \
+             mend their gear along its benches. Shields hang from every beam, each one \
+             belonging to someone who went down into the fjords and did not come back \
+             for it. Doors open to the harbor, the skald's hearth, and the frost gate.",
+        ),
+        (
+            KALDERVIK_HARBOR,
+            "Kaldervik Hold - the Ice Harbor",
+            "The hold's harbor froze solid the winter Yssgar fell, and it never thawed. \
+             Boats sit locked in the ice at their moorings, and the hold's fishers \
+             have cut holes through it to drop their lines into the black water below. \
+             Net-menders work under a lean-to by the jetty, their fingers wrapped in \
+             rags, and they will tell anyone who asks what has been seen moving under \
+             the ice. The longhall lies back up the jetty.",
+        ),
+        (
+            KALDERVIK_SKALD_HEARTH,
+            "Kaldervik Hold - the Skald's Hearth",
+            "A small round house of stone and turf where the hold keeps its memory. \
+             The walls are cut with runes from floor to rafter, the saga of every \
+             fjord and everything that dwells in them, and a skald tends the fire and \
+             the tellings both. Visitors who bring back a new verse from the ice are \
+             fed well here. The longhall lies through the low door.",
+        ),
+        (
+            KALDERVIK_FROST_GATE,
+            "Kaldervik Hold - the Frost Gate",
+            "The hold's palisade ends at a gate of whale-bone and iron, and past it a \
+             path of cut steps goes down the cliff to the first fjord. The wind comes \
+             up the steps howling, and on a bad night it carries other voices with it. \
+             The gate-wardens keep a brazier burning and a horn at hand. Beyond lies \
+             the Rimewater Strand; behind you, the warmth of the longhall.",
+        ),
+    ] {
+        rooms.insert(id, room(id, name, ZONE, true, desc, &[]));
+    }
+    // Inside the hold: the stair comes up into the longhall from the south,
+    // the harbor lies west, the skald's hearth east, and the frost gate north.
+    link(rooms, KALDERVIK_STAIR, Dir::North, KALDERVIK_LONGHALL);
+    link(rooms, KALDERVIK_LONGHALL, Dir::West, KALDERVIK_HARBOR);
+    link(rooms, KALDERVIK_LONGHALL, Dir::East, KALDERVIK_SKALD_HEARTH);
+    link(rooms, KALDERVIK_LONGHALL, Dir::North, KALDERVIK_FROST_GATE);
+    // The frost gate descends into the first fjord's waystead (cell 0).
+    link(rooms, KALDERVIK_FROST_GATE, Dir::Down, FROSTFJORD_BASE);
+}
+
+/// Hang the hold off Yssgar's chamber in the Sundered Reaches by its first
+/// free compass exit (Kaelmyr already took Down), so the Frostfjords sit
+/// behind the same Bane as Kaelmyr. Runs after both are built.
+fn hang_frostfjords(rooms: &mut HashMap<RoomId, Room>, spawns: &[MobSpawn]) {
+    let Some(anchor) = kaelmyr_seagate_room(rooms, spawns) else {
+        return;
+    };
+    // Never South: the stair's own North already climbs into the longhall,
+    // so the way back down to Yssgar must not need the stair's North.
+    let dir = [Dir::North, Dir::East, Dir::West, Dir::Up]
+        .into_iter()
+        .find(|d| rooms.get(&anchor).is_some_and(|r| !r.exits.contains_key(d)))
+        .unwrap_or(Dir::North);
+    if let Some(r) = rooms.get_mut(&anchor) {
+        r.exits.insert(dir, KALDERVIK_STAIR);
+    }
+    if let Some(r) = rooms.get_mut(&KALDERVIK_STAIR) {
+        r.exits.insert(dir.opposite(), anchor);
+    }
 }
 
 // ---- Aelunor, the Faewood: a sprawling elven/fae forest (rooms 25000+) ----

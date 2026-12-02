@@ -243,6 +243,22 @@ fn world_has_expected_size_and_every_mob_homes_to_a_real_room() {
         THORNVEIL_ZONES * THORNVEIL_W * THORNVEIL_H,
         "Thornveil Falls should fill all twelve maze zones"
     );
+    // Kaldervik, the Frostfjords: twelve braided-maze fjord zones (rooms
+    // 36000+), maze-only so the count is exact, plus the five-room hold.
+    let frostfjord = count_in(
+        FROSTFJORD_BASE,
+        FROSTFJORD_BASE + FROSTFJORD_ZONES as RoomId * FROSTFJORD_ZONE_STRIDE,
+    );
+    assert_eq!(
+        frostfjord,
+        FROSTFJORD_ZONES * FROSTFJORD_W * FROSTFJORD_H,
+        "the Frostfjords should fill all twelve maze zones"
+    );
+    let kaldervik = count_in(
+        FROSTFJORD_HOLD_BASE,
+        FROSTFJORD_HOLD_BASE + FROSTFJORD_HOLD_ROOMS,
+    );
+    assert_eq!(kaldervik, 5, "five rooms in Kaldervik Hold");
     // Wayfarer's Hollow: the five-room new-player tutorial zone (rooms
     // 40000+), hung off the Gilded Flagon. A fixed, fully hand-authored set,
     // so this is an exact count rather than a band.
@@ -266,6 +282,8 @@ fn world_has_expected_size_and_every_mob_homes_to_a_real_room() {
             + islands
             + wildbound
             + thornveil
+            + frostfjord
+            + kaldervik
             + tutorial,
         "every room should belong to a known region"
     );
@@ -2424,7 +2442,7 @@ fn zone_level_bands_are_sane_and_cover_the_road() {
 
 /// Every themed region: name, theme table, base room id, and rooms per zone.
 /// A spawn's home maps back to its zone by `(home - base) / stride`.
-fn themed_regions() -> [(&'static str, &'static [ZoneTheme], u32, u32); 8] {
+fn themed_regions() -> [(&'static str, &'static [ZoneTheme], u32, u32); 9] {
     use super::super::archipelago;
     [
         (
@@ -2474,6 +2492,12 @@ fn themed_regions() -> [(&'static str, &'static [ZoneTheme], u32, u32); 8] {
             &THORNVEIL_ZONE_THEMES,
             THORNVEIL_BASE,
             THORNVEIL_ZONE_STRIDE,
+        ),
+        (
+            "Frostfjords",
+            &FROSTFJORD_ZONE_THEMES,
+            FROSTFJORD_BASE,
+            FROSTFJORD_ZONE_STRIDE,
         ),
     ]
 }
@@ -2905,6 +2929,179 @@ fn region_atlas_yardstick() {
         println!(
             "  L{:<3} {:<46} {:>6} hp {:>4} dmg   {where_}",
             c.level, c.name, c.max_hp, c.damage
+        );
+    }
+}
+
+// ---- Kaldervik, the Frostfjords -------------------------------------------
+
+#[test]
+fn the_frostfjords_are_braided_mazes_not_grids() {
+    let world = seed_world();
+    let fjords: Vec<&Room> = world
+        .rooms
+        .values()
+        .filter(|r| is_frostfjord_room(r.id))
+        .collect();
+    assert!(fjords.len() >= 1000, "the Frostfjords are a sizeable land");
+    let dead_ends = fjords.iter().filter(|r| r.exits.len() == 1).count();
+    assert!(
+        dead_ends >= 20,
+        "the fjords should wind into dead-ends, not be square blocks (got {dead_ends})"
+    );
+    let degrees: std::collections::HashSet<usize> = fjords.iter().map(|r| r.exits.len()).collect();
+    assert!(
+        degrees.len() >= 3,
+        "fjord rooms should vary in how they branch"
+    );
+}
+
+#[test]
+fn the_frostfjords_hang_north_of_yssgars_chamber_through_kaldervik_hold() {
+    let world = seed_world();
+    // The hold's stair opens off the Reaches room Yssgar keeps.
+    let yssgar = world
+        .spawns
+        .iter()
+        .find(|s| s.name == "Yssgar, the Sundering Deep")
+        .expect("Yssgar spawns")
+        .home;
+    let chamber = world.room(yssgar).expect("Yssgar's chamber exists");
+    assert!(
+        chamber.exits.values().any(|d| *d == KALDERVIK_STAIR),
+        "Yssgar's chamber opens onto Kaldervik's seawall stair"
+    );
+    assert!(
+        chamber.exits.get(&Dir::Down) == Some(&KAELMYR_BASE),
+        "Kaelmyr keeps its own descent from the same chamber"
+    );
+    let stair = world.room(KALDERVIK_STAIR).expect("stair exists");
+    assert!(
+        stair.exits.values().any(|d| *d == yssgar),
+        "and back down again"
+    );
+    // The hold is safe, and its frost gate descends to the first waystead.
+    for id in FROSTFJORD_HOLD_BASE..FROSTFJORD_HOLD_BASE + FROSTFJORD_HOLD_ROOMS {
+        assert!(
+            world.room(id).expect("hold room").safe,
+            "hold room {id} is safe"
+        );
+    }
+    assert_eq!(
+        world
+            .room(KALDERVIK_FROST_GATE)
+            .unwrap()
+            .exits
+            .get(&Dir::Down),
+        Some(&FROSTFJORD_BASE)
+    );
+    // Every waystead is safe; the zones chain down from heart to waystead.
+    for z in 0..FROSTFJORD_ZONES as u32 {
+        let gate = world
+            .room(FROSTFJORD_BASE + z * FROSTFJORD_ZONE_STRIDE)
+            .expect("waystead exists");
+        assert!(gate.safe, "zone {z}'s waystead is a haven");
+        assert!(
+            gate.exits.contains_key(&Dir::Up),
+            "zone {z} climbs back out"
+        );
+    }
+}
+
+#[test]
+fn each_fjord_zone_has_a_notable_and_a_night_prowling_rare_with_the_ice_finds() {
+    let world = seed_world();
+    let in_zone = |s: &MobSpawn, z: u32| {
+        let lo = FROSTFJORD_BASE + z * FROSTFJORD_ZONE_STRIDE;
+        (lo..lo + FROSTFJORD_ZONE_STRIDE).contains(&s.home)
+    };
+    for z in 0..FROSTFJORD_ZONES {
+        let finds = super::super::items::frostfjord_find_ids(z);
+        let bosses: Vec<&MobSpawn> = world
+            .spawns
+            .iter()
+            .filter(|s| s.boss && in_zone(s, z as u32))
+            .collect();
+        assert_eq!(bosses.len(), 1, "one notable in fjord zone {z}");
+        for id in finds {
+            assert!(
+                bosses[0].loot.contains(&id),
+                "zone {z}'s notable carries find {id}"
+            );
+            assert!(
+                super::super::items::item(id).is_some(),
+                "find {id} resolves"
+            );
+        }
+        let rare = world
+            .spawns
+            .iter()
+            .find(|s| s.name == FROSTFJORD_RARES[z])
+            .unwrap_or_else(|| panic!("zone {z}'s rare elite spawns"));
+        assert!(in_zone(rare, z as u32), "the rare dens in its own zone");
+        assert!(!rare.boss, "a rare elite is not a zone boss");
+        assert_eq!(
+            rare.loot,
+            &finds[..],
+            "its whole table is the zone's ice finds"
+        );
+        assert_eq!(world.behavior_of(rare.id), MobBehavior::Hunter);
+        assert!(
+            rare.max_hp > bosses[0].max_hp,
+            "the rare outlasts the zone's notable"
+        );
+    }
+}
+
+#[test]
+fn the_frostfjords_read_later_than_thornveil() {
+    let world = seed_world();
+    let band = |pick: &dyn Fn(&MobSpawn) -> bool| -> (i32, i32) {
+        let levels: Vec<i32> = world
+            .spawns
+            .iter()
+            .filter(|s| pick(s))
+            .map(|s| s.level())
+            .collect();
+        (
+            *levels.iter().min().expect("mobs"),
+            *levels.iter().max().expect("mobs"),
+        )
+    };
+    let fjord = band(&|s| is_frostfjord_room(s.home) && !s.boss);
+    let falls = band(&|s| is_thornveil_room(s.home) && !s.boss);
+    assert!(
+        fjord.0 >= falls.0,
+        "fjord trash {fjord:?} starts below Thornveil's {falls:?}"
+    );
+    assert!(
+        fjord.1 >= falls.1,
+        "fjord trash {fjord:?} tops out below Thornveil's {falls:?}"
+    );
+}
+
+#[test]
+fn every_quest_giver_stands_in_a_real_room() {
+    let world = seed_world();
+    let givers: Vec<&Feature> = FEATURES
+        .iter()
+        .filter(|f| f.kind == FeatureKind::QuestGiver)
+        .collect();
+    assert!(givers.len() >= 8, "quest-givers in many towns");
+    let rooms: std::collections::HashSet<RoomId> = givers.iter().map(|g| g.room).collect();
+    assert_eq!(rooms.len(), givers.len(), "one quest-giver to a room");
+    for g in givers {
+        assert!(
+            world.rooms.contains_key(&g.room),
+            "{} stands in a real room",
+            g.name
+        );
+        assert!(
+            !features_at(g.room)
+                .iter()
+                .any(|f| f.kind == FeatureKind::Board),
+            "{} shares a room with a board, so the two postings would merge",
+            g.name
         );
     }
 }
