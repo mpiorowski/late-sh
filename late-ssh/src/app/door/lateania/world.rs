@@ -9490,8 +9490,6 @@ const BROCELIANDE_SEED: u64 = 0xB70C_E11A_9DE0_u64;
 /// Each zone reserves this many room ids (a `BROCELIANDE_W`×`BROCELIANDE_H`
 /// cell field). Public so the taming system can place beasts within a zone.
 pub const BROCELIANDE_ZONE_STRIDE: u32 = (BROCELIANDE_W * BROCELIANDE_H) as u32;
-/// Number of Broceliande zones, public for beast placement.
-pub const BROCELIANDE_ZONE_COUNT: usize = BROCELIANDE_ZONES;
 
 /// Which Broceliande zones are carved as organic caverns/glades (fern grottoes,
 /// grove-clearings, jungle sinks) rather than braided briar-mazes. The rest are
@@ -10168,6 +10166,45 @@ fn broceliande_notable_loot(z: usize) -> &'static [u32] {
 /// Hollow) by a normal walk. A moderate green continent - the home of the fifty
 /// tameable beasts, whose roaming spots are seeded in `taming.rs`.
 #[allow(clippy::needless_range_loop, clippy::type_complexity)]
+/// The per-zone carve stream. `extend_broceliande` keeps drawing from it
+/// after the carve (mob placement), so callers that only need the carve must
+/// start from a fresh one to reproduce the same floor.
+fn broceliande_rng(z: usize) -> MazeRng {
+    MazeRng::new(BROCELIANDE_SEED ^ (z as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15))
+}
+
+/// A cavern zone's floor, or `None` when the zone is a maze (by design, or
+/// because its cavern came out too sparse and falls back to one).
+fn broceliande_cavern_floor(z: usize, rng: &mut MazeRng) -> Option<Vec<bool>> {
+    if !broceliande_zone_is_cavern(z) {
+        return None;
+    }
+    let floor = carve_cavern(BROCELIANDE_W, BROCELIANDE_H, rng);
+    (floor.iter().filter(|f| **f).count() >= 30).then_some(floor)
+}
+
+/// Every Broceliande zone's entrance room id (its "Forest Gate"), always a
+/// real, safe room. Maze zones enter at cell 0 (`carve_maze`'s DFS starts
+/// there), but cavern zones (`broceliande_zone_is_cavern`) enter at their
+/// first open cell: `carve_cavern` frames the grid in rock, so cell 0 is
+/// never a room there. **Never assume offset 0** - place anything that
+/// belongs at a gate (e.g. `taming::wild_beasts`) through this. Mirrors
+/// `aelunor_entrances`. Computed once and cached.
+pub(super) fn broceliande_entrances() -> &'static [RoomId] {
+    static ENTRANCES: OnceLock<Vec<RoomId>> = OnceLock::new();
+    ENTRANCES.get_or_init(|| {
+        let n = BROCELIANDE_W * BROCELIANDE_H;
+        (0..BROCELIANDE_ZONES)
+            .map(|z| {
+                let cell = broceliande_cavern_floor(z, &mut broceliande_rng(z))
+                    .and_then(|floor| (0..n).find(|&i| floor[i]))
+                    .unwrap_or(0);
+                BROCELIANDE_BASE + z as u32 * BROCELIANDE_ZONE_STRIDE + cell as u32
+            })
+            .collect()
+    })
+}
+
 fn extend_broceliande(
     rooms: &mut HashMap<RoomId, Room>,
     spawns: &mut Vec<MobSpawn>,
@@ -10186,18 +10223,13 @@ fn extend_broceliande(
         // lakes, below the endgame continents. The deep jungle and the World-Oak
         // crown are a real challenge without being Kaelmyr.
         let tier = z as i32;
-        let mut rng =
-            MazeRng::new(BROCELIANDE_SEED ^ (z as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        let mut rng = broceliande_rng(z);
 
         // Carve as a braided briar-maze or an organic fern-cavern (with the
         // connectivity pass). A too-sparse cavern falls back to a maze so no
-        // zone comes out empty. No uniform grids.
-        let cavern_floor = if broceliande_zone_is_cavern(z) {
-            let floor = carve_cavern(w, h, &mut rng);
-            (floor.iter().filter(|f| **f).count() >= 30).then_some(floor)
-        } else {
-            None
-        };
+        // zone comes out empty. No uniform grids. Shared with
+        // `broceliande_entrances`, so the two always agree on the gate cell.
+        let cavern_floor = broceliande_cavern_floor(z, &mut rng);
         let (entrance, reachable, dist, cell_exits): (
             usize,
             Vec<bool>,
@@ -11312,8 +11344,7 @@ fn aelunor_carve_floor(z: usize) -> Vec<bool> {
 
 /// Every zone's entrance room id (the "Wood-Gate"), the one cell every zone
 /// is guaranteed to have reachable and safe. **Never assume offset 0 is the
-/// entrance here** the way `taming::wild_beasts` does for Broceliande's
-/// maze zones (where the maze carver's DFS always starts at cell 0): every
+/// entrance here**: every
 /// Aelunor zone is cavern-carved, and `carve_cavern` forces the whole grid
 /// border - including cell 0 - to solid rock, so offset 0 is never even a
 /// room. Computed once and cached.
