@@ -43,6 +43,7 @@ use uuid::Uuid;
 
 use crate::app::{
     activity::{event::ActivityGame, publisher::ActivityPublisher},
+    common::primitives::thousands,
     games::chips::svc::ChipService,
 };
 use crate::render_signal::RenderSignal;
@@ -1027,6 +1028,42 @@ pub struct HousingView {
     pub entries: Vec<HousingEntryView>,
 }
 
+/// Which gold service a `ServicesView` is offering.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ServiceKind {
+    /// The master smith: one row per gear slot, Enter tempers it a rank.
+    Temper,
+    /// The alms-coffer: one row per patronage tier, Enter gives toward the next.
+    Patronage,
+}
+
+/// One row of a gold-service ledger.
+#[derive(Clone, Debug)]
+pub struct ServiceEntryView {
+    pub name: String,
+    /// What the row stands at now, e.g. "rank 3/8 (+6%)" or "reached".
+    pub status: String,
+    /// What the next step does or needs, e.g. "+2% at Lv 55".
+    pub detail: String,
+    /// The gold the next step costs, if there is one to take here.
+    pub price: Option<i64>,
+    /// The next step is open (level met, not maxed) and paid for in full.
+    pub ready: bool,
+    /// Nothing further to buy on this row.
+    pub done: bool,
+}
+
+/// A gold-service ledger (tempering or patronage), present when standing at
+/// the master smith or the alms-coffer (`services.rs`).
+#[derive(Clone, Debug)]
+pub struct ServicesView {
+    pub kind: ServiceKind,
+    pub title: String,
+    /// One line under the title saying what the service is for.
+    pub intro: String,
+    pub entries: Vec<ServiceEntryView>,
+}
+
 /// The waystone fast-travel menu, present when standing on a portal.
 #[derive(Clone, Debug)]
 pub struct PortalView {
@@ -1201,6 +1238,8 @@ pub struct PlayerView {
     pub taming: Option<TamingView>,
     /// The housing ledger, present at the clerk or inside a home you own.
     pub housing: Option<HousingView>,
+    /// A gold-service ledger, present at the master smith or the alms-coffer.
+    pub services: Option<ServicesView>,
     /// The crafting panel, present when standing at any craft station.
     pub crafting: Option<CraftView>,
     /// The waystone fast-travel menu, present when standing on a portal.
@@ -1329,6 +1368,7 @@ impl PlayerView {
             stable: None,
             taming: None,
             housing: None,
+            services: None,
             crafting: None,
             portal: None,
             board: None,
@@ -2175,6 +2215,17 @@ impl LateaniaService {
         self.mutate(user_id, move |s| s.buy_furniture(user_id, &key));
     }
 
+    /// Temper the gear slot at `slot` (an index into `Slot::WEARABLE`) one
+    /// rank at the master smith.
+    pub fn temper_task(&self, user_id: Uuid, slot: usize) {
+        self.mutate(user_id, move |s| s.temper_slot(user_id, slot));
+    }
+
+    /// Give gold toward the next patronage tier at the alms-coffer.
+    pub fn give_alms_task(&self, user_id: Uuid) {
+        self.mutate(user_id, move |s| s.give_alms(user_id));
+    }
+
     /// Cycle appearance field `field` by `delta` (+1 / -1) on the bio builder.
     pub fn cycle_appearance_task(&self, user_id: Uuid, field: usize, delta: i8) {
         self.mutate(user_id, move |s| s.cycle_appearance(user_id, field, delta));
@@ -2706,6 +2757,13 @@ struct PlayerState {
     /// `abilities::ordered_for`. Empty means the natural unlock order.
     /// Persisted across sessions (schema v21).
     ability_order: Vec<u32>,
+    /// The master smith's temper on each gear slot, indexed like
+    /// `Slot::WEARABLE`: 0 untempered up to `services::TEMPER_MAX`. Bound to
+    /// the slot, not the item, so it survives a gear swap. Persisted (v22).
+    tempers: [u8; 8],
+    /// Lifetime gold given at the alms-coffer, which climbs the patronage
+    /// title ladder (`services::PATRON_TIERS`). Persisted (v22).
+    patronage: i64,
     /// The chosen archetype path (from `ARCHETYPES`), once level 10 is reached.
     archetype: Option<&'static ArchetypeDef>,
     /// The combat companion at the player's heel, bought or tamed; travels
@@ -2780,11 +2838,14 @@ impl PlayerState {
         let mut attack = 0;
         let mut hp = 0;
         let mut armor = 0;
-        for id in self.equipped.values() {
+        for (slot, id) in &self.equipped {
             if let Some(it) = item(*id) {
-                attack += it.mods.attack;
-                hp += it.mods.max_hp;
-                armor += it.mods.armor;
+                // The master smith's temper adds a share of what the slot wears.
+                let rank = self.tempers[super::services::slot_index(*slot)];
+                let bonus = super::services::temper_bonus(it.mods, rank);
+                attack += it.mods.attack + bonus.attack;
+                hp += it.mods.max_hp + bonus.max_hp;
+                armor += it.mods.armor + bonus.armor;
             }
         }
         (attack, hp, armor)
@@ -4084,6 +4145,8 @@ impl WorldState {
             starter_stage: 0,
             starter_kills: 0,
             ability_order: Vec::new(),
+            tempers: [0; 8],
+            patronage: 0,
             archetype: None,
             pet: None,
             kennel: Kennel::default(),
@@ -4391,6 +4454,13 @@ impl WorldState {
             };
             p.starter_kills = saved.starter_kills;
             p.ability_order = saved.ability_order.clone();
+            p.tempers = [0; 8];
+            for (key, rank) in &saved.tempers {
+                if let Some(i) = Slot::WEARABLE.iter().position(|s| s.label() == key) {
+                    p.tempers[i] = (*rank).min(super::services::TEMPER_MAX);
+                }
+            }
+            p.patronage = saved.patronage.max(0);
             p.rpg_mode = saved.rpg_mode;
             // Restore the chosen archetype (ignored if the key is unknown or no
             // longer matches the class, e.g. a respec/rename).
@@ -4541,6 +4611,13 @@ impl WorldState {
             starter_stage: p.starter_stage,
             starter_kills: p.starter_kills,
             ability_order: p.ability_order.clone(),
+            tempers: Slot::WEARABLE
+                .iter()
+                .zip(p.tempers)
+                .filter(|(_, rank)| *rank > 0)
+                .map(|(slot, rank)| (slot.label().to_string(), rank))
+                .collect(),
+            patronage: p.patronage,
         }))
     }
 
@@ -5828,6 +5905,20 @@ impl WorldState {
             if safe {
                 self.use_bank(user_id);
             }
+        } else if feat.kind == FeatureKind::Smith {
+            self.log_to(
+                user_id,
+                LogKind::System,
+                "The smith's ledger is open: pick a slot and press Enter to temper it a rank."
+                    .to_string(),
+            );
+        } else if feat.kind == FeatureKind::Alms {
+            self.log_to(
+                user_id,
+                LogKind::System,
+                "The patrons' roll is open: press Enter to give toward your next title."
+                    .to_string(),
+            );
         } else if feat.kind == FeatureKind::Housing {
             self.log_to(
                 user_id,
@@ -10234,6 +10325,249 @@ impl WorldState {
         self.dirty = true;
     }
 
+    // ---- Gold services: tempering and patronage (`services.rs`) ----------
+
+    fn room_has_feature(&self, room: RoomId, kind: FeatureKind) -> bool {
+        features_at(room).iter().any(|f| f.kind == kind)
+    }
+
+    /// Temper gear slot `slot` (an index into `Slot::WEARABLE`) one rank at the
+    /// master smith: must stand at the smith, meet the rank's level, and pay
+    /// its fee. The temper stays with the slot through any later gear swap.
+    fn temper_slot(&mut self, user_id: Uuid, slot: usize) {
+        use super::services::{TEMPER_MAX, TEMPER_PCT_PER_RANK, next_temper};
+        let Some(p) = self.players.get(&user_id) else {
+            return;
+        };
+        let Some(&which) = Slot::WEARABLE.get(slot) else {
+            return;
+        };
+        if !self.room_has_feature(p.room, FeatureKind::Smith) {
+            self.log_to(
+                user_id,
+                LogKind::System,
+                "Only the master smith on Embergate's Market Row can temper your gear.".to_string(),
+            );
+            return;
+        }
+        let rank = p.tempers[slot];
+        let label = which.label();
+        let Some(next) = next_temper(rank) else {
+            self.log_to(
+                user_id,
+                LogKind::System,
+                format!("Your {label} slot is tempered as far as steel will go ({TEMPER_MAX}/{TEMPER_MAX})."),
+            );
+            return;
+        };
+        if p.level < next.min_level {
+            self.log_to(
+                user_id,
+                LogKind::System,
+                format!(
+                    "The smith shakes her head: rank {} on your {label} wants a Lv {} frame to carry it.",
+                    rank + 1,
+                    next.min_level
+                ),
+            );
+            return;
+        }
+        if p.gold < next.price {
+            self.log_to(
+                user_id,
+                LogKind::System,
+                format!(
+                    "Rank {} on your {label} costs {} gold carried.",
+                    rank + 1,
+                    thousands(next.price)
+                ),
+            );
+            return;
+        }
+        let max_hp_before = p.max_hp();
+        if let Some(p) = self.players.get_mut(&user_id) {
+            p.gold -= next.price;
+            p.tempers[slot] = rank + 1;
+            // Keep the wound the same size: a bigger pool raises current hp
+            // by what it grew, the way equipping a sturdier piece does.
+            let grew = p.max_hp() - max_hp_before;
+            if grew > 0 {
+                p.hp += grew;
+            }
+        }
+        self.log_to(
+            user_id,
+            LogKind::Loot,
+            format!(
+                "The smith tempers your {label} slot to rank {}/{TEMPER_MAX} (-{}g): whatever you wear there now carries +{}%.",
+                rank + 1,
+                thousands(next.price),
+                TEMPER_PCT_PER_RANK * (rank as i32 + 1)
+            ),
+        );
+        self.dirty = true;
+    }
+
+    /// Give gold at the alms-coffer toward the next patronage tier: the
+    /// carried purse up to what that tier still needs, so a large tier can be
+    /// filled over many visits. Reaching a tier awards its title.
+    fn give_alms(&mut self, user_id: Uuid) {
+        use super::services::{PATRON_TIERS, next_patron_tier};
+        let Some(p) = self.players.get(&user_id) else {
+            return;
+        };
+        if !self.room_has_feature(p.room, FeatureKind::Alms) {
+            self.log_to(
+                user_id,
+                LogKind::System,
+                "Alms are given at the coffer in Embergate's Temple of the Dawn.".to_string(),
+            );
+            return;
+        }
+        let Some(tier) = next_patron_tier(p.patronage) else {
+            self.log_to(
+                user_id,
+                LogKind::System,
+                "Your name already heads the patrons' roll. The priests bless you and will take no more."
+                    .to_string(),
+            );
+            return;
+        };
+        let gift = (tier.total - p.patronage).min(p.gold);
+        if gift <= 0 {
+            self.log_to(
+                user_id,
+                LogKind::System,
+                "You have no gold on you to give.".to_string(),
+            );
+            return;
+        }
+        let level = p.level;
+        let total = {
+            let Some(p) = self.players.get_mut(&user_id) else {
+                return;
+            };
+            p.gold -= gift;
+            p.patronage += gift;
+            p.patronage
+        };
+        self.log_to(
+            user_id,
+            LogKind::Loot,
+            format!(
+                "You give {} gold to the temple. Lifetime giving: {} of {} toward {}.",
+                thousands(gift),
+                thousands(total.min(tier.total)),
+                thousands(tier.total),
+                tier.title
+            ),
+        );
+        for t in PATRON_TIERS.iter().filter(|t| t.total <= total) {
+            if self.award_title(user_id, t.title.to_string(), level) {
+                self.log_all(format!(
+                    "The temple bells ring for a new {} of the city.",
+                    t.title
+                ));
+            }
+        }
+        self.dirty = true;
+    }
+
+    /// The gold-service ledger for whatever service stands in this room.
+    fn services_view(&self, player: &PlayerState) -> Option<ServicesView> {
+        use super::services::{
+            PATRON_TIERS, TEMPER_MAX, TEMPER_PCT_PER_RANK, next_patron_tier, next_temper,
+        };
+        if self.room_has_feature(player.room, FeatureKind::Smith) {
+            let entries = Slot::WEARABLE
+                .iter()
+                .zip(player.tempers)
+                .map(|(slot, rank)| {
+                    let worn = player
+                        .equipped
+                        .get(slot)
+                        .and_then(|id| item(*id))
+                        .map(|it| it.name)
+                        .unwrap_or("nothing worn");
+                    let status = format!(
+                        "rank {rank}/{TEMPER_MAX} (+{}%)",
+                        TEMPER_PCT_PER_RANK * rank as i32
+                    );
+                    let mut name = slot.label().to_string();
+                    if let Some(first) = name.get_mut(0..1) {
+                        first.make_ascii_uppercase();
+                    }
+                    match next_temper(rank) {
+                        None => ServiceEntryView {
+                            name,
+                            status,
+                            detail: format!("{worn} - fully tempered"),
+                            price: None,
+                            ready: false,
+                            done: true,
+                        },
+                        Some(next) => ServiceEntryView {
+                            name,
+                            status,
+                            detail: format!(
+                                "{worn} - next +{TEMPER_PCT_PER_RANK}% at Lv {}",
+                                next.min_level
+                            ),
+                            price: Some(next.price),
+                            ready: player.level >= next.min_level && player.gold >= next.price,
+                            done: false,
+                        },
+                    }
+                })
+                .collect();
+            return Some(ServicesView {
+                kind: ServiceKind::Temper,
+                title: "The master smith's tempering".to_string(),
+                intro:
+                    "A temper stays with the slot, so it carries to the next piece you wear there."
+                        .to_string(),
+                entries,
+            });
+        }
+        if self.room_has_feature(player.room, FeatureKind::Alms) {
+            let next = next_patron_tier(player.patronage).map(|t| t.total);
+            let entries = PATRON_TIERS
+                .iter()
+                .map(|t| {
+                    let reached = player.patronage >= t.total;
+                    let is_next = next == Some(t.total);
+                    let owed = (t.total - player.patronage).max(0);
+                    ServiceEntryView {
+                        name: t.title.to_string(),
+                        status: if reached {
+                            "reached".to_string()
+                        } else {
+                            format!("{} given", thousands(t.total))
+                        },
+                        detail: if reached {
+                            "your name is on the roll".to_string()
+                        } else {
+                            format!("{} still to give", thousands(owed))
+                        },
+                        price: (!reached).then_some(owed),
+                        ready: is_next && player.gold > 0,
+                        done: reached,
+                    }
+                })
+                .collect();
+            return Some(ServicesView {
+                kind: ServiceKind::Patronage,
+                title: "The patrons' roll".to_string(),
+                intro: format!(
+                    "Lifetime giving: {}. Enter gives your purse toward the next title.",
+                    thousands(player.patronage)
+                ),
+                entries,
+            });
+        }
+        None
+    }
+
     // ---- Appearance, per-player logging, and the snapshot ---------------
 
     /// Cycle one appearance/bio field forward (+1) or back (-1), wrapping.
@@ -10953,6 +11287,8 @@ impl WorldState {
                 None
             };
 
+            let services = self.services_view(player);
+
             // The waystone menu is present whenever the room holds a portal.
             let portal = features_at(player.room)
                 .iter()
@@ -11125,6 +11461,7 @@ impl WorldState {
                     stable,
                     taming,
                     housing,
+                    services,
                     crafting,
                     portal,
                     board,

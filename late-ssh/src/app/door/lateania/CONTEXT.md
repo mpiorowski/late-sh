@@ -74,6 +74,7 @@ Current game scale:
 | `crafting.rs` | **Recipes** (`Recipe`/`recipes()`/`recipe(i)`/`recipe_indices_for(skill)`): inputs -> output, gated by a `CraftSkill` + level. 50 recipes (10 per tier x 5 tiers) that **chain** (ore -> ingot -> weapon). Data only; `svc::craft` resolves and applies them. Built at runtime and cached (inputs are `Vec`, not a leaked slice). |
 | `damage.rs` | Damage schools, mob resistance/weakness profiles, damage multiplier math. Also `ZoneTheme`: the closed 16-variant theme vocabulary of the world resist/weak pass, each an exhaustive const mapping to `(resist, weak)` (see `COMBAT.md`, "The world resist/weak pass"). |
 | `stats.rs` | D&D-style ability scores: 4d6-drop-lowest rolls, modifiers, the six pure hooks (`swing_pct`, `crit_pct` + `crit_outcome`, `hp_bonus`, `spell_power_pct`, `regen_bonus`, `price_pct`/`tame_pct`), the wording that explains them (`Score::rule`, `AbilityScores::effect`), and the point economy (`points_earned`, `raise`, `SCORE_CAP`, `ScoreOfferView`). |
+| `services.rs` | **Gold services**, the late-game reasons to keep a purse: **tempering** (`TEMPER_RANKS`, `temper_bonus`: the master smith on Market Row adds `TEMPER_PCT_PER_RANK` of a gear slot's worn stats per rank, bound to the slot so it survives a gear swap, level-gated and priced from 1k to 6M a rank) and **patronage** (`PATRON_TIERS`: lifetime giving at the temple's alms-coffer climbs five title tiers from 10k to 100M, standing only, no power). Data and pure maths; `svc.rs` owns `temper_slot`/`give_alms`/`services_view`, applied in `PlayerState::equipment_mods`. |
 | `persist.rs` | JSON schemas for durable character saves and shared world saves. Versioned (`SCHEMA_VERSION`); new fields use `#[serde(default)]` so old saves load (e.g. `board_progress`/`board_done` for quests). |
 
 
@@ -175,7 +176,8 @@ Durable fields:
 - crafting-skill xp as (skill key, total xp) pairs;
 - Animal Taming xp as a single `taming_xp` value (schema v14; `#[serde(default)]`, so pre-v14 saves start the trade untrained);
 - starter-chain progress as `starter_stage` + `starter_kills` (schema v19; `#[serde(default)]`, and hydration marks the chain complete for pre-v19 saves at level ≥ 10);
-- ability-bar order as ability ids (`ability_order`; schema v21, `#[serde(default)]`, empty means the natural unlock order, resolved through `abilities::ordered_for`).
+- ability-bar order as ability ids (`ability_order`; schema v21, `#[serde(default)]`, empty means the natural unlock order, resolved through `abilities::ordered_for`);
+- the master smith's tempers as (slot label, rank) pairs and lifetime alms-coffer giving as `patronage` (schema v22; `#[serde(default)]`; unknown slot labels are dropped and ranks clamped to `services::TEMPER_MAX` on load).
 
 Transient by design:
 - current target;

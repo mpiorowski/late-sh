@@ -61,6 +61,11 @@ pub enum Panel {
     /// The housing ledger: buy a deed at the clerk, or (inside a home you own)
     /// buy and place a furnishing. `Enter` activates the selected row.
     Housing,
+    /// A gold-service ledger (the master smith's tempering or the temple's
+    /// patronage roll). Opened by choosing that feature in the Examine panel,
+    /// like the Board, since no key is left to spare. `Enter` buys the
+    /// selected row's next step.
+    Services,
     /// The appearance/bio builder: pick a field with the cursor, `Enter` cycles
     /// its option forward and `x` cycles back.
     Appearance,
@@ -654,6 +659,7 @@ impl State {
             Panel::Housing => self.view().housing.map(|h| h.entries.len()).unwrap_or(0),
             Panel::Portal => self.view().portal.map(|p| p.entries.len()).unwrap_or(0),
             Panel::Board => self.view().board.map(|b| b.entries.len()).unwrap_or(0),
+            Panel::Services => self.view().services.map(|v| v.entries.len()).unwrap_or(0),
             // The journal cursor walks the active quests and then the Long
             // Road's milestones, so the panel's long tail stays reachable.
             Panel::Quests => self.view().quests.len() + self.view().road.len(),
@@ -1110,14 +1116,17 @@ impl State {
                 // also opens its picker on top, because choosing what to accept
                 // or claim must be an explicit decision rather than a blind
                 // draw (the same shape as the Portal's look + fast-travel menu).
-                let is_board = self
+                let kind = self
                     .view()
                     .features
                     .get(self.cursor)
-                    .is_some_and(|f| f.kind == "board");
+                    .map(|f| f.kind.clone())
+                    .unwrap_or_default();
                 self.svc.interact_task(self.user_id, self.cursor);
-                if is_board {
-                    self.set_panel(Panel::Board);
+                match kind.as_str() {
+                    "board" => self.set_panel(Panel::Board),
+                    "smith" | "alms" => self.set_panel(Panel::Services),
+                    _ => {}
                 }
             }
             Panel::Board => {
@@ -1128,6 +1137,16 @@ impl State {
                         self.svc.claim_board_task(self.user_id, entry.quest_id);
                     } else {
                         self.svc.accept_board_task(self.user_id, entry.quest_id);
+                    }
+                }
+            }
+            Panel::Services => {
+                use super::svc::ServiceKind;
+                if let Some(services) = self.view().services {
+                    match services.kind {
+                        // Rows are `Slot::WEARABLE` in order, so the cursor is the slot.
+                        ServiceKind::Temper => self.svc.temper_task(self.user_id, self.cursor),
+                        ServiceKind::Patronage => self.svc.give_alms_task(self.user_id),
                     }
                 }
             }

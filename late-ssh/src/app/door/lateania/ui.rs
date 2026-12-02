@@ -740,6 +740,8 @@ fn is_service_room(id: u32) -> bool {
                     | FeatureKind::Housing
                     | FeatureKind::Portal
                     | FeatureKind::CraftStation(_)
+                    | FeatureKind::Smith
+                    | FeatureKind::Alms
             )
         })
 }
@@ -2963,6 +2965,7 @@ fn draw_side(
         Panel::Map => (atlas_panel(view), None),
         Panel::Leaderboard => (leaderboard_panel(view, usernames), None),
         Panel::Board => board_panel(view, state.cursor()),
+        Panel::Services => services_panel(view, state.cursor()),
     };
     let off = scroll_offset(
         state.list_scroll(),
@@ -7052,6 +7055,87 @@ fn housing_panel(view: &PlayerView, cursor: usize) -> (Vec<Line<'static>>, Optio
     (lines, sel_line)
 }
 
+/// The gold-service ledger: the master smith's tempering (one row per gear
+/// slot) or the temple's patronage roll (one row per title).
+fn services_panel(view: &PlayerView, cursor: usize) -> (Vec<Line<'static>>, Option<usize>) {
+    let Some(services) = &view.services else {
+        return (
+            vec![Line::from(Span::styled(
+                "No one here takes gold for that.",
+                Style::default().fg(theme::TEXT_DIM()),
+            ))],
+            None,
+        );
+    };
+    let mut sel_line = None;
+    let mut lines = vec![
+        Line::from(Span::styled(
+            services.title.clone(),
+            Style::default()
+                .fg(theme::AMBER_GLOW())
+                .add_modifier(Modifier::BOLD),
+        )),
+        Line::from(Span::styled(
+            format!(
+                "your gold: {}",
+                crate::app::common::primitives::thousands(view.gold)
+            ),
+            Style::default().fg(theme::TEXT_DIM()),
+        )),
+        Line::from(Span::styled(
+            text_layout::ellipsize(&services.intro, 60),
+            Style::default().fg(theme::TEXT_DIM()),
+        )),
+        Line::raw(""),
+    ];
+    for (i, e) in services.entries.iter().enumerate() {
+        let selected = i == cursor;
+        if selected {
+            sel_line = Some(lines.len());
+        }
+        let marker = if selected { ">" } else { " " };
+        let name_style = if selected {
+            Style::default()
+                .fg(theme::TEXT_BRIGHT())
+                .patch(theme::selection_style())
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(theme::TEXT_BRIGHT())
+        };
+        let (price, price_color) = match e.price {
+            _ if e.done => ("  done".to_string(), theme::SUCCESS()),
+            Some(p) => (
+                format!("  {}g", crate::app::common::primitives::thousands(p)),
+                if e.ready {
+                    theme::BADGE_GOLD()
+                } else {
+                    theme::ERROR()
+                },
+            ),
+            None => (String::new(), theme::TEXT_DIM()),
+        };
+        lines.push(Line::from(vec![
+            Span::styled(format!("{marker} {}", e.name), name_style),
+            Span::styled(
+                format!("  {}", e.status),
+                Style::default().fg(theme::TEXT_DIM()),
+            ),
+            Span::styled(price, Style::default().fg(price_color)),
+        ]));
+        lines.push(Line::from(Span::styled(
+            format!("    {}", text_layout::ellipsize(&e.detail, 46)),
+            Style::default().fg(theme::TEXT_DIM()),
+        )));
+    }
+    lines.push(Line::raw(""));
+    let action = match services.kind {
+        super::svc::ServiceKind::Temper => "select  Enter temper",
+        super::svc::ServiceKind::Patronage => "select  Enter give",
+    };
+    lines.push(hint("w/s", action));
+    (lines, sel_line)
+}
+
 fn appearance_panel(view: &PlayerView, cursor: usize) -> Vec<Line<'static>> {
     let mut lines = vec![
         Line::from(Span::styled(
@@ -8105,7 +8189,7 @@ fn rarity_color(rarity: &str) -> Color {
 fn interactable_color(kind: &str) -> ratatui::style::Color {
     match kind {
         "fountain" => theme::SUCCESS(),
-        "bank" | "board" | "stable" | "clerk" => theme::AMBER_GLOW(),
+        "bank" | "board" | "stable" | "clerk" | "smith" | "alms" => theme::AMBER_GLOW(),
         // Villagers (Genesys) get their own colour so they stand out at a
         // glance from every other lookable thing in the room.
         "villager" => theme::BOT(),
@@ -8128,7 +8212,7 @@ fn is_craft_station(kind: &str) -> bool {
 fn is_actionable_feature(kind: &str) -> bool {
     matches!(
         kind,
-        "fountain" | "bank" | "board" | "stable" | "clerk" | "villager"
+        "fountain" | "bank" | "board" | "stable" | "clerk" | "villager" | "smith" | "alms"
     ) || is_craft_station(kind)
 }
 

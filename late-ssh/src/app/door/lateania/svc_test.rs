@@ -6128,3 +6128,116 @@ fn asking_a_villager_puts_their_answer_in_the_feed() {
         "a villager's answer is an event, not room description: {spoken:?}"
     );
 }
+
+#[test]
+fn tempering_needs_the_smith_the_level_and_the_fee() {
+    use super::super::services::TEMPER_RANKS;
+    let mut s = world();
+    s.join(uid(1));
+    s.choose_class(uid(1), Class::Warrior);
+    let weapon = 0; // Slot::WEARABLE[0]
+    {
+        let p = s.players.get_mut(&uid(1)).unwrap();
+        p.gold = 50_000;
+        p.level = TEMPER_RANKS[0].min_level - 1;
+        p.room = 1; // the square: no smith here
+    }
+    s.temper_slot(uid(1), weapon);
+    assert_eq!(s.players[&uid(1)].tempers[weapon], 0, "no smith, no temper");
+
+    s.players.get_mut(&uid(1)).unwrap().room = 3; // Market Row, the master smith
+    s.temper_slot(uid(1), weapon);
+    assert_eq!(
+        s.players[&uid(1)].tempers[weapon],
+        0,
+        "under the rank's level"
+    );
+
+    {
+        let p = s.players.get_mut(&uid(1)).unwrap();
+        p.level = TEMPER_RANKS[0].min_level;
+        p.gold = TEMPER_RANKS[0].price - 1;
+    }
+    s.temper_slot(uid(1), weapon);
+    assert_eq!(s.players[&uid(1)].tempers[weapon], 0, "short of the fee");
+
+    s.players.get_mut(&uid(1)).unwrap().gold = TEMPER_RANKS[0].price;
+    s.temper_slot(uid(1), weapon);
+    let p = &s.players[&uid(1)];
+    assert_eq!(p.tempers[weapon], 1, "the slot takes rank 1");
+    assert_eq!(p.gold, 0, "the fee is spent");
+}
+
+#[test]
+fn a_temper_sharpens_whatever_the_slot_wears_and_nothing_when_empty() {
+    use super::super::services::TEMPER_MAX;
+    let mut s = world();
+    s.join(uid(1));
+    s.choose_class(uid(1), Class::Warrior);
+    s.players.get_mut(&uid(1)).unwrap().tempers[0] = TEMPER_MAX;
+    assert_eq!(
+        s.players[&uid(1)].equipment_mods().0,
+        0,
+        "an empty tempered slot adds nothing"
+    );
+    s.players.get_mut(&uid(1)).unwrap().inventory.push(1006); // greatsword +16
+    s.equip(uid(1), 1006);
+    let tempered = s.players[&uid(1)].equipment_mods().0;
+    s.players.get_mut(&uid(1)).unwrap().tempers[0] = 0;
+    let plain = s.players[&uid(1)].equipment_mods().0;
+    assert_eq!(plain, 16);
+    assert!(tempered > plain, "the temper adds to the worn weapon");
+}
+
+#[test]
+fn giving_alms_climbs_the_patron_roll_and_awards_its_titles() {
+    use super::super::services::PATRON_TIERS;
+    let mut s = world();
+    s.join(uid(1));
+    s.choose_class(uid(1), Class::Cleric);
+    {
+        let p = s.players.get_mut(&uid(1)).unwrap();
+        p.room = 4; // the Temple of the Dawn
+        p.gold = 15_000;
+    }
+    s.give_alms(uid(1));
+    let p = &s.players[&uid(1)];
+    assert_eq!(
+        p.patronage, PATRON_TIERS[0].total,
+        "gives only what the tier needs"
+    );
+    assert_eq!(p.gold, 15_000 - PATRON_TIERS[0].total);
+    assert!(p.has_title(PATRON_TIERS[0].title), "the first title is won");
+
+    s.give_alms(uid(1));
+    let p = &s.players[&uid(1)];
+    assert_eq!(p.gold, 0, "a short purse still counts toward the next tier");
+    assert_eq!(p.patronage, 15_000);
+    assert!(!p.has_title(PATRON_TIERS[1].title));
+
+    s.give_alms(uid(1));
+    assert_eq!(
+        s.players[&uid(1)].patronage,
+        15_000,
+        "an empty purse gives nothing"
+    );
+}
+
+#[test]
+fn tempers_and_patronage_survive_a_save() {
+    let mut s = world();
+    s.join(uid(1));
+    s.choose_class(uid(1), Class::Warrior);
+    {
+        let p = s.players.get_mut(&uid(1)).unwrap();
+        p.tempers[2] = 4;
+        p.patronage = 123_456;
+    }
+    let saved = s.export_saved(uid(1)).expect("classed characters export");
+    let mut s2 = world();
+    s2.join(uid(1));
+    s2.hydrate(uid(1), &saved);
+    let p = &s2.players[&uid(1)];
+    assert_eq!(p.tempers, [0, 0, 4, 0, 0, 0, 0, 0]);
+    assert_eq!(p.patronage, 123_456);
+}
