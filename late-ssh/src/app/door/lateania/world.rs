@@ -580,6 +580,12 @@ pub enum FeatureKind {
     /// A talking villager (Genesys): examine it to ask them a question and
     /// hear their one line back, sometimes plain color, sometimes a real clue.
     Villager,
+    /// Embergate's master smith: examine it to open the tempering ledger,
+    /// where gold tempers a gear slot (`services::TEMPER_RANKS`).
+    Smith,
+    /// The temple's alms-coffer: examine it to open the patronage ledger,
+    /// where gold given climbs a ladder of titles (`services::PATRON_TIERS`).
+    Alms,
 }
 
 impl FeatureKind {
@@ -597,6 +603,8 @@ impl FeatureKind {
             Self::CraftStation(skill) => skill.station(),
             Self::Portal => "portal",
             Self::Villager => "villager",
+            Self::Smith => "smith",
+            Self::Alms => "alms",
         }
     }
 }
@@ -748,6 +756,25 @@ pub const FEATURES: &[Feature] = &[
         "the banker's grille",
         FeatureKind::Bank,
         EMBERGATE_BANK_DESC,
+    ),
+    // ---- Embergate's gold services (see `services.rs`) -------------------
+    feat(
+        3,
+        "the master smith",
+        FeatureKind::Smith,
+        "A broad-shouldered master smith works a private anvil apart from the public \
+         forge, and only for those who can pay. She does not make new gear: she tempers \
+         what you wear, fitting each slot of your harness to you so that whatever you \
+         buckle on there next takes the same edge. Her fee climbs with every rank.",
+    ),
+    feat(
+        4,
+        "the alms-coffer",
+        FeatureKind::Alms,
+        "An iron-bound coffer stands by the temple door, its lid worn bright by \
+         generations of offerings. The priests keep a gilded roll of the city's \
+         patrons beside it, and the names at the top of it are spoken aloud at every \
+         festival. Gold given here buys no blade or potion, only a place on that roll.",
     ),
     // ---- Embergate crafters' row (Market Row, room 3): the craft stations ----
     feat(

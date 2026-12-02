@@ -15,6 +15,7 @@ pub mod items;
 pub mod persist;
 pub mod pets;
 pub mod screen;
+pub mod services;
 pub mod skills;
 pub mod state;
 pub mod stats;
