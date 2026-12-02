@@ -433,6 +433,7 @@ fn lounge_msg(n: u128, author: u128, created: chrono::DateTime<chrono::Utc>) -> 
         updated: created,
         reply_to_message_id: None,
         reply_to_user_id: None,
+        is_activity: false,
         room_id: Uuid::from_u128(99),
         user_id: Uuid::from_u128(author),
         body: format!("line {n}"),

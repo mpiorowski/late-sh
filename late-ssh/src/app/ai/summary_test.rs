@@ -35,6 +35,7 @@ fn message(index: u64, author: Uuid, body: &str) -> ChatMessage {
         updated: created,
         reply_to_message_id: None,
         reply_to_user_id: None,
+        is_activity: false,
         room_id: Uuid::from_u128(1),
         user_id: author,
         body: body.to_string(),

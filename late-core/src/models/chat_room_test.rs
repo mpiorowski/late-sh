@@ -400,7 +400,7 @@ async fn room_state_caps_the_unread_count() {
         .expect("create message");
     }
 
-    let state = ChatRoom::list_for_user_with_state(&client, reader.id, None)
+    let state = ChatRoom::list_for_user_with_state(&client, reader.id)
         .await
         .expect("room state");
 
@@ -452,37 +452,36 @@ async fn room_state_excludes_system_activity_lines_from_unread() {
         .await
         .expect("join reader");
 
-    // An ambient activity line, and a real message from the same author.
-    for body in ["· someone joined", "heads up: new public room opened"] {
-        ChatMessage::create(
-            &client,
-            ChatMessageParams {
-                room_id: room.id,
-                user_id: system.id,
-                body: body.to_string(),
-            },
-        )
-        .await
-        .expect("create message");
-    }
+    // An ambient activity line, and a headline from the same author that
+    // even starts the way feed lines do.
+    ChatMessage::create_activity_line(
+        &client,
+        ChatMessageParams {
+            room_id: room.id,
+            user_id: system.id,
+            body: "· someone joined".to_string(),
+        },
+    )
+    .await
+    .expect("create activity line");
+    ChatMessage::create(
+        &client,
+        ChatMessageParams {
+            room_id: room.id,
+            user_id: system.id,
+            body: "· the November awards are in".to_string(),
+        },
+    )
+    .await
+    .expect("create headline");
 
-    let state = ChatRoom::list_for_user_with_state(&client, reader.id, Some(system.id))
+    let state = ChatRoom::list_for_user_with_state(&client, reader.id)
         .await
         .expect("room state");
     assert_eq!(
         state.unread_counts.get(&room.id),
         Some(&1),
-        "the `· ` activity line is excluded, the bot's real message still counts"
-    );
-
-    // Without the system id the bot is just another author, so both count.
-    let state = ChatRoom::list_for_user_with_state(&client, reader.id, None)
-        .await
-        .expect("room state");
-    assert_eq!(
-        state.unread_counts.get(&room.id),
-        Some(&2),
-        "with no system user known, nothing is excluded"
+        "the activity line is excluded, the bot's headline still counts"
     );
 }
 
@@ -508,7 +507,7 @@ async fn room_state_lists_the_same_rooms_in_the_same_order_as_list_for_user() {
     let plain = ChatRoom::list_for_user(&client, user.id)
         .await
         .expect("list for user");
-    let state = ChatRoom::list_for_user_with_state(&client, user.id, None)
+    let state = ChatRoom::list_for_user_with_state(&client, user.id)
         .await
         .expect("room state");
 

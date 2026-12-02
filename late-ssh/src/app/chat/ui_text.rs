@@ -20,6 +20,7 @@ use crate::app::common::{
 };
 use late_core::models::{
     article::ArticleFeedItem,
+    chat_message::ChatMessage,
     chat_message_gild::{ChatMessageGildSummary, GildTier},
     chat_message_reaction::ChatMessageReactionSummary,
 };
@@ -386,15 +387,21 @@ fn translation_lines(
     }
 }
 
-/// A #lounge system-feed line (see `activity/lounge.rs`). The prefix alone
-/// is NOT trusted: callers must also check the author is the system user
-/// before styling, so neither a human named "system" nor a pasted "· " can
-/// spoof the authorless row.
-pub(crate) fn parse_system_line(body: &str) -> Option<&str> {
-    let text = body
-        .strip_prefix(crate::app::activity::lounge::SYSTEM_LINE_PREFIX)?
-        .trim();
-    (!text.is_empty()).then_some(text)
+/// The text of a #lounge activity line (see `activity/lounge.rs`): the
+/// message when it was stored as one (`ChatMessage::is_activity`), without
+/// the `· ` its body carries for IRC. `None` for every other message,
+/// whatever its body starts with.
+pub(crate) fn activity_line_text(message: &ChatMessage) -> Option<&str> {
+    match message.is_activity {
+        true => Some(
+            message
+                .body
+                .strip_prefix(crate::app::activity::lounge::SYSTEM_LINE_PREFIX)
+                .unwrap_or(&message.body)
+                .trim(),
+        ),
+        false => None,
+    }
 }
 
 /// System lines render as exactly one authorless row — a stacked run must

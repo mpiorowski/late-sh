@@ -7346,10 +7346,10 @@ impl ChatState {
             return;
         }
 
-        // System-feed lines never become chat rows: they feed the activity
-        // ticker instead. Unread counts already exclude the system author at
-        // the SQL layer, so there is no cursor to keep aligned here.
-        if let Some(text) = system_line_text_in(&self.usernames, &message) {
+        // Activity lines never become chat rows: they feed the activity
+        // ticker instead. Unread counts already leave them out at the SQL
+        // layer, so there is no cursor to keep aligned here.
+        if let Some(text) = activity_line_text(&message) {
             self.note_activity_ticker(ActivityTickerEntry {
                 id: message.id,
                 text,
@@ -7543,13 +7543,11 @@ impl ChatState {
         merged.truncate(500);
 
         let ignored = &self.ignored_user_ids;
-        let usernames = &self.usernames;
         let before: Vec<(Uuid, DateTime<Utc>)> = stored.iter().map(|m| (m.id, m.updated)).collect();
         *stored = merged
             .into_iter()
             .filter(|message| {
-                !message_is_ignored_in(ignored, message)
-                    && system_line_text_in(usernames, message).is_none()
+                !message_is_ignored_in(ignored, message) && activity_line_text(message).is_none()
             })
             .collect();
         let changed = stored.len() != before.len()
@@ -7676,8 +7674,7 @@ impl ChatState {
         messages
             .into_iter()
             .filter(|message| {
-                !self.message_is_ignored(message)
-                    && system_line_text_in(&self.usernames, message).is_none()
+                !self.message_is_ignored(message) && activity_line_text(message).is_none()
             })
             .collect()
     }
@@ -7689,7 +7686,7 @@ impl ChatState {
     fn note_activity_ticker_from(&mut self, messages: &[ChatMessage]) -> bool {
         let mut changed = false;
         for message in messages {
-            if let Some(text) = system_line_text_in(&self.usernames, message) {
+            if let Some(text) = activity_line_text(message) {
                 changed |= self.note_activity_ticker(ActivityTickerEntry {
                     id: message.id,
                     text,
@@ -7757,15 +7754,10 @@ fn note_ticker_entry(entries: &mut Vec<ActivityTickerEntry>, entry: ActivityTick
     true
 }
 
-/// The #lounge system-feed check (author is the `system` bot AND the body
-/// carries the `· ` prefix — same spoof guard as `ui.rs::is_system_author`).
-/// Returns the display text when the message is a system line.
-fn system_line_text_in(usernames: &HashMap<Uuid, String>, message: &ChatMessage) -> Option<String> {
-    usernames
-        .get(&message.user_id)
-        .filter(|name| crate::app::activity::lounge::is_system_username(name))
-        .and_then(|_| super::ui_text::parse_system_line(&message.body))
-        .map(str::to_string)
+/// The ticker text of a #lounge activity line, `None` for every other
+/// message (`ui_text::activity_line_text`).
+fn activity_line_text(message: &ChatMessage) -> Option<String> {
+    super::ui_text::activity_line_text(message).map(str::to_string)
 }
 
 /// A message is ignored if its author is ignored, or if it is a bot/automated

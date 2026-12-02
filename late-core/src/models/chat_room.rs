@@ -792,31 +792,14 @@ impl ChatRoom {
     /// session every `CHAT_REFRESH_INTERVAL`, so those scans were the same
     /// work repeated millions of times a day.
     ///
-    /// `system_user_id` is the #lounge feed bot (`app/activity/lounge.rs`),
-    /// whose `· `-prefixed activity lines must never light an unread badge.
-    /// It is passed in rather than re-derived per row: the old shape joined
-    /// `users` and read `settings->>'system'` out of JSONB for every message,
-    /// which made Postgres hash the entire users table to answer a question
-    /// with one constant answer. `None` means no system user exists yet, in
-    /// which case nothing is excluded.
-    pub async fn list_for_user_with_state(
-        client: &Client,
-        user_id: Uuid,
-        system_user_id: Option<Uuid>,
-    ) -> Result<UserRoomState> {
+    /// #lounge activity lines (`chat_messages.is_activity`) never light an
+    /// unread badge; everything else the `system` user writes (a headline,
+    /// a new public room reported to #moderators) does. The mark is on the
+    /// message, so the count never joins `users`.
+    pub async fn list_for_user_with_state(client: &Client, user_id: Uuid) -> Result<UserRoomState> {
         let rows = client
             .query(
-                // The system-feed bot posts ambient activity lines prefixed
-                // with `· `; those must never light anyone's unread badge. The
-                // same author also posts real messages (a new public room
-                // reported to #moderators), which must. The prefix is the
-                // discriminator everywhere else too, see
-                // `chat/state.rs::system_line_text_in`.
-                //
-                // IS NOT DISTINCT FROM keeps a NULL $2 (no system user) from
-                // nulling out the whole predicate and dropping every row.
-                //
-                // The unread count stops at $3; see `UNREAD_COUNT_CAP` for why
+                // The unread count stops at $2; see `UNREAD_COUNT_CAP` for why
                 // an exact total is neither needed nor affordable.
                 "SELECT r.*,
                         latest.created AS last_message_at,
@@ -837,12 +820,9 @@ impl ChatRoom {
                        FROM chat_messages msg
                        WHERE msg.room_id = r.id
                          AND msg.user_id <> m.user_id
-                         AND NOT (
-                             msg.user_id IS NOT DISTINCT FROM $2::uuid
-                             AND msg.body LIKE '· %'
-                         )
+                         AND NOT msg.is_activity
                          AND msg.created > COALESCE(m.last_read_at, '-infinity'::timestamptz)
-                       LIMIT $3
+                       LIMIT $2
                     ) capped
                  ) unread ON true
                  WHERE m.user_id = $1
@@ -859,7 +839,6 @@ impl ChatRoom {
                      r.id ASC",
                 &[
                     &user_id,
-                    &system_user_id,
                     &crate::models::chat_room_member::ChatRoomMember::UNREAD_COUNT_CAP,
                 ],
             )

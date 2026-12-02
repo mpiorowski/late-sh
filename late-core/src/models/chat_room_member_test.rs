@@ -47,7 +47,7 @@ async fn test_chat_room_member() {
     ChatRoomMember::mark_read_now(&client, room.id, user.id)
         .await
         .unwrap();
-    let state = ChatRoom::list_for_user_with_state(&client, user.id, None)
+    let state = ChatRoom::list_for_user_with_state(&client, user.id)
         .await
         .unwrap();
     assert_eq!(state.unread_counts.get(&room.id), Some(&0));

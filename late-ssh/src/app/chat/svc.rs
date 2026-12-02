@@ -340,12 +340,9 @@ pub struct ChatService {
     refresh_signal_rx: Arc<Mutex<Option<mpsc::UnboundedReceiver<Uuid>>>>,
     read_permits: Arc<Semaphore>,
     /// The #lounge feed bot's user id, published once by
-    /// `activity::lounge::start_lounge_feed_task` after it ensures the row.
-    /// Snapshots hand it to `list_for_user_with_state` so activity lines are
-    /// excluded by a UUID compare instead of a per-message join into `users`.
-    /// `None` until that task runs, which only means a brief window at boot
-    /// where a system line could count toward a badge; the next snapshot
-    /// corrects it.
+    /// `activity::lounge::start_lounge_feed_task` after it ensures the row:
+    /// the author of the house lines (`send_house_line_task`). `None` until
+    /// that task runs, and the house says nothing before it.
     system_user_id: Arc<Mutex<Option<Uuid>>>,
 }
 
@@ -387,6 +384,7 @@ pub struct SendLoungeMessageTask {
     pub body: String,
     pub request_id: Option<Uuid>,
     pub join_if_needed: bool,
+    pub wording: Wording,
     pub failure_log: &'static str,
 }
 
@@ -404,16 +402,20 @@ struct SendMessageParams {
 
 /// Whose words a line carries. The bar slurs a patron's own words and
 /// their `@name`s notify; a line the house builds for them out of text
-/// they never wrote (a News card's page title, a hung piece's title)
-/// gets neither.
+/// they never wrote (a News card's page title, a hung piece's title, an
+/// activity line) gets neither.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Wording {
+pub enum Wording {
     /// Typed by the author.
     Typed,
     /// A #lounge card the house writes in the author's name: a News
     /// share's or a hung Artboard piece's. Kept out of chat standings from
     /// the instant it is inserted.
     HouseCard,
+    /// A #lounge activity-feed line (`activity/lounge.rs`): stored marked
+    /// (`ChatMessage::create_activity_line`), drawn only in the ticker, and
+    /// left out of history, search, unread counts, `/summary` and the paper.
+    Activity,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1728,7 +1730,7 @@ impl ChatService {
         // server CPU; latency is what bounds `refresh_registered_sessions`,
         // which walks every live session in turn.
         let (room_state, friends_and_ignored) = tokio::join!(
-            ChatRoom::list_for_user_with_state(&client, user_id, self.system_user_id()),
+            ChatRoom::list_for_user_with_state(&client, user_id),
             User::friend_and_ignored_user_ids(&client, user_id),
         );
         let UserRoomState {
@@ -3534,16 +3536,17 @@ impl ChatService {
             body,
             request_id,
             join_if_needed,
+            wording,
             failure_log,
         } = task;
         let service = self.clone();
         tokio::spawn(
             async move {
                 match service
-                    .send_lounge_message(user_id, body, join_if_needed)
+                    .send_lounge_message_returning(user_id, body, join_if_needed, wording)
                     .await
                 {
-                    Ok(()) => {
+                    Ok(_) => {
                         if let Some(request_id) = request_id {
                             let _ = service.evt_tx.send(ChatEvent::SendSucceeded {
                                 user_id,
@@ -3775,7 +3778,7 @@ impl ChatService {
         // mention task below sees the same body the room will.
         let body = match wording {
             Wording::Typed => self.slurred_body(&client, user_id, &room, body).await?,
-            Wording::HouseCard => body.to_string(),
+            Wording::HouseCard | Wording::Activity => body.to_string(),
         };
 
         let message = ChatMessageParams {
@@ -3794,6 +3797,7 @@ impl ChatService {
                 .await?
             }
             Wording::HouseCard => ChatMessage::create_house_card(&client, message).await?,
+            Wording::Activity => ChatMessage::create_activity_line(&client, message).await?,
         };
         ChatRoom::touch_updated(&client, room_id).await?;
         ChatRoomMember::mark_read_now(&client, room_id, user_id).await?;
@@ -3816,7 +3820,7 @@ impl ChatService {
             }
             // An `@name` the author never wrote notifies nobody in their
             // name.
-            Wording::HouseCard => {}
+            Wording::HouseCard | Wording::Activity => {}
         }
         self.pretranslate_for_author(&client, &chat).await;
         tracing::info!(chat_id = %chat.id, "message sent");
@@ -5446,10 +5450,9 @@ impl ChatService {
 
     /// A fresh public room gets two system lines: one in the room telling the
     /// creator to write down what it is about and its rules, and one in
-    /// #moderators so a mod can come and set them for real. Bodies carry no
-    /// `· ` prefix on purpose: prefixed lines are ambient feed lines that the
-    /// TUI diverts into the activity ticker, and these have to read as
-    /// messages (and light an unread badge for the mods).
+    /// #moderators so a mod can come and set them for real. Written as
+    /// ordinary messages, never activity lines (`Wording::Activity`): these
+    /// have to read as messages and light an unread badge for the mods.
     async fn announce_new_public_room(
         &self,
         user_id: Uuid,
@@ -5496,9 +5499,10 @@ impl ChatService {
     /// every drink the bar pours; nothing waits on it, so a failure is
     /// logged here and nowhere else.
     ///
-    /// No `· ` prefix: a prefixed line is an ambient #lounge feed line the
-    /// TUI diverts into the activity ticker and strips out of every room's
-    /// messages, and this one has to read as a message on the wall out back.
+    /// An ordinary message, never an activity line: a marked line
+    /// (`chat_messages.is_activity`) is diverted into the #lounge activity
+    /// ticker and stripped out of every room's messages, and this one has to
+    /// read as a message on the wall out back.
     /// The system user is ensured at startup by the lounge feed task; before
     /// that lands (or with the feed disabled) the house says nothing.
     pub fn send_house_line_task(&self, room_id: Uuid, body: String) {

@@ -198,9 +198,10 @@ pub fn lounge_includes(event: &ActivityEvent) -> bool {
 /// one-row ticker line every `lounge_includes` survivor gets. The ticker is
 /// glanceable and gone; a headline is a message from `system` that sits in
 /// #lounge history like anything a person said, so it is reserved for the
-/// rare, public, everyone-cares moments. The body carries no
-/// `SYSTEM_LINE_PREFIX`, which is exactly what keeps it out of the ticker
-/// diversion and in the message list. Every name in a headline is written as
+/// rare, public, everyone-cares moments. It is posted unmarked
+/// (`Wording::Typed`, never `Wording::Activity`), which is exactly what keeps
+/// it out of the ticker diversion and in the message list, history and
+/// search. Every name in a headline is written as
 /// an `@mention` so the people it is about get a notification: the winner is
 /// exactly the one most likely to have been offline for it. The ticker line
 /// keeps its bare names. Same shape as `lounge_includes`: every kind is

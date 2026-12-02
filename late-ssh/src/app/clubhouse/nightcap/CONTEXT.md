@@ -214,10 +214,10 @@ the seated speak. See `clubhouse/CONTEXT.md` for the parent slice.
   A bounced or failed order says nothing: no chips moved. The footer only
   ever talks to the patron who ordered; this is how the other stools see
   it.
-- No `· ` prefix. A prefixed line is an ambient #lounge feed line that
-  `chat/state.rs::filter_messages` strips out of every room's messages and
-  diverts into the activity ticker, so a prefixed line here would never
-  reach the wall it was written for.
+- Written unmarked (`Wording::Typed`), never as an activity line: a
+  marked line (`chat_messages.is_activity`) is diverted into the #lounge
+  activity ticker and stripped out of every room's messages, so it would
+  never reach the wall it was written for.
 - The author is the same `system` bot the #lounge feed uses, ensured at
   startup by `activity::lounge::start_lounge_feed_task`; before that lands
   (or before this session's snapshot carries the room) the house says

@@ -607,7 +607,7 @@ impl ProjectCandidate {
 
 /// The #lounge line for a project once it is out on every network, posted as
 /// the `system` user: the title and the member, the write-up, the member's own
-/// link. It is a chat row, not a ticker line, so it carries no `· ` prefix.
+/// link. It is a chat row, not an activity line (`chat_messages.is_activity`).
 /// The member is `@name`, followed by a space so the mention takes the whole
 /// name and only the name: the line is how they hear their project was
 /// featured. Chat reads the whole line for mentions

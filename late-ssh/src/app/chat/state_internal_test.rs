@@ -2013,6 +2013,7 @@ fn make_msg(id: Uuid) -> ChatMessage {
         updated: chrono::Utc::now(),
         reply_to_message_id: None,
         reply_to_user_id: None,
+        is_activity: false,
         room_id: Uuid::from_u128(999),
         user_id: Uuid::from_u128(999),
         body: String::new(),
@@ -2050,31 +2051,26 @@ fn a_fast_follow_up_groups_as_a_continuation() {
 }
 
 #[test]
-fn system_line_text_requires_system_author_and_prefix() {
-    let system_id = Uuid::from_u128(1);
-    let mut usernames = HashMap::new();
-    usernames.insert(system_id, "system".to_string());
-    usernames.insert(Uuid::from_u128(3), "mira".to_string());
-
+fn only_a_marked_activity_line_reaches_the_ticker() {
     let mut line = make_msg(Uuid::from_u128(10));
-    line.user_id = system_id;
+    line.is_activity = true;
     line.body = "· mira sat down at poker".to_string();
     assert_eq!(
-        system_line_text_in(&usernames, &line),
+        activity_line_text(&line),
         Some("mira sat down at poker".to_string())
     );
 
-    // The system author without the prefix stays a normal message...
-    let mut no_prefix = make_msg(Uuid::from_u128(11));
-    no_prefix.user_id = system_id;
-    no_prefix.body = "hello".to_string();
-    assert_eq!(system_line_text_in(&usernames, &no_prefix), None);
+    // A headline from the same author is a message, whatever its body
+    // starts with...
+    let mut headline = make_msg(Uuid::from_u128(11));
+    headline.body = "· the November awards are in".to_string();
+    assert_eq!(activity_line_text(&headline), None);
 
-    // ...and so does a non-system author pasting the prefix.
+    // ...and so is anyone pasting the prefix.
     let mut spoof = make_msg(Uuid::from_u128(12));
     spoof.user_id = Uuid::from_u128(3);
     spoof.body = "· fake activity".to_string();
-    assert_eq!(system_line_text_in(&usernames, &spoof), None);
+    assert_eq!(activity_line_text(&spoof), None);
 }
 
 #[test]
@@ -2890,6 +2886,7 @@ async fn snapshot_and_message_updates_preserve_row_cache_contract() {
         updated: Utc::now(),
         reply_to_message_id: None,
         reply_to_user_id: None,
+        is_activity: false,
         room_id: lounge.id,
         user_id: user.id,
         body: "hello".to_string(),
@@ -4373,6 +4370,7 @@ async fn speaking_in_the_room_clears_its_line_but_being_spoken_to_does_not() {
         updated: Utc::now(),
         reply_to_message_id: None,
         reply_to_user_id: None,
+        is_activity: false,
         room_id,
         user_id: author,
         body: body.to_string(),

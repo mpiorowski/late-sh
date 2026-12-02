@@ -1,14 +1,16 @@
 //! The #lounge system feed: one background task drains the global activity
 //! broadcast, keeps the events `filter::lounge_includes` approves, and posts
-//! each as a persisted chat message authored by the `system` bot user. The
-//! TUI never shows these as chat rows: `ChatState` diverts them (see
+//! each as a persisted chat message authored by the `system` bot user and
+//! marked an activity line (`chat_messages.is_activity`, `Wording::Activity`).
+//! The TUI never shows these as chat rows: `ChatState` diverts them (see
 //! `chat/state.rs::system_line_text_in`) into the one-row activity ticker
 //! rendered in the composer-gap row. IRC clients see ordinary PRIVMSGs from
-//! the `system` nick, and #lounge history keeps every line.
+//! the `system` nick. History pages, search, unread counts, `/summary` and
+//! the paper leave them out by the mark.
 //!
-//! Bodies never contain `@`, so the mention pipeline stays quiet, and the
-//! system author is excluded from unread counts at the SQL layer
-//! (`ChatRoom::list_for_user_with_state`).
+//! A headline (`filter::lounge_headline`) is the other kind of line: a
+//! plain message from `system`, unmarked, so it reads, pages, searches and
+//! counts like any message.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -23,7 +25,7 @@ use serde_json::json;
 use tokio::sync::broadcast::error::RecvError;
 use uuid::Uuid;
 
-use crate::app::chat::svc::{ChatService, SendLoungeMessageTask};
+use crate::app::chat::svc::{ChatService, SendLoungeMessageTask, Wording};
 use crate::usernames::UsernameDirectory;
 
 use super::channel::ActivityReceiver;
@@ -31,8 +33,8 @@ use super::event::{ActivityEvent, ActivityKind};
 use super::filter::{lounge_headline, lounge_includes};
 
 /// The system feed's author row. Same lazily-ensured bot pattern as the
-/// ghost users; `settings.system` additionally marks it for the unread-count
-/// exclusion in `ChatRoom::list_for_user_with_state`.
+/// ghost users; `settings.system` additionally keeps it off the chat
+/// leaderboards (`leaderboard.rs`, the chat boards).
 ///
 /// Prod note: `system` was squatted by a real zero-message account until
 /// 2026-07-12, when the owner renamed it to `system-9` to free the nick.
@@ -41,17 +43,12 @@ use super::filter::{lounge_headline, lounge_includes};
 pub const SYSTEM_FINGERPRINT: &str = "system-fp-000";
 pub const SYSTEM_USERNAME: &str = "system";
 
-/// Body prefix marking a system line. Deliberately readable: IRC clients see
-/// it verbatim (`<system> · mira joined`). The TUI only treats a message as
-/// a system line when the body carries this prefix AND the author is the
-/// feed bot, so neither a human squatting the nick nor a pasted `· ` can
-/// spoof it.
+/// What an activity line's body starts with. Presentation only, for IRC
+/// clients, who read it verbatim (`<system> · mira joined`); the ticker
+/// drops it. What makes a line an activity line is the mark it was stored
+/// with (`ChatMessage::is_activity`), which nobody can type, so a pasted
+/// `· ` is only text.
 pub const SYSTEM_LINE_PREFIX: &str = "· ";
-
-/// The author half of the system-line check (see `SYSTEM_LINE_PREFIX`).
-pub fn is_system_username(name: &str) -> bool {
-    name.trim().eq_ignore_ascii_case(SYSTEM_USERNAME)
-}
 
 /// Same user re-sitting at the same table (or re-triggering any one event
 /// shape) within this window is dropped: seat toggling must not fill the
@@ -76,8 +73,8 @@ pub fn start_lounge_feed_task(
                 return;
             }
         };
-        // Chat snapshots need this id to exclude `· ` activity lines from
-        // unread counts without joining `users` per message.
+        // The house lines (`ChatService::send_house_line_task`) are
+        // written as this user.
         chat.set_system_user_id(system_user_id);
         let mut recent: HashMap<String, Instant> = HashMap::new();
         loop {
@@ -100,17 +97,20 @@ pub fn start_lounge_feed_task(
                 body: format!("{SYSTEM_LINE_PREFIX}{} {}", event.username, event.action),
                 request_id: None,
                 join_if_needed: true,
+                wording: Wording::Activity,
                 failure_log: "failed to post lounge system line",
             });
             // A headline is a real message from `system`, not a ticker
-            // line: no prefix, so it renders as a chat row and stays in
-            // history. Same repeat gate as the line above.
+            // line: typed, so it renders as a chat row, stays in history
+            // and search, and its `@name` notifies. Same repeat gate as the
+            // line above.
             if let Some(body) = lounge_headline(&event) {
                 chat.send_lounge_message_task(SendLoungeMessageTask {
                     user_id: system_user_id,
                     body,
                     request_id: None,
                     join_if_needed: true,
+                    wording: Wording::Typed,
                     failure_log: "failed to post lounge headline",
                 });
             }
