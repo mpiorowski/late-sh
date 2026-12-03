@@ -219,7 +219,9 @@ for the words (under 21 columns), keeps the stop's one row
 **#lounge** hears of a cleared board once, from the write that cleared it
 (`ActivityKind::FieldCleared`, a `FieldClearedStory`): the ticker's line,
 and a headline, which is a message from `system` that stays in history and
-search and notifies the people it names (`activity::filter::lounge_headline`):
+search, notifies the people it names, and is pinned to #lounge's title for
+two hours by its first line (`activity::filter::lounge_headline`,
+`Headline::FieldCleared`, `../chat/CONTEXT.md` §9f):
 
 ```
 🚩 Minefield board 7 is cleared in 6d 4h: 31 hands opened 1,140 cells and hit 12 mines.

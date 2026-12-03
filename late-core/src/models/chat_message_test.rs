@@ -1128,3 +1128,77 @@ async fn an_unmarked_feed_line_from_an_older_pod_is_stored_marked() {
         "a person's line is a message, whatever it starts with"
     );
 }
+
+/// A room's pins are its own headlines whose time has not come, newest
+/// first: one that ran out, one in another room and a plain message are
+/// all left out. The pinned message is otherwise a message like any other.
+#[tokio::test]
+async fn list_pinned_returns_a_rooms_live_headlines_newest_first() {
+    let test_db = test_db().await;
+    let client = test_db.db.get().await.expect("db client");
+    let system = create_test_user(&test_db.db, "pin-system").await;
+    let lounge = ChatRoom::ensure_lounge(&client).await.expect("lounge");
+    let other = ChatRoom::get_or_create_public_room(&client, "pin-other")
+        .await
+        .expect("other room");
+    let now = chrono::Utc::now();
+    let params = |room_id: Uuid, body: &str| ChatMessageParams {
+        room_id,
+        user_id: system.id,
+        body: body.to_string(),
+    };
+
+    let ran_out = ChatMessage::create_headline(
+        &client,
+        params(lounge.id, "ran out"),
+        now - chrono::Duration::minutes(1),
+    )
+    .await
+    .expect("expired headline");
+    let older = ChatMessage::create_headline(
+        &client,
+        params(lounge.id, "older"),
+        now + chrono::Duration::hours(2),
+    )
+    .await
+    .expect("older headline");
+    let newer = ChatMessage::create_headline(
+        &client,
+        params(lounge.id, "newer"),
+        now + chrono::Duration::hours(1),
+    )
+    .await
+    .expect("newer headline");
+    let elsewhere = ChatMessage::create_headline(
+        &client,
+        params(other.id, "elsewhere"),
+        now + chrono::Duration::hours(2),
+    )
+    .await
+    .expect("other room's headline");
+    let plain = ChatMessage::create(&client, params(lounge.id, "plain"))
+        .await
+        .expect("plain message");
+
+    assert_eq!(plain.pinned_until, None);
+    assert!(
+        !older.is_activity,
+        "a headline is a message, not a feed line"
+    );
+
+    let pinned = ChatMessage::list_pinned(&client, lounge.id, now, 8)
+        .await
+        .expect("lounge pins");
+    assert_eq!(
+        pinned.iter().map(|m| m.id).collect::<Vec<_>>(),
+        [newer.id, older.id],
+        "newest first, without {} or {}",
+        ran_out.id,
+        elsewhere.id
+    );
+
+    let capped = ChatMessage::list_pinned(&client, lounge.id, now, 1)
+        .await
+        .expect("capped pins");
+    assert_eq!(capped.iter().map(|m| m.id).collect::<Vec<_>>(), [newer.id]);
+}

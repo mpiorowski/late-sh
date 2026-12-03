@@ -137,7 +137,14 @@ tile's title names its room, and a stream room's also
 carries the rail's watcher count, `chat · #mat-live [3]` (`[…]` while
 pending, `chat::ui::stream_count_badge`): the tile draws no stream header,
 so this is the page's only count. On a narrow tile the room label shortens,
-never the count (`chat_tile_title`, `ui_test.rs`).
+never the count (`chat_tile_title`, `ui_test.rs`). A room with a pinned
+headline carries its first line on the same row, after the title and over
+the rule: `── chat · #lounge ── The November awards are in! o open ──`
+(`draw_title_pin`, placed here; how the line reads and how short a row
+drops it is chat's, `chat::ui::PinTitle`, `../chat/CONTEXT.md` §9f). The
+`o open` shows on the page's chat only, where the key works. It needs a
+row that names the tile: a title set to a bare rule or hidden shows no
+pin, and neither does arrange mode, whose row is the mode's.
 
 ### Home
 
@@ -582,7 +589,7 @@ update.
   aquarium and tank tiles paint it (`hub/aquarium/ui.rs`,
   `care_bar_spans`, `ui_test.rs`) on the top row of the water, right
   end. A title row holds the title on the left and the tile's keys on
-  the right, nothing else.
+  the right, and between them a chat tile's pinned headline, nothing else.
 - Arrange mode passes `v` on and defers every key while
   `App::music_prefix_armed` is set, so the `v` chords (`v x` audio source, `v s` skip vote) stay global
   although the mode swallows stray letters and `X` closes a tile. Adding

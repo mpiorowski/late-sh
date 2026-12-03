@@ -30,7 +30,7 @@ use crate::app::common::{
     composer::composer_line_count,
     mentions::mentions_user,
     overlay::{Overlay, draw_overlay},
-    primitives::{draw_centered_note, format_relative_time_short, row_with_hint},
+    primitives::{draw_centered_note, format_relative_time_short, hint_line, row_with_hint},
     theme,
     username_effect::ResolvedName,
 };
@@ -706,6 +706,49 @@ fn draw_lounge_scene(
         return;
     }
     frame.render_widget(Paragraph::new(scene.rows.to_vec()), area);
+}
+
+/// A room's pinned headline (`headline.rs`) as the room's tile title draws
+/// it: the headline's first line, then its key on the tile where the key
+/// works. The tile tree places it on the title row (`zen/ui.rs`); how it
+/// reads is decided here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PinTitle<'a> {
+    pub line: &'a str,
+    /// Whether `o` goes to the message from here: on the page's chat only,
+    /// the one tile whose keys are live. A tile that only watches a room
+    /// shows the line without naming a key nothing answers.
+    pub keyed: bool,
+}
+
+/// The fewest cells of a pinned line worth drawing: under it the cut says
+/// nothing and the title is better left a plain rule.
+const PIN_TITLE_MIN_COLS: usize = 12;
+
+impl PinTitle<'_> {
+    /// The pin fitted to `width` cells, a space of air on each side, the
+    /// line cut with an ellipsis and the key never cut. `None` when the
+    /// title has no room for a readable piece of it.
+    pub(crate) fn fitted(&self, width: usize) -> Option<Line<'static>> {
+        let key = match self.keyed {
+            true => hint_line(&[("o", "open")]),
+            false => Line::default(),
+        };
+        let room = width.checked_sub(2 + key.width())?;
+        if room < PIN_TITLE_MIN_COLS {
+            return None;
+        }
+        let mut spans = vec![
+            Span::raw(" "),
+            Span::styled(
+                text_layout::ellipsize(self.line, room),
+                Style::default().fg(theme::TEXT()),
+            ),
+        ];
+        spans.extend(key.spans);
+        spans.push(Span::raw(" "));
+        Some(Line::from(spans))
+    }
 }
 
 /// The one-row #lounge activity ticker rendered in the composer gap. The

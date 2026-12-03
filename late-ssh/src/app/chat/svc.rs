@@ -47,6 +47,7 @@ use tokio::sync::{Semaphore, broadcast, mpsc, watch};
 use tracing::{Instrument, info_span};
 
 use crate::app::activity::lounge::SYSTEM_FINGERPRINT;
+use crate::app::chat::headline::{self, Headline};
 use crate::app::chat::slur;
 use crate::app::games::chips::svc::ChipService;
 use crate::authz::{Caps, Permissions, Tier};
@@ -78,6 +79,9 @@ type HistoryPage = (Vec<ChatMessage>, HashMap<Uuid, String>);
 const MODERATORS_SLUG: &str = "moderators";
 
 const HISTORY_LIMIT: i64 = 500;
+/// The most live pins a room load reads. Only the newest shows; the rest
+/// are the ones that come back as it runs out.
+const PINNED_LIMIT: i64 = 8;
 /// Concurrent chat reads (room tails, discover) allowed at once; the rest
 /// queue on `read_permits`.
 const READ_PERMITS: usize = 8;
@@ -416,6 +420,10 @@ pub enum Wording {
     /// (`ChatMessage::create_activity_line`), drawn only in the ticker, and
     /// left out of history, search, unread counts, `/summary` and the paper.
     Activity,
+    /// A headline the house posts in its own name (`headline.rs`): an
+    /// ordinary message whose `@name`s notify, pinned to the room's title
+    /// for `headline::PIN_HOURS`.
+    Headline(Headline),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1044,6 +1052,9 @@ pub enum ChatEvent {
         user_id: Uuid,
         room_id: Uuid,
         messages: Vec<ChatMessage>,
+        /// The room's live pins (`headline.rs`), newest first. Not a slice
+        /// of `messages`: a pin can be older than the whole tail.
+        pinned: Vec<ChatMessage>,
         message_reactions: HashMap<Uuid, Vec<ChatMessageReactionSummary>>,
         /// Gild markers for this page. Absent means ungilded, which is
         /// almost every message.
@@ -2170,6 +2181,10 @@ impl ChatService {
         // divider is now this session's AFK line and nothing over the wire
         // can move it.
         let messages = ChatMessage::list_recent(&client, room_id, HISTORY_LIMIT).await?;
+        // Read apart from the tail: on a busy night a headline that is
+        // still pinned can be further back than the newest `HISTORY_LIMIT`
+        // messages.
+        let pinned = ChatMessage::list_pinned(&client, room_id, Utc::now(), PINNED_LIMIT).await?;
         let message_ids: Vec<Uuid> = messages.iter().map(|message| message.id).collect();
         let author_ids: Vec<Uuid> = messages.iter().map(|message| message.user_id).collect();
         let message_reactions =
@@ -2184,6 +2199,7 @@ impl ChatService {
                 user_id,
                 room_id,
                 messages,
+                pinned,
                 message_reactions,
                 message_gilds,
                 usernames: author_metadata.usernames,
@@ -3572,25 +3588,26 @@ impl ChatService {
         );
     }
 
-    /// Post to #lounge and wait for the result. For callers that already
-    /// run in their own task and own the outcome's telemetry; everyone else
-    /// goes through `send_lounge_message_task`.
-    pub(crate) async fn send_lounge_message(
+    /// Post a headline to #lounge as `system_user_id` and wait for the
+    /// result, handing back the row it wrote, `None` for an empty body. For
+    /// callers that already run in their own task and own the outcome's
+    /// telemetry (the herald's project, the award roll, a vote call); the
+    /// activity feed's headlines go through `send_lounge_message_task`.
+    pub(crate) async fn send_lounge_headline(
         &self,
-        user_id: Uuid,
+        system_user_id: Uuid,
+        headline: Headline,
         body: String,
-        join_if_needed: bool,
-    ) -> Result<(), SendError> {
-        self.send_lounge_message_returning(user_id, body, join_if_needed, Wording::Typed)
+    ) -> Result<Option<ChatMessage>, SendError> {
+        self.send_lounge_message_returning(system_user_id, body, true, Wording::Headline(headline))
             .await
-            .map(|_| ())
     }
 
-    /// `send_lounge_message` with its `Wording` chosen by the caller,
-    /// handing back the row it wrote, `None` for an empty body: for a caller
-    /// that keeps a pointer to its line (a News share's card or a hung
-    /// piece's, `Wording::HouseCard`) or sends one that is not `Typed` (an
-    /// activity line, `send_lounge_message_task`).
+    /// Post to #lounge and wait for the result, with the `Wording` chosen
+    /// by the caller, handing back the row it wrote, `None` for an empty
+    /// body: for a caller that keeps a pointer to its line (a News share's
+    /// card or a hung piece's, `Wording::HouseCard`), and under
+    /// `send_lounge_message_task` and `send_lounge_headline`.
     pub(crate) async fn send_lounge_message_returning(
         &self,
         user_id: Uuid,
@@ -3780,7 +3797,7 @@ impl ChatService {
         // mention task below sees the same body the room will.
         let body = match wording {
             Wording::Typed => self.slurred_body(&client, user_id, &room, body).await?,
-            Wording::HouseCard | Wording::Activity => body.to_string(),
+            Wording::HouseCard | Wording::Activity | Wording::Headline(_) => body.to_string(),
         };
 
         let message = ChatMessageParams {
@@ -3800,6 +3817,12 @@ impl ChatService {
             }
             Wording::HouseCard => ChatMessage::create_house_card(&client, message).await?,
             Wording::Activity => ChatMessage::create_activity_line(&client, message).await?,
+            Wording::Headline(headline) => {
+                let pinned_until = headline::pinned_until(Utc::now());
+                let chat = ChatMessage::create_headline(&client, message, pinned_until).await?;
+                metrics::record_chat_headline(headline);
+                chat
+            }
         };
         ChatRoom::touch_updated(&client, room_id).await?;
         ChatRoomMember::mark_read_now(&client, room_id, user_id).await?;
@@ -3816,7 +3839,9 @@ impl ChatService {
         });
         metrics::record_chat_message_sent();
         match wording {
-            Wording::Typed => {
+            // A headline names the people it is about so that they hear of
+            // it: the winner is the one most likely to have been away.
+            Wording::Typed | Wording::Headline(_) => {
                 self.notification_svc
                     .create_mentions_task(user_id, chat.id, room_id, body);
             }

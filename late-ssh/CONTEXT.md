@@ -374,7 +374,10 @@ removes a required secret follows the deploy skew rule in `infra/RUNBOOK.md`.
   per user and event shape for 30 minutes, and posts survivors as `system` user
   messages marked `chat_messages.is_activity` (bodies start `· ` for IRC).
   Its twin `lounge_headline` builds the headlines, unmarked `system`
-  messages that read, page, search and count like any message. The TUI
+  messages that read, page, search and count like any message, and are
+  pinned to the room's title for two hours; every headline the house
+  posts, the feed's and the others, is a variant of `Headline`
+  (`app/chat/CONTEXT.md`, Headlines And Their Pins). The TUI
   diverts activity lines into the composer-gap ticker
   (`app/chat/CONTEXT.md`); history, search, unread counts, `/summary` and
   the paper skip them by the mark; IRC sees plain PRIVMSGs. `ActivityKind::GameScored` events (scores, settled hands) feed

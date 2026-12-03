@@ -19,7 +19,11 @@ crate::model! {
         // exception while it lasts: migration 296's insert trigger marks a
         // `system` line whose body starts with `· `, for the pods of the
         // release before this column that are still draining.
-        pub is_activity: bool;
+        pub is_activity: bool,
+        // A headline's pin (`Self::create_headline`): the room shows the
+        // message's first line in its title until this moment. `None` on
+        // everything that is not a headline.
+        pub pinned_until: Option<DateTime<Utc>>;
         @data
         pub room_id: Uuid,
         pub user_id: Uuid,
@@ -646,6 +650,56 @@ impl ChatMessage {
             )
             .await?;
         Ok(Self::from(row))
+    }
+
+    /// A headline: a message the house posts in its own name (the pot's
+    /// winner, the monthly award roll) that stays pinned to its room until
+    /// `pinned_until`. An ordinary message in every other way: it reads,
+    /// pages, searches and counts like one.
+    pub async fn create_headline(
+        client: &impl GenericClient,
+        params: ChatMessageParams,
+        pinned_until: DateTime<Utc>,
+    ) -> Result<Self> {
+        let row = client
+            .query_one(
+                "INSERT INTO chat_messages (room_id, user_id, body, pinned_until)
+                 VALUES ($1, $2, $3, $4) RETURNING *",
+                &[
+                    &params.room_id,
+                    &params.user_id,
+                    &params.body,
+                    &pinned_until,
+                ],
+            )
+            .await?;
+        Ok(Self::from(row))
+    }
+
+    /// The messages still pinned to `room_id` at `now`, newest first. A pin
+    /// can sit further back than the tail a room load fetches, which is why
+    /// this is its own read. The caller has already checked the viewer may
+    /// read the room. At most `limit`: only the newest shows, the rest wait
+    /// behind it.
+    pub async fn list_pinned(
+        client: &Client,
+        room_id: Uuid,
+        now: DateTime<Utc>,
+        limit: i64,
+    ) -> Result<Vec<Self>> {
+        let rows = client
+            .query(
+                "SELECT *
+                 FROM chat_messages
+                 WHERE room_id = $1
+                   AND pinned_until > $2
+                 ORDER BY created DESC, id DESC
+                 LIMIT $3",
+                &[&room_id, &now, &limit],
+            )
+            .await?;
+
+        Ok(rows.into_iter().map(Self::from).collect())
     }
 
     /// Whether `message_id` was written by [`Self::create_house_card`]. The
