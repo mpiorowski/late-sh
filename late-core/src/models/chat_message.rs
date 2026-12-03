@@ -11,7 +11,15 @@ crate::model! {
     struct ChatMessage {
         @generated
         pub reply_to_message_id: Option<Uuid>,
-        pub reply_to_user_id: Option<Uuid>;
+        pub reply_to_user_id: Option<Uuid>,
+        // A #lounge activity-feed line (a join, a solve), written only by
+        // `ChatMessage::create_activity_line`. It belongs to the ticker:
+        // every reader of conversation leaves it out, and no chat row draws
+        // it. Whatever else the `system` user writes is a message. One
+        // exception while it lasts: migration 296's insert trigger marks a
+        // `system` line whose body starts with `· `, for the pods of the
+        // release before this column that are still draining.
+        pub is_activity: bool;
         @data
         pub room_id: Uuid,
         pub user_id: Uuid,
@@ -35,7 +43,7 @@ pub enum HistoryDirection {
 
 /// Messages viewer `$1` sees over IRC, over the aliases `msg` and `room`:
 /// IRC ignores `$4` (the viewer's ignored authors) in channels only, never
-/// the viewer's own lines, and includes the persisted system feed.
+/// the viewer's own lines, and includes activity lines (`is_activity`).
 pub(crate) const IRC_VISIBLE_MESSAGE: &str =
     "(room.kind = 'dm' OR msg.user_id = $1 OR msg.user_id <> ALL($4::uuid[]))";
 
@@ -231,11 +239,12 @@ impl ChatMessage {
     /// whether the room holds a hundred messages or a hundred thousand, and
     /// whether the cursor sits at the tail or a year back.
     ///
-    /// System-feed authors and `exclude_user_ids` (the caller's ignored
-    /// users, as authors and as bot-reply targets) are skipped, so a page
-    /// reads as conversation rather than feed noise. Note this means a page
-    /// can return fewer than `limit` rows without the room being exhausted;
-    /// callers detect the end by an empty page, never by a short one.
+    /// Activity lines (`is_activity`) and `exclude_user_ids` (the caller's
+    /// ignored users, as authors and as bot-reply targets) are skipped, so a
+    /// page reads as conversation rather than feed noise. Note this means a
+    /// page can return fewer than `limit` rows without the room being
+    /// exhausted; callers detect the end by an empty page, never by a short
+    /// one.
     pub async fn list_page_for_viewer(
         client: &Client,
         room_id: Uuid,
@@ -257,7 +266,6 @@ impl ChatMessage {
             HistoryDirection::Older => {
                 "SELECT msg.*
                  FROM chat_messages msg
-                 JOIN users author ON author.id = msg.user_id
                  JOIN chat_rooms room ON room.id = msg.room_id
                  WHERE msg.room_id = $1
                    AND room.kind <> ALL($7::text[])
@@ -273,14 +281,13 @@ impl ChatMessage {
                    AND msg.user_id <> ALL($5::uuid[])
                    AND (msg.reply_to_user_id IS NULL
                         OR msg.reply_to_user_id <> ALL($5::uuid[]))
-                   AND COALESCE((author.settings->>'system')::boolean, false) = false
+                   AND NOT msg.is_activity
                  ORDER BY msg.created DESC, msg.id DESC
                  LIMIT $6"
             }
             HistoryDirection::Newer => {
                 "SELECT msg.*
                  FROM chat_messages msg
-                 JOIN users author ON author.id = msg.user_id
                  JOIN chat_rooms room ON room.id = msg.room_id
                  WHERE msg.room_id = $1
                    AND room.kind <> ALL($7::text[])
@@ -296,7 +303,7 @@ impl ChatMessage {
                    AND msg.user_id <> ALL($5::uuid[])
                    AND (msg.reply_to_user_id IS NULL
                         OR msg.reply_to_user_id <> ALL($5::uuid[]))
-                   AND COALESCE((author.settings->>'system')::boolean, false) = false
+                   AND NOT msg.is_activity
                  ORDER BY msg.created ASC, msg.id ASC
                  LIMIT $6"
             }
@@ -330,10 +337,11 @@ impl ChatMessage {
     /// `/summary` AI catch-up. Membership is required in the query (the
     /// command runs from a room the caller sits in), and the room must be
     /// public: private rooms and DMs are deliberately never handed to the
-    /// summarizer. System-feed lines and `exclude_user_ids` (ignored
-    /// authors, and bot replies aimed at them) are skipped so the summary
-    /// describes the conversation the viewer actually sees; the viewer's
-    /// own messages stay in, since the thread makes no sense without them.
+    /// summarizer. Activity lines (`is_activity`) and `exclude_user_ids`
+    /// (ignored authors, and bot replies aimed at them) are skipped so the
+    /// summary describes the conversation the viewer actually sees; the
+    /// viewer's own messages stay in, since the thread makes no sense
+    /// without them.
     ///
     /// The query walks newest-first and the result is reversed, so a backlog
     /// larger than `limit` keeps the newest messages: for catching up, the
@@ -350,7 +358,6 @@ impl ChatMessage {
             .query(
                 "SELECT msg.*
                  FROM chat_messages msg
-                 JOIN users author ON author.id = msg.user_id
                  JOIN chat_rooms room ON room.id = msg.room_id
                  WHERE msg.room_id = $1
                    AND room.visibility = 'public'
@@ -362,7 +369,7 @@ impl ChatMessage {
                    AND msg.user_id <> ALL($4::uuid[])
                    AND (msg.reply_to_user_id IS NULL
                         OR msg.reply_to_user_id <> ALL($4::uuid[]))
-                   AND COALESCE((author.settings->>'system')::boolean, false) = false
+                   AND NOT msg.is_activity
                  ORDER BY msg.created DESC, msg.id DESC
                  LIMIT $5",
                 &[&room_id, &user_id, &floor, &exclude_user_ids, &limit],
@@ -377,7 +384,7 @@ impl ChatMessage {
     /// daily paper (`paper_room_editions`). No viewer: the page is printed
     /// once for everyone, so there is no membership check and no ignore
     /// list, only the public-room line (`room.visibility = 'public'`), the
-    /// system-feed exclusion, and the house's #lounge cards left out
+    /// activity lines (`is_activity`) and the house's #lounge cards left out
     /// ([`Self::create_house_card`]): a News share's (the paper prints
     /// shares on its own reading page) and a hung Artboard piece's (a card
     /// is drawn from its piece; its line is only a title and a link).
@@ -394,13 +401,12 @@ impl ChatMessage {
             .query(
                 "SELECT msg.*
                  FROM chat_messages msg
-                 JOIN users author ON author.id = msg.user_id
                  JOIN chat_rooms room ON room.id = msg.room_id
                  WHERE msg.room_id = $1
                    AND room.visibility = 'public'
                    AND msg.created >= $2
                    AND msg.created < $3
-                   AND COALESCE((author.settings->>'system')::boolean, false) = false
+                   AND NOT msg.is_activity
                    AND NOT msg.is_news_card
                  ORDER BY msg.created DESC, msg.id DESC
                  LIMIT $4",
@@ -414,7 +420,7 @@ impl ChatMessage {
 
     /// The oldest message in a room created after `cutoff` and authored by
     /// someone other than the viewer: the message the `new messages` divider
-    /// points at. Read scoping, ignored users, and system-feed exclusion
+    /// points at. Read scoping, ignored users, and leaving out activity lines
     /// match `list_page_for_viewer`, so the answer is a message the viewer
     /// would actually see in a history page. Used by the `/history`
     /// open-at-unread path, with the cutoff supplied by the session (its
@@ -431,7 +437,6 @@ impl ChatMessage {
             .query_opt(
                 "SELECT msg.*
                  FROM chat_messages msg
-                 JOIN users author ON author.id = msg.user_id
                  JOIN chat_rooms room ON room.id = msg.room_id
                  WHERE msg.room_id = $1
                    AND (
@@ -446,7 +451,7 @@ impl ChatMessage {
                    AND msg.user_id <> ALL($4::uuid[])
                    AND (msg.reply_to_user_id IS NULL
                         OR msg.reply_to_user_id <> ALL($4::uuid[]))
-                   AND COALESCE((author.settings->>'system')::boolean, false) = false
+                   AND NOT msg.is_activity
                  ORDER BY msg.created ASC, msg.id ASC
                  LIMIT 1",
                 &[&room_id, &user_id, &cutoff, &exclude_user_ids],
@@ -457,8 +462,9 @@ impl ChatMessage {
 
     /// Up to `limit_each` messages immediately before and after a message in
     /// its room, both in chronological order. Read scoping, ignored users and
-    /// system-feed exclusion all come from `list_page_for_viewer`; this is the
-    /// centered-window shape of it, used for the search-hit context pane.
+    /// leaving out activity lines all come from `list_page_for_viewer`; this
+    /// is the centered-window shape of it, used for the search-hit context
+    /// pane.
     pub async fn list_around(
         client: &Client,
         room_id: Uuid,
@@ -526,7 +532,7 @@ impl ChatMessage {
     /// member of (the membership join is the authorization boundary), newest
     /// first. Game rooms and the hidden kinds (`chat_room::HIDDEN_ROOM_KINDS`)
     /// are excluded to match their invisibility elsewhere,
-    /// and system-feed bot lines (users.settings.system) are excluded so the
+    /// and activity lines (`is_activity`) are excluded so the
     /// #lounge activity feed cannot drown real results. `exclude_user_ids`
     /// carries the caller's ignored users, excluded both as authors and as
     /// bot-reply targets (an ignored user cannot be heard by proxy).
@@ -547,7 +553,6 @@ impl ChatMessage {
                  JOIN chat_room_members mem
                    ON mem.room_id = msg.room_id AND mem.user_id = $1
                  JOIN chat_rooms room ON room.id = msg.room_id
-                 JOIN users author ON author.id = msg.user_id
                  WHERE msg.body ILIKE $2 ESCAPE '\\'
                    AND room.kind <> 'game'
                    AND room.kind <> ALL($6::text[])
@@ -555,7 +560,7 @@ impl ChatMessage {
                    AND msg.user_id <> ALL($4::uuid[])
                    AND (msg.reply_to_user_id IS NULL
                         OR msg.reply_to_user_id <> ALL($4::uuid[]))
-                   AND COALESCE((author.settings->>'system')::boolean, false) = false
+                   AND NOT msg.is_activity
                  ORDER BY msg.created DESC, msg.id DESC
                  LIMIT $5",
                 &[
@@ -619,6 +624,23 @@ impl ChatMessage {
         let row = client
             .query_one(
                 "INSERT INTO chat_messages (room_id, user_id, body, is_news_card)
+                 VALUES ($1, $2, $3, true) RETURNING *",
+                &[&params.room_id, &params.user_id, &params.body],
+            )
+            .await?;
+        Ok(Self::from(row))
+    }
+
+    /// A #lounge activity-feed line (`late-ssh/src/app/activity/lounge.rs`),
+    /// marked in the insert so no reader ever has to guess it from the body
+    /// or the author.
+    pub async fn create_activity_line(
+        client: &impl GenericClient,
+        params: ChatMessageParams,
+    ) -> Result<Self> {
+        let row = client
+            .query_one(
+                "INSERT INTO chat_messages (room_id, user_id, body, is_activity)
                  VALUES ($1, $2, $3, true) RETURNING *",
                 &[&params.room_id, &params.user_id, &params.body],
             )

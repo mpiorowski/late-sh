@@ -13,7 +13,8 @@ the same transaction, so there is always exactly one. Everyone opens cells
 on the same board, a few a day each. It is the async, shared shape between
 the solo dailies and the live tables, and a way to take part that is not
 talking. It lives in the Arcade, the first card of the lobby, and is the
-Arcade's hard Minesweeper to look at and to play.
+Arcade's Minesweeper to look at and to play, on a board several times the
+page: a week's work for the house, paid in chips when it falls.
 
 The rules, all of them:
 
@@ -31,8 +32,12 @@ The rules, all of them:
   an open until the flag is cleared, so a slip never spends an open on it;
   a question holds nothing back. An open takes the marks off every cell it
   uncovers.
-- **No chips.** The economy needs a sink, not another faucet. The reward is
-  standing: your name on the cells you opened, your counts on your profile.
+- **A cleared board pays its hands.** Everyone with 6 or more opens on the
+  board, mines hit included, gets 1,000 chips when the last safe cell is
+  opened, the size of a weekly quest. It is the same sum for all of them:
+  opening more cells earns a place in the #lounge headline, not more
+  chips, so nobody is paid to race the others to the easy cells. A mine
+  costs no chips.
 - **The board waits on its players.** Somebody who has opened a cell, on
   this board or one before it, has the board among their backtick stops
   each day while opens are left (the board in small on Home's `now` tile), until they
@@ -64,10 +69,11 @@ boards are one drawing, so a tweak to either is a tweak to both.
 
 | Dial | Value | Why |
 |---|---|---|
-| Board | 16 by 16, 40 mines | The Arcade's hard Minesweeper, the size its grid is tuned for (68 columns by 34 lines; a shorter or narrower page scrolls it under the cursor). At 5 opens a hand it is cleared in a day or two, so a board is an event the room sees often. |
+| Board | 60 by 24, 300 mines | A week for 20 people on 5 opens a day, which is 700 opens. Expert Minesweeper's density (one cell in five) on three times its area: 1,140 safe cells. Simulated, a board this size takes about 540 opens at the fewest (its 3BV) and about 640 from a hand that opens any safe cell on the edge of what is open; mines hit and opens nobody spends make up the rest. It is 244 columns by 50 lines, wider than any page, so it scrolls under the cursor both ways. |
 | Opens a day | 5 | Enough to matter, too few for one person to clear a board. |
 | Marks a day | 10 | Enough to flag a whole deduction, too few to paint the board. |
 | Lapse | 7 days | How long the board keeps waiting on somebody who stopped opening. |
+| Reward | 1,000 chips at 6 opens | A weekly quest's worth for a week's board; more than 5 opens is two days of showing up, so one curious click is not a share. |
 
 A new board is raised with the rules of the process that raises it; a
 standing board keeps the size it was raised with (`field_boards.rows`,
@@ -110,8 +116,10 @@ Every open is one transaction (`FieldService::open_at`):
    opens learns nothing by trying.
 5. Write the cells (the primary key is the second guard against a cell
    uncovered twice), clear their marks, set `safe_cell` on a first open.
-6. When that was the last safe cell: `clear_in_tx`, then `raise_in_tx` the
-   next board.
+6. When that was the last safe cell: `clear_in_tx`, pay every hand with
+   `reward_opens` opens on the board (`ChipMove::FieldCleared`, the board's
+   id as its `source_ref`), then `raise_in_tx` the next board. The payout
+   rides the guarded status change, so a board pays exactly once.
 
 Every early return drops the transaction: a refusal writes nothing and
 spends nothing. Marks take the same lock (`mark_at`), so the cap is exact.
@@ -160,7 +168,8 @@ What it adds: a `?` cell for a guess, the status row (board, revealed,
 mines unaccounted for, hands, craters, the viewer's opens), the tip row
 naming the cursor's cell and whose it is (`C7: opened by kira`), and beside
 the board when the page has `SIDE_COLS` to spare the hands by cells opened
-(a `*` per crater) and the board's latest opens. A board taller than the
+(a `*` per crater) and the board's latest opens; a board wider than the
+page keeps that column while 16 cells fit beside it (`board_cols`). A board taller than the
 page scrolls to keep the cursor mid-screen (`scroll`), and one wider than it
 pans the same way a whole cell at a time, the row letters staying at the
 left edge (`pan`, `draw_grid`); moving the cursor is how the rest of a board
@@ -199,21 +208,30 @@ That is Home's stock right column, 21 columns, which it fills exactly; a
 wider tile puts a second blank column after the picture.
 
 The picture is the standing board in small (`picture_lines`): 8 columns by
-4 rows, so a character of the house's board is a block two cells wide and
-four tall. A block still all hidden is solid, as a hidden cell is on the
+4 rows, so a character of the house's board is a block eight cells wide
+and six tall. A block still all hidden is solid, as a hidden cell is on the
 board; partly open it thins (`▓▒░`), all open it is gone, and a block
 somebody hit a mine in is a `*`. The card is drawn whole or not at all
 (`zen::now::plan`): a tile without the three rows to spare, or too narrow
 for the words (under 21 columns), keeps the stop's one row
 (`* mines 5 moves`).
 
-**#lounge** gets one line per cleared board
-(`ActivityKind::FieldCleared`: hands, craters, who opened the last cell),
-sent by the write that cleared it. Opens and craters stay on the board and
-its log (`devdocs/FEED-BUDGET.md`).
+**#lounge** hears of a cleared board once, from the write that cleared it
+(`ActivityKind::FieldCleared`, a `FieldClearedStory`): the ticker's line,
+and a headline, which is a message from `system` that stays in history and
+search and notifies the people it names (`activity::filter::lounge_headline`):
+
+```
+🚩 Minefield board 7 is cleared in 6d 4h: 31 hands opened 1,140 cells and hit 12 mines.
+Most cells: @kira 212, @mo 140, @eggy 96. @mira opened the last cell.
+The 18 hands with 6 or more opens on it get 1,000 chips each. Board 8 is up in the Arcade.
+```
+
+Opens and craters stay on the board and its log (`devdocs/FEED-BUDGET.md`).
 
 **The profile modal** shows boards helped clear, cells opened and craters
-(`FieldMove::totals_by_user`).
+(`FieldMove::totals_by_user`), and the payout as a `minefield cleared` row
+of the chip ledger.
 
 ## 7. Telemetry
 
@@ -224,6 +242,7 @@ its log (`devdocs/FEED-BUDGET.md`).
 | `late_ssh_field_opens_total` | `result` (`opened`, `crater`, `refused`, `failed`), `reason` (a `FieldRefusal`, else `none`) |
 | `late_ssh_field_cells_opened_total` | none |
 | `late_ssh_field_boards_cleared_total` | none |
+| `late_ssh_field_rewards_paid_total` | none: hands paid their share of a cleared board |
 | `late_ssh_field_marks_total` | `result` (`flag`, `question`, `cleared`, `refused`, `failed`), `reason` |
 
 Failures log through `late_core::error_span!` in the `*_task` that ran

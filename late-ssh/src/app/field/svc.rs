@@ -18,8 +18,12 @@ use anyhow::{Context, Result};
 use chrono::{DateTime, Days, Utc};
 use late_core::{
     db::Db,
-    models::field::{
-        FieldBoard, FieldCell, FieldMark, FieldMarkKind, FieldMove, FieldMoveParams, FieldOutcome,
+    models::{
+        chips::{ChipMove, UserChips},
+        field::{
+            FieldBoard, FieldCell, FieldMark, FieldMarkKind, FieldMove, FieldMoveParams,
+            FieldOutcome,
+        },
     },
 };
 use rand_core::{OsRng, RngCore};
@@ -29,12 +33,14 @@ use tracing::{Instrument, info_span};
 use uuid::Uuid;
 
 use crate::{
-    app::activity::publisher::ActivityPublisher,
+    app::activity::{event::FieldClearedStory, publisher::ActivityPublisher},
     metrics,
     pg_listener::{Channel, Refresh, Signal, read_until_ok},
 };
 
-use super::board::{BoardView, FieldRules, FieldSnapshot, Ration, Resolved, Spec, resolve};
+use super::board::{
+    BoardView, FieldRules, FieldSnapshot, Ration, Resolved, Spec, resolve, took,
+};
 
 /// Answers are per-session and short-lived; a session this far behind has
 /// bigger problems than a stale banner.
@@ -115,34 +121,29 @@ pub enum OpenedWhat {
     Crater,
 }
 
-/// A board somebody just finished: what the #lounge line says.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Cleared {
-    pub board_id: Uuid,
-    pub number: i64,
-    pub hands: u32,
-    pub craters: u32,
-}
+/// How many of a cleared board's hands the #lounge headline names.
+const TOP_HANDS: usize = 3;
 
 /// A settled open: what the opener is told.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Opened {
     pub what: OpenedWhat,
     /// What the opener may still open today, after this.
     pub ration: Ration,
-    /// `Some` when this open uncovered the board's last safe cell.
-    pub cleared: Option<Cleared>,
+    /// `Some` when this open uncovered the board's last safe cell: how the
+    /// board went and who was paid, as #lounge is told it.
+    pub cleared: Option<FieldClearedStory>,
 }
 
 impl Opened {
     /// The opener's banner.
-    pub fn message(self) -> String {
+    pub fn message(&self) -> String {
         let left = match self.ration.opens_left {
             0 => "no opens left today".to_string(),
             1 => "1 open left today".to_string(),
             left => format!("{left} opens left today"),
         };
-        match (self.cleared, self.what) {
+        match (&self.cleared, self.what) {
             (Some(cleared), _) => format!(
                 "You opened the last cell: board {} is cleared",
                 cleared.number
@@ -360,9 +361,10 @@ impl FieldService {
                             }
                             OpenedWhat::Crater => metrics::record_field_open(OpenResult::Crater),
                         }
-                        if let Some(cleared) = opened.cleared {
+                        if let Some(cleared) = &opened.cleared {
                             metrics::record_field_board_cleared();
-                            service.announce_cleared(user_id, cleared);
+                            metrics::record_field_rewards_paid(cleared.paid);
+                            service.announce_cleared(user_id, cleared.clone());
                         }
                         // The opener's replica reads the board now, so
                         // the answer and what it changed land together;
@@ -483,6 +485,7 @@ impl FieldService {
         FieldMark::clear_in_tx(&tx, board.id, &cells).await?;
 
         let safe_before = uncovered_cells.iter().filter(|open| !open.crater).count() as u32;
+        let reward_opens = i64::from(self.rules.reward_opens);
         let cleared = match safe_before + safe_opened == spec.safe_total() {
             false => None,
             true => {
@@ -496,12 +499,43 @@ impl FieldService {
                     .into());
                 }
                 let hands = FieldMove::hands(&*tx, board.id).await?;
+                // Everyone who put enough opens into the board is paid the
+                // same, here, so a board pays exactly once.
+                let mut paid = 0;
+                for hand in &hands {
+                    let user_id = match (hand.user_id, hand.opens >= reward_opens) {
+                        (Some(user_id), true) => user_id,
+                        (Some(_), false) | (None, _) => continue,
+                    };
+                    UserChips::apply(
+                        &*tx,
+                        user_id,
+                        ChipMove::FieldCleared,
+                        self.rules.reward_chips,
+                        &board.id.to_string(),
+                    )
+                    .await?;
+                    paid += 1;
+                }
                 FieldBoard::raise_in_tx(&tx, self.rules.board_params(OsRng.next_u64())).await?;
-                Some(Cleared {
+                let mut top: Vec<(String, u32)> = hands
+                    .iter()
+                    .filter_map(|hand| Some((hand.username.clone()?, hand.cells as u32)))
+                    .collect();
+                // Stable: hands level on cells stay in the order they joined.
+                top.sort_by_key(|(_, cells)| std::cmp::Reverse(*cells));
+                top.truncate(TOP_HANDS);
+                Some(FieldClearedStory {
                     board_id: board.id,
                     number: board.number,
+                    took: took(board.created, now),
                     hands: hands.len() as u32,
+                    cells: spec.safe_total(),
                     craters: hands.iter().map(|hand| hand.craters).sum::<i64>() as u32,
+                    top,
+                    paid,
+                    reward_opens: self.rules.reward_opens,
+                    reward_chips: self.rules.reward_chips,
                 })
             }
         };
@@ -658,15 +692,9 @@ impl FieldService {
     /// Tell #lounge a board is cleared. Called once, by the replica whose
     /// open cleared it: the clear is a guarded status change in that
     /// open's transaction, so no other write can announce the same board.
-    fn announce_cleared(&self, last_hand: Uuid, cleared: Cleared) {
+    fn announce_cleared(&self, last_hand: Uuid, cleared: FieldClearedStory) {
         if let Some(activity) = &self.activity {
-            activity.field_cleared_task(
-                last_hand,
-                cleared.board_id,
-                cleared.number,
-                cleared.hands,
-                cleared.craters,
-            );
+            activity.field_cleared_task(last_hand, cleared);
         }
     }
 }

@@ -6,16 +6,6 @@ use uuid::Uuid;
 
 use crate::metrics;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ActivityCategory {
-    Session,
-    Game,
-    Bonsai,
-    /// The pet and the aquarium: private daily care, like the bonsai.
-    Companion,
-    Quest,
-}
-
 /// Who took a realm, and how the headline says they took it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RealmWinner {
@@ -23,6 +13,30 @@ pub struct RealmWinner {
     /// The realm's own words for how it was won ("conquered the realm"), so
     /// this domain never has to know its rules.
     pub took_it: &'static str,
+}
+
+/// A cleared minefield board, as #lounge is told it: the numbers the
+/// headline lists, read by the open that cleared it in that open's
+/// transaction (`app/field/svc.rs`).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FieldClearedStory {
+    /// Keys the #lounge repeat throttle.
+    pub board_id: Uuid,
+    pub number: i64,
+    /// How long it stood, `6d 4h`.
+    pub took: String,
+    pub hands: u32,
+    /// Safe cells opened: all of them.
+    pub cells: u32,
+    /// Mines hit on the way.
+    pub craters: u32,
+    /// The named hands that opened the most cells, most first, three at
+    /// most, each with its cells.
+    pub top: Vec<(String, u32)>,
+    /// The hands paid, the opens that took, and what each got.
+    pub paid: u32,
+    pub reward_opens: u32,
+    pub reward_chips: i64,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -147,12 +161,7 @@ pub enum ActivityKind {
     /// cell is the line's author, with how many hands the board took and
     /// how many mines were hit on the way. Once per board, by the write
     /// that cleared it. `board_id` keys the #lounge repeat throttle.
-    FieldCleared {
-        board_id: Uuid,
-        number: i64,
-        hands: u32,
-        craters: u32,
-    },
+    FieldCleared(FieldClearedStory),
     /// Someone this user invited became a regular, and both of them were
     /// paid for it. The event belongs to the inviter; `invitee` is the
     /// friend they brought. Once per invitee forever (the referral row is
@@ -265,50 +274,6 @@ pub enum ActivityKind {
         /// rollover announced twice is announced once.
         day: i32,
     },
-}
-
-impl ActivityKind {
-    pub fn category(&self) -> ActivityCategory {
-        match self {
-            Self::UserJoined
-            | Self::UsernameEffectApplied { .. }
-            | Self::BadgeRented { .. }
-            | Self::TitleApplied { .. }
-            | Self::BurnMilestone { .. }
-            | Self::MessageGilded { .. }
-            | Self::RoundBought { .. }
-            | Self::PotDrawn { .. }
-            | Self::PotClosing { .. }
-            | Self::FieldCleared { .. }
-            | Self::ReferralRewarded { .. }
-            | Self::CyberspacePosted { .. }
-            | Self::WentLive { .. }
-            | Self::WatchingStream { .. }
-            | Self::EventPosted { .. }
-            | Self::EventStarting { .. } => ActivityCategory::Session,
-            Self::GameWon { .. }
-            | Self::GameEvent { .. }
-            | Self::GameLost { .. }
-            | Self::GameStarted { .. }
-            | Self::BossSlain { .. }
-            | Self::SatDown { .. }
-            | Self::RealmCalls { .. }
-            | Self::RealmSeasonOpened { .. }
-            | Self::RealmSeasonEnded { .. }
-            | Self::DailyResult { .. } => ActivityCategory::Game,
-            Self::GameScored { .. } => ActivityCategory::Quest,
-            Self::BonsaiWatered | Self::BonsaiLost { .. } => ActivityCategory::Bonsai,
-            Self::AquariumFed
-            | Self::AquariumFryHatched { .. }
-            | Self::AquariumFryNoRoom
-            | Self::AquariumFishLost { .. }
-            | Self::AquariumSprouted { .. }
-            | Self::AquariumSproutRooted { .. }
-            | Self::AquariumSproutCut
-            | Self::AquariumSproutWithered
-            | Self::PetPetted => ActivityCategory::Companion,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -999,21 +964,16 @@ impl ActivityEvent {
     pub fn field_cleared(
         last_hand_id: Uuid,
         last_hand: impl Into<String>,
-        board_id: Uuid,
-        number: i64,
-        hands: u32,
-        craters: u32,
+        story: FieldClearedStory,
     ) -> Self {
-        let action = format!("opened the last cell of minefield board {number}, cleared by {hands} hands");
+        let action = format!(
+            "opened the last cell of minefield board {}, cleared by {} hands",
+            story.number, story.hands
+        );
         Self::new(
             Some(last_hand_id),
             last_hand,
-            ActivityKind::FieldCleared {
-                board_id,
-                number,
-                hands,
-                craters,
-            },
+            ActivityKind::FieldCleared(story),
             action,
         )
     }
@@ -1329,10 +1289,6 @@ impl ActivityEvent {
             at: Instant::now(),
             occurred_at,
         }
-    }
-
-    pub fn category(&self) -> ActivityCategory {
-        self.kind.category()
     }
 }
 

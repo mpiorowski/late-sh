@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use super::board::BoardView;
 use super::ui::{
-    NowCard, cell_look, cell_story, draw_grid, pan, picture_lines, scroll, side_lines,
+    NowCard, board_cols, cell_look, cell_story, draw_grid, pan, picture_lines, scroll, side_lines,
 };
 use crate::app::games::mines_grid::{self, CellLook, FlagLook};
 
@@ -169,6 +169,12 @@ fn a_board_wider_than_the_page_pans_to_the_cursors_column() {
     assert_eq!(pan(8, 16, 24), Some(24));
     assert_eq!(pan(15, 16, 24), Some(44));
     assert_eq!(pan(8, 16, mines_grid::width(16)), None, "it fits");
+
+    // The house's 60 columns: a wide page keeps the hands beside as many
+    // whole cells as are left, a narrow one gives the board everything.
+    assert_eq!(board_cols(300, 60), mines_grid::width(60));
+    assert_eq!(board_cols(170, 60), 4 + 32 * 4);
+    assert_eq!(board_cols(90, 60), 90);
 
     let lines = mines_grid::lines(1, 8, |_, col| Span::raw(format!(" {col} ")));
     let mut terminal = Terminal::new(TestBackend::new(20, 4)).expect("terminal");

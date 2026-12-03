@@ -1,25 +1,4 @@
-use super::event::{ActivityCategory, ActivityEvent, ActivityGame, ActivityKind};
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ActivityFilter {
-    categories: &'static [ActivityCategory],
-}
-
-impl ActivityFilter {
-    pub const fn dashboard() -> Self {
-        Self {
-            categories: &[
-                ActivityCategory::Session,
-                ActivityCategory::Game,
-                ActivityCategory::Bonsai,
-            ],
-        }
-    }
-
-    pub fn includes(&self, event: &ActivityEvent) -> bool {
-        self.categories.contains(&event.category())
-    }
-}
+use super::event::{ActivityEvent, ActivityGame, ActivityKind};
 
 /// THE routing decision for #lounge system lines: invitations and stories in,
 /// grind out. Every kind and every game is matched explicitly — when a new
@@ -157,7 +136,7 @@ pub fn lounge_includes(event: &ActivityEvent) -> bool {
         // A board the whole house cleared: once per board, days apart, and
         // the one field line the room gets. Opens and craters stay on the
         // board and its own log.
-        ActivityKind::FieldCleared { .. } => true,
+        ActivityKind::FieldCleared(_) => true,
         // A friend who stuck around: once per invitee forever, and the line
         // is the feature's whole advertisement.
         ActivityKind::ReferralRewarded { .. } => true,
@@ -202,9 +181,10 @@ pub fn lounge_includes(event: &ActivityEvent) -> bool {
 /// one-row ticker line every `lounge_includes` survivor gets. The ticker is
 /// glanceable and gone; a headline is a message from `system` that sits in
 /// #lounge history like anything a person said, so it is reserved for the
-/// rare, public, everyone-cares moments. The body carries no
-/// `SYSTEM_LINE_PREFIX`, which is exactly what keeps it out of the ticker
-/// diversion and in the message list. Every name in a headline is written as
+/// rare, public, everyone-cares moments. It is posted unmarked
+/// (`Wording::Typed`, never `Wording::Activity`), which is exactly what keeps
+/// it out of the ticker diversion and in the message list, history and
+/// search. Every name in a headline is written as
 /// an `@mention` so the people it is about get a notification: the winner is
 /// exactly the one most likely to have been offline for it. The ticker line
 /// keeps its bare names. Same shape as `lounge_includes`: every kind is
@@ -286,19 +266,52 @@ pub fn lounge_headline(event: &ActivityEvent) -> Option<String> {
             "\u{2694}  A new realm rises: season {season}. The gates are open and the first \
              point is spent in {opens_in}. Press 3, then Realm, to take your spot."
         )),
-        // A cleared board took days and dozens of hands, most of them
-        // offline when it fell: the row is where they read it. The last
-        // hand is named so they get the notification.
-        ActivityKind::FieldCleared {
-            number,
-            hands,
-            craters,
-            ..
-        } => Some(format!(
-            "\u{1F6A9} Minefield board {number} is cleared: {hands} hands, {craters} craters. \
-             @{} opened the last cell. The next board is up in the Arcade.",
-            event.username
-        )),
+        // A cleared board took a week and dozens of hands, most of them
+        // offline when it fell: the row is where they read how it went and
+        // that they were paid. The hands that opened the most and the last
+        // one are named, so they get the notification.
+        ActivityKind::FieldCleared(story) => {
+            let count = |n: u32, one: &str, many: &str| match n {
+                1 => format!("1 {one}"),
+                n => format!("{} {many}", thousands(i64::from(n))),
+            };
+            let top: Vec<String> = story
+                .top
+                .iter()
+                .map(|(name, cells)| format!("@{name} {}", thousands(i64::from(*cells))))
+                .collect();
+            let most = match top.is_empty() {
+                true => String::new(),
+                false => format!("Most cells: {}. ", top.join(", ")),
+            };
+            let chips = thousands(story.reward_chips);
+            let paid = match story.paid {
+                0 => format!(
+                    "Nobody reached {} opens on it, so it paid no chips.",
+                    story.reward_opens
+                ),
+                1 => format!(
+                    "The 1 hand with {} or more opens on it gets {chips} chips.",
+                    story.reward_opens
+                ),
+                paid => format!(
+                    "The {paid} hands with {} or more opens on it get {chips} chips each.",
+                    story.reward_opens
+                ),
+            };
+            Some(format!(
+                "\u{1F6A9} Minefield board {} is cleared in {}: {} opened {} and hit {}.\n\
+                 {most}@{} opened the last cell.\n\
+                 {paid} Board {} is up in the Arcade.",
+                story.number,
+                story.took,
+                count(story.hands, "hand", "hands"),
+                count(story.cells, "cell", "cells"),
+                count(story.craters, "mine", "mines"),
+                event.username,
+                story.number + 1,
+            ))
+        }
         // The fall of a world outlives the ticker like a pot draw does: the
         // conqueror is named so they get the notification, and the house
         // learns the next world is on its way.

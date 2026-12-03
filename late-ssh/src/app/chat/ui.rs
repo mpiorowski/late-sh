@@ -90,13 +90,6 @@ fn is_bot_author(username: &str) -> bool {
     )
 }
 
-/// The #lounge system-feed author (`activity/lounge.rs`, nick `system`).
-/// Checked together with the body prefix before a message renders as an
-/// authorless system row.
-fn is_system_author(username: &str) -> bool {
-    crate::app::activity::lounge::is_system_username(username)
-}
-
 /// The two marks a room's rows draw against, resolved for one room by the
 /// caller. See `chat/MARKS.md`: they never feed each other,
 /// so they arrive as two fields rather than one cursor.
@@ -1858,12 +1851,10 @@ fn ensure_chat_rows_cache(
         }
         let mentions_us = attention.is_some();
 
-        // System-feed lines (authored by the system bot, prefix-marked)
-        // render as one authorless row; consecutive ones stack with no
-        // blank row between them, however far apart in time.
-        let system_text = is_system_author(raw_author)
-            .then(|| super::ui_text::parse_system_line(&body))
-            .flatten();
+        // Activity lines (`ChatMessage::is_activity`) render as one
+        // authorless row; consecutive ones stack with no blank row between
+        // them, however far apart in time.
+        let system_text = super::ui_text::activity_line_text(msg);
         let is_system = system_text.is_some();
 
         let needs_separator = !(first || is_continuation || is_system && prev_was_system);

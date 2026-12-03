@@ -34,19 +34,28 @@ pub struct FieldRules {
     /// Days without an open after which the board stops waiting on a
     /// person (`FieldSnapshot::plays`).
     pub lapse_days: u8,
+    /// Chips every hand with `reward_opens` opens on a board is paid when
+    /// it is cleared.
+    pub reward_chips: i64,
+    /// Opens on a board, mines hit among them, that earn a share in it.
+    pub reward_opens: u32,
 }
 
 impl FieldRules {
-    /// The house's board: the Arcade's hard Minesweeper, 16 by 16 with 40
-    /// mines, so it is drawn at the size that board is tuned for. Five
-    /// opens and ten marks a day, and a week away before it stops waiting.
+    /// The house's board: 60 by 24 with 300 mines, expert Minesweeper's
+    /// density on three times its area, sized to take 20 people on five
+    /// opens a day about a week (`CONTEXT.md` section 3). Ten marks a day,
+    /// a week away before it stops waiting, and 1,000 chips to every hand
+    /// with more than five opens on a board when it falls.
     pub const HOUSE: FieldRules = FieldRules {
-        rows: 16,
-        cols: 16,
-        mines: 40,
+        rows: 24,
+        cols: 60,
+        mines: 300,
         daily_opens: 5,
         daily_marks: 10,
         lapse_days: 7,
+        reward_chips: 1_000,
+        reward_opens: 6,
     };
 
     /// The next board to raise, under `seed`.
@@ -57,6 +66,17 @@ impl FieldRules {
             mines: self.mines as i32,
             seed: seed as i64,
         }
+    }
+}
+
+/// `3d 4h`, `5h`, `12m`: how long a board took.
+pub fn took(from: DateTime<Utc>, to: DateTime<Utc>) -> String {
+    let minutes = (to - from).num_minutes().max(0);
+    match (minutes / 1_440, (minutes % 1_440) / 60) {
+        (0, 0) => format!("{minutes}m"),
+        (0, hours) => format!("{hours}h"),
+        (days, 0) => format!("{days}d"),
+        (days, hours) => format!("{days}d {hours}h"),
     }
 }
 

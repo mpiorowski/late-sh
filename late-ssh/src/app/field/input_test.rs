@@ -19,6 +19,8 @@ const RULES: FieldRules = FieldRules {
     daily_opens: 3,
     daily_marks: 2,
     lapse_days: 7,
+    reward_chips: 1_000,
+    reward_opens: 2,
 };
 
 /// The minefield end to end, as a session meets it: its card on top of

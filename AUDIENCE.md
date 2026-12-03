@@ -811,7 +811,11 @@ Live, in order of evidence behind them:
   while opens are left, for a week after their last. A Home tile of the board was
   tried first and made the page too busy.
   The async, shared shape between the solo dailies and the live tables,
-  and a way to take part that is not talking. No chips in it. What would
+  and a way to take part that is not talking. A board is sized for a
+  week of the house (60 by 24) and pays 1,000 chips to every hand with 6
+  or more opens on it when it falls: a faucet of a weekly quest's size,
+  taken knowingly against the deflated economy above, because a week's
+  shared work with nothing at the end read as unfinished. What would
   say it worked, read from `field_moves`: distinct people who open a cell
   in a week against the week's distinct daily winners (more opens from
   the same people is not the win); the share of those people outside the

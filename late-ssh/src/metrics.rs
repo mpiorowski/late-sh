@@ -1587,6 +1587,16 @@ mod inner {
         })
     }
 
+    fn field_rewards_paid_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_field_rewards_paid_total")
+                .with_description("Hands paid their share of a cleared house field board")
+                .build()
+        })
+    }
+
     fn field_marks_total() -> &'static Counter<u64> {
         static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
         METRIC.get_or_init(|| {
@@ -4118,6 +4128,10 @@ mod inner {
         field_boards_cleared_total().add(1, &[]);
     }
 
+    pub fn record_field_rewards_paid(hands: u32) {
+        field_rewards_paid_total().add(u64::from(hands), &[]);
+    }
+
     /// One mark asked of the house field, however it ended.
     pub fn record_field_mark(result: crate::app::field::svc::MarkResult) {
         use crate::app::field::svc::MarkResult;
@@ -5240,6 +5254,7 @@ mod inner {
     pub fn record_field_open(_result: crate::app::field::svc::OpenResult) {}
     pub fn record_field_cells_opened(_cells: u32) {}
     pub fn record_field_board_cleared() {}
+    pub fn record_field_rewards_paid(_hands: u32) {}
     pub fn record_field_mark(_result: crate::app::field::svc::MarkResult) {}
     pub fn record_calendar_write(_write: CalendarWrite) {}
     pub fn record_calendar_refusal(_kind: CalendarRefusalKind) {}

@@ -6,14 +6,14 @@
 
 use chrono::{DateTime, Days, Utc};
 use late_core::db::Db;
+use late_core::models::chips::{ChipMove, UserChips};
 use late_core::models::field::{FieldBoard, FieldCell, FieldMark, FieldMarkKind, FieldMove};
 use late_core::test_utils::create_test_user;
 use uuid::Uuid;
 
-use super::board::{CellView, FieldRules, Ration};
-use super::svc::{
-    Cleared, FieldError, FieldRefusal, FieldService, MarkIntent, Opened, OpenedWhat,
-};
+use super::board::{CellView, FieldRules, Ration, took};
+use super::svc::{FieldError, FieldRefusal, FieldService, MarkIntent, Opened, OpenedWhat};
+use crate::app::activity::event::FieldClearedStory;
 use crate::app::games::mines;
 use crate::test_helpers::new_test_db;
 
@@ -26,6 +26,8 @@ const RULES: FieldRules = FieldRules {
     daily_opens: 3,
     daily_marks: 2,
     lapse_days: 7,
+    reward_chips: 1_000,
+    reward_opens: 2,
 };
 
 /// Where every test opens first: the middle, so the mines move off it.
@@ -298,40 +300,75 @@ async fn a_flag_holds_an_open_back_for_free_and_marks_are_capped_a_day() {
 }
 
 #[tokio::test]
-async fn the_last_safe_cell_clears_the_board_and_raises_the_next() {
+async fn the_last_safe_cell_clears_the_board_pays_its_hands_and_raises_the_next() {
     let test_db = new_test_db().await;
     let db = &test_db.db;
     let kira = create_test_user(db, "kira").await;
     let mo = create_test_user(db, "mo").await;
+    let zed = create_test_user(db, "zed").await;
     let (svc, board) = raised(db).await;
     let now = Utc::now();
     svc.open_at(mo.id, board.id, FIRST, now).await.expect("1");
     let mine = hidden(db, &board).await.1[0];
     svc.open_at(mo.id, board.id, mine, now).await.expect("mine");
 
-    // One open a day, so the ration never comes into it.
+    // zed opens one cell, a share short; kira the rest, one open a day,
+    // so the ration never comes into it.
     let mut last = None;
     for day in 0u64.. {
         let (safe, _) = hidden(db, &board).await;
         let Some(cell) = safe.first() else { break };
-        let opened = svc
-            .open_at(kira.id, board.id, *cell, now + Days::new(day))
-            .await
-            .expect("open");
-        assert_eq!(opened.cleared.is_some(), safe.len() as u32 == opened_cells(opened));
-        last = Some(opened);
+        let hand = match day {
+            0 => zed.id,
+            _ => kira.id,
+        };
+        let at = now + Days::new(day);
+        let opened = svc.open_at(hand, board.id, *cell, at).await.expect("open");
+        assert_eq!(
+            opened.cleared.is_some(),
+            safe.len() as u32 == opened_cells(&opened)
+        );
+        last = Some((opened, at));
     }
 
+    let client = db.get().await.expect("db client");
+    let (last, cleared_at) = last.expect("the board took an open to clear");
+    // The hands that opened the most, most first, as the headline names
+    // them.
+    let mut top: Vec<(String, u32)> = FieldMove::hands(&**client, board.id)
+        .await
+        .expect("hands")
+        .into_iter()
+        .map(|hand| (hand.username.expect("named"), hand.cells as u32))
+        .collect();
+    top.sort_by_key(|(_, cells)| std::cmp::Reverse(*cells));
     assert_eq!(
-        last.expect("the board took an open to clear").cleared,
-        Some(Cleared {
+        last.cleared,
+        Some(FieldClearedStory {
             board_id: board.id,
             number: 1,
-            hands: 2,
+            took: took(board.created, cleared_at),
+            hands: 3,
+            cells: 36,
             craters: 1,
+            top,
+            paid: 2,
+            reward_opens: 2,
+            reward_chips: 1_000,
         })
     );
-    let client = db.get().await.expect("db client");
+    // Two opens on the board is a share in it, the mine mo hit among them:
+    // 1,000 chips once each, and none for zed's one.
+    for (user, share) in [(&kira, 1), (&mo, 1), (&zed, 0)] {
+        let paid: Vec<i64> = UserChips::recent_ledger(&client, user.id, 50)
+            .await
+            .expect("ledger")
+            .into_iter()
+            .filter(|entry| entry.chip_move() == Some(ChipMove::FieldCleared))
+            .map(|entry| entry.delta)
+            .collect();
+        assert_eq!(paid, vec![1_000; share], "{}", user.username);
+    }
     let next = FieldBoard::find_standing(&**client)
         .await
         .expect("standing")
@@ -351,7 +388,7 @@ async fn the_last_safe_cell_clears_the_board_and_raises_the_next() {
         .expect("read")
         .expect("board 1 is kept");
     assert!(past.cleared_at.is_some());
-    assert_eq!((past.left(), past.craters(), past.hands.len()), (0, 1, 2));
+    assert_eq!((past.left(), past.craters(), past.hands.len()), (0, 1, 3));
     assert!(svc.board_by_number(9).await.expect("read").is_none());
     // And the profile counts it for both hands.
     let totals = FieldMove::totals_by_user(&**client, mo.id)
@@ -360,7 +397,7 @@ async fn the_last_safe_cell_clears_the_board_and_raises_the_next() {
     assert_eq!((totals.boards_cleared, totals.craters), (1, 1));
 }
 
-fn opened_cells(opened: Opened) -> u32 {
+fn opened_cells(opened: &Opened) -> u32 {
     match opened.what {
         OpenedWhat::Cells(cells) => cells,
         OpenedWhat::Crater => panic!("a safe cell was a mine"),

@@ -191,6 +191,11 @@ chip_moves!(
     DrinkPurchase,
     ShopPurchase,
     QuestReward,
+    /// A share in a cleared minefield board (`app/field`): the same flat
+    /// sum to every hand with enough opens on it, paid by the open that
+    /// cleared it, in that open's transaction. `source_ref` is the board's
+    /// id.
+    FieldCleared,
     /// History only: the daily streak paid chips once. Nothing writes this
     /// reason any more; the rows it left stay readable.
     DailyQuestStreakReward,
@@ -294,6 +299,7 @@ impl ChipMove {
             Self::DrinkPurchase => "drink_purchase",
             Self::ShopPurchase => "shop_purchase",
             Self::QuestReward => "quest_reward",
+            Self::FieldCleared => "field_cleared",
             Self::DailyQuestStreakReward => "daily_quest_streak_reward",
             Self::DailyPuzzleWin => "daily_puzzle_win",
             Self::AsterionEscape => "asterion_escape",
@@ -356,6 +362,7 @@ impl ChipMove {
             Self::DrinkPurchase => "bartender",
             Self::ShopPurchase => "marketplace_item",
             Self::QuestReward => "quest_assignment",
+            Self::FieldCleared => "field_board",
             Self::DailyQuestStreakReward => "daily_quest_streak",
             Self::DailyPuzzleWin
             | Self::AsterionEscape
@@ -410,6 +417,7 @@ impl ChipMove {
             | Self::ArtboardPrize
             | Self::SongQueued
             | Self::QuestReward
+            | Self::FieldCleared
             | Self::DailyQuestStreakReward
             | Self::DailyPuzzleWin
             | Self::AsterionEscape
@@ -510,6 +518,7 @@ impl ChipMove {
             | Self::NewsShared
             | Self::SongQueued
             | Self::QuestReward
+            | Self::FieldCleared
             | Self::DailyQuestStreakReward
             | Self::DailyPuzzleWin
             | Self::AsterionEscape

@@ -15,7 +15,7 @@ use ratatui::{
     widgets::Paragraph,
 };
 
-use super::board::{BoardView, CellView, FieldRules, LogLine, LogWhat, Ration};
+use super::board::{BoardView, CellView, FieldRules, LogLine, LogWhat, Ration, took};
 use super::state::{FieldState, Grid};
 use crate::app::arcade::ui::{
     GameBottomBar, OverlayAnchor, centered_rect, draw_game_frame, draw_game_overlay_anchored,
@@ -32,6 +32,9 @@ const CRATER: Color = Color::Rgb(180, 56, 48);
 /// The hands and the log, beside the board when the page has the room.
 const SIDE_COLS: u16 = 32;
 const SIDE_GAP: u16 = 3;
+/// The fewest cells across a board wider than the page keeps beside them;
+/// a page with less room than that gives the board all of it.
+const SIDE_MIN_CELLS: u16 = 16;
 
 /// What the frame reads of the field: the session's state and the clock
 /// its ration and ages are told against.
@@ -49,17 +52,6 @@ fn ago(now: DateTime<Utc>, at: DateTime<Utc>) -> String {
         60..=3_599 => format!("{}m", seconds / 60),
         3_600..=86_399 => format!("{}h", seconds / 3_600),
         _ => format!("{}d", seconds / 86_400),
-    }
-}
-
-/// `3d 4h`, `5h`, `12m`: how long a board took.
-fn took(from: DateTime<Utc>, to: DateTime<Utc>) -> String {
-    let minutes = (to - from).num_minutes().max(0);
-    match (minutes / 1_440, (minutes % 1_440) / 60) {
-        (0, 0) => format!("{minutes}m"),
-        (0, hours) => format!("{hours}h"),
-        (days, 0) => format!("{days}d"),
-        (days, hours) => format!("{days}d {hours}h"),
     }
 }
 
@@ -111,6 +103,22 @@ pub(super) fn scroll(cursor: u16, total: u16, visible: u16) -> u16 {
     cursor
         .saturating_sub(visible / 2)
         .min(total.saturating_sub(visible))
+}
+
+/// The columns the board is drawn in on a page `room` wide: all of its
+/// own when the page has them, else the page less the side column cut to
+/// whole cells, while that leaves `SIDE_MIN_CELLS` of them, else the page.
+pub(super) fn board_cols(room: u16, cols: u16) -> u16 {
+    let whole = mines_grid::width(usize::from(cols));
+    if room >= whole {
+        return whole;
+    }
+    let beside = room.saturating_sub(SIDE_GAP + SIDE_COLS);
+    let cells = beside.saturating_sub(mines_grid::GUTTER_COLS) / mines_grid::CELL_COLS;
+    match cells >= SIDE_MIN_CELLS {
+        true => mines_grid::GUTTER_COLS + cells * mines_grid::CELL_COLS,
+        false => room,
+    }
 }
 
 /// How far in the cells start on a board wider than its `room`, so the
@@ -204,16 +212,16 @@ pub(crate) fn draw_board(
 
     let size = board.size;
     let (rows, cols) = (usize::from(size.rows), usize::from(size.cols));
-    let board_w = mines_grid::width(cols);
     let board_h = mines_grid::height(rows);
-    let with_side = board_area.width >= board_w + SIDE_GAP + SIDE_COLS;
+    let board_cols = board_cols(board_area.width, size.cols);
+    let with_side = board_area.width >= board_cols + SIDE_GAP + SIDE_COLS;
     let block_w = match with_side {
-        true => board_w + SIDE_GAP + SIDE_COLS,
-        false => board_w,
+        true => board_cols + SIDE_GAP + SIDE_COLS,
+        false => board_cols,
     };
     let block = centered_rect(board_area, block_w, board_h);
     let board_rect = Rect {
-        width: board_w.min(block.width),
+        width: board_cols,
         ..block
     };
 
@@ -241,7 +249,7 @@ pub(crate) fn draw_board(
 
     if with_side {
         let side = Rect {
-            x: board_rect.x + board_w + SIDE_GAP,
+            x: board_rect.x + board_cols + SIDE_GAP,
             width: SIDE_COLS,
             ..block
         };
@@ -425,8 +433,8 @@ pub(super) fn side_lines(
 
 // ── Home's now tile ──
 
-/// The picture's size: the house's 16 by 16 board at two columns and four
-/// rows of cells a character.
+/// The picture's size: the house's 60 by 24 board at eight columns and
+/// six rows of cells a character.
 const NOW_PICTURE_COLS: u16 = 8;
 const NOW_PICTURE_ROWS: u16 = 4;
 /// Blank columns between the picture and the words beside it: two, or
@@ -585,8 +593,14 @@ pub(crate) fn rules_lines(rules: FieldRules) -> Vec<Line<'static>> {
         ),
         String::new(),
         format!(
-            "A flag tells everyone a mine is there and blocks an open until it is cleared; a second press turns it into a guess. Marks cost nothing, up to {} a day. No chips ride on it.",
+            "A flag tells everyone a mine is there and blocks an open until it is cleared; a second press turns it into a guess. Marks cost nothing, up to {} a day.",
             rules.daily_marks
+        ),
+        String::new(),
+        format!(
+            "When the last safe cell is opened, everyone with {} or more opens on that board, mines hit included, gets {} chips, and #lounge hears who opened the most.",
+            rules.reward_opens,
+            crate::app::common::primitives::thousands(rules.reward_chips)
         ),
         String::new(),
         format!(

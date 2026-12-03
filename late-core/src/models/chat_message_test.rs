@@ -962,3 +962,169 @@ async fn search_and_history_never_read_a_hidden_room() {
         "the speaker gets no scrollback either"
     );
 }
+
+/// The `system` user writes two kinds of line into #lounge: the ambient
+/// activity feed (a join, a solve), kept to the ticker, and headlines (the
+/// monthly award roll, a pot draw), which are messages. Every reader that
+/// skips the feed still returns the headlines.
+#[tokio::test]
+async fn system_headlines_read_like_messages_everywhere() {
+    use crate::models::chat_room_member::ChatRoomMember;
+
+    let test_db = test_db().await;
+    let client = test_db.db.get().await.expect("db client");
+    let room = ChatRoom::ensure_lounge(&client)
+        .await
+        .expect("ensure lounge");
+    let viewer = create_test_user(&test_db.db, "headline-viewer").await;
+    let system = User::create(
+        &client,
+        UserParams {
+            fingerprint: "headline-system".to_string(),
+            username: "headline-system".to_string(),
+            settings: serde_json::json!({ "bot": true, "system": true }),
+        },
+    )
+    .await
+    .expect("create system user");
+    ChatRoomMember::join(&client, room.id, viewer.id)
+        .await
+        .expect("join viewer");
+    let before = chrono::Utc::now() - chrono::Duration::seconds(1);
+
+    let headline = ChatMessage::create(
+        &client,
+        ChatMessageParams {
+            room_id: room.id,
+            user_id: system.id,
+            body: "The November awards are in!".to_string(),
+        },
+    )
+    .await
+    .expect("create headline");
+    // The feed line about the same thing, which every reader below leaves
+    // out: each one returns the headline alone.
+    let activity = ChatMessage::create_activity_line(
+        &client,
+        ChatMessageParams {
+            room_id: room.id,
+            user_id: system.id,
+            body: "· mira collected the November awards".to_string(),
+        },
+    )
+    .await
+    .expect("create activity line");
+    assert!(activity.is_activity);
+    assert!(!headline.is_activity);
+
+    let hits = ChatMessage::search_for_user(&client, viewer.id, "awards", None, &[], 50)
+        .await
+        .expect("search");
+    assert_eq!(hits.iter().map(|m| m.id).collect::<Vec<_>>(), [headline.id]);
+
+    let page = ChatMessage::list_page_for_viewer(
+        &client,
+        room.id,
+        viewer.id,
+        None,
+        HistoryDirection::Older,
+        &[],
+        50,
+    )
+    .await
+    .expect("history page");
+    assert_eq!(page.iter().map(|m| m.id).collect::<Vec<_>>(), [headline.id]);
+
+    let unread = ChatMessage::first_unread_after(&client, room.id, viewer.id, before, &[])
+        .await
+        .expect("first unread");
+    assert_eq!(unread.map(|m| m.id), Some(headline.id));
+
+    let since = ChatMessage::list_public_room_since(&client, room.id, viewer.id, before, &[], 50)
+        .await
+        .expect("summary window");
+    assert_eq!(
+        since.iter().map(|m| m.id).collect::<Vec<_>>(),
+        [headline.id]
+    );
+
+    let printed = ChatMessage::list_public_room_between(
+        &client,
+        room.id,
+        before,
+        chrono::Utc::now() + chrono::Duration::seconds(1),
+        50,
+    )
+    .await
+    .expect("paper window");
+    assert_eq!(
+        printed.iter().map(|m| m.id).collect::<Vec<_>>(),
+        [headline.id]
+    );
+}
+
+/// A pod of the release before `is_activity` writes its feed lines through
+/// the plain insert for as long as it drains. The database marks those
+/// itself (migration 296's trigger), by that release's rule: the `system`
+/// user and a body starting with `· `. Nobody else's line is marked,
+/// whatever it starts with, and neither is the rest of what `system` writes.
+#[tokio::test]
+async fn an_unmarked_feed_line_from_an_older_pod_is_stored_marked() {
+    let test_db = test_db().await;
+    let client = test_db.db.get().await.expect("db client");
+    let room = ChatRoom::ensure_lounge(&client)
+        .await
+        .expect("ensure lounge");
+    let person = create_test_user(&test_db.db, "prefix-typist").await;
+    let system = User::create(
+        &client,
+        UserParams {
+            fingerprint: "legacy-feed-system".to_string(),
+            username: "legacy-feed-system".to_string(),
+            settings: serde_json::json!({ "bot": true, "system": true }),
+        },
+    )
+    .await
+    .expect("create system user");
+
+    let legacy_line = ChatMessage::create(
+        &client,
+        ChatMessageParams {
+            room_id: room.id,
+            user_id: system.id,
+            body: "· mira sat down at poker".to_string(),
+        },
+    )
+    .await
+    .expect("create legacy feed line");
+    let headline = ChatMessage::create(
+        &client,
+        ChatMessageParams {
+            room_id: room.id,
+            user_id: system.id,
+            body: "The November awards are in!".to_string(),
+        },
+    )
+    .await
+    .expect("create headline");
+    let typed = ChatMessage::create(
+        &client,
+        ChatMessageParams {
+            room_id: room.id,
+            user_id: person.id,
+            body: "· not a feed line".to_string(),
+        },
+    )
+    .await
+    .expect("create typed line");
+
+    assert!(
+        legacy_line.is_activity,
+        "an older pod's feed line is an activity line"
+    );
+    assert!(!headline.is_activity, "a headline is a message");
+    assert!(
+        !typed.is_activity,
+        "a person's line is a message, whatever it starts with"
+    );
+}
