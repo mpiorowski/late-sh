@@ -28,7 +28,7 @@ const RULES: FieldRules = FieldRules {
     lapse_days: 7,
     reward_chips: 1_000,
     reward_opens: 2,
-    opens_hour: 20,
+    opens_time: FieldRules::HOUSE.opens_time,
 };
 
 /// Where every test opens first: the middle, so the mines move off it.
@@ -570,7 +570,7 @@ async fn the_next_board_opens_at_the_house_hour_and_is_told_once() {
 
     assert_eq!(
         refused(svc.open_at(kira.id, board.id, FIRST, before).await),
-        FieldRefusal::NotOpenYet
+        FieldRefusal::NotOpenYet { opens_at }
     );
     match svc
         .mark_at(
@@ -582,7 +582,7 @@ async fn the_next_board_opens_at_the_house_hour_and_is_told_once() {
         )
         .await
     {
-        Err(FieldError::Refused(FieldRefusal::NotOpenYet)) => {}
+        Err(FieldError::Refused(FieldRefusal::NotOpenYet { .. })) => {}
         other => panic!("expected the board to be closed, got {other:?}"),
     }
     assert_eq!(moves_on(db, kira.id, before).await, 0, "nothing was spent");

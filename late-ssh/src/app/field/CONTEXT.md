@@ -80,7 +80,7 @@ boards are one drawing, so a tweak to either is a tweak to both.
 | Opens a day | 5 | Enough to matter, too few for one person to clear a board. |
 | Marks a day | 10 | Enough to flag a whole deduction, too few to paint the board. |
 | Opening hour | 20:00 UTC, the day after a clear | One time the house can be told a day ahead. A clear at 00:05 waits almost two days and one at 23:55 under one; the start is always the same hour, which is the point. |
-| Lapse | 3 days | How long the board keeps waiting on somebody who stopped opening. It runs across boards, so the players of one board are told of the next; short, so one curious open is not a week of a card on Home, and long enough to miss a weekend day or two. |
+| Lapse | 3 days | How long the board keeps waiting on somebody who stopped opening. It runs across boards, so the players of one board are told of the next; short, so one curious open is not a week of a card on Home, and long enough to miss a weekend day or two. The day or two a new board stands locked count against it too: at the opening its card comes back for whoever opened a cell on the day of the clear or the two before, and #lounge's headline is what reaches the rest. |
 | Reward | 1,000 chips at 6 opens | A little over a weekly quest's 750 for a week's board; more than 5 opens is two days of showing up, so one curious click is not a share. |
 
 A new board is raised with the rules of the process that raises it; a
@@ -231,7 +231,8 @@ for the words (under 21 columns), keeps the stop's one row
 **A board not open yet** draws whole, every cell hidden, under a banner
 with its time (`BOARD 8 OPENS AT 20:00 UTC`, `in 14h`); the lobby card
 reads `board 8 · opens in 14h`, and a key on the board is refused with the
-hour. It is nobody's backtick stop and no `now` card until it opens
+day and the hour it opens (`FieldRefusal::NotOpenYet`, carrying the
+board's own `opens_at`). It is nobody's backtick stop and no `now` card until it opens
 (`FieldState::opens_waiting`).
 
 **#lounge** hears of each board twice: when it opens and when it falls.
@@ -286,13 +287,15 @@ of the chip ledger.
 | `late_ssh_field_opens_total` | `result` (`opened`, `crater`, `refused`, `failed`), `reason` (a `FieldRefusal`, else `none`) |
 | `late_ssh_field_cells_opened_total` | none |
 | `late_ssh_field_boards_cleared_total` | none |
+| `late_ssh_field_openings_total` | `outcome` (`posted`, `failed`): the opening sweep's claim, counted only when an opening was due |
 | `late_ssh_field_rewards_paid_total` | none: hands paid their share of a cleared board |
 | `late_ssh_field_marks_total` | `result` (`flag`, `question`, `cleared`, `refused`, `failed`), `reason` |
 
 Failures log through `late_core::error_span!` in the `*_task` that ran
 them, under `field.open`, `field.mark` and `field.load_board` spans; a
 failed opening claim logs as `field_opening_failed` from
-`start_opening_task`, with no span of its own.
+`start_opening_task` and counts as `failed` above, with no span of its
+own: the sweep runs every 30 seconds and almost always finds nothing.
 
 `late_ssh_attention_seconds_total` and `late_ssh_place_visits_total` count
 the open board under the place `minefield` (`metrics::Place::Minefield`).

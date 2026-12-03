@@ -1564,7 +1564,7 @@ mod inner {
             FieldRefusal::RationSpent => "ration_spent",
             FieldRefusal::CraterToday => "crater_today",
             FieldRefusal::MarkCap => "mark_cap",
-            FieldRefusal::NotOpenYet => "not_open_yet",
+            FieldRefusal::NotOpenYet { .. } => "not_open_yet",
         }
     }
 
@@ -1586,6 +1586,16 @@ mod inner {
             meter()
                 .u64_counter("late_ssh_field_cells_opened_total")
                 .with_description("Cells uncovered on the house field, floods counted whole")
+                .build()
+        })
+    }
+
+    fn field_openings_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_field_openings_total")
+                .with_description("House field openings due for #lounge, by how the claim ended")
                 .build()
         })
     }
@@ -4146,6 +4156,17 @@ mod inner {
         field_boards_cleared_total().add(1, &[]);
     }
 
+    /// The opening sweep's claim. Only the claims that happened or errored
+    /// count; a sweep with no opening due is silence, not an outcome.
+    pub fn record_field_opening(outcome: crate::app::field::svc::OpeningOutcome) {
+        use crate::app::field::svc::OpeningOutcome;
+        let outcome = match outcome {
+            OpeningOutcome::Posted => "posted",
+            OpeningOutcome::Failed => "failed",
+        };
+        field_openings_total().add(1, &[KeyValue::new("outcome", outcome)]);
+    }
+
     pub fn record_field_rewards_paid(hands: u32) {
         field_rewards_paid_total().add(u64::from(hands), &[]);
     }
@@ -5274,6 +5295,7 @@ mod inner {
     pub fn record_field_open(_result: crate::app::field::svc::OpenResult) {}
     pub fn record_field_cells_opened(_cells: u32) {}
     pub fn record_field_board_cleared() {}
+    pub fn record_field_opening(_outcome: crate::app::field::svc::OpeningOutcome) {}
     pub fn record_field_rewards_paid(_hands: u32) {}
     pub fn record_field_mark(_result: crate::app::field::svc::MarkResult) {}
     pub fn record_calendar_write(_write: CalendarWrite) {}

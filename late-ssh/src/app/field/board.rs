@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 
 use anyhow::{Result, bail};
-use chrono::{DateTime, Days, NaiveDate, Utc};
+use chrono::{DateTime, Days, NaiveDate, NaiveTime, Utc};
 use late_core::models::field::{
     FieldBoard, FieldBoardParams, FieldCell, FieldDayUse, FieldHand, FieldLogRow, FieldMark,
     FieldMarkKind, FieldOutcome, FieldUserDay,
@@ -39,9 +39,9 @@ pub struct FieldRules {
     pub reward_chips: i64,
     /// Opens on a board, mines hit among them, that earn a share in it.
     pub reward_opens: u32,
-    /// The UTC hour a board raised by a clear opens, the day after the
-    /// clear (`FieldRules::next_opening`).
-    pub opens_hour: u32,
+    /// The UTC time of day a board raised by a clear opens, the day after
+    /// the clear (`FieldRules::next_opening`).
+    pub opens_time: NaiveTime,
 }
 
 impl FieldRules {
@@ -61,7 +61,10 @@ impl FieldRules {
         lapse_days: 3,
         reward_chips: 1_000,
         reward_opens: 6,
-        opens_hour: 20,
+        opens_time: match NaiveTime::from_hms_opt(20, 0, 0) {
+            Some(time) => time,
+            None => unreachable!(),
+        },
     };
 
     /// The next board to raise, under `seed`.
@@ -78,9 +81,8 @@ impl FieldRules {
     /// on the next UTC day, so a board falling any time today opens at the
     /// same hour tomorrow, and #lounge can name the time a day ahead.
     pub fn next_opening(self, cleared: DateTime<Utc>) -> DateTime<Utc> {
-        let day = cleared.date_naive() + Days::new(1);
-        day.and_hms_opt(self.opens_hour, 0, 0)
-            .expect("opens_hour is an hour of the day")
+        (cleared.date_naive() + Days::new(1))
+            .and_time(self.opens_time)
             .and_utc()
     }
 }

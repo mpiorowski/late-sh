@@ -79,8 +79,9 @@ pub enum FieldRefusal {
     /// They already hold today's share of marks on this board.
     MarkCap,
     /// The board was raised by a clear and opens at the house hour; until
-    /// then nothing opens or marks.
-    NotOpenYet,
+    /// then nothing opens or marks. It carries the board's own opening, so
+    /// the banner names the day and the hour that board opens.
+    NotOpenYet { opens_at: DateTime<Utc> },
 }
 
 impl FieldRefusal {
@@ -99,9 +100,9 @@ impl FieldRefusal {
                 "You hold {} marks set today, clear one first",
                 rules.daily_marks
             ),
-            Self::NotOpenYet => format!(
-                "This board opens at {:02}:00 UTC, nothing opens before then",
-                rules.opens_hour
+            Self::NotOpenYet { opens_at } => format!(
+                "This board opens {} UTC, nothing opens before then",
+                opens_at.format("%A at %H:%M")
             ),
         }
     }
@@ -196,6 +197,17 @@ pub enum OpenResult {
     Opened,
     Crater,
     Refused(FieldRefusal),
+    Failed,
+}
+
+/// How a sweep's opening claim ended, for the metric. A sweep that found
+/// no opening due records nothing: that is every sweep but one a board.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OpeningOutcome {
+    /// Claimed and handed to #lounge.
+    Posted,
+    /// The read or the claim errored; nothing was claimed, so the next
+    /// sweep retries.
     Failed,
 }
 
@@ -747,12 +759,14 @@ impl FieldService {
                 match service.claim_opening(Utc::now()).await {
                     Ok(None) => {}
                     Ok(Some(opened)) => {
+                        metrics::record_field_opening(OpeningOutcome::Posted);
                         tracing::info!(number = opened.number, "a field board opened");
                         if let Some(activity) = &service.activity {
                             activity.field_opened(opened);
                         }
                     }
                     Err(error) => {
+                        metrics::record_field_opening(OpeningOutcome::Failed);
                         late_core::error_span!(
                             "field_opening_failed",
                             error = ?error,
@@ -809,7 +823,9 @@ async fn lock_board(
     };
     match (board.id == board_id, now >= board.opens_at) {
         (true, true) => Ok(board),
-        (true, false) => Err(FieldError::Refused(FieldRefusal::NotOpenYet)),
+        (true, false) => Err(FieldError::Refused(FieldRefusal::NotOpenYet {
+            opens_at: board.opens_at,
+        })),
         (false, _) => Err(FieldError::Refused(FieldRefusal::BoardMoved)),
     }
 }

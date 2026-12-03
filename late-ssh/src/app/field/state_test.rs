@@ -21,7 +21,7 @@ const RULES: FieldRules = FieldRules {
     lapse_days: 7,
     reward_chips: 1_000,
     reward_opens: 2,
-    opens_hour: 20,
+    opens_time: FieldRules::HOUSE.opens_time,
 };
 
 /// The whole 6 by 8 board drawn from the screen's corner, unscrolled:

@@ -19,7 +19,7 @@ const RULES: FieldRules = FieldRules {
     lapse_days: 7,
     reward_chips: 1_000,
     reward_opens: 2,
-    opens_hour: 20,
+    opens_time: FieldRules::HOUSE.opens_time,
 };
 
 /// The minefield end to end, as a session meets it: its card on top of
@@ -138,8 +138,14 @@ async fn a_board_that_has_not_opened_says_when_it_does_and_takes_no_open() {
     )
     .await;
 
+    // The refusal names the day and the hour this board opens, not the
+    // rules' hour.
     app.handle_input(b" ");
-    wait_for_render_contains(&mut app, "This board opens at 20:00 UTC").await;
+    wait_for_render_contains(
+        &mut app,
+        &format!("This board opens {} UTC", opens_at.format("%A at %H:%M")),
+    )
+    .await;
     assert_eq!(app.field.ration(Utc::now().date_naive()).opens_left, 3);
     assert_eq!(app.field.opens_waiting(Utc::now()), None);
 }

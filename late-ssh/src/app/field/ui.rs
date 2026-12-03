@@ -604,8 +604,11 @@ fn picture_span(hidden: u32, total: u32, crater: bool) -> Span<'static> {
 pub(crate) fn rules_lines(rules: FieldRules) -> Vec<Line<'static>> {
     [
         format!(
-            "One Minesweeper board for the whole house, {} by {} with {} mines. Everyone opens cells on the same board until every safe one is open. The next board opens the day after, at {:02}:00 UTC, and #lounge hears when it does.",
-            rules.cols, rules.rows, rules.mines, rules.opens_hour
+            "One Minesweeper board for the whole house, {} by {} with {} mines. Everyone opens cells on the same board until every safe one is open. The next board opens the day after, at {} UTC, and #lounge hears when it does.",
+            rules.cols,
+            rules.rows,
+            rules.mines,
+            rules.opens_time.format("%H:%M")
         ),
         String::new(),
         format!(
