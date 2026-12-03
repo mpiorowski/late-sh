@@ -2181,8 +2181,9 @@ impl ChatService {
         // divider is now this session's AFK line and nothing over the wire
         // can move it.
         let messages = ChatMessage::list_recent(&client, room_id, HISTORY_LIMIT).await?;
-        // Read apart from the tail: a headline pinned for a day can be
-        // further back than the newest `HISTORY_LIMIT` messages.
+        // Read apart from the tail: on a busy night a headline that is
+        // still pinned can be further back than the newest `HISTORY_LIMIT`
+        // messages.
         let pinned = ChatMessage::list_pinned(&client, room_id, Utc::now(), PINNED_LIMIT).await?;
         let message_ids: Vec<Uuid> = messages.iter().map(|message| message.id).collect();
         let author_ids: Vec<Uuid> = messages.iter().map(|message| message.user_id).collect();

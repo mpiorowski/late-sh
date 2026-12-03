@@ -8,7 +8,7 @@ ALTER TABLE chat_messages ADD COLUMN pinned_until TIMESTAMPTZ;
 
 -- The pins a room still shows are read when it opens, and a pinned message
 -- can be further back than the tail that load fetches. Only headlines are
--- in the index, so it stays a few rows wide.
+-- in the index, a handful a day, so it stays small beside the table.
 CREATE INDEX idx_chat_messages_room_pinned_until
     ON chat_messages (room_id, pinned_until)
     WHERE pinned_until IS NOT NULL;

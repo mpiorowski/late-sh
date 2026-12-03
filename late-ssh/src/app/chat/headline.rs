@@ -58,7 +58,7 @@ pub enum Headline {
 }
 
 /// How long a headline stays pinned to its room: one time for all of them.
-pub(crate) const PIN_HOURS: i64 = 2;
+const PIN_HOURS: i64 = 2;
 
 /// When a headline posted at `now` comes off its room's title.
 pub(crate) fn pinned_until(now: DateTime<Utc>) -> DateTime<Utc> {
@@ -86,7 +86,7 @@ impl Headline {
 
 /// One pinned headline as a session holds it: where the message is, until
 /// when it shows, and the line the title draws.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Pin {
     pub message_id: Uuid,
     pub room_id: Uuid,
@@ -113,8 +113,10 @@ impl Pin {
     }
 }
 
-/// The pins a session knows, newest first. Every method that can change
-/// what a title shows says whether it did, for the tick's dirty answer.
+/// The pins a session knows, newest first. Only `expire` says whether it
+/// changed anything: the clock is the one source of change with no event
+/// behind it, and every other change arrives on an event the tick already
+/// counts as dirty.
 #[derive(Debug, Default)]
 pub(crate) struct Pins {
     pins: Vec<Pin>,
@@ -129,65 +131,43 @@ impl Pins {
 
     /// A message landed or was edited. A pinned one is taken in, or its
     /// line refreshed; one that is not pinned is nothing to do.
-    pub(crate) fn note(&mut self, message: &ChatMessage) -> bool {
+    pub(crate) fn note(&mut self, message: &ChatMessage) {
         let Some(pin) = Pin::of(message) else {
-            return false;
+            return;
         };
         match self
             .pins
-            .iter()
-            .position(|known| known.message_id == pin.message_id)
+            .iter_mut()
+            .find(|known| known.message_id == pin.message_id)
         {
-            Some(index) if self.pins[index] == pin => false,
-            Some(index) => {
-                self.pins[index] = pin;
-                true
-            }
+            Some(known) => *known = pin,
             None => {
                 self.pins.push(pin);
                 self.sort();
-                true
             }
         }
     }
 
-    /// A room load read `room_id`'s pins again: they replace what was known
-    /// of that room, so a pin deleted while this session was not listening
-    /// goes too.
-    pub(crate) fn reload_room(&mut self, room_id: Uuid, pinned: &[ChatMessage]) -> bool {
-        let before: Vec<Pin> = self
-            .pins
-            .iter()
-            .filter(|pin| pin.room_id == room_id)
-            .cloned()
-            .collect();
+    /// A room load read `room_id`'s pins again (`pinned`, every one of them
+    /// that room's): they replace what was known of that room, so a pin
+    /// deleted while this session was not listening goes too.
+    pub(crate) fn reload_room(&mut self, room_id: Uuid, pinned: &[ChatMessage]) {
         self.pins.retain(|pin| pin.room_id != room_id);
-        self.pins.extend(
-            pinned
-                .iter()
-                .filter(|message| message.room_id == room_id)
-                .filter_map(Pin::of),
-        );
+        self.pins.extend(pinned.iter().filter_map(Pin::of));
         self.sort();
-        let after = self.pins.iter().filter(|pin| pin.room_id == room_id);
-        !after.eq(before.iter())
     }
 
     /// The message is gone, and its pin with it.
-    pub(crate) fn remove(&mut self, message_id: Uuid) -> bool {
-        let before = self.pins.len();
+    pub(crate) fn remove(&mut self, message_id: Uuid) {
         self.pins.retain(|pin| pin.message_id != message_id);
-        self.pins.len() != before
     }
 
     /// Drop the pins of authors the viewer ignores, like their messages.
-    pub(crate) fn drop_authors(&mut self, ignored: &HashSet<Uuid>) -> bool {
-        let before = self.pins.len();
+    pub(crate) fn drop_authors(&mut self, ignored: &HashSet<Uuid>) {
         self.pins.retain(|pin| !ignored.contains(&pin.user_id));
-        self.pins.len() != before
     }
 
-    /// Drop the pins that have run out by `now`.
+    /// Drop the pins that have run out by `now`, true when one did.
     pub(crate) fn expire(&mut self, now: DateTime<Utc>) -> bool {
         let before = self.pins.len();
         self.pins.retain(|pin| pin.until > now);

@@ -78,18 +78,18 @@ fn every_headline_has_its_own_metric_label() {
 #[test]
 fn a_room_shows_its_newest_pin_and_the_older_one_comes_back() {
     let mut pins = Pins::default();
-    assert!(pins.note(&message(
+    pins.note(&message(
         1,
         LOUNGE,
         0,
         Some(50),
-        "\u{1F3C6} The November awards are in!\nChips: @mira\nCongrats!"
-    )));
-    assert!(pins.note(&message(2, LOUNGE, 10, Some(30), "@odd won the pot.")));
-    assert!(pins.note(&message(3, DEV, 20, Some(40), "dev's own")));
-    assert!(!pins.note(&message(4, LOUNGE, 25, None, "just a message")));
+        "\u{1F3C6} The November awards are in!\nChips: @mira\nCongrats!",
+    ));
+    pins.note(&message(2, LOUNGE, 10, Some(30), "@odd won the pot."));
+    pins.note(&message(3, DEV, 20, Some(40), "dev's own"));
+    pins.note(&message(4, LOUNGE, 25, None, "just a message"));
     // The same pin delivered twice (a tail after the live event) is no news.
-    assert!(!pins.note(&message(2, LOUNGE, 10, Some(30), "@odd won the pot.")));
+    pins.note(&message(2, LOUNGE, 10, Some(30), "@odd won the pot."));
 
     assert_eq!(
         pins.pins,
@@ -133,31 +133,29 @@ fn a_pin_follows_its_message() {
     pins.note(&message(2, LOUNGE, 10, Some(50), "second"));
     pins.note(&message(3, DEV, 20, Some(50), "dev's own"));
 
-    assert!(pins.note(&message(1, LOUNGE, 0, Some(50), "edited words")));
-    assert!(pins.remove(Uuid::from_u128(2)));
-    assert!(!pins.remove(Uuid::from_u128(2)));
-    assert_eq!(
-        pins.pins,
-        [
-            pin(3, DEV, 20, 50, "dev's own"),
-            pin(1, LOUNGE, 0, 50, "edited words"),
-        ]
-    );
+    pins.note(&message(1, LOUNGE, 0, Some(50), "edited words"));
+    pins.remove(Uuid::from_u128(2));
+    pins.remove(Uuid::from_u128(2));
+    let after_edit_and_delete = [
+        pin(3, DEV, 20, 50, "dev's own"),
+        pin(1, LOUNGE, 0, 50, "edited words"),
+    ];
+    assert_eq!(pins.pins, after_edit_and_delete);
 
-    // The load read the same pin back: nothing to redraw.
-    assert!(!pins.reload_room(LOUNGE, &[message(1, LOUNGE, 0, Some(50), "edited words")]));
+    // The load read the same pin back: nothing moves.
+    pins.reload_room(LOUNGE, &[message(1, LOUNGE, 0, Some(50), "edited words")]);
+    assert_eq!(pins.pins, after_edit_and_delete);
     // The load found a pin this session never heard of, and no longer the
     // one it knew (deleted while it was not listening).
-    assert!(pins.reload_room(LOUNGE, &[message(5, LOUNGE, 30, Some(55), "from the load")]));
-    assert_eq!(
-        pins.pins,
-        [
-            pin(5, LOUNGE, 30, 55, "from the load"),
-            pin(3, DEV, 20, 50, "dev's own"),
-        ]
-    );
+    pins.reload_room(LOUNGE, &[message(5, LOUNGE, 30, Some(55), "from the load")]);
+    let after_reload = [
+        pin(5, LOUNGE, 30, 55, "from the load"),
+        pin(3, DEV, 20, 50, "dev's own"),
+    ];
+    assert_eq!(pins.pins, after_reload);
 
-    assert!(!pins.drop_authors(&HashSet::from([Uuid::from_u128(99)])));
-    assert!(pins.drop_authors(&HashSet::from([SYSTEM])));
+    pins.drop_authors(&HashSet::from([Uuid::from_u128(99)]));
+    assert_eq!(pins.pins, after_reload);
+    pins.drop_authors(&HashSet::from([SYSTEM]));
     assert_eq!(pins.pins, []);
 }

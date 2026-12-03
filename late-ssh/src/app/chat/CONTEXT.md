@@ -179,22 +179,9 @@ Keys:
 - Digits `1..9` and `w` (👋, wave hi) while reaction leader is active toggle quick reactions, exit reaction leader mode, and keep the message selected.
 - Reaction leader shortcuts take priority over global page and Bonsai keys.
 - Digit `0` while reaction leader is active opens the icon picker for a custom reaction.
-
 - `o` goes to the headline pinned to the room (§9f); a room with nothing pinned leaves the key alone.
 
 Selection deltas are message-based, not row-based. Positive means older, negative means newer.
-
----
-
-## 9f. Headlines And Their Pins
-
-A headline is a message the house posts in #lounge in its own name that everyone should get to read: the pot's winner, the monthly award roll, the week's project. `headline.rs::Headline` lists every one, a variant each, and names where each is worded; that enum is the place to look to know them all. A new headline is a new variant, and the build stops where the house decides something per headline (its metric label).
-
-- **Posting.** A sender hands chat the kind and the body: `Wording::Headline(kind)` through `send_lounge_message_task` (the activity feed, `activity/filter.rs::lounge_headline`) or `send_lounge_headline` (the herald's project, the award roll, a vote call, each after its own claim in the database). The author is the `system` user, which the sender looks up, before its claim where it has one. The row is `ChatMessage::create_headline`: an ordinary message (it reads, pages, searches, counts and notifies its `@name`s like one) with `chat_messages.pinned_until` set (migration 298). `late_ssh_chat_headlines_total{headline}` counts them.
-- **The pin.** Every headline is pinned for `headline::PIN_HOURS` (2), one time for all. While it lasts the room's tile title carries the headline's first line, so a body's first line has to say what happened on its own: `── chat · #lounge ── 🏆 The November awards are in! o open ──`. The title row is the tile tree's (`../zen/CONTEXT.md`), so the pin costs no row; the line is cut with an ellipsis on a short row and dropped under `PIN_TITLE_MIN_COLS` (`ui.rs::PinTitle`). The newest live pin shows, and an older one comes back when it runs out.
-- **The key.** `o` goes to the pinned message as a search hit is gone to: the cursor lands on it when the loaded tail holds it, and the history modal opens on it when it is further back (`ChatState::open_pin_in_room`). The key is named on the page's chat only; a tile that only watches the room shows the line without it.
-- **What a session holds.** `headline.rs::Pins`, fed three ways: a room load reads the room's live pins (`ChatMessage::list_pinned`, its own read since a pin can be older than the 500 message tail) and replaces what was known of that room; `MessageCreated` and `MessageEdited` carry the pin on the message; `MessageDeleted` takes it down. An ignored author's pins are dropped like their messages. The tick drops the ones that ran out and reports the change, so the draw reads no clock.
-- **Replicas.** The pin is a column, so it is the same on every replica and after a reconnect. A session on another replica learns of a new pin as it learns of the message, and at its next room load at the latest.
 
 ---
 
@@ -206,6 +193,16 @@ A headline is a message the house posts in #lounge in its own name that everyone
 ## 9e. Bartender Memory
 
 - What @bartender remembers about a patron (his kept exchanges, "@bartender remember ...", "forget me"): `../ai/MEMORY.md`, beside the bartender that runs it. Chat lends two things: `ChatService::send_bot_reply`, the awaited bot send that hands back the row he remembers off, and the drunk-text protection of both triggers in `slur.rs` (§14 Drunk Text).
+
+## 9f. Headlines And Their Pins
+
+A headline is a message the house posts in #lounge in its own name that everyone should get to read: the pot's winner, the monthly award roll, the week's project. `headline.rs::Headline` lists every one, a variant each, and names where each is worded; that enum is the place to look to know them all. A new headline is a new variant, and the build stops where the house decides something per headline (its metric label).
+
+- **Posting.** A sender hands chat the kind and the body: `Wording::Headline(kind)` through `send_lounge_message_task` (the activity feed, `activity/filter.rs::lounge_headline`) or `send_lounge_headline` (the herald's project, the award roll, a vote call, each after its own claim in the database). The author is the `system` user, which the sender looks up, before its claim where it has one. The row is `ChatMessage::create_headline`: an ordinary message (it reads, pages, searches, counts and notifies its `@name`s like one) with `chat_messages.pinned_until` set (migration 298). `late_ssh_chat_headlines_total{headline}` counts them.
+- **The pin.** Every headline is pinned for `headline::PIN_HOURS` (2), one time for all. While it lasts the room's tile title carries the headline's first line, so a body's first line has to say what happened on its own: `── chat · #lounge ── 🏆 The November awards are in! o open ──`. The title row is the tile tree's (`../zen/CONTEXT.md`), so the pin costs no row; the line is cut with an ellipsis on a short row and dropped under `PIN_TITLE_MIN_COLS` (`ui.rs::PinTitle`). The newest live pin shows, and an older one comes back when it runs out.
+- **The key.** `o` goes to the pinned message as a search hit is gone to: the cursor lands on it when the loaded tail holds it, and the history modal opens on it when it is further back (`ChatState::open_pin_in_room`). The key is named on the page's chat only; a tile that only watches the room shows the line without it.
+- **What a session holds.** `headline.rs::Pins`, fed three ways: a room load reads the room's live pins (`ChatMessage::list_pinned`, its own read since a pin can be older than the 500 message tail) and replaces what was known of that room; `MessageCreated` and `MessageEdited` carry the pin on the message; `MessageDeleted` takes it down. An ignored author's pins are dropped like their messages. The tick drops the ones that ran out and reports the change, so the draw reads no clock.
+- **Replicas.** The pin is a column, so it is the same on every replica and after a reconnect. A session on another replica learns of a new pin as it learns of the message, and at its next room load at the latest.
 
 ---
 
