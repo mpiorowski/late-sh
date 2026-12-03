@@ -120,8 +120,7 @@ Each session spawns one render task (`ssh.rs`) with two triggers:
   sleeps that long unless input or a `RenderSignal` wake lands first. Tiers
   (`app/tick.rs`): `HOT_TICK` 66 ms (splash, 2 s after any input, an active
   ultimate, house tables, an open arcade game); `ANIM_HALF_TICK` 132 ms (the
-  Clubhouse, Home with a bonsai or eq tile, the live
-  strip while it draws, the bonsai modal and a profile showing a tree, the pet
+  Clubhouse, Home with a bonsai or eq tile, the bonsai modal and a profile showing a tree, the pet
   box, ascii pieces in dots); `ANIM_QUARTER_TICK` 264 ms (aquarium surfaces,
   ascii pieces in pixels); `IDLE_TICK` 500 ms otherwise. A session with no
   input for `ATTENTION_ACTIVE_WINDOW` (5 min, `attention_presence`) takes

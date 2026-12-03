@@ -1,5 +1,3 @@
-use std::time::Instant;
-
 use chrono::{DateTime, TimeZone, Utc};
 use uuid::Uuid;
 
@@ -17,7 +15,6 @@ fn candidate(source: LiveSource, secs: i64) -> LiveCandidate {
     LiveCandidate {
         source,
         updated: at(secs),
-        aimed_at: None,
     }
 }
 
@@ -125,28 +122,4 @@ fn a_session_keeps_its_minimum_when_a_match_moves_again() {
 
     // What the session had up is gone (the track was skipped): no hold.
     assert_eq!(pick_queued(showing, &[candidate(b, 10)], at(20)), up(b, 20));
-}
-
-/// A cue being lined up is drawn over whatever is up, or over an empty
-/// strip, the freshest aim first.
-#[test]
-fn an_aim_draws_over_whatever_is_up() {
-    let start = Instant::now();
-    let pool = LiveSource::DailyMatch(Uuid::from_u128(2));
-    let chess = LiveSource::DailyMatch(Uuid::from_u128(1));
-    let candidates = [
-        candidate(chess, 0),
-        LiveCandidate {
-            source: pool,
-            updated: at(-600),
-            aimed_at: Some(start),
-        },
-    ];
-
-    assert_eq!(aim_overlay(&candidates, start), Some(pool));
-    assert_eq!(
-        aim_overlay(&candidates, start + LIVE_AIM_WINDOW),
-        None,
-        "an aim past its window is a player who stopped"
-    );
 }

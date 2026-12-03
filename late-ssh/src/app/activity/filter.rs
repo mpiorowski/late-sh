@@ -133,6 +133,10 @@ pub fn lounge_includes(event: &ActivityEvent) -> bool {
         // The other pot line: an hour before the draw, once per pot,
         // so anyone who meant to buy in still can.
         ActivityKind::PotClosing { .. } => true,
+        // A board the whole house cleared: once per board, days apart, and
+        // the one field line the room gets. Opens and craters stay on the
+        // board and its own log.
+        ActivityKind::FieldCleared(_) => true,
         // A friend who stuck around: once per invitee forever, and the line
         // is the feature's whole advertisement.
         ActivityKind::ReferralRewarded { .. } => true,
@@ -262,6 +266,52 @@ pub fn lounge_headline(event: &ActivityEvent) -> Option<String> {
             "\u{2694}  A new realm rises: season {season}. The gates are open and the first \
              point is spent in {opens_in}. Press 3, then Realm, to take your spot."
         )),
+        // A cleared board took a week and dozens of hands, most of them
+        // offline when it fell: the row is where they read how it went and
+        // that they were paid. The hands that opened the most and the last
+        // one are named, so they get the notification.
+        ActivityKind::FieldCleared(story) => {
+            let count = |n: u32, one: &str, many: &str| match n {
+                1 => format!("1 {one}"),
+                n => format!("{} {many}", thousands(i64::from(n))),
+            };
+            let top: Vec<String> = story
+                .top
+                .iter()
+                .map(|(name, cells)| format!("@{name} {}", thousands(i64::from(*cells))))
+                .collect();
+            let most = match top.is_empty() {
+                true => String::new(),
+                false => format!("Most cells: {}. ", top.join(", ")),
+            };
+            let chips = thousands(story.reward_chips);
+            let paid = match story.paid {
+                0 => format!(
+                    "Nobody reached {} opens on it, so it paid no chips.",
+                    story.reward_opens
+                ),
+                1 => format!(
+                    "The 1 hand with {} or more opens on it gets {chips} chips.",
+                    story.reward_opens
+                ),
+                paid => format!(
+                    "The {paid} hands with {} or more opens on it get {chips} chips each.",
+                    story.reward_opens
+                ),
+            };
+            Some(format!(
+                "\u{1F6A9} Minefield board {} is cleared in {}: {} opened {} and hit {}.\n\
+                 {most}@{} opened the last cell.\n\
+                 {paid} Board {} is up in the Arcade.",
+                story.number,
+                story.took,
+                count(story.hands, "hand", "hands"),
+                count(story.cells, "cell", "cells"),
+                count(story.craters, "mine", "mines"),
+                event.username,
+                story.number + 1,
+            ))
+        }
         // The fall of a world outlives the ticker like a pot draw does: the
         // conqueror is named so they get the notification, and the house
         // learns the next world is on its way.

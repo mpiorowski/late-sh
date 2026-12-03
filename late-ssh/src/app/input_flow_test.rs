@@ -507,8 +507,10 @@ async fn topbar_clicks_precede_active_game_input_and_respect_app_modals() {
     let user = create_test_user(&test_db.db, "game-topbar-it").await;
     let mut app = make_app(test_db.db.clone(), user.id, "game-topbar-flow-it");
     app.set_screen(Screen::Arcade);
-    app.arcade.game_selection = late_core::models::leaderboard::ArcadeGame::Score(
-        late_core::models::leaderboard::ScoreGame::TwentyFortyEight,
+    app.arcade.game_selection = crate::app::arcade::state::LobbyCard::Game(
+        late_core::models::leaderboard::ArcadeGame::Score(
+            late_core::models::leaderboard::ScoreGame::TwentyFortyEight,
+        ),
     );
     app.handle_input(b"\r");
     assert!(app.arcade.is_playing_game);
@@ -1659,8 +1661,10 @@ async fn ctrl_s_stays_in_arcade_games_but_opens_shop_from_the_menu() {
     let user = create_test_user(&test_db.db, "ctrl-s-arcade-it").await;
     let mut app = make_app(test_db.db.clone(), user.id, "ctrl-s-arcade-flow-it");
     app.set_screen(Screen::Arcade);
-    app.arcade.game_selection = late_core::models::leaderboard::ArcadeGame::Score(
-        late_core::models::leaderboard::ScoreGame::TwentyFortyEight,
+    app.arcade.game_selection = crate::app::arcade::state::LobbyCard::Game(
+        late_core::models::leaderboard::ArcadeGame::Score(
+            late_core::models::leaderboard::ScoreGame::TwentyFortyEight,
+        ),
     );
     app.handle_input(b"\r");
     assert!(app.arcade.is_playing_game);
@@ -4032,7 +4036,7 @@ async fn forced_tour_board_route_ends_in_the_chat_off_a_won_board() {
     assert!(app.arcade.is_playing_game);
     assert_eq!(
         app.arcade.game_selection,
-        ArcadeGame::Puzzle(DailyPuzzle::Netwalk)
+        crate::app::arcade::state::LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::Netwalk))
     );
     assert_eq!(app.netwalk_state.difficulty(), LENT_DIFFICULTY);
     assert!(app.netwalk_state.is_daily_active());

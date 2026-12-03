@@ -22,8 +22,7 @@ use super::{
     svc::DailyMatchItem,
 };
 
-/// What the strip paints for a match. The label glows while a cue is up or
-/// a result is in.
+/// What the strip paints for a match. The label glows while a result is in.
 pub(crate) fn body(budget: usize, strip: &MatchStripView<'_>, background: Rgb) -> StripBody {
     StripBody {
         picture: board_lines(PICTURE_COLS, &strip.view, background),
@@ -32,7 +31,7 @@ pub(crate) fn body(budget: usize, strip: &MatchStripView<'_>, background: Rgb) -
 }
 
 pub(crate) fn glow(strip: &MatchStripView<'_>) -> bool {
-    strip.view.aim.is_some() || strip.finish.is_some()
+    strip.finish.is_some()
 }
 
 /// The one-row form, after the rule label: the game and the players, or the
@@ -173,7 +172,7 @@ fn standing_text(view: &LiveView<'_>) -> String {
     }
 }
 
-/// What just happened: the result, the shooter lining up, or the last move.
+/// What just happened: the result, or the last move.
 fn event_span(budget: usize, strip: &MatchStripView<'_>) -> Span<'static> {
     if let Some(headline) = strip.finish {
         return Span::styled(
@@ -184,17 +183,6 @@ fn event_span(budget: usize, strip: &MatchStripView<'_>) -> Span<'static> {
         );
     }
     let view = &strip.view;
-    if view.aim.is_some() {
-        return Span::styled(
-            text_layout::ellipsize(
-                &format!("{} is lining up a shot", name(on_turn(view))),
-                budget,
-            ),
-            Style::default()
-                .fg(theme::AMBER_GLOW())
-                .add_modifier(Modifier::BOLD),
-        );
-    }
     Span::styled(
         text_layout::ellipsize(&last_event_text(view), budget),
         Style::default().fg(theme::TEXT()),

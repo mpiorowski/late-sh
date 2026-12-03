@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use super::state::App;
 use crate::app::activity::event::ActivityKind;
+use crate::app::arcade::state::LobbyCard;
 use crate::app::common::primitives::Screen;
 use crate::app::common::theme;
 use crate::app::directory::state::Shelf;
@@ -276,7 +277,8 @@ impl App {
         self.chat.poll_inline_images(inline_image_render_settings);
         if self.screen == Screen::Arcade
             && self.arcade.is_playing_game
-            && self.arcade.game_selection == ArcadeGame::Puzzle(DailyPuzzle::SlidingPuzzle)
+            && self.arcade.game_selection
+                == LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::SlidingPuzzle))
         {
             changed |= self.sliding_puzzle_state.poll_art();
         }
@@ -515,37 +517,41 @@ impl App {
         // steering keys, so a run that kept moving would end unseen.
         if self.screen == Screen::Arcade && self.arcade.is_playing_game && !self.arcade.rules_open {
             match self.arcade.game_selection {
-                ArcadeGame::Score(ScoreGame::Lateris) => {
+                LobbyCard::Game(ArcadeGame::Score(ScoreGame::Lateris)) => {
                     changed |= self.tetris_state.tick();
                 }
-                ArcadeGame::Score(ScoreGame::Snake) => {
+                LobbyCard::Game(ArcadeGame::Score(ScoreGame::Snake)) => {
                     changed |= self.snake_state.tick();
                 }
-                ArcadeGame::Score(ScoreGame::Traffic) => {
+                LobbyCard::Game(ArcadeGame::Score(ScoreGame::Traffic)) => {
                     changed |= self.traffic_state.tick();
                 }
                 // Solitaire is otherwise event-driven; only the win cascade
                 // has frames to spend, and it stops asking once it lands.
-                ArcadeGame::Puzzle(DailyPuzzle::Solitaire) => {
+                LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::Solitaire)) => {
                     changed |= self.solitaire_state.tick_win_animation();
                 }
                 // The opponent's reply lands a few frames after the
                 // player's move, so the move shows before the answer.
-                ArcadeGame::Puzzle(DailyPuzzle::ChessPuzzle) => {
+                LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::ChessPuzzle)) => {
                     changed |= self.chess_puzzle_state.tick();
                 }
-                // Turn-based boards move only on input.
-                ArcadeGame::Score(ScoreGame::TwentyFortyEight)
-                | ArcadeGame::Puzzle(
-                    DailyPuzzle::LeWord
-                    | DailyPuzzle::RubiksCube
-                    | DailyPuzzle::SlidingPuzzle
-                    | DailyPuzzle::Sudoku
-                    | DailyPuzzle::Nonogram
-                    | DailyPuzzle::Minesweeper
-                    | DailyPuzzle::Netwalk
-                    | DailyPuzzle::WordWheel
-                    | DailyPuzzle::Quartets,
+                // Turn-based boards move only on input, and the minefield
+                // on its own tick above, whatever the page.
+                LobbyCard::Field
+                | LobbyCard::Game(
+                    ArcadeGame::Score(ScoreGame::TwentyFortyEight)
+                    | ArcadeGame::Puzzle(
+                        DailyPuzzle::LeWord
+                        | DailyPuzzle::RubiksCube
+                        | DailyPuzzle::SlidingPuzzle
+                        | DailyPuzzle::Sudoku
+                        | DailyPuzzle::Nonogram
+                        | DailyPuzzle::Minesweeper
+                        | DailyPuzzle::Netwalk
+                        | DailyPuzzle::WordWheel
+                        | DailyPuzzle::Quartets,
+                    ),
                 ) => {}
             }
         }
@@ -593,6 +599,11 @@ impl App {
             changed = true;
         }
         changed |= self.usermap.tick();
+        let field_tick = self.field.tick();
+        changed |= field_tick.changed;
+        if let Some(b) = field_tick.banner {
+            self.banner = Some(b);
+        }
         let realm_tick = self.realm.tick();
         changed |= realm_tick.changed;
         if let Some(b) = realm_tick.banner {
@@ -1415,9 +1426,6 @@ impl App {
         // static eq strip, which the frame diff then drops.
         changed |= anim_half
             && (self.show_bonsai_modal || (self.on_home() && self.home.paints_on_half_edge()));
-        // The `now` tile draws a shooter's cue: the aim is stored, the
-        // half-tick edge paints it.
-        changed |= anim_half && self.home_shows_now() && self.live.aiming();
 
         // Home's marquees: track rows and the friends row scroll while their
         // text overflows. The marquee moves at most once per
@@ -1555,7 +1563,6 @@ impl App {
             || self.screen == Screen::City
             || crate::app::door::hub::state::animates(self)
             || crate::app::deadchannel::lounge::svc::animates(self)
-            || (self.home_shows_now() && self.live.aiming())
             || (self.on_home() && self.home.paints_on_half_edge())
             || self.lively_ascii_visible()
             || self.last_pet_frame.get().is_some()
@@ -1716,11 +1723,12 @@ impl App {
                 Some(room) => Place::Home(room),
                 None => Place::Whole,
             },
-            Screen::Arcade => match self.arcade.is_playing_game {
-                true => Place::Game(crate::app::arcade::ui::game_for_selection(
-                    self.arcade.game_selection,
-                )),
-                false => Place::Whole,
+            Screen::Arcade => match (self.arcade.is_playing_game, self.arcade.game_selection) {
+                (false, _) => Place::Whole,
+                (true, LobbyCard::Field) => Place::Minefield,
+                (true, LobbyCard::Game(game)) => {
+                    Place::Game(crate::app::arcade::ui::game_for_selection(game))
+                }
             },
             Screen::HouseTable => match self.house.client() {
                 Some(client) => Place::Game(crate::app::lobby::house::registry::activity_game_for(

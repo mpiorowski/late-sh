@@ -1,44 +1,47 @@
 use super::*;
 
-/// The lobby walks one order, the rosters' (`ArcadeGame::all()`): the
+/// The lobby walks one order (`LobbyCard::all()`): the shared board, the
 /// dailies, then the score games, and wraps at both ends.
 #[test]
 fn lobby_navigation_walks_the_roster_order_and_wraps() {
-    let mut forward = vec![ArcadeGame::Puzzle(DailyPuzzle::LeWord)];
-    for _ in 0..14 {
+    let mut forward = vec![LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::LeWord))];
+    for _ in 0..15 {
         forward.push(next_lobby_selection(*forward.last().expect("a game")));
     }
     assert_eq!(
         forward,
         vec![
-            ArcadeGame::Puzzle(DailyPuzzle::LeWord),
-            ArcadeGame::Puzzle(DailyPuzzle::WordWheel),
-            ArcadeGame::Puzzle(DailyPuzzle::Quartets),
-            ArcadeGame::Puzzle(DailyPuzzle::Sudoku),
-            ArcadeGame::Puzzle(DailyPuzzle::Nonogram),
-            ArcadeGame::Puzzle(DailyPuzzle::Minesweeper),
-            ArcadeGame::Puzzle(DailyPuzzle::Netwalk),
-            ArcadeGame::Puzzle(DailyPuzzle::ChessPuzzle),
-            ArcadeGame::Puzzle(DailyPuzzle::Solitaire),
-            ArcadeGame::Puzzle(DailyPuzzle::SlidingPuzzle),
-            ArcadeGame::Puzzle(DailyPuzzle::RubiksCube),
-            ArcadeGame::Score(ScoreGame::TwentyFortyEight),
-            ArcadeGame::Score(ScoreGame::Lateris),
-            ArcadeGame::Score(ScoreGame::Snake),
-            ArcadeGame::Score(ScoreGame::Traffic),
+            LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::LeWord)),
+            LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::WordWheel)),
+            LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::Quartets)),
+            LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::Sudoku)),
+            LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::Nonogram)),
+            LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::Minesweeper)),
+            LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::Netwalk)),
+            LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::ChessPuzzle)),
+            LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::Solitaire)),
+            LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::SlidingPuzzle)),
+            LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::RubiksCube)),
+            LobbyCard::Game(ArcadeGame::Score(ScoreGame::TwentyFortyEight)),
+            LobbyCard::Game(ArcadeGame::Score(ScoreGame::Lateris)),
+            LobbyCard::Game(ArcadeGame::Score(ScoreGame::Snake)),
+            LobbyCard::Game(ArcadeGame::Score(ScoreGame::Traffic)),
+            LobbyCard::Field,
         ]
     );
     assert_eq!(
-        next_lobby_selection(ArcadeGame::Score(ScoreGame::Traffic)),
-        ArcadeGame::Puzzle(DailyPuzzle::LeWord)
+        next_lobby_selection(LobbyCard::Field),
+        LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::LeWord))
     );
     assert_eq!(
-        prev_lobby_selection(ArcadeGame::Puzzle(DailyPuzzle::LeWord)),
-        ArcadeGame::Score(ScoreGame::Traffic)
+        prev_lobby_selection(LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::LeWord))),
+        LobbyCard::Field
     );
     assert_eq!(
-        prev_lobby_selection(ArcadeGame::Score(ScoreGame::TwentyFortyEight)),
-        ArcadeGame::Puzzle(DailyPuzzle::RubiksCube)
+        prev_lobby_selection(LobbyCard::Game(ArcadeGame::Score(
+            ScoreGame::TwentyFortyEight
+        ))),
+        LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::RubiksCube))
     );
 }
 
@@ -51,7 +54,7 @@ async fn sliding_puzzle_q_and_escape_return_to_arcade_lobby() {
     let user = create_test_user(&test_db.db, "sliding-puzzle-exit-it").await;
     let mut app = make_app(test_db.db.clone(), user.id, "sliding-puzzle-exit-token");
     app.set_screen(Screen::Arcade);
-    app.arcade.game_selection = ArcadeGame::Puzzle(DailyPuzzle::SlidingPuzzle);
+    app.arcade.game_selection = LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::SlidingPuzzle));
 
     for key in [b'q', 0x1B] {
         app.arcade.is_playing_game = true;
@@ -73,7 +76,7 @@ async fn sliding_puzzle_left_click_moves_an_adjacent_tile_into_the_gap() {
     let user = create_test_user(&test_db.db, "sliding-puzzle-click-it").await;
     let mut app = make_app(test_db.db.clone(), user.id, "sliding-puzzle-click-token");
     app.set_screen(Screen::Arcade);
-    app.arcade.game_selection = ArcadeGame::Puzzle(DailyPuzzle::SlidingPuzzle);
+    app.arcade.game_selection = LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::SlidingPuzzle));
     app.arcade.is_playing_game = true;
     app.sliding_puzzle_state.set_board_for_test(
         Difficulty::Easy,
@@ -120,7 +123,7 @@ async fn le_word_s_types_a_letter_until_the_round_ends_then_copies_the_card() {
     let user = create_test_user(&test_db.db, "le-word-share-it").await;
     let mut app = make_app(test_db.db.clone(), user.id, "le-word-share-token");
     app.set_screen(Screen::Arcade);
-    app.arcade.game_selection = ArcadeGame::Puzzle(DailyPuzzle::LeWord);
+    app.arcade.game_selection = LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::LeWord));
     app.arcade.is_playing_game = true;
     app.le_word_state.daily_word_loaded = true;
     app.le_word_state.answer = "shade".to_string();
@@ -180,7 +183,7 @@ async fn the_rules_card_holds_arrows_and_clicks_off_the_board() {
     let user = create_test_user(&test_db.db, "rules-card-holds-it").await;
     let mut app = make_app(test_db.db.clone(), user.id, "rules-card-holds-token");
     app.set_screen(Screen::Arcade);
-    app.arcade.game_selection = ArcadeGame::Puzzle(DailyPuzzle::SlidingPuzzle);
+    app.arcade.game_selection = LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::SlidingPuzzle));
     app.arcade.is_playing_game = true;
     let board = vec![1, 2, 3, 4, 0, 5, 6, 7, 8];
     app.sliding_puzzle_state
@@ -221,7 +224,7 @@ async fn the_rules_card_holds_arrows_and_clicks_off_the_board() {
     assert!(handle_arrow(&mut app, b'B'));
     assert_eq!(
         app.arcade.game_selection,
-        ArcadeGame::Puzzle(DailyPuzzle::SlidingPuzzle)
+        LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::SlidingPuzzle))
     );
 }
 
@@ -256,7 +259,7 @@ async fn the_rules_card_stops_a_real_time_run() {
     let user = create_test_user(&test_db.db, "rules-card-pause-it").await;
     let mut app = make_app(test_db.db.clone(), user.id, "rules-card-pause-token");
     app.set_screen(Screen::Arcade);
-    app.arcade.game_selection = ArcadeGame::Score(ScoreGame::Snake);
+    app.arcade.game_selection = LobbyCard::Game(ArcadeGame::Score(ScoreGame::Snake));
     app.arcade.is_playing_game = true;
     let lives = app.snake_state.cobra.lives;
     // An unsteered snake runs into something sooner or later: that is the

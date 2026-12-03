@@ -249,6 +249,7 @@ pub struct SessionConfig {
     pub darkroom_service: crate::app::door::darkroom::svc::DarkroomService,
     pub daily_service: crate::app::lobby::daily::svc::DailyService,
     pub realm_service: crate::app::door::realm::svc::RealmService,
+    pub field_service: crate::app::field::svc::FieldService,
     pub house_registry: crate::app::lobby::house::registry::HouseTableRegistry,
     /// Shared in-proc dartboard server handle. Each session only connects,
     /// consuming a color slot and showing up in `peer_count`, when the user actually
@@ -998,6 +999,9 @@ pub struct App {
     pub(crate) daily: crate::app::lobby::daily::state::DailyState,
     /// Realm territory-conquest games: per-session snapshot + board state.
     pub(crate) realm: crate::app::door::realm::state::RealmState,
+    /// The minefield, the Arcade's shared board: the board as this session
+    /// last read it, and its cursor.
+    pub(crate) field: crate::app::field::state::FieldState,
     /// The live strip: what Home's `now` tile headlines.
     pub(crate) live: crate::app::live::state::LiveState,
     /// House tables: the fixed multiplayer tables behind the Lobby modal.
@@ -1995,6 +1999,10 @@ impl App {
                 config.realm_service.clone(),
                 config.user_id,
                 username.clone(),
+            ),
+            field: crate::app::field::state::FieldState::new(
+                config.field_service.clone(),
+                config.user_id,
             ),
             live: crate::app::live::state::LiveState::new(),
             house: crate::app::lobby::house::state::HouseState::new(

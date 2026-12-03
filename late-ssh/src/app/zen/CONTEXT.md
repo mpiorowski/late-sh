@@ -241,7 +241,10 @@ and what is happening in the house, each row with its key at the right
 edge, top to bottom:
 
 - the backtick stops (`workspace::cycle::stop_rows`: a daily match on your
-  move, a house table you sit at, an unfinished Arcade daily, a door game
+  move, the minefield while it holds moves for you today (drawn as its
+  card when the tile has the rows: the board in small beside its number,
+  the cells left and your moves, `field::ui::NowCard`), a house table
+  you sit at, an unfinished Arcade daily, a door game
   left running, a watch kept open), each wearing `` ` ``; a click goes
   straight to that stop (`workspace::cycle::hop_to`) and backtick walks
   them in this order;
@@ -253,7 +256,7 @@ edge, top to bottom:
   bonsai, the pet's care box), where the chore is done;
 - the headline: what the live strip shows (`../live/CONTEXT.md`), its
   picture over its one row while it is fresh (`LiveState::fresh`: inside
-  its minimum, or a cue moving), with the words beside the picture on a
+  its minimum), with the words beside the picture on a
   tile `MIN_FULL_WIDTH` wide, then the one row; the picture is unframed,
   the tile is its frame, and the row leads with the event mark `•` lit;
   its `s` digit or a click opens it;
@@ -272,14 +275,14 @@ headline that opens nothing (a result) takes none, so the digits run on
 without a gap.
 `now::plan` shares the rows (the floor rule): the counts row, then a row for
 every section with something to say, then the stops and what waits on you,
-then the headline's picture whole or not at all, then the live rows and the
+then the minefield's card whole or not at all (three rows past its stop's
+own), then the headline's picture whole or not at all, then the live rows and the
 tables; a cut list closes on `+N more` (`now::cut`). The drawer records
 every row it drew in `ZenState::now_hits` (cleared before each frame), and
 the `s` digit and the click read that record (`zen::input::open_now_key`,
 `open_now_click`), so a key opens the row on screen. The rule glows while an
 open challenge is unseen or the headline asks to be lit. Everything the tile
-reads is gathered only while a page shows it (`App::home_shows_now`, which
-also gates the cue's half-tick wake).
+reads is gathered only while a page shows it (`App::home_shows_now`).
 
 A stored layout from before the tile reads its `lobby` and `live` tiles as
 `now` (serde aliases) and the `guests` the tiles once hosted as nothing; a

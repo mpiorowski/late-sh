@@ -17,6 +17,7 @@ use uuid::Uuid;
 use late_core::models::daily_rung::{Rung, STAR_GLYPH};
 
 use super::solvers::{Roster, TodaySolvers};
+use super::state::LobbyCard;
 use crate::{
     app::{
         activity::event::ActivityGame,
@@ -300,6 +301,8 @@ pub fn game_for_selection(selection: ArcadeGame) -> ActivityGame {
 pub struct ArcadeHubView<'a> {
     /// The page's own state: the selection, the open board, the two cards.
     pub arcade: super::state::ArcadeState,
+    /// The minefield, for its lobby card, its board and its rules card.
+    pub field: crate::app::field::ui::FieldView<'a>,
     pub twenty_forty_eight_state: &'a super::twenty_forty_eight::state::State,
     pub tetris_state: &'a super::tetris::state::State,
     pub snake_state: &'a super::snake::state::State,
@@ -423,10 +426,13 @@ pub fn draw_arcade_hub(
     if view.arcade.is_playing_game {
         draw_beside_pet(frame, area, view.pet, view.wall_tick, |frame| {
             match view.arcade.game_selection {
-                ArcadeGame::Puzzle(puzzle) => {
+                LobbyCard::Field => {
+                    crate::app::field::ui::draw_board(frame, area, &view.field, show_bottom_bar)
+                }
+                LobbyCard::Game(ArcadeGame::Puzzle(puzzle)) => {
                     draw_puzzle(frame, area, view, puzzle, show_bottom_bar, terminal_images)
                 }
-                ArcadeGame::Score(game) => {
+                LobbyCard::Game(ArcadeGame::Score(game)) => {
                     draw_score_game(frame, area, view, game, show_bottom_bar)
                 }
             }
@@ -518,7 +524,7 @@ pub fn draw_arcade_hub(
     draw_game_list(frame, content_area, view, week.days[0].rung);
 
     if view.arcade.solvers_open
-        && let ArcadeGame::Puzzle(game) = view.arcade.game_selection
+        && let LobbyCard::Game(ArcadeGame::Puzzle(game)) = view.arcade.game_selection
     {
         let roster = view
             .today_solvers()
@@ -545,7 +551,7 @@ fn draw_rules_card(frame: &mut Frame, area: Rect, view: &ArcadeHubView<'_>) {
     if !view.arcade.rules_open {
         return;
     }
-    let rules = super::rules::rules_for(view.arcade.game_selection);
+    let rules = super::rules::rules_for(view.arcade.game_selection, view.field.state.rules());
     let mut lines = vec![
         Line::from(Span::styled(
             rules.title,
@@ -784,6 +790,34 @@ fn draw_game_list(frame: &mut Frame, area: Rect, view: &ArcadeHubView<'_>, rung:
     let selection = view.arcade.game_selection;
     let mut selected_line: usize = 0;
 
+    // The one board everybody is on comes first: it is the only card whose
+    // state somebody else may have changed since the last visit.
+    push_game_section(&mut lines, "─── Shared Games ───");
+    lines.push(Line::from(""));
+    lines.push(Line::from(vec![
+        Span::raw("  "),
+        Span::styled(
+            "One board, the whole house on it. A few moves a day each.",
+            Style::default().fg(theme::TEXT_DIM()),
+        ),
+    ]));
+    lines.push(Line::from(""));
+    draw_game_entry(
+        &mut lines,
+        &mut selected_line,
+        selection,
+        GameEntry {
+            card: LobbyCard::Field,
+            name: LobbyCard::Field.title(),
+            selected_style: Style::default()
+                .fg(theme::TEXT_BRIGHT())
+                .add_modifier(Modifier::BOLD),
+            normal_style: Style::default().fg(theme::TEXT()),
+            status: crate::app::field::ui::card_status(&view.field),
+            label_width: 16,
+        },
+    );
+
     push_game_section(&mut lines, "─── Daily Games ───");
     lines.push(Line::from(""));
 
@@ -832,7 +866,7 @@ fn draw_game_list(frame: &mut Frame, area: Rect, view: &ArcadeHubView<'_>, rung:
     let show_hint = area.width >= SOLVERS_HINT_MIN_WIDTH;
     for puzzle in DailyPuzzle::ALL.iter().copied() {
         let available = daily_available(puzzle, view.nonogram_state);
-        let game = ArcadeGame::Puzzle(puzzle);
+        let game = LobbyCard::Game(ArcadeGame::Puzzle(puzzle));
         let title_style = Style::default()
             .fg(theme::TEXT_BRIGHT())
             .add_modifier(Modifier::BOLD);
@@ -868,7 +902,7 @@ fn draw_game_list(frame: &mut Frame, area: Rect, view: &ArcadeHubView<'_>, rung:
             &mut selected_line,
             selection,
             GameEntry {
-                game,
+                card: game,
                 name: puzzle.title(),
                 selected_style: title_style,
                 normal_style,
@@ -896,7 +930,7 @@ fn draw_game_list(frame: &mut Frame, area: Rect, view: &ArcadeHubView<'_>, rung:
             &mut selected_line,
             selection,
             GameEntry {
-                game: ArcadeGame::Score(game),
+                card: LobbyCard::Game(ArcadeGame::Score(game)),
                 name: game.title(),
                 selected_style: Style::default()
                     .fg(theme::TEXT_BRIGHT())
@@ -1029,7 +1063,7 @@ fn daily_reward_status_spans(
 }
 
 struct GameEntry<'a> {
-    game: ArcadeGame,
+    card: LobbyCard,
     name: &'a str,
     selected_style: Style,
     normal_style: Style,
@@ -1040,10 +1074,10 @@ struct GameEntry<'a> {
 fn draw_game_entry(
     lines: &mut Vec<Line<'static>>,
     selected_line: &mut usize,
-    selection: ArcadeGame,
+    selection: LobbyCard,
     entry: GameEntry<'_>,
 ) {
-    let is_selected = entry.game == selection;
+    let is_selected = entry.card == selection;
     if is_selected {
         *selected_line = lines.len();
     }

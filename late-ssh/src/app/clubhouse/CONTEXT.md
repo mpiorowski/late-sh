@@ -205,7 +205,7 @@ room is the chat surface, and the full history lives in #lounge on Home.
   persisted, `TourMove::FinishedAtChat`) and lands the session on Home,
   in the chat, input free. No Stations stop (84% of newcomers are on
   plain ssh with nothing to hear), no pool break (on this route it lost
-  41% of the newcomers who reached it, `AUDIENCE.md` section 3), no
+  36% of the newcomers who reached it, `AUDIENCE.md` section 3), no
   homecoming box: the solved board's
   header is the send-off and names tomorrow (a new board at 00:00 UTC
   with the hours left, the board kept in the Arcade under `2`, `?` the

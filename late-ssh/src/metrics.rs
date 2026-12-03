@@ -696,6 +696,8 @@ pub enum Place {
     Home(HomeRoom),
     /// The open Arcade board or House Table game.
     Game(ActivityGame),
+    /// The minefield, the Arcade's shared board, while it is the open one.
+    Minefield,
     MapShelf,
     PeopleShelf,
     JobsShelf,
@@ -1539,6 +1541,72 @@ mod inner {
             PotRefusal::CapReached { .. } => "cap_reached",
             PotRefusal::InsufficientChips { .. } => "insufficient_chips",
         }
+    }
+
+    fn field_refusal_label(refusal: crate::app::field::svc::FieldRefusal) -> &'static str {
+        use crate::app::field::svc::FieldRefusal;
+        match refusal {
+            FieldRefusal::BoardMoved => "board_moved",
+            FieldRefusal::AlreadyOpen => "already_open",
+            FieldRefusal::Flagged => "flagged",
+            FieldRefusal::RationSpent => "ration_spent",
+            FieldRefusal::CraterToday => "crater_today",
+            FieldRefusal::MarkCap => "mark_cap",
+        }
+    }
+
+    fn field_opens_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_field_opens_total")
+                .with_description(
+                    "Opens asked of the house field, by result (opened, crater, refused, failed) and, for a refusal, its reason; a refusal spent nothing",
+                )
+                .build()
+        })
+    }
+
+    fn field_cells_opened_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_field_cells_opened_total")
+                .with_description("Cells uncovered on the house field, floods counted whole")
+                .build()
+        })
+    }
+
+    fn field_boards_cleared_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_field_boards_cleared_total")
+                .with_description("House field boards cleared; each raised the next")
+                .build()
+        })
+    }
+
+    fn field_rewards_paid_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_field_rewards_paid_total")
+                .with_description("Hands paid their share of a cleared house field board")
+                .build()
+        })
+    }
+
+    fn field_marks_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_field_marks_total")
+                .with_description(
+                    "Marks asked of the house field, by result (flag, question, cleared, refused, failed) and, for a refusal, its reason",
+                )
+                .build()
+        })
     }
 
     fn pot_tickets_total() -> &'static Counter<u64> {
@@ -2903,6 +2971,7 @@ mod inner {
             Refresh::CalendarNotices => "calendar_notices",
             Refresh::RealmGames => "realm_games",
             Refresh::GalleryCards => "gallery_cards",
+            Refresh::Field => "field",
         }
     }
 
@@ -3063,6 +3132,7 @@ mod inner {
             Place::Whole => "none",
             Place::Home(room) => home_room_label(room),
             Place::Game(game) => game_label(game),
+            Place::Minefield => "minefield",
             Place::MapShelf => "map",
             Place::PeopleShelf => "people",
             Place::JobsShelf => "jobs",
@@ -4028,6 +4098,58 @@ mod inner {
     /// count; a sweep with no pot in its window is silence, not an outcome.
     pub fn record_pot_reminder(outcome: PotReminderOutcome) {
         pot_reminders_total().add(1, &[KeyValue::new("outcome", pot_reminder_label(outcome))]);
+    }
+
+    /// One open asked of the house field, however it ended.
+    pub fn record_field_open(result: crate::app::field::svc::OpenResult) {
+        use crate::app::field::svc::OpenResult;
+        let (result, reason) = match result {
+            OpenResult::Opened => ("opened", "none"),
+            OpenResult::Crater => ("crater", "none"),
+            OpenResult::Refused(refusal) => ("refused", field_refusal_label(refusal)),
+            OpenResult::Failed => ("failed", "none"),
+        };
+        field_opens_total().add(
+            1,
+            &[
+                KeyValue::new("result", result),
+                KeyValue::new("reason", reason),
+            ],
+        );
+    }
+
+    /// The cells one open uncovered. Its own counter rather than a label:
+    /// a flood's size is unbounded cardinality.
+    pub fn record_field_cells_opened(cells: u32) {
+        field_cells_opened_total().add(u64::from(cells), &[]);
+    }
+
+    pub fn record_field_board_cleared() {
+        field_boards_cleared_total().add(1, &[]);
+    }
+
+    pub fn record_field_rewards_paid(hands: u32) {
+        field_rewards_paid_total().add(u64::from(hands), &[]);
+    }
+
+    /// One mark asked of the house field, however it ended.
+    pub fn record_field_mark(result: crate::app::field::svc::MarkResult) {
+        use crate::app::field::svc::MarkResult;
+        use late_core::models::field::FieldMarkKind;
+        let (result, reason) = match result {
+            MarkResult::Set(FieldMarkKind::Flag) => ("flag", "none"),
+            MarkResult::Set(FieldMarkKind::Question) => ("question", "none"),
+            MarkResult::Cleared => ("cleared", "none"),
+            MarkResult::Refused(refusal) => ("refused", field_refusal_label(refusal)),
+            MarkResult::Failed => ("failed", "none"),
+        };
+        field_marks_total().add(
+            1,
+            &[
+                KeyValue::new("result", result),
+                KeyValue::new("reason", reason),
+            ],
+        );
     }
 
     pub fn record_calendar_write(write: CalendarWrite) {
@@ -5129,6 +5251,11 @@ mod inner {
     pub fn record_pot_buy_refused(_refusal: PotRefusal) {}
     pub fn record_pot_drawn(_payout: i64, _tickets: i64) {}
     pub fn record_pot_reminder(_outcome: PotReminderOutcome) {}
+    pub fn record_field_open(_result: crate::app::field::svc::OpenResult) {}
+    pub fn record_field_cells_opened(_cells: u32) {}
+    pub fn record_field_board_cleared() {}
+    pub fn record_field_rewards_paid(_hands: u32) {}
+    pub fn record_field_mark(_result: crate::app::field::svc::MarkResult) {}
     pub fn record_calendar_write(_write: CalendarWrite) {}
     pub fn record_calendar_refusal(_kind: CalendarRefusalKind) {}
     pub fn record_calendar_failure(_op: CalendarOp) {}

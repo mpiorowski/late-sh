@@ -11,6 +11,8 @@ use ratatui::{
 };
 
 use late_core::models::leaderboard::{ArcadeGame, LeaderboardData, ScoreGame};
+
+use crate::app::arcade::state::LobbyCard;
 use late_core::models::statusline::StatusComponentSetting;
 
 use super::{
@@ -285,6 +287,8 @@ struct DrawContext<'a> {
     show_hub_modal: bool,
     aquarium_state: &'a crate::app::hub::aquarium::state::AquariumState,
     aquarium_care: &'a crate::app::hub::aquarium::state::AquariumCare,
+    /// The minefield: the Arcade's lobby card and shared board read it.
+    field: &'a crate::app::field::state::FieldState,
     leaderboard_page: &'a crate::app::leaderboard::state::LeaderboardPageState,
     quest_state: &'a crate::app::hub::dailies::state::QuestState,
     shop_state: &'a crate::app::hub::shop::state::ShopState,
@@ -760,6 +764,7 @@ impl App {
                 let live_now = chrono::Utc::now();
                 Some(crate::app::zen::now_ui::NowView {
                     stops: now_stops,
+                    minefield: crate::app::field::ui::now_card(&field_view(&self.field)),
                     attention: now_attention,
                     strip: self.live.view(
                         &self.daily,
@@ -1865,6 +1870,7 @@ impl App {
                         show_hub_modal: self.show_hub_modal,
                         aquarium_state: &self.aquarium_state,
                         aquarium_care: &self.aquarium_care,
+                        field: &self.field,
                         leaderboard_page: &self.leaderboard_page,
                         quest_state: &self.quest_state,
                         shop_state: &self.shop_state,
@@ -2643,6 +2649,7 @@ impl App {
                     board_area,
                     &crate::app::arcade::ui::ArcadeHubView {
                         arcade: ctx.arcade,
+                        field: field_view(ctx.field),
                         twenty_forty_eight_state: ctx.twenty_forty_eight_state,
                         tetris_state: ctx.tetris_state,
                         snake_state: ctx.snake_state,
@@ -3608,7 +3615,7 @@ fn append_arcade_title_extras(spans: &mut Vec<Span<'static>>, ctx: &DrawContext<
         format!("{} ", ctx.arcade.game_selection.title()),
         Style::default().fg(theme::TEXT_BRIGHT()),
     ));
-    if ctx.arcade.game_selection == ArcadeGame::Score(ScoreGame::Snake) {
+    if ctx.arcade.game_selection == LobbyCard::Game(ArcadeGame::Score(ScoreGame::Snake)) {
         spans.push(Span::styled("by github.com/AndreLobato ", dim));
     }
 }
@@ -3694,3 +3701,16 @@ fn sponsor_line(include_thanks: bool) -> Line<'static> {
 #[cfg(test)]
 #[path = "render_test.rs"]
 mod render_test;
+
+/// The minefield as the frame reads it: the session's state and the clock
+/// its ration and ages are told against.
+fn field_view(
+    field: &crate::app::field::state::FieldState,
+) -> crate::app::field::ui::FieldView<'_> {
+    let now = chrono::Utc::now();
+    crate::app::field::ui::FieldView {
+        state: field,
+        today: now.date_naive(),
+        now,
+    }
+}

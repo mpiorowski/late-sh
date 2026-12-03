@@ -189,7 +189,8 @@ async fn the_frame_title_offers_the_hop_only_where_backtick_answers() {
 
     // The Arcade's own page does nothing on backtick, so it says nothing.
     app.set_screen(Screen::Arcade);
-    app.arcade.game_selection = ArcadeGame::Puzzle(DailyPuzzle::LeWord);
+    app.arcade.game_selection =
+        crate::app::arcade::state::LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::LeWord));
     assert!(!render_plain(&mut app).contains(HINT));
 
     // An open daily is a stop on the cycle, and the title says so after its name.

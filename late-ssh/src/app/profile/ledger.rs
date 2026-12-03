@@ -212,6 +212,7 @@ const fn pointer(mv: ChipMove) -> Pointer {
         | ChipMove::AquariumFed
         | ChipMove::PetPetted
         | ChipMove::FloorRestore
+        | ChipMove::FieldCleared
         | ChipMove::InitialBalance
         | ChipMove::SsnakeArenaEarned
         | ChipMove::SsnakeArenaLost => Pointer::Opaque,

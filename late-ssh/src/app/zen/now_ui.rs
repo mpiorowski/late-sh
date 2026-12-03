@@ -17,7 +17,7 @@ use ratatui::{
 
 use super::{
     attention::Item,
-    now::{Headline, NowHit, NowHits, NowTarget, NowWants, cut, plan},
+    now::{Headline, NowHit, NowHits, NowTarget, NowWants, StopPicture, cut, plan},
     state::HouseKey,
 };
 use crate::app::{
@@ -28,7 +28,7 @@ use crate::app::{
         ui::{MIN_FULL_WIDTH, PictureForm, glows, headline_line, picture_lines},
     },
     lobby::daily::panel::{DailyFeedRow, DailyPanelProps, counts_line, feed_lines},
-    workspace::cycle::StopRow,
+    workspace::cycle::{GameWorkspace, StopRow},
 };
 
 /// The key a stop's row wears: backtick walks the stops.
@@ -42,6 +42,9 @@ pub(crate) struct NowView<'a> {
     /// The backtick cycle's stops past Home, in its order
     /// (`workspace::cycle::stop_rows`).
     pub stops: Vec<StopRow>,
+    /// The minefield's card (`field::ui::now_card`), while the board holds
+    /// moves for the viewer: drawn in the place of its stop's row.
+    pub minefield: Option<crate::app::field::ui::NowCard>,
     /// What waits on you (`App::attention_items`).
     pub attention: Vec<Item>,
     /// What the live strip shows, while something is up.
@@ -139,28 +142,65 @@ pub(crate) fn now_lines(width: u16, height: u16, view: &NowView<'_>) -> Vec<NowL
         (Some(_), 0) => Headline::Row,
         (Some(_), rows) => Headline::Picture(rows),
     };
+    let width_cols = usize::from(width);
+    // The minefield's card, laid out for this tile, and where its stop is.
+    let field_card = view
+        .minefield
+        .as_ref()
+        .and_then(|card| card.lines(width_cols.saturating_sub(KEY_COLS)))
+        .zip(
+            view.stops
+                .iter()
+                .position(|stop| stop.stop == GameWorkspace::Field),
+        );
     let plan = plan(
         usize::from(height),
         NowWants {
             stops: view.stops.len(),
+            stop_picture: field_card.as_ref().map(|(lines, stop)| StopPicture {
+                stop: *stop,
+                extra: lines.len().saturating_sub(1),
+            }),
             attention: attention.len(),
             headline,
             live: view.live_rows.len(),
             tables: view.tables.len(),
         },
     );
-    let width_cols = usize::from(width);
     let mut lines: Vec<NowLine> = Vec::new();
 
     let (shown, more) = cut(view.stops.len(), plan.stops);
     for stop in &view.stops[..shown] {
-        lines.push(NowLine {
-            line: keyed_line(width_cols, stop.glyph, &stop.label, HOP_KEY),
-            click: NowClick::Row {
-                number: None,
-                target: NowTarget::Stop(stop.stop),
-            },
-        });
+        let click = NowClick::Row {
+            number: None,
+            target: NowTarget::Stop(stop.stop),
+        };
+        // The minefield's card stands where its row would: every row of it
+        // opens the board, the last one wears the key.
+        let card = match (plan.stop_picture, stop.stop == GameWorkspace::Field) {
+            (true, true) => field_card.as_ref().map(|(card, _)| card),
+            (true, false) | (false, _) => None,
+        };
+        match card {
+            Some(card) => {
+                for (row, line) in card.iter().enumerate() {
+                    let key = match row + 1 == card.len() {
+                        true => HOP_KEY,
+                        false => "",
+                    };
+                    let mut spans = line.spans.clone();
+                    spans.push(key_span(key));
+                    lines.push(NowLine {
+                        line: Line::from(spans),
+                        click: click.clone(),
+                    });
+                }
+            }
+            None => lines.push(NowLine {
+                line: keyed_line(width_cols, stop.glyph, &stop.label, HOP_KEY),
+                click,
+            }),
+        }
     }
     if more > 0 {
         lines.push(NowLine {

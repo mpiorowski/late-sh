@@ -15,6 +15,9 @@ use late_core::models::chips::Difficulty;
 use late_core::models::leaderboard::{ArcadeGame, DailyPuzzle, ScoreGame, Tiers};
 use ratatui::text::Line;
 
+use super::state::LobbyCard;
+use crate::app::field::board::FieldRules;
+
 /// A game's rules page: the card's title and its body. The frame, the close
 /// line and the sizing are `ui.rs::draw_rules_card`'s.
 pub(super) struct Rules {
@@ -22,11 +25,17 @@ pub(super) struct Rules {
     pub(super) body: Vec<Line<'static>>,
 }
 
-/// The rules card for `game`.
-pub(super) fn rules_for(game: ArcadeGame) -> Rules {
-    match game {
-        ArcadeGame::Puzzle(puzzle) => daily_rules(puzzle),
-        ArcadeGame::Score(score) => score_rules(score),
+/// The rules card for `card`. The minefield's numbers are the rules its
+/// service plays by, handed in as `field`.
+pub(super) fn rules_for(card: LobbyCard, field: FieldRules) -> Rules {
+    match card {
+        // The shared board keeps its own copy, as the word games do.
+        LobbyCard::Field => Rules {
+            title: format!("{} Rules", card.title()),
+            body: crate::app::field::ui::rules_lines(field),
+        },
+        LobbyCard::Game(ArcadeGame::Puzzle(puzzle)) => daily_rules(puzzle),
+        LobbyCard::Game(ArcadeGame::Score(score)) => score_rules(score),
     }
 }
 

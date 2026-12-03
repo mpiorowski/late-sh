@@ -1,8 +1,8 @@
 use ratatui::{
     Frame,
     layout::{Alignment, Rect},
-    style::{Color, Modifier, Style},
-    text::{Line, Span},
+    style::Color,
+    text::Span,
     widgets::Paragraph,
 };
 
@@ -13,9 +13,9 @@ use crate::app::arcade::ui::{
 
 use crate::app::common::theme;
 
-use super::state::{self, Cell, Mode, State, adjacent_accounted_mine_count, adjacent_mine_count};
-
-const CHORD_PREVIEW_GLYPH: &str = "\u{2591}\u{2591}\u{2591}";
+use super::state::{self, Cell, Mode, State, adjacent_accounted_mine_count};
+use crate::app::games::mines;
+use crate::app::games::mines_grid::{self, CellLook, FlagLook};
 
 pub fn draw_game(frame: &mut Frame, area: Rect, state: &State, show_bottom_bar: bool) {
     let diff = state.difficulty();
@@ -75,17 +75,15 @@ pub fn draw_game(frame: &mut Frame, area: Rect, state: &State, show_bottom_bar: 
 
     let board_area = draw_game_frame(frame, area, "Minesweeper", bottom, show_bottom_bar);
 
-    let board_w = (diff.cols as u16) * 4 + 4; // row labels + borders
-    let board_h = diff.rows as u16 * 2 + 2; // col headers + top/bottom borders + row separators
     let board_rect = centered_rect(
         board_area,
-        board_w.min(board_area.width),
-        board_h.min(board_area.height),
+        mines_grid::width(diff.cols).min(board_area.width),
+        mines_grid::height(diff.rows).min(board_area.height),
     );
 
     frame.render_widget(
         Paragraph::new(
-            board_lines(state)
+            mines_grid::lines(diff.rows, diff.cols, |row, col| cell_span(state, row, col))
                 .into_iter()
                 .skip(state.scroll_offset as usize)
                 .collect::<Vec<_>>(),
@@ -119,96 +117,7 @@ pub fn draw_game(frame: &mut Frame, area: Rect, state: &State, show_bottom_bar: 
     }
 }
 
-fn board_lines(state: &State) -> Vec<Line<'static>> {
-    let diff = state.difficulty();
-    let dim = Style::default().fg(theme::BORDER_DIM());
-
-    let mut lines = Vec::new();
-
-    // Column headers
-    lines.push(column_header(diff.cols));
-
-    // Top border
-    let mut top = "   \u{250c}".to_string();
-    for ci in 0..diff.cols {
-        top.push_str("\u{2500}\u{2500}\u{2500}");
-        top.push(if ci < diff.cols - 1 {
-            '\u{252c}'
-        } else {
-            '\u{2510}'
-        });
-    }
-    lines.push(Line::from(Span::styled(top, dim)));
-
-    // Cell rows with separators
-    for row in 0..diff.rows {
-        lines.push(board_row(state, row));
-        if row < diff.rows - 1 {
-            lines.push(row_separator(diff.cols));
-        }
-    }
-
-    // Bottom border
-    let mut bot = "   \u{2514}".to_string();
-    for ci in 0..diff.cols {
-        bot.push_str("\u{2500}\u{2500}\u{2500}");
-        bot.push(if ci < diff.cols - 1 {
-            '\u{2534}'
-        } else {
-            '\u{2518}'
-        });
-    }
-    lines.push(Line::from(Span::styled(bot, dim)));
-
-    lines
-}
-
-fn column_header(cols: usize) -> Line<'static> {
-    let mut spans = vec![Span::raw("    ")];
-    for col in 0..cols {
-        let label = format!("{:>2} ", col + 1);
-        spans.push(Span::styled(label, Style::default().fg(theme::TEXT_DIM())));
-        if col < cols - 1 {
-            spans.push(Span::raw(" "));
-        }
-    }
-    Line::from(spans)
-}
-
-fn board_row(state: &State, row: usize) -> Line<'static> {
-    let diff = state.difficulty();
-    let dim = Style::default().fg(theme::BORDER_DIM());
-
-    let mut spans = vec![
-        Span::styled(
-            format!(" {} ", row_label(row)),
-            Style::default().fg(theme::TEXT_DIM()),
-        ),
-        Span::styled("\u{2502}", dim),
-    ];
-
-    for col in 0..diff.cols {
-        spans.push(cell_span(state, row, col));
-        spans.push(Span::styled("\u{2502}", dim));
-    }
-
-    Line::from(spans)
-}
-
-fn row_separator(cols: usize) -> Line<'static> {
-    let dim = Style::default().fg(theme::BORDER_DIM());
-    let mut s = "   \u{251c}".to_string();
-    for ci in 0..cols {
-        s.push_str("\u{2500}\u{2500}\u{2500}");
-        s.push(if ci < cols - 1 {
-            '\u{253c}'
-        } else {
-            '\u{2524}'
-        });
-    }
-    Line::from(Span::styled(s, dim))
-}
-
+/// How the player's cell at (`row`, `col`) is drawn.
 fn cell_span(state: &State, row: usize, col: usize) -> Span<'static> {
     let cell = state
         .player_grid()
@@ -216,95 +125,30 @@ fn cell_span(state: &State, row: usize, col: usize) -> Span<'static> {
         .and_then(|r| r.get(col))
         .copied()
         .unwrap_or(Cell::Hidden);
-    let is_selected = state.cursor == (row, col);
-    let is_chord_target = is_chord_preview_target(state, row, col);
     let mine_map = state.mine_map();
-
-    let (mut glyph, mut style) = match cell {
-        Cell::Revealed => {
-            let count = adjacent_mine_count(mine_map, row, col);
-            if count == 0 {
-                ("   ".to_string(), Style::default().fg(theme::TEXT_FAINT()))
-            } else {
-                (
-                    format!(" {count} "),
-                    Style::default()
-                        .fg(number_color(count))
-                        .add_modifier(Modifier::BOLD),
-                )
-            }
+    let look = match cell {
+        Cell::Revealed => CellLook::Open(mines::adjacent(mine_map, row, col)),
+        Cell::Flagged => {
+            let is_mine = mine_map
+                .get(row)
+                .and_then(|line| line.get(col))
+                .copied()
+                .unwrap_or(false);
+            CellLook::Flag(match (state.is_game_over, is_mine) {
+                (false, _) => FlagLook::Standing,
+                (true, true) => FlagLook::Right,
+                (true, false) => FlagLook::Wrong,
+            })
         }
-        Cell::Flagged => flag_span_parts(state, mine_map, row, col),
-        Cell::MineHit => (
-            " * ".to_string(),
-            Style::default()
-                .fg(Color::Rgb(30, 10, 10))
-                .bg(Color::Rgb(180, 56, 48))
-                .add_modifier(Modifier::BOLD),
-        ),
-        Cell::Hidden => {
-            // Block style's full blocks would punch the cursor's whole fill
-            // out, so under the cursor a hidden cell draws blank: solid amber.
-            let glyph = match (state.use_dot_style, is_selected) {
-                (true, _) => " \u{00b7} ",
-                (false, true) => "   ",
-                (false, false) => "\u{2588}\u{2588}\u{2588}",
-            };
-            (glyph.to_string(), Style::default().fg(theme::TEXT_FAINT()))
-        }
+        Cell::MineHit => CellLook::Mine,
+        Cell::Hidden => match is_chord_preview_target(state, row, col) {
+            true => CellLook::ChordTarget,
+            false => CellLook::Hidden {
+                dots: state.use_dot_style,
+            },
+        },
     };
-
-    if is_chord_target {
-        apply_chord_preview_style(&mut glyph, &mut style);
-    }
-
-    // The cursor is Solitaire's solid amber fill with the glyph punched
-    // through, so it reads on every palette; a background tint did not.
-    if is_selected {
-        style = theme::punch_through(theme::AMBER()).add_modifier(Modifier::BOLD);
-    }
-
-    Span::styled(glyph, style)
-}
-
-fn apply_chord_preview_style(glyph: &mut String, style: &mut Style) {
-    *glyph = CHORD_PREVIEW_GLYPH.to_string();
-    *style = Style::default().fg(theme::BORDER_DIM());
-}
-
-fn flag_span_parts(
-    state: &State,
-    mine_map: &[Vec<bool>],
-    row: usize,
-    col: usize,
-) -> (String, Style) {
-    if state.is_game_over {
-        let is_correct = mine_map
-            .get(row)
-            .and_then(|line| line.get(col))
-            .copied()
-            .unwrap_or(false);
-        let bg = if is_correct {
-            theme::SUCCESS()
-        } else {
-            theme::ERROR()
-        };
-        return (
-            " F ".to_string(),
-            Style::default()
-                .fg(Color::Rgb(20, 16, 10))
-                .bg(bg)
-                .add_modifier(Modifier::BOLD),
-        );
-    }
-
-    (
-        " F ".to_string(),
-        Style::default()
-            .fg(Color::Rgb(20, 16, 10))
-            .bg(theme::AMBER_GLOW())
-            .add_modifier(Modifier::BOLD),
-    )
+    mines_grid::cell_span(look, state.cursor == (row, col))
 }
 
 fn is_chord_preview_target(state: &State, row: usize, col: usize) -> bool {
@@ -347,22 +191,9 @@ fn is_chord_preview_target(state: &State, row: usize, col: usize) -> bool {
         return false;
     }
 
-    let number = adjacent_mine_count(state.mine_map(), cursor_row, cursor_col);
+    let number = mines::adjacent(state.mine_map(), cursor_row, cursor_col);
     number > 0
         && adjacent_accounted_mine_count(state.player_grid(), cursor_row, cursor_col) == number
-}
-
-fn number_color(n: u8) -> Color {
-    match n {
-        1 => Color::Blue,
-        2 => Color::Green,
-        3 => Color::Red,
-        4 => Color::Magenta,
-        5 => Color::Yellow,
-        6 => Color::Cyan,
-        7 => Color::Gray,
-        _ => Color::DarkGray,
-    }
 }
 
 fn lives_color(lives: u8) -> Color {
@@ -374,16 +205,13 @@ fn lives_color(lives: u8) -> Color {
     }
 }
 
-fn row_label(row: usize) -> char {
-    (b'A' + row as u8) as char
-}
-
 pub fn hit_area(area: Rect, diff: &state::DifficultyConfig) -> Rect {
     let board_area = crate::app::arcade::ui::game_content_area(area, true, true);
-    let content_width = 4 + diff.cols * 4;
-    let board_w = (content_width as u16).min(board_area.width);
-    let board_h = ((diff.rows as u16) * 2 + 2).min(board_area.height);
-    centered_rect(board_area, board_w, board_h)
+    centered_rect(
+        board_area,
+        mines_grid::width(diff.cols).min(board_area.width),
+        mines_grid::height(diff.rows).min(board_area.height),
+    )
 }
 
 pub fn hit_test(
@@ -393,48 +221,14 @@ pub fn hit_test(
     x: u16,
     y: u16,
 ) -> Option<(usize, usize)> {
-    let board_rect = hit_area(area, diff);
-
-    if x < board_rect.x || x >= board_rect.x + board_rect.width {
-        return None;
-    }
-    if y < board_rect.y || y >= board_rect.y.saturating_add(board_rect.height) {
-        return None;
-    }
-
-    let content_width = 4 + diff.cols * 4;
-    if board_rect.width < content_width as u16 {
-        return None;
-    }
-    let text_start_x = board_rect.x + (board_rect.width - (content_width as u16)) / 2;
-
-    if x < text_start_x {
-        return None;
-    }
-
-    let local_x = x - text_start_x;
-    if local_x < 4 {
-        return None;
-    }
-    let cell_offset = local_x - 4;
-    let col = cell_offset / 4;
-    let in_cell = cell_offset % 4 < 3;
-
-    if !in_cell || col as usize >= diff.cols {
-        return None;
-    }
-
-    let line = y.saturating_sub(board_rect.y).saturating_add(scroll_offset);
-    if line < 2 || line >= 2 + (diff.rows as u16) * 2 {
-        return None;
-    }
-
-    let board_row = (line - 2) as usize;
-    if !board_row.is_multiple_of(2) || board_row / 2 >= diff.rows {
-        return None;
-    }
-
-    Some((board_row / 2, col as usize))
+    mines_grid::hit_test(
+        hit_area(area, diff),
+        diff.rows,
+        diff.cols,
+        scroll_offset,
+        x,
+        y,
+    )
 }
 
 #[cfg(test)]

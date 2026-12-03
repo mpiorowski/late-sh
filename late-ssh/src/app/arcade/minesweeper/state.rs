@@ -5,6 +5,7 @@ use rand_core::{OsRng, RngCore};
 use uuid::Uuid;
 
 use super::svc::MinesweeperService;
+use crate::app::games::mines;
 use crate::metrics::{ArcadeDifficulty, ArcadeFinish, ArcadeMode};
 use late_core::models::minesweeper::{Game, GameParams};
 
@@ -404,7 +405,7 @@ impl State {
 
         // First click safety: relocate mines away from clicked cell + neighbors
         if !self.first_click_done() {
-            ensure_safe_first_click(&mut self.mine_map, row, col, self.seed);
+            mines::clear_first_click(&mut self.mine_map, row, col, self.seed);
         }
 
         if self.mine_map[row][col] {
@@ -435,7 +436,7 @@ impl State {
     }
 
     fn chord_reveal(&mut self, row: usize, col: usize, diff: &DifficultyConfig) {
-        let number = adjacent_mine_count(&self.mine_map, row, col);
+        let number = mines::adjacent(&self.mine_map, row, col);
         if number == 0 {
             return;
         }
@@ -649,7 +650,7 @@ fn generate_snapshot(
         Mode::Daily => svc.get_daily_seed(diff.key),
         Mode::Personal => OsRng.next_u64(),
     };
-    let mine_map = generate_mine_map(seed, diff.rows, diff.cols, diff.mines);
+    let mine_map = mines::generate(seed, diff.rows, diff.cols, diff.mines);
     let player_grid = vec![vec![Cell::Hidden; diff.cols]; diff.rows];
 
     BoardSnapshot {
@@ -662,108 +663,10 @@ fn generate_snapshot(
     }
 }
 
-fn generate_mine_map(seed: u64, rows: usize, cols: usize, mine_count: usize) -> Vec<Vec<bool>> {
-    let total = rows * cols;
-    let mut positions: Vec<usize> = (0..total).collect();
-
-    // Fisher-Yates shuffle using a simple LCG seeded PRNG
-    let mut rng_state = seed;
-    for i in (1..total).rev() {
-        rng_state = lcg_next(rng_state);
-        let j = (rng_state >> 33) as usize % (i + 1);
-        positions.swap(i, j);
-    }
-
-    let mut map = vec![vec![false; cols]; rows];
-    for &pos in &positions[..mine_count] {
-        map[pos / cols][pos % cols] = true;
-    }
-    map
-}
-
-/// Ensure the first-clicked cell and its neighbors are mine-free.
-fn ensure_safe_first_click(mine_map: &mut [Vec<bool>], row: usize, col: usize, seed: u64) {
-    let rows = mine_map.len();
-    let cols = mine_map[0].len();
-
-    let mut safe_cells = Vec::with_capacity(9);
-    for dr in -1..=1i32 {
-        for dc in -1..=1i32 {
-            let r = row as i32 + dr;
-            let c = col as i32 + dc;
-            if r >= 0 && r < rows as i32 && c >= 0 && c < cols as i32 {
-                safe_cells.push((r as usize, c as usize));
-            }
-        }
-    }
-
-    let mut rng_state = seed.wrapping_add(0xdeadbeef);
-    for &(sr, sc) in &safe_cells {
-        if mine_map[sr][sc] {
-            mine_map[sr][sc] = false;
-            loop {
-                rng_state = lcg_next(rng_state);
-                let pos = (rng_state >> 33) as usize % (rows * cols);
-                let r = pos / cols;
-                let c = pos % cols;
-                if !mine_map[r][c] && !safe_cells.contains(&(r, c)) {
-                    mine_map[r][c] = true;
-                    break;
-                }
-            }
-        }
-    }
-}
-
-pub fn adjacent_mine_count(mine_map: &[Vec<bool>], row: usize, col: usize) -> u8 {
-    let rows = mine_map.len();
-    let cols = mine_map[0].len();
-    let mut count = 0u8;
-    for dr in -1..=1i32 {
-        for dc in -1..=1i32 {
-            if dr == 0 && dc == 0 {
-                continue;
-            }
-            let r = row as i32 + dr;
-            let c = col as i32 + dc;
-            if r >= 0
-                && r < rows as i32
-                && c >= 0
-                && c < cols as i32
-                && mine_map[r as usize][c as usize]
-            {
-                count += 1;
-            }
-        }
-    }
-    count
-}
-
 fn flood_reveal(mine_map: &[Vec<bool>], player_grid: &mut [Vec<Cell>], row: usize, col: usize) {
-    let rows = mine_map.len();
-    let cols = mine_map[0].len();
-    let mut stack = vec![(row, col)];
-
-    while let Some((r, c)) = stack.pop() {
-        if player_grid[r][c] != Cell::Hidden {
-            continue;
-        }
+    let opened = mines::flood(mine_map, row, col, |r, c| player_grid[r][c] == Cell::Hidden);
+    for (r, c) in opened {
         player_grid[r][c] = Cell::Revealed;
-
-        if adjacent_mine_count(mine_map, r, c) == 0 {
-            for dr in -1..=1i32 {
-                for dc in -1..=1i32 {
-                    if dr == 0 && dc == 0 {
-                        continue;
-                    }
-                    let nr = r as i32 + dr;
-                    let nc = c as i32 + dc;
-                    if nr >= 0 && nr < rows as i32 && nc >= 0 && nc < cols as i32 {
-                        stack.push((nr as usize, nc as usize));
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -798,13 +701,6 @@ fn snapshot_from_game(game: &Game, diff: &DifficultyConfig) -> BoardSnapshot {
         is_game_over: game.is_game_over,
         click_log: Vec::new(),
     }
-}
-
-/// Simple LCG (Knuth) for deterministic mine placement.
-fn lcg_next(state: u64) -> u64 {
-    state
-        .wrapping_mul(6364136223846793005)
-        .wrapping_add(1442695040888963407)
 }
 
 fn grid_has_player_marks(grid: &[Vec<Cell>]) -> bool {

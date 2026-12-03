@@ -2,8 +2,6 @@
 //! of what is drawn is a change of frame. `refresh` is the pure rule; `tick`
 //! and `view` are the glue that reads the sources.
 
-use std::time::Instant;
-
 use chrono::{DateTime, Utc};
 use ratatui::text::Line;
 use std::sync::Arc;
@@ -33,9 +31,7 @@ use crate::app::{
     },
 };
 
-use super::pick::{
-    Featured, LiveCandidate, LiveSource, Viewer, aim_overlay, pick_queued, within_minimum,
-};
+use super::pick::{Featured, LiveCandidate, LiveSource, Viewer, pick_queued, within_minimum};
 use crate::app::door::spectate::svc::LiveGamesService;
 
 /// What the strip paints, by source.
@@ -80,13 +76,8 @@ struct TrackPicture {
 pub struct LiveState {
     /// What the queue has up (`pick_queued`), kept for its minimum.
     queued: Option<Featured>,
-    /// What the strip shows: the aim overlay, else what the queue has up.
-    shown: Option<LiveSource>,
-    /// Whether the strip is showing something being acted on right now, so
-    /// the frame that draws it rides the half-tick.
-    aiming: bool,
-    /// Whether what the strip shows just went up: inside its minimum, or
-    /// aimed at right now. The tile draws its picture while it is.
+    /// Whether what the strip shows just went up, inside its minimum. The
+    /// tile draws its picture while it is.
     fresh: bool,
     track_picture: Option<TrackPicture>,
 }
@@ -121,7 +112,7 @@ impl LiveState {
         candidates.extend(stream_live::candidates(streams));
         candidates.extend(door_live::candidates(door_games));
         candidates.retain(|candidate| !viewer.owns(candidate.source, door_games));
-        let changed = self.refresh(&candidates, Instant::now(), now_utc);
+        let changed = self.refresh(&candidates, now_utc);
         let thumbnail = match self.showing() {
             Some(LiveSource::BoothTrack(item_id)) => audio
                 .queue_thumbnail(item_id)
@@ -171,47 +162,25 @@ impl LiveState {
         true
     }
 
-    /// Re-run the queue (`pick_queued`), lay the aim over it
-    /// (`aim_overlay`), and note whether what is shown just went up. True
-    /// when what the strip draws changed, its picture coming or going
-    /// included.
-    pub fn refresh(
-        &mut self,
-        candidates: &[LiveCandidate],
-        now: Instant,
-        now_utc: DateTime<Utc>,
-    ) -> bool {
+    /// Re-run the queue (`pick_queued`) and note whether what it has up
+    /// just went up. True when what the strip draws changed, its picture
+    /// coming or going included.
+    pub fn refresh(&mut self, candidates: &[LiveCandidate], now_utc: DateTime<Utc>) -> bool {
+        let before = (self.showing(), self.fresh);
         self.queued = pick_queued(self.queued, candidates, now_utc);
-        let overlay = aim_overlay(candidates, now);
-        let next = match overlay {
-            Some(source) => Some(source),
-            None => self.queued.map(|queued| queued.source),
-        };
-        let changed = next != self.shown;
-        self.shown = next;
-        self.aiming = overlay.is_some() && self.shown == overlay;
-        let fresh = self.aiming
-            || self.queued.is_some_and(|queued| {
-                Some(queued.source) == self.shown && within_minimum(queued, now_utc)
-            });
-        let fresh_changed = fresh != self.fresh;
-        self.fresh = fresh;
-        changed || fresh_changed
+        self.fresh = self
+            .queued
+            .is_some_and(|queued| within_minimum(queued, now_utc));
+        before != (self.showing(), self.fresh)
     }
 
     /// The source the strip is showing, if it is up.
     pub fn showing(&self) -> Option<LiveSource> {
-        self.shown
+        self.queued.map(|queued| queued.source)
     }
 
-    /// Whether the strip is drawing a cue right now.
-    pub fn aiming(&self) -> bool {
-        self.aiming
-    }
-
-    /// Whether what the strip shows just went up (inside its minimum) or
-    /// is being aimed at: the tile draws its picture while it is, and its
-    /// one row after.
+    /// Whether what the strip shows just went up, inside its minimum: the
+    /// tile draws its picture while it is, and its one row after.
     pub fn fresh(&self) -> bool {
         self.fresh
     }
