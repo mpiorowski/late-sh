@@ -73,9 +73,7 @@ impl FieldRules {
             seed: seed as i64,
         }
     }
-}
 
-impl FieldRules {
     /// When the board raised by a clear at `cleared` opens: the house hour
     /// on the next UTC day, so a board falling any time today opens at the
     /// same hour tomorrow, and #lounge can name the time a day ahead.
@@ -281,7 +279,7 @@ pub struct BoardView {
     pub number: i64,
     pub size: Size,
     pub mines: u32,
-    /// When it took, or takes, its first open: nothing opens before it.
+    /// When it opens: nothing opens or marks on it before then.
     pub opens_at: DateTime<Utc>,
     /// `Some` on a cleared board.
     pub cleared_at: Option<DateTime<Utc>>,

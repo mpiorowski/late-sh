@@ -135,8 +135,8 @@ pub fn lounge_includes(event: &ActivityEvent) -> bool {
         // so anyone who meant to buy in still can.
         ActivityKind::PotClosing { .. } => true,
         // A board the whole house cleared: once per board, days apart, and
-        // the one field line the room gets. Opens and craters stay on the
-        // board and its own log.
+        // with its opening below the only field lines the room gets. Opens
+        // and craters stay on the board and its own log.
         ActivityKind::FieldCleared(_) => true,
         // A board opening: the invitation to the whole house, once per
         // board, at the house hour the day after the last one fell.

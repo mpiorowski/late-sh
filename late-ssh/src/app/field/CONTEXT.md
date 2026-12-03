@@ -59,7 +59,7 @@ The rules, all of them:
 |---|---|
 | `late-core/src/models/field.rs` | The four tables, the ration and mark caps held in the inserts, the standing-board lock, the reads a board's view is made of, the profile's totals. |
 | `board.rs` | Pure: `FieldRules` (every dial, `FieldRules::HOUSE`), `Spec` and `resolve` (what one open uncovers), `BoardView` (a board with no mines in it), `FieldSnapshot` and `Ration`. |
-| `svc.rs` | `FieldService`: the open and mark transactions, every refusal, the snapshot, the notify worker, the metrics, the #lounge line. |
+| `svc.rs` | `FieldService`: the open and mark transactions, every refusal, the snapshot, the notify worker, the opening sweep, the metrics, the #lounge lines. |
 | `state.rs` | `FieldState`: what one session holds (the snapshot it last read, its cursor, a cleared board it paged back to, the armed click, where the board was last drawn) and `opens_waiting`, what makes the board a backtick stop. Decides nothing about the board. |
 | `input.rs` | The board's own keys, arrows and clicks; the Arcade routes them and keeps `q`, Esc, `!` and the backtick. |
 | `ui.rs` | The lobby card's status, the board on the Arcade page, the rules card's body, and the card Home's `now` tile draws (`NowCard`). |
@@ -290,7 +290,9 @@ of the chip ledger.
 | `late_ssh_field_marks_total` | `result` (`flag`, `question`, `cleared`, `refused`, `failed`), `reason` |
 
 Failures log through `late_core::error_span!` in the `*_task` that ran
-them, under `field.open`, `field.mark` and `field.load_board` spans.
+them, under `field.open`, `field.mark` and `field.load_board` spans; a
+failed opening claim logs as `field_opening_failed` from
+`start_opening_task`, with no span of its own.
 
 `late_ssh_attention_seconds_total` and `late_ssh_place_visits_total` count
 the open board under the place `minefield` (`metrics::Place::Minefield`).

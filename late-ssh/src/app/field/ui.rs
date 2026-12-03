@@ -269,25 +269,8 @@ pub(crate) fn draw_board(
         );
     }
 
-    // A board raised by a clear stands locked until the house hour: drawn
-    // whole, every cell hidden, under the time it opens.
-    if board.cleared_at.is_none() && !board.is_open(view.now) {
-        draw_game_overlay_anchored(
-            frame,
-            board_area,
-            &format!(
-                "BOARD {} OPENS AT {}",
-                board.number,
-                board.opens_at.format("%H:%M UTC")
-            ),
-            &format!("in {} · [ the last board", took(view.now, board.opens_at)),
-            theme::AMBER(),
-            OverlayAnchor::Top,
-        );
-    }
-
-    if let Some(cleared_at) = board.cleared_at {
-        draw_game_overlay_anchored(
+    match board.cleared_at {
+        Some(cleared_at) => draw_game_overlay_anchored(
             frame,
             board_area,
             &format!("BOARD {} CLEARED", board.number),
@@ -298,7 +281,22 @@ pub(crate) fn draw_board(
             ),
             theme::SUCCESS(),
             OverlayAnchor::Top,
-        );
+        ),
+        // A board raised by a clear stands locked until the house hour:
+        // drawn whole, every cell hidden, under the time it opens.
+        None if !board.is_open(view.now) => draw_game_overlay_anchored(
+            frame,
+            board_area,
+            &format!(
+                "BOARD {} OPENS AT {}",
+                board.number,
+                board.opens_at.format("%H:%M UTC")
+            ),
+            &format!("in {} · [ the last board", took(view.now, board.opens_at)),
+            theme::AMBER(),
+            OverlayAnchor::Top,
+        ),
+        None => {}
     }
 }
 

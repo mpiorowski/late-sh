@@ -808,7 +808,7 @@ Live, in order of evidence behind them:
   unmeasured: one Minesweeper board the whole house clears together, 5
   opens per person per day, the first card of the Arcade. Somebody who
   has opened a cell gets the board in small on Home's `now` tile each day
-  while opens are left, for a week after their last. A Home tile of the board was
+  while opens are left, for three days after their last. A Home tile of the board was
   tried first and made the page too busy.
   The async, shared shape between the solo dailies and the live tables,
   and a way to take part that is not talking. A board is sized for a

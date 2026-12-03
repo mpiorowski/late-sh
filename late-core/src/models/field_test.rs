@@ -64,10 +64,8 @@ async fn open(
     Some(move_id)
 }
 
-/// One board stands at a time, the table holds that itself, and the
-/// boards count up from one.
 /// A board's opening is told once: not before it opens, then by the one
-/// claim that lands, and never for a board that is not standing.
+/// claim that lands.
 #[tokio::test]
 async fn a_board_s_opening_is_claimed_once_and_only_once_it_is_open() {
     let test_db = test_db().await;
@@ -107,6 +105,8 @@ async fn a_board_s_opening_is_claimed_once_and_only_once_it_is_open() {
     assert_eq!(told.announced_at, Some(opens_at.trunc_subsecs(6)));
 }
 
+/// One board stands at a time, the table holds that itself, and the
+/// boards count up from one.
 #[tokio::test]
 async fn one_board_stands_and_the_next_is_numbered_after_it() {
     let test_db = test_db().await;

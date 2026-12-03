@@ -2,7 +2,8 @@
 //! transaction under the standing board's row lock; this module owns
 //! every refusal, every log line, the metrics, the #lounge lines for a
 //! board opening and a board cleared, and the process-shared snapshot
-//! every session draws from. `late_core::models::field` owns the tables, `board.rs` the rules.
+//! every session draws from. `late_core::models::field` owns the tables,
+//! `board.rs` the rules.
 //!
 //! Distribution is the pot's three channels: a `watch` for the board every
 //! session reads, a `broadcast` for the answer that belongs to the one
@@ -748,7 +749,7 @@ impl FieldService {
                     Ok(Some(opened)) => {
                         tracing::info!(number = opened.number, "a field board opened");
                         if let Some(activity) = &service.activity {
-                            activity.field_opened_task(opened);
+                            activity.field_opened(opened);
                         }
                     }
                     Err(error) => {

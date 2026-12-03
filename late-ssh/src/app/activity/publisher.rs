@@ -300,7 +300,7 @@ impl ActivityPublisher {
 
     /// A house field board opened. Nobody to resolve: the line is the
     /// house's.
-    pub fn field_opened_task(&self, story: FieldOpenedStory) {
+    pub fn field_opened(&self, story: FieldOpenedStory) {
         let _ = self.tx.send(ActivityEvent::field_opened(story));
     }
 
