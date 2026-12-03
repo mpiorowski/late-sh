@@ -213,10 +213,24 @@ fn fit(text: &str, width: usize) -> String {
     format!("{:<width$}", cut(text, width))
 }
 
-/// A corner's name inside a sentence: the runner, or their deck when
-/// nobody stands there (`data::fighter`).
+/// A corner's name in at most `width` cells: the runner, or their deck
+/// when nobody stands there (`data::fighter`). A long name is what gives
+/// way: the deck's mark is never the part that is cut.
+fn named(bout: &Bout, side: Side, width: usize) -> String {
+    let name = bout.username(side);
+    match bout.absent(side) {
+        true => format!(
+            "{}{}",
+            cut(name, width - data::DECK_MARK.len()),
+            data::DECK_MARK
+        ),
+        false => cut(name, width),
+    }
+}
+
+/// A corner's name inside a sentence.
 fn said(bout: &Bout, side: Side) -> String {
-    cut(&data::fighter(bout, side), NAME)
+    named(bout, side, NAME)
 }
 
 /// `text` as a row of the panel, two cells in, its `‹card›` marks drawn
@@ -451,14 +465,15 @@ fn call_line(view: &RingView<'_>, call: &Bout) -> Line<'static> {
     Line::from(Span::styled(text, style))
 }
 
-/// A corner's name as the panel heads it: yours says so, and a corner
-/// nobody stands in is the deck's.
-fn corner_name(view: &RingView<'_>, bout: &Bout, side: Side) -> String {
-    match (bout.user(side) == view.me, bout.absent(side)) {
+/// A corner's name as the panel heads it, in exactly `width` cells: yours
+/// says so, and a corner nobody stands in is the deck's.
+fn corner_name(view: &RingView<'_>, bout: &Bout, side: Side, width: usize) -> String {
+    let name = match (bout.user(side) == view.me, bout.absent(side)) {
         (true, false) => format!("{} (you)", bout.username(side)),
         (true, true) => "your deck".to_string(),
-        (false, true | false) => data::fighter(bout, side),
-    }
+        (false, true | false) => named(bout, side, width),
+    };
+    fit(&name, width)
 }
 
 /// The row that says a corner has nobody in it, under the corners: who
@@ -508,7 +523,7 @@ fn corner_lines(view: &RingView<'_>, live: &LiveBout) -> Vec<Line<'static>> {
     for side in SIDES {
         lines.push(Line::from(vec![
             Span::styled(
-                format!("  {} ", fit(&corner_name(view, &live.bout, side), NAME)),
+                format!("  {} ", corner_name(view, &live.bout, side, NAME)),
                 p.head,
             ),
             match live.bout.absent(side) {
@@ -637,7 +652,7 @@ fn standing_lines(view: &RingView<'_>, live: &LiveBout) -> Vec<Line<'static>> {
         .map(|side| {
             let corner = live.duel.corner(*side);
             let mut spans = vec![Span::styled(
-                format!("  {} ", fit(&corner_name(view, &live.bout, *side), NAME)),
+                format!("  {} ", corner_name(view, &live.bout, *side, NAME)),
                 p.head,
             )];
             spans.extend(signal_spans(corner.signal, corner.block));
@@ -970,10 +985,7 @@ fn tape_lines(view: &RingView<'_>, live: &LiveBout) -> Vec<Line<'static>> {
             Span::styled(
                 SIDES
                     .map(|side| {
-                        format!(
-                            "{}  ",
-                            fit(&corner_name(view, &live.bout, side), TAPE_COLUMN - 2)
-                        )
+                        format!("{}  ", corner_name(view, &live.bout, side, TAPE_COLUMN - 2))
                     })
                     .concat(),
                 p.dim,
@@ -1033,7 +1045,7 @@ fn on_lines(view: &RingView<'_>, live: &LiveBout, left: Option<i64>) -> Vec<Line
                 p.head,
             )));
             for side in SIDES {
-                lines.push(hand_chips(live, side, &said(&live.bout, side)));
+                lines.push(hand_chips(live, side, &named(&live.bout, side, LABEL)));
             }
         }
     }

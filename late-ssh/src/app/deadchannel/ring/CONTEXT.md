@@ -86,8 +86,9 @@ taken once).
   their own deck. Such a bout stays off both records (`Bout::records`):
   a win over the ring's own hand is no record, and nobody loses a fight
   they were not at. The wire's line names who did not step in and
-  mentions the caller, both get a banner where they are, and every row
-  of the panel calls the corner `their name's deck`. A call that cannot
+  mentions the caller, both get a banner where they are until the bell
+  rings, and every row of the panel calls the corner `their name's
+  deck`: a long name is cut, the mark never is. A call that cannot
   become a bout at its time (the ring is taken, the two fought today, a
   runner walked off) ends as expired, with no wire line.
 - **The deck.** The base ten, four picks chosen at the ring (one option

@@ -1957,10 +1957,9 @@ bout, not a nightly card.
   the runner called: the deck playing itself offline ("PvP at forty
   people") is the corner nobody stands in, laid every round by the
   ring's obvious round, the same hand that plays a corner that lays
-  nothing in time. The first build made the call a wait on another
-  person, ten minutes and then five more; one call in four became a
-  bout, the gate shut the road on the ones that did not, and the room
-  asked for a fight that does not need two people at one hour.
+  nothing in time. A call is never a wait on another person: the gate
+  shuts the road while one is open, and a fight that needs two people
+  at one hour is a fight most calls never get.
 - **Nobody there is said, everywhere.** A bout against a deck names the
   corner `their name's deck` on the wire and on every row of the panel,
   marks it `not here`, and stays off both runners' records: a win over
@@ -2006,12 +2005,11 @@ bout, not a nightly card.
   the betting window, and the fighters can lay round one in the
   meantime. Round one has forty-five seconds from the bell; every later
   round has six seconds to watch the last one come out, then
-  forty-five. The first build's five minutes to the bell and thirty
-  seconds a round read as a long wait and then no time at all. Both
-  locked with the bell rung, it comes out at once. At zero what is laid
-  is locked and a corner
-  that laid nothing is played by the clock's hand, so a bout with bets
-  on it always finishes.
+  forty-five. The bell is short and the round is long on purpose: the
+  wait is the part nobody came for, and a hand of five cards takes
+  reading. Both locked with the bell rung, it comes out at once. At
+  zero what is laid is locked and a corner that laid nothing is played
+  by the clock's hand, so a bout with bets on it always finishes.
 - **One ring, a pair once a day.** One bout at a time, no calls while
   it is taken, one open call per caller, and two runners fight each
   other once a UTC day whichever of them calls. Unique indexes on the

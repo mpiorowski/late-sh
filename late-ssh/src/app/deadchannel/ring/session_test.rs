@@ -4,6 +4,7 @@ use std::sync::Arc;
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use late_core::models::deadchannel_bout::{Bout, Side};
 use late_core::models::presence::{ClubhouseStand, PresenceRecord, Spot};
+use late_core::test_utils::create_test_user;
 use rand::SeedableRng;
 use rand::rngs::StdRng;
 use uuid::Uuid;
@@ -15,6 +16,7 @@ use crate::app::deadchannel::ring::state::Duel;
 use crate::app::deadchannel::ring::svc::{Board, LiveBout};
 use crate::app::deadchannel::runner::state::Look;
 use crate::app::deadchannel::runner::svc::RunnerEntry;
+use crate::test_helpers::{make_app, new_test_db};
 
 fn at() -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2101, 3, 9, 22, 0, 0).unwrap()
@@ -138,6 +140,41 @@ fn a_bout_set_is_told_to_the_fighter_who_did_not_just_take_it() {
         Some(
             "You did not step in: your deck fights mira without you. Press r down in the city to watch."
         )
+    );
+}
+
+#[tokio::test]
+async fn a_bout_is_announced_as_set_once_and_only_until_the_bell() {
+    let test_db = new_test_db().await;
+    let user = create_test_user(&test_db.db, "ring-set-banner-it").await;
+    // This runner's call was taken at [`at`]: the bell a minute out.
+    let board = Arc::new(Board {
+        calls: Vec::new(),
+        live: Some(live(user.id, Uuid::now_v7())),
+        records: HashMap::new(),
+    });
+    let bell = at() + Duration::seconds(BELL_SECS);
+
+    // A session there while the bout is set hears it, once.
+    let mut app = make_app(test_db.db.clone(), user.id, "ring-set-banner-token");
+    app.ring.board = board.clone();
+    let told = app.ring.tick(at() + Duration::seconds(10), false).banner;
+    assert_eq!(
+        told.as_deref(),
+        Some("tom took your call. The bell in 1 minute: press r down in the city.")
+    );
+    assert_eq!(
+        app.ring.tick(at() + Duration::seconds(11), false).banner,
+        None
+    );
+
+    // A session that opens with the bout under way is not told the bell
+    // is a minute out.
+    let mut late = make_app(test_db.db.clone(), user.id, "ring-set-banner-late-token");
+    late.ring.board = board;
+    assert_eq!(
+        late.ring.tick(bell + Duration::seconds(5), false).banner,
+        None
     );
 }
 

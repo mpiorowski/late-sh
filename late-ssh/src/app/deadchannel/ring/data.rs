@@ -70,11 +70,15 @@ pub(crate) fn minutes(secs: i64) -> String {
     }
 }
 
+/// What follows a runner's name where their deck fights with nobody
+/// standing in the corner.
+pub(crate) const DECK_MARK: &str = "'s deck";
+
 /// Who fights in `side`'s corner, as every line of the ring names them:
 /// the runner, or `their name's deck` when nobody stands there.
 pub(crate) fn fighter(bout: &Bout, side: Side) -> String {
     match bout.absent(side) {
-        true => format!("{}'s deck", bout.username(side)),
+        true => format!("{}{DECK_MARK}", bout.username(side)),
         false => bout.username(side).to_string(),
     }
 }

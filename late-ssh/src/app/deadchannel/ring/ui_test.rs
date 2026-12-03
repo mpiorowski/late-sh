@@ -596,7 +596,9 @@ fn no_row_is_wider_than_the_panel_whoever_fights() {
             for column_row in rows.iter().filter(|row| {
                 columns.iter().any(|start| row.starts_with(start))
                     || (row.contains('‹')
-                        && (row.starts_with("  mira") || row.starts_with("  tom")))
+                        && (row.starts_with("  mira")
+                            || row.starts_with("  tom")
+                            || row.starts_with("  to…")))
             }) {
                 assert!(
                     column_row.chars().count() <= 74,
@@ -804,6 +806,35 @@ fn a_finished_bout_shows_the_result_the_split_and_your_pay() {
         &rows,
         "you fought. the ring is done with you: the road is open."
     ));
+}
+
+#[test]
+fn a_long_name_gives_way_to_the_deck_s_mark_wherever_the_corner_is_named() {
+    let mut ring = set();
+    let live = ring.board.live.as_mut().expect("the bout");
+    live.bout.called_username = format!("tom{}", "x".repeat(29));
+    live.bout.called_absent = true;
+
+    // Before the bell: the corner, the pool and the street's notice cut
+    // the name, never the mark that says nobody stands there.
+    let now = at() + Duration::seconds(48);
+    let rows = panel(&ring, ring.mira, &sheet(1, 4), now);
+    assert_eq!(
+        row(&rows, "not here").trim_end(),
+        "  tomxxxxxxxxx…'s deck not here"
+    );
+    assert!(row(&rows, "the pool").ends_with("0 on tomxxxxxxxxx…'s deck"));
+    assert_eq!(
+        noticed(&ring, ring.mira, now).map(|(text, _)| text),
+        Some("your bout with tomxxxxxxxxx…'s deck. the bell in 0:12.".to_string())
+    );
+
+    // The bout on: a watcher's row of the deck's hand, ten cells of
+    // label, and the tape's column head keep it too.
+    let now = at() + Duration::seconds(BELL_SECS + 9);
+    let rows = panel(&ring, ring.wren, &sheet(1, 4), now);
+    assert!(holds(&rows, "  to…'s deck "), "{}", rows.join("\n"));
+    assert!(row(&rows, "not here").starts_with("  tomxxxxxxxxx…'s deck "));
 }
 
 #[test]

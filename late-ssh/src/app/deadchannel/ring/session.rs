@@ -422,9 +422,10 @@ impl RingSession {
         }
         // A bout of this runner's just set: the caller hears their call
         // was taken or went unanswered, a runner whose deck went in
-        // without them hears that.
-        if let Some(live) = board.live.as_ref()
-            && live.bout.ended_at.is_none()
+        // without them hears that. Said only until the bell: a session
+        // that opens on a bout already under way has the street's notice
+        // for it, and a bell a minute out would be a lie.
+        if let Phase::Set { live, .. } = phase(board.live.as_ref(), now)
             && self.set_for != Some(live.bout.id)
             && let Some(side) = live.bout.side_of(self.user_id)
         {
