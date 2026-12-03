@@ -301,36 +301,24 @@ async fn the_wire_mentions_the_runner_called_and_then_the_caller() {
     };
     set(&svc, mira, tom, Utc::now()).await;
 
-    // The voice's lines on the wire, each with who it mentions: the same
+    // The wire's line that mentions `name` and nobody else, by the same
     // parser the notifications use.
-    let wire = || async {
-        let client = test_db.db.get().await.expect("db client");
-        let room = ChatRoom::get_or_create_deadchannel_room(&client)
-            .await
-            .expect("the wire's room");
-        ChatMessage::list_recent(&client, room.id, 10)
-            .await
-            .expect("list the wire")
-            .into_iter()
-            .map(|message| (extract_mentions(&message.body), message.body))
-            .collect::<Vec<_>>()
-    };
-    let mentioning = |name: &str, lines: &[(Vec<String>, String)]| {
+    let mentioning = |name: &str, lines: &[String]| {
         lines
             .iter()
-            .find(|(mentions, _)| mentions == &[name.to_string()])
-            .map(|(_, body)| body.clone())
+            .find(|body| extract_mentions(body) == [name.to_string()])
+            .cloned()
     };
     wait_until(
         || async {
-            let lines = wire().await;
+            let lines = wire(&test_db).await;
             mentioning(&tom.username, &lines).is_some()
                 && mentioning(&mira.username, &lines).is_some()
         },
         "the call and the accept on the wire",
     )
     .await;
-    let lines = wire().await;
+    let lines = wire(&test_db).await;
     // The call rings the runner called; the accept rings the caller,
     // who may be anywhere by then.
     assert!(

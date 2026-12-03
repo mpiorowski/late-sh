@@ -474,9 +474,9 @@ impl RingSession {
 /// One tick of a session's ring: the board copy and the answer, the
 /// sheet re-read when this runner's bits moved, and a banner when a call
 /// lands, or a bout of theirs is set, for a runner who is not already
-/// looking at the ring. A frame is
-/// owed only where the ring is drawn: the city, in the panel or in the
-/// street's notice (`city/ui.rs::draw_ring_notice`).
+/// looking at the ring. A frame is owed only where the ring is drawn: the
+/// city, in the panel or in the street's notice
+/// (`city/ui.rs::draw_ring_notice`).
 pub(crate) fn tick(app: &mut App) -> bool {
     let drawn = app.screen == Screen::City;
     let at_the_ropes = drawn && app.city.panel() == Some(Landmark::Ring);

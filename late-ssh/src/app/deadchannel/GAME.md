@@ -2007,8 +2007,9 @@ bout, not a nightly card.
   meantime. Round one has forty-five seconds from the bell; every later
   round has six seconds to watch the last one come out, then
   forty-five. The first build's five minutes to the bell and thirty
-  seconds a round read as a long wait and then no time at all. Both locked with the bell rung,
-  it comes out at once. At zero what is laid is locked and a corner
+  seconds a round read as a long wait and then no time at all. Both
+  locked with the bell rung, it comes out at once. At zero what is laid
+  is locked and a corner
   that laid nothing is played by the clock's hand, so a bout with bets
   on it always finishes.
 - **One ring, a pair once a day.** One bout at a time, no calls while

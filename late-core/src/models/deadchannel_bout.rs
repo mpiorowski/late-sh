@@ -671,21 +671,17 @@ impl Bout {
     pub async fn records(client: &impl GenericClient) -> Result<HashMap<Uuid, (i32, i32)>> {
         let rows = client
             .query(
-                "SELECT user_id,
-                        (count(*) FILTER (WHERE won))::int AS wins,
-                        (count(*) FILTER (WHERE NOT won))::int AS losses
-                 FROM (
-                     SELECT caller_user_id AS user_id, outcome = 'caller' AS won
-                     FROM deadchannel_bouts
-                     WHERE accepted_at IS NOT NULL AND NOT called_absent
-                       AND outcome IN ('caller', 'called')
-                     UNION ALL
-                     SELECT called_user_id AS user_id, outcome = 'called' AS won
-                     FROM deadchannel_bouts
-                     WHERE accepted_at IS NOT NULL AND NOT called_absent
-                       AND outcome IN ('caller', 'called')
-                 ) AS fights
-                 GROUP BY user_id",
+                "SELECT fighter.user_id,
+                        (count(*) FILTER (WHERE fighter.won))::int AS wins,
+                        (count(*) FILTER (WHERE NOT fighter.won))::int AS losses
+                 FROM deadchannel_bouts AS bout
+                 CROSS JOIN LATERAL (VALUES
+                     (bout.caller_user_id, bout.outcome = 'caller'),
+                     (bout.called_user_id, bout.outcome = 'called')
+                 ) AS fighter(user_id, won)
+                 WHERE bout.accepted_at IS NOT NULL AND NOT bout.called_absent
+                   AND bout.outcome IN ('caller', 'called')
+                 GROUP BY fighter.user_id",
                 &[],
             )
             .await

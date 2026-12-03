@@ -169,15 +169,16 @@ taken once).
 Nothing here is a process-local source of truth. A bout is a row; every
 change to it is made under its row lock (`Bout::lock`: a round, a bet,
 the sweeper's advance) or is one conditional statement (the call, the
-accept, the start of an unanswered call, a decline, a lapse, the end); a fighter's settle and a bet's pay
-are claims on rows taken in the same transaction as the bits they move,
-through `FightService::apply_in`. A fighter's key carries the round it
-was pressed on, and `act` refuses it (`ActRefusal::RoundGone`) when the
-row has moved to the next: nothing is laid or locked on a hand its
-runner has not seen. Every write to a bout or a bet notifies from its
-table's trigger, the bout's id on `deadchannel_bout`. The board each replica holds is a copy
-for drawing and for the sweeper's clock, and what the sweeper does it
-does again under the lock.
+accept, the start of an unanswered call, a decline, a lapse, the end);
+a fighter's settle and a bet's pay are claims on rows taken in the same
+transaction as the bits they move, through `FightService::apply_in`. A
+fighter's key carries the round it was pressed on, and `act` refuses it
+(`ActRefusal::RoundGone`) when the row has moved to the next: nothing
+is laid or locked on a hand its runner has not seen. Every write to a
+bout or a bet notifies from its table's trigger, the bout's id on
+`deadchannel_bout`. The board each replica holds is a copy for drawing
+and for the sweeper's clock, and what the sweeper does it does again
+under the lock.
 
 Lock order, everywhere: the bout's row, then a bet's, then one runner's.
 The fight never takes a bout's row, so the two cannot cross.
@@ -191,15 +192,16 @@ The fight never takes a bout's row, so the two cannot cross.
   round when the bout is due (`is_due`: the bell rung, and every
   standing corner locked or the deadline past), under the lock, a bout
   that moved on since the copy left alone. Every 15 ticks it also reads
-  the rows themselves: starts what the copy could not show, settles a bout a dead replica left
-  unsettled once it has ended at least 20 s ago (long enough for the
+  the rows themselves: starts what the copy could not show, settles a
+  bout a dead replica left unsettled once it has ended at least 20 s
+  ago (long enough for the
   replica that ended it to pay in the ordinary case), and re-reads the
   board. A draining replica stops sweeping: the newer one owns the rows.
 - **The board.** The notify channel `deadchannel_bout`
   (`Channel::DeadchannelBout`) carries the bout's id on every change:
-  called, accepted, started unanswered, declined, lapsed, a round stored, a bet placed,
-  ended, settled. The
-  board is small, so every signal re-reads all of it (`refresh`: the
+  called, accepted, started unanswered, declined, lapsed, a round
+  stored, a bet placed, ended, settled. The board is small, so every
+  signal re-reads all of it (`refresh`: the
   open calls, the bout in the ring or the last one out of it, its bets,
   the records); a resync re-reads it through
   `read_until_ok(Refresh::RingBoard, ..)`. A finished bout stays on the

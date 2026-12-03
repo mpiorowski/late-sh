@@ -9,13 +9,13 @@
 //! hands (open to everybody), a fighter's own slots (nobody else's), the
 //! round that last came out told slot by slot (what each card threw,
 //! what the block ate, both signals after), and the clock. After: the
-//! result, the pool's split and what this runner was paid. A bout nobody
-//! took the call for says so wherever the called corner is named: it is
-//! `their name's deck` in every row, `not here` beside its signal, and a
-//! row of its own says the clock plays it. Every phase
+//! result, the pool's split and what this runner was paid. Every phase
 //! but that one closes with how the game goes: the round while a bout is
 //! set or on, the whole bout at an empty ring, where a call's minutes
-//! are the time to read it. Pure: a function of the session's
+//! are the time to read it. A bout nobody took the call for says so
+//! wherever the called corner is named: it is `their name's deck` in
+//! every row, `not here` beside its signal, and a row of its own says the
+//! clock plays it. Pure: a function of the session's
 //! copy and the clock. The city's `draw_panel` frames the panel and puts
 //! the ring's last word at its foot; its `draw_ring_notice` frames the
 //! notice.
@@ -1137,16 +1137,16 @@ fn over_lines(view: &RingView<'_>, live: &LiveBout, clears_in: i64) -> Vec<Line<
             p.dim,
         )));
     }
-    match (live.bout.side_of(view.me), live.bout.standing_side(view.me)) {
-        (Some(_), Some(_)) => lines.push(Line::from(Span::styled(
+    match (live.bout.standing_side(view.me), live.bout.side_of(view.me)) {
+        (Some(_), _) => lines.push(Line::from(Span::styled(
             "  you fought. the ring is done with you: the road is open.",
             lit(Neon::Green),
         ))),
-        (Some(_), None) => lines.push(Line::from(Span::styled(
+        (None, Some(_)) => lines.push(Line::from(Span::styled(
             "  your deck fought without you. the ring is done with you: the road is open.",
             lit(Neon::Green),
         ))),
-        (None, _) => {}
+        (None, None) => {}
     }
     lines.push(Line::default());
     lines.push(Line::from(Span::styled(
@@ -1166,8 +1166,8 @@ pub(crate) struct Notice {
 /// The ring's news for the street: a call to this runner or their own
 /// call out, a bout set or on (theirs said as theirs, and one their deck
 /// fights without them as that), the result while it is still on the
-/// board. `None` when the ring holds nothing to tell
-/// them. Other runners' calls are not news: nothing is happening yet.
+/// board. `None` when the ring holds nothing to tell them. Other runners'
+/// calls are not news: nothing is happening yet.
 pub(crate) fn notice(view: &RingView<'_>) -> Option<Notice> {
     let p = palette();
     let urgent = lit(Neon::Magenta);
@@ -1234,28 +1234,30 @@ pub(crate) fn notice(view: &RingView<'_>) -> Option<Notice> {
         }
         Phase::On { live, clock: left } => {
             let round = format!("round {} of {ROUNDS}", live.duel.round);
-            match (live.bout.standing_side(view.me), left) {
-                (Some(_), Some(left)) => (
+            match (
+                live.bout.standing_side(view.me),
+                live.bout.side_of(view.me),
+                left,
+            ) {
+                (Some(_), _, Some(left)) => (
                     format!("your bout is on. {round}, {} on the clock.", clock(left)),
                     urgent,
                     "step in",
                 ),
-                (Some(_), None) => (
+                (Some(_), _, None) => (
                     format!("your bout is on. {round}, the clock is up."),
                     urgent,
                     "step in",
                 ),
-                (None, _) => match live.bout.side_of(view.me) {
-                    Some(side) => (
-                        format!(
-                            "{} fights your deck, {round}.",
-                            said(&live.bout, side.other())
-                        ),
-                        p.text,
-                        "watch",
+                (None, Some(side), _) => (
+                    format!(
+                        "{} fights your deck, {round}.",
+                        said(&live.bout, side.other())
                     ),
-                    None => (format!("{}, {round}.", names(live)), p.text, "watch"),
-                },
+                    p.text,
+                    "watch",
+                ),
+                (None, None, _) => (format!("{}, {round}.", names(live)), p.text, "watch"),
             }
         }
         Phase::Over { live, .. } => (ending_text(live, live.duel.ending?), p.text, "see it"),
