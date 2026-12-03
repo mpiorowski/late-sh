@@ -81,7 +81,7 @@ Keep `mod.rs` declaration-only; no `pub use` re-export layer.
 - Plain username display is centralized outside Chat in `State.username_directory` (`Uuid -> username`), loaded at startup, refreshed every 30 minutes, and updated on login/profile save/mod rename/account delete. Chat still owns richer author metadata such as bonsai glyphs, countries, badges, reactions, and unread state.
 - A service-owned refresh scheduler that refreshes registered sessions every 10s and on explicit signals.
 - `read_permits: Semaphore(8)` to cap concurrent snapshot, tail, and discover reads.
-- `send_lounge_message_task` is the shared internal producer for custom `#lounge` announcements. It resolves `#lounge`, optionally joins the author first, then sends through the normal `send_message` path. The activity feed uses it (`app/activity/lounge.rs`).
+- `send_lounge_message_task` is the shared internal producer for custom `#lounge` announcements. It resolves `#lounge`, optionally joins the author first, then sends through the normal `send_message` path with the caller's `Wording`. The activity feed uses it (`app/activity/lounge.rs`): `Wording::Activity` for a ticker line, which is stored marked (`chat_messages.is_activity`), and `Wording::Typed` for a headline.
 
 Important constants in `svc.rs`:
 - `HISTORY_LIMIT = 500`

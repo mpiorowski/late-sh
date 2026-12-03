@@ -2260,7 +2260,7 @@ impl ChatService {
 
     /// Load up to `SEARCH_CONTEXT_EACH_SIDE` messages either side of a search
     /// hit (`MessageContextLoaded`, user-targeted, keyed by request id) for
-    /// the modal's detail-pane context window. Read scoping, system-feed lines
+    /// the modal's detail-pane context window. Read scoping, activity lines
     /// and the caller's ignored users are all handled inside
     /// `list_page_for_viewer`; an unreadable room yields an empty window.
     #[allow(clippy::too_many_arguments)]
@@ -2451,7 +2451,7 @@ impl ChatService {
                     // The anchor is spliced in unconditionally: the viewer
                     // asked for this message by name, so it shows even when
                     // the page filters would have dropped it (an ignored
-                    // author, a system line).
+                    // author, an activity line).
                     let mut messages = before;
                     messages.push(anchor);
                     messages.extend(after);
@@ -2512,7 +2512,7 @@ impl ChatService {
     /// the oldest message past `cutoff` by someone else, then load a page
     /// either side of it and answer with the anchor pipeline
     /// (`HistoryAnchorLoaded`). When nothing past the cutoff survives the
-    /// page filters (deleted since, ignored authors, system lines) the
+    /// page filters (deleted since, ignored authors, activity lines) the
     /// answer degrades to a plain tail page (`HistoryPageLoaded`) under the
     /// same request id, so the modal opens at the newest messages exactly
     /// like a `/history` on a caught-up room.
@@ -3586,9 +3586,11 @@ impl ChatService {
             .map(|_| ())
     }
 
-    /// `send_lounge_message` handing back the row it wrote, `None` for an
-    /// empty body: for a caller that keeps a pointer to its line (a News
-    /// share's card or a hung piece's, `Wording::HouseCard`).
+    /// `send_lounge_message` with its `Wording` chosen by the caller,
+    /// handing back the row it wrote, `None` for an empty body: for a caller
+    /// that keeps a pointer to its line (a News share's card or a hung
+    /// piece's, `Wording::HouseCard`) or sends one that is not `Typed` (an
+    /// activity line, `send_lounge_message_task`).
     pub(crate) async fn send_lounge_message_returning(
         &self,
         user_id: Uuid,

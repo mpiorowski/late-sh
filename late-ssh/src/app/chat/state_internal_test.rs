@@ -2055,22 +2055,13 @@ fn only_a_marked_activity_line_reaches_the_ticker() {
     let mut line = make_msg(Uuid::from_u128(10));
     line.is_activity = true;
     line.body = "· mira sat down at poker".to_string();
-    assert_eq!(
-        activity_line_text(&line),
-        Some("mira sat down at poker".to_string())
-    );
+    assert_eq!(activity_line_text(&line), Some("mira sat down at poker"));
 
-    // A headline from the same author is a message, whatever its body
-    // starts with...
-    let mut headline = make_msg(Uuid::from_u128(11));
-    headline.body = "· the November awards are in".to_string();
-    assert_eq!(activity_line_text(&headline), None);
-
-    // ...and so is anyone pasting the prefix.
-    let mut spoof = make_msg(Uuid::from_u128(12));
-    spoof.user_id = Uuid::from_u128(3);
-    spoof.body = "· fake activity".to_string();
-    assert_eq!(activity_line_text(&spoof), None);
+    // An unmarked message is a message, whoever wrote it and whatever its
+    // body starts with.
+    let mut unmarked = make_msg(Uuid::from_u128(11));
+    unmarked.body = "· fake activity".to_string();
+    assert_eq!(activity_line_text(&unmarked), None);
 }
 
 #[test]

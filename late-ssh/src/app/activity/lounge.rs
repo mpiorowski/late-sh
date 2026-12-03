@@ -3,7 +3,7 @@
 //! each as a persisted chat message authored by the `system` bot user and
 //! marked an activity line (`chat_messages.is_activity`, `Wording::Activity`).
 //! The TUI never shows these as chat rows: `ChatState` diverts them (see
-//! `chat/state.rs::system_line_text_in`) into the one-row activity ticker
+//! `chat/ui_text.rs::activity_line_text`) into the one-row activity ticker
 //! rendered in the composer-gap row. IRC clients see ordinary PRIVMSGs from
 //! the `system` nick. History pages, search, unread counts, `/summary` and
 //! the paper leave them out by the mark.

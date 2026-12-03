@@ -68,7 +68,7 @@ use super::{
         ChatEvent, ChatService, ChatSnapshot, GIFT_MAX_AMOUNT, GRANT_MAX_AMOUNT, GildRefusal,
         ProfileSection, ReportKind, RoomMemberListItem,
     },
-    ui_text::parse_report_payload,
+    ui_text::{activity_line_text, parse_report_payload},
     work,
 };
 
@@ -7352,7 +7352,7 @@ impl ChatState {
         if let Some(text) = activity_line_text(&message) {
             self.note_activity_ticker(ActivityTickerEntry {
                 id: message.id,
-                text,
+                text: text.to_string(),
                 at: created,
             });
             return;
@@ -7689,7 +7689,7 @@ impl ChatState {
             if let Some(text) = activity_line_text(message) {
                 changed |= self.note_activity_ticker(ActivityTickerEntry {
                     id: message.id,
-                    text,
+                    text: text.to_string(),
                     at: message.created,
                 });
             }
@@ -7752,12 +7752,6 @@ fn note_ticker_entry(entries: &mut Vec<ActivityTickerEntry>, entry: ActivityTick
     entries.insert(pos, entry);
     entries.truncate(ACTIVITY_TICKER_CAP);
     true
-}
-
-/// The ticker text of a #lounge activity line, `None` for every other
-/// message (`ui_text::activity_line_text`).
-fn activity_line_text(message: &ChatMessage) -> Option<String> {
-    super::ui_text::activity_line_text(message).map(str::to_string)
 }
 
 /// A message is ignored if its author is ignored, or if it is a bot/automated

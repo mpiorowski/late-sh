@@ -40,7 +40,7 @@ pub enum HistoryDirection {
 
 /// Messages viewer `$1` sees over IRC, over the aliases `msg` and `room`:
 /// IRC ignores `$4` (the viewer's ignored authors) in channels only, never
-/// the viewer's own lines, and includes the persisted system feed.
+/// the viewer's own lines, and includes activity lines (`is_activity`).
 pub(crate) const IRC_VISIBLE_MESSAGE: &str =
     "(room.kind = 'dm' OR msg.user_id = $1 OR msg.user_id <> ALL($4::uuid[]))";
 
@@ -236,11 +236,12 @@ impl ChatMessage {
     /// whether the room holds a hundred messages or a hundred thousand, and
     /// whether the cursor sits at the tail or a year back.
     ///
-    /// Activity lines (`is_activity`) and `exclude_user_ids` (the caller's ignored
-    /// users, as authors and as bot-reply targets) are skipped, so a page
-    /// reads as conversation rather than feed noise. Note this means a page
-    /// can return fewer than `limit` rows without the room being exhausted;
-    /// callers detect the end by an empty page, never by a short one.
+    /// Activity lines (`is_activity`) and `exclude_user_ids` (the caller's
+    /// ignored users, as authors and as bot-reply targets) are skipped, so a
+    /// page reads as conversation rather than feed noise. Note this means a
+    /// page can return fewer than `limit` rows without the room being
+    /// exhausted; callers detect the end by an empty page, never by a short
+    /// one.
     pub async fn list_page_for_viewer(
         client: &Client,
         room_id: Uuid,
@@ -333,10 +334,11 @@ impl ChatMessage {
     /// `/summary` AI catch-up. Membership is required in the query (the
     /// command runs from a room the caller sits in), and the room must be
     /// public: private rooms and DMs are deliberately never handed to the
-    /// summarizer. Activity lines (`is_activity`) and `exclude_user_ids` (ignored
-    /// authors, and bot replies aimed at them) are skipped so the summary
-    /// describes the conversation the viewer actually sees; the viewer's
-    /// own messages stay in, since the thread makes no sense without them.
+    /// summarizer. Activity lines (`is_activity`) and `exclude_user_ids`
+    /// (ignored authors, and bot replies aimed at them) are skipped so the
+    /// summary describes the conversation the viewer actually sees; the
+    /// viewer's own messages stay in, since the thread makes no sense
+    /// without them.
     ///
     /// The query walks newest-first and the result is reversed, so a backlog
     /// larger than `limit` keeps the newest messages: for catching up, the
@@ -457,8 +459,9 @@ impl ChatMessage {
 
     /// Up to `limit_each` messages immediately before and after a message in
     /// its room, both in chronological order. Read scoping, ignored users and
-    /// leaving out activity lines all come from `list_page_for_viewer`; this is the
-    /// centered-window shape of it, used for the search-hit context pane.
+    /// leaving out activity lines all come from `list_page_for_viewer`; this
+    /// is the centered-window shape of it, used for the search-hit context
+    /// pane.
     pub async fn list_around(
         client: &Client,
         room_id: Uuid,
