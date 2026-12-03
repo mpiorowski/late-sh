@@ -70,7 +70,9 @@ GAME.md, "The arena pass": the RING shop on the street, where a runner
 with a mark calls another marked runner on the wire, and once the call
 is taken the two fight a live card duel on flat numbers (four rounds at
 most, four slots a round, hands open and slots hidden) while any
-standing runner bets bits on a corner until the bell. A marked runner
+standing runner bets bits on a corner until the bell. A call nobody
+takes in five minutes is fought all the same, the caller against the
+deck of the runner called, played by the ring. A marked runner
 owes the ring one bout at levels 3, 6, 9 and 12 of every climb after
 the first; until it is fought the road is shut. The contract (who, the
 call and its clocks, the deck, the duel, the bets and their split, the
@@ -85,7 +87,7 @@ known costs) is `ring/CONTEXT.md`; the sheet's side of it (the gate,
 - The first-contact chain keys on `users.settings` and the table-less stage-2 wire: `haunt/CONTEXT.md`, Persistence.
 - `deadchannel_ambushes` (model `late-core/src/models/deadchannel_ambush.rs`): one row per fight between two runners, its unique partial indexes are the caps: `fight/CROSSING.md`.
 - `deadchannel_lounge_days` and `deadchannel_spawns` (model `late-core/src/models/deadchannel_spawn.rs`): the lounge's day budget and its spawns: `lounge/CONTEXT.md`.
-- `deadchannel_bouts`, `deadchannel_bout_bets` and `deadchannel_ring_decks` (model `late-core/src/models/deadchannel_bout.rs`, migration 287): the ring's calls and bouts, the bets on them, the deck each runner brings; its unique partial indexes are the ring's rules. The same migration adds `deadchannel_runners.ring_cleared`, the highest gate this climb has cleared: `ring/CONTEXT.md`.
+- `deadchannel_bouts`, `deadchannel_bout_bets` and `deadchannel_ring_decks` (model `late-core/src/models/deadchannel_bout.rs`, migration 287): the ring's calls and bouts, the bets on them, the deck each runner brings; its unique partial indexes are the ring's rules, and `called_absent` (migration 300) marks a bout fought against the deck of a runner who did not take the call. Migration 287 also adds `deadchannel_runners.ring_cleared`, the highest gate this climb has cleared: `ring/CONTEXT.md`.
 - Everything else is render-only and session-local: no chat rows, no IRC
   projection (the invitation DM is the deliberate exception: stage 4 is
   where the fiction goes real, and an invitation that vanishes cannot be

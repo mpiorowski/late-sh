@@ -4,6 +4,7 @@
 //! be out. Decides nothing: a key asks the service, the answer sets the
 //! word, and the board arrives on the watch.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
@@ -21,7 +22,8 @@ use crate::app::deadchannel::fight::cards::DRAFTS;
 use crate::app::deadchannel::runner::svc::RunnerLooks;
 use crate::app::state::App;
 
-/// A marked runner on the wire: somebody this runner can call.
+/// A marked runner on the wire and not away: somebody this runner can
+/// call.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Contender {
     pub user_id: Uuid,
@@ -29,9 +31,16 @@ pub(crate) struct Contender {
     pub marks: i32,
 }
 
-/// Every marked runner on the wire but `me`, by name: who the panel
-/// lists and the cursor walks.
-pub(crate) fn roster(records: &[PresenceRecord], looks: &RunnerLooks, me: Uuid) -> Vec<Contender> {
+/// Every marked runner on the wire but `me` and whoever is `away` (the
+/// session's away set, the one every badge reads), by name: who the
+/// panel lists and the cursor walks. A call is for somebody who can step
+/// in: a runner who is away could only ever send their deck.
+pub(crate) fn roster(
+    records: &[PresenceRecord],
+    looks: &RunnerLooks,
+    away: &HashSet<Uuid>,
+    me: Uuid,
+) -> Vec<Contender> {
     let mut roster: Vec<Contender> = Vec::new();
     for record in records {
         let Some(entry) = looks.get(&record.user_id) else {
@@ -39,6 +48,7 @@ pub(crate) fn roster(records: &[PresenceRecord], looks: &RunnerLooks, me: Uuid) 
         };
         if record.user_id == me
             || entry.marks < 1
+            || away.contains(&record.user_id)
             || roster.iter().any(|other| other.user_id == record.user_id)
         {
             continue;
@@ -143,8 +153,9 @@ struct RingTick {
     /// Bits moved on this runner's sheet (a stake, a pay, a purse) or
     /// their gate opened: the sheet mirror should re-read.
     reload_sheet: bool,
-    /// A call to this runner just landed, from this name.
-    called_by: Option<String>,
+    /// What a runner who is not at the ropes should be told: a call to
+    /// them just landed, or a bout of theirs was just set.
+    banner: Option<String>,
 }
 
 pub(crate) struct RingSession {
@@ -162,6 +173,9 @@ pub(crate) struct RingSession {
     in_flight: bool,
     /// The call to this runner last announced, so one call rings once.
     rung_for: Option<Uuid>,
+    /// The bout of this runner's last announced as set, so it is said
+    /// once.
+    set_for: Option<Uuid>,
     /// The bout the sheet was last re-read for, and how much of its
     /// settling had landed then.
     reloaded_for: Option<(Uuid, bool)>,
@@ -189,6 +203,7 @@ impl RingSession {
             word: None,
             in_flight: false,
             rung_for: None,
+            set_for: None,
             reloaded_for: None,
             painted_secs: None,
             user_id,
@@ -358,13 +373,15 @@ impl RingSession {
         });
     }
 
-    /// The bout this runner is fighting, unended, and their side of it.
+    /// The bout this runner is fighting, unended, and the corner they
+    /// stand in. A runner whose deck fights without them has none: they
+    /// watch it like anybody else.
     pub(crate) fn my_corner(&self) -> Option<(Uuid, Side)> {
         let live = self.board.live.as_ref()?;
         if live.bout.ended_at.is_some() {
             return None;
         }
-        Some((live.bout.id, live.bout.side_of(self.user_id)?))
+        Some((live.bout.id, live.bout.standing_side(self.user_id)?))
     }
 
     /// Copy the board if it moved, drain the answer, and say what the
@@ -401,7 +418,20 @@ impl RingSession {
             && self.rung_for != Some(call.id)
         {
             self.rung_for = Some(call.id);
-            tick.called_by = Some(call.caller_username.clone());
+            tick.banner = Some(data::called_banner(&call.caller_username));
+        }
+        // A bout of this runner's just set: the caller hears their call
+        // was taken or went unanswered, a runner whose deck went in
+        // without them hears that.
+        if let Some(live) = board.live.as_ref()
+            && live.bout.ended_at.is_none()
+            && self.set_for != Some(live.bout.id)
+            && let Some(side) = live.bout.side_of(self.user_id)
+        {
+            self.set_for = Some(live.bout.id);
+            if let Some(banner) = data::set_banner(&live.bout, side) {
+                tick.banner = Some(banner);
+            }
         }
         // A bout this runner fought or bet on, once it ends and again
         // once everything of theirs on it is settled: the purse, the pay
@@ -443,7 +473,8 @@ impl RingSession {
 
 /// One tick of a session's ring: the board copy and the answer, the
 /// sheet re-read when this runner's bits moved, and a banner when a call
-/// lands for a runner who is not already looking at the ring. A frame is
+/// lands, or a bout of theirs is set, for a runner who is not already
+/// looking at the ring. A frame is
 /// owed only where the ring is drawn: the city, in the panel or in the
 /// street's notice (`city/ui.rs::draw_ring_notice`).
 pub(crate) fn tick(app: &mut App) -> bool {
@@ -454,10 +485,10 @@ pub(crate) fn tick(app: &mut App) -> bool {
         app.fight.reload();
     }
     let mut changed = tick.changed && drawn;
-    if let Some(caller) = tick.called_by
+    if let Some(banner) = tick.banner
         && !at_the_ropes
     {
-        app.banner = Some(Banner::info(&data::called_banner(&caller)));
+        app.banner = Some(Banner::info(&banner));
         changed = true;
     }
     changed

@@ -49,6 +49,7 @@ fn call(mira: Uuid, tom: Uuid) -> Bout {
         outcome: None,
         caller_settled_at: None,
         called_settled_at: None,
+        called_absent: false,
     }
 }
 
@@ -213,7 +214,10 @@ fn an_empty_ring_shows_a_marked_runner_the_deck_the_wire_and_the_calls() {
         row(&rows, "▸").trim_end(),
         "  ▸ tom                  marks 1   3 won, 1 lost"
     );
-    assert_eq!(row(&rows, "you called"), "  you called tom. 9:41 left.");
+    assert_eq!(
+        row(&rows, "you called"),
+        "  you called tom. 4:41 left, then you fight their deck."
+    );
     assert!(holds(&rows, "you owe the ring a bout at level 6"));
     assert_eq!(
         row(&rows, "[c]").trim_end(),
@@ -226,7 +230,11 @@ fn an_empty_ring_shows_a_marked_runner_the_deck_the_wire_and_the_calls() {
     assert!(holds(&rows, "how a bout goes"));
     assert!(holds(
         &rows,
-        "  taking a call sets the bell 5 minutes out. the street bets until then."
+        "  taking a call sets the bell 1 minute out. the street bets until then."
+    ));
+    assert!(holds(
+        &rows,
+        "  untaken after 5 minutes, you fight their deck: the clock plays it."
     ));
     assert!(holds(
         &rows,
@@ -245,13 +253,16 @@ fn an_empty_ring_shows_a_marked_runner_the_deck_the_wire_and_the_calls() {
 
     // Tom reads the same call as his to answer.
     let rows = panel(&ring, ring.tom, &sheet(1, 2), now);
-    assert_eq!(row(&rows, "calls you"), "  mira calls you. 9:41 to answer.");
+    assert_eq!(
+        row(&rows, "calls you"),
+        "  mira calls you. 4:41 to step in, or your deck fights."
+    );
     assert!(holds(&rows, "[a] take the call   [x] not tonight"));
     assert!(!holds(&rows, "you owe the ring"));
 
     // Wren has no mark: the call to read, no deck, nobody to call, no keys.
     let rows = panel(&ring, ring.wren, &sheet(0, 6), now);
-    assert_eq!(row(&rows, "mira calls"), "  mira calls tom. 9:41 left.");
+    assert_eq!(row(&rows, "mira calls"), "  mira calls tom. 4:41 left.");
     assert!(holds(
         &rows,
         "the ropes are for runners who put the Old Signal down"
@@ -297,7 +308,7 @@ fn a_screen_too_short_for_the_empty_ring_folds_the_deck_and_keeps_the_call() {
     assert_eq!(folded.len(), unexplained.len() - 5);
     assert_eq!(
         row(&folded, "calls you"),
-        "  mira calls you. 9:41 to answer."
+        "  mira calls you. 4:41 to step in, or your deck fights."
     );
     assert!(
         folded
@@ -330,7 +341,7 @@ fn a_set_bout_shows_the_bell_the_pool_and_the_press_a_bet_takes() {
     let stake = RULES.cache(4);
 
     let rows = panel(&ring, ring.wren, &watcher, now);
-    assert!(row(&rows, "the bell in").starts_with("the bell in 4:12."));
+    assert!(row(&rows, "the bell in").starts_with("the bell in 0:12."));
     assert_eq!(
         row(&rows, "the pool"),
         "  the pool   120 on mira   40 on tom"
@@ -404,7 +415,7 @@ fn the_rounds_show_both_hands_and_only_your_own_slots() {
     // hand carries its keys, and tom's laid card is still in his open
     // hand like the rest.
     let rows = panel(&ring, ring.mira, &sheet(1, 4), now);
-    assert!(row(&rows, "round 1 of 4").ends_with("the clock 0:21"));
+    assert!(row(&rows, "round 1 of 4").ends_with("the clock 0:36"));
     assert!(
         row(&rows, "comes out").starts_with(&format!("  comes out  1 {}", mira_first.marked()))
     );
@@ -625,6 +636,31 @@ fn no_row_is_wider_than_the_panel_whoever_fights() {
     let live = ring.board.live.as_mut().expect("the bout");
     live.bout.ended_at = Some(now);
     check(&ring, "over", now + Duration::seconds(5));
+    // The same aftermath of a bout nobody took the call for.
+    ring.board
+        .live
+        .as_mut()
+        .expect("the bout")
+        .bout
+        .called_absent = true;
+    check(&ring, "over, against the deck", now + Duration::seconds(5));
+
+    // A bout against the deck, set and on.
+    let mut deck_bout = set();
+    let live = deck_bout.board.live.as_mut().expect("the bout");
+    live.bout.caller_username = long("mira");
+    live.bout.called_username = long("tom");
+    live.bout.called_absent = true;
+    check(
+        &deck_bout,
+        "set, against the deck",
+        at() + Duration::seconds(48),
+    );
+    check(
+        &deck_bout,
+        "on, against the deck",
+        at() + Duration::seconds(BELL_SECS + 9),
+    );
 
     // The empty ring, with calls between the same two names.
     let mut empty = self::ring();
@@ -650,13 +686,13 @@ fn the_street_hears_of_the_ring_only_what_concerns_the_runner() {
     assert_eq!(
         noticed(&ring, ring.tom, now),
         Some((
-            "mira calls you to the ring. 9:41 to answer.".to_string(),
+            "mira calls you to the ring. 4:41 to step in.".to_string(),
             "answer"
         ))
     );
     assert_eq!(
         noticed(&ring, ring.mira, now),
-        Some(("you called tom. 9:41 left.".to_string(), "step in"))
+        Some(("you called tom. 4:41 left.".to_string(), "step in"))
     );
     assert_eq!(noticed(&ring, ring.wren, now), None);
 
@@ -667,14 +703,14 @@ fn the_street_hears_of_the_ring_only_what_concerns_the_runner() {
     assert_eq!(
         noticed(&ring, ring.wren, now),
         Some((
-            "mira against tom. the bell in 4:12, the book is open.".to_string(),
+            "mira against tom. the bell in 0:12, the book is open.".to_string(),
             "watch, and bet"
         ))
     );
     assert_eq!(
         noticed(&ring, ring.tom, now),
         Some((
-            "your bout with mira. the bell in 4:12.".to_string(),
+            "your bout with mira. the bell in 0:12.".to_string(),
             "step in"
         ))
     );
@@ -688,7 +724,7 @@ fn the_street_hears_of_the_ring_only_what_concerns_the_runner() {
     assert_eq!(
         noticed(&ring, ring.mira, now),
         Some((
-            "your bout is on. round 1 of 4, 0:21 on the clock.".to_string(),
+            "your bout is on. round 1 of 4, 0:36 on the clock.".to_string(),
             "step in"
         ))
     );
@@ -767,5 +803,105 @@ fn a_finished_bout_shows_the_result_the_split_and_your_pay() {
     assert!(holds(
         &rows,
         "you fought. the ring is done with you: the road is open."
+    ));
+}
+
+#[test]
+fn a_bout_nobody_took_the_call_for_says_the_corner_is_a_deck_with_nobody_in_it() {
+    let mut ring = set();
+    ring.board
+        .live
+        .as_mut()
+        .expect("the bout")
+        .bout
+        .called_absent = true;
+    let now = at() + Duration::seconds(48);
+
+    // Before the bell: mira reads who is missing and what plays the
+    // cards, and the corner is the deck's wherever it is named.
+    let rows = panel(&ring, ring.mira, &sheet(1, 4), now);
+    assert_eq!(
+        row(&rows, "tom's deck").trim_end(),
+        "  tom's deck           not here"
+    );
+    assert!(holds(
+        &rows,
+        "  tom did not step in. the clock plays their deck: the obvious round."
+    ));
+    assert_eq!(
+        row(&rows, "the pool"),
+        "  the pool   0 on mira   0 on tom's deck"
+    );
+    assert!(holds(&rows, "[1-5] lay a card"), "the round is hers to lay");
+
+    // Tom, who was not there, watches his deck: no hand to lay, and the
+    // street says whose fight it is.
+    let rows = panel(&ring, ring.tom, &sheet(1, 4), now);
+    assert!(holds(
+        &rows,
+        "  you did not step in. the clock plays your deck: the obvious round."
+    ));
+    assert!(row(&rows, "your deck").ends_with("not here"));
+    assert!(!holds(&rows, "[1-5]"));
+    assert_eq!(
+        noticed(&ring, ring.tom, now),
+        Some((
+            "mira fights your deck. the bell in 0:12.".to_string(),
+            "watch, and bet"
+        ))
+    );
+    assert_eq!(
+        noticed(&ring, ring.mira, now),
+        Some((
+            "your bout with tom's deck. the bell in 0:12.".to_string(),
+            "step in"
+        ))
+    );
+    assert_eq!(
+        noticed(&ring, ring.wren, now),
+        Some((
+            "mira against tom's deck. the bell in 0:12, the book is open.".to_string(),
+            "watch, and bet"
+        ))
+    );
+
+    // The rounds on: the deck's corner never reads as laying or locked,
+    // and a locked round waits on nobody.
+    let now = at() + Duration::seconds(BELL_SECS + 9);
+    let live = ring.board.live.as_mut().expect("the bout");
+    live.duel.lock(Side::Caller).expect("mira locks");
+    let rows = panel(&ring, ring.mira, &sheet(1, 4), now);
+    assert!(row(&rows, "tom's deck  ").ends_with("not here"));
+    assert!(row(&rows, "mira (you)").ends_with("locked"));
+    assert!(holds(&rows, "tom did not step in."));
+    assert!(holds(
+        &rows,
+        "  locked. it comes out at the bell: their deck waits on nobody."
+    ));
+    assert_eq!(
+        noticed(&ring, ring.tom, now),
+        Some(("mira fights your deck, round 1 of 4.".to_string(), "watch"))
+    );
+
+    // After: the result names the deck, and both read what it was.
+    let live = ring.board.live.as_mut().expect("the bout");
+    while live.duel.ending.is_none() {
+        live.duel.call_time();
+        live.duel.resolve(&mut StdRng::seed_from_u64(7));
+    }
+    let ended = now + Duration::seconds(90);
+    live.bout.ended_at = Some(ended);
+    let after = ended + Duration::seconds(5);
+    let rows = panel(&ring, ring.mira, &sheet(1, 4), after);
+    assert!(rows[0].contains("tom's deck"), "{}", rows[0]);
+    assert!(holds(
+        &rows,
+        "  tom was not here: the clock played their deck. off both records."
+    ));
+    assert!(holds(&rows, "  you fought. the ring is done with you"));
+    let rows = panel(&ring, ring.tom, &sheet(1, 4), after);
+    assert!(holds(
+        &rows,
+        "  your deck fought without you. the ring is done with you: the road is open."
     ));
 }

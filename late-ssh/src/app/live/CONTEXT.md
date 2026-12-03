@@ -10,32 +10,32 @@
 
 ## 0. The rules at a glance
 
-One queue. Every clock is a database stamp or the wall clock, so every session on every replica sees the same thing in the same order (streams are one exception, §8; the viewer's own stream and game the other, below).
+A queue with two lanes. Every clock is a database stamp or the wall clock, so every session on every replica sees the same thing in the same order (streams are one exception, §8; the viewer's own stream and game the other, below).
 
 **Never yourself to watch.** A source's candidates never depend on the viewer, but the strip and the live rows leave out the viewer's own stream and own door game (`pick::Viewer::owns`, one exhaustive match over `LiveSource`): opening either would watch yourself, which shows nothing you are not already doing, and your own running game is already a backtick stop. A stream is yours by its user id; a door game by the late.sh username the roster names (`LiveRow::username`), so a game whose player the roster could not look up is offered like anyone's. Your own match, its result and your own booth track stay: opening those gives you your board and the booth. So while you stream or play, the house's tiles headline it and yours shows the next thing. The Games hub rail's `live` rows stay unfiltered (`LiveGamesService::live_rows`: every roster entry whose name is a handle, which is what a late.sh player's always is), a list of everyone. Otherwise a candidate drops out only because the thing itself is not live (a pending stream, a match result past its horizon).
 
 **The queue** (`pick_queued`, `replay`):
-1. One queue, first come first served: match moves, match results, booth tracks, streams going live, door games starting, realm moments. When the strip hands over, it takes the oldest entry waiting. A News share is never on the strip: it is its card in #lounge (`../chat/news/CONTEXT.md`).
+1. Two lanes, first come first served: **Tracks** (booth tracks) and **Rest** (match moves, match results, streams going live, door games starting, realm moments). When the strip hands over, it takes the oldest track if one is waiting, else the oldest of the rest (`lane`, `take_next`). A track never cuts short what is up, it only goes next. A News share is never on the strip: it is its card in #lounge (`../chat/news/CONTEXT.md`).
 2. Whatever is up stays **at least its minimum**, counted from when it went up.
-3. After its minimum it hands over as soon as anything is waiting. With **nothing waiting it stays up to `LIVE_MAX_UP` (5 min)** from when it went up, then the strip comes down.
-4. Anything that waited in the queue longer than **`LIVE_MAX_WAIT` (10 min)** is dropped, so a busy evening never builds a backlog.
+3. After its minimum it hands over as soon as anything is waiting. With **nothing waiting it stays up to `LIVE_MAX_UP` (5 min)** from when it went up, then the strip comes down. A track's minimum is that maximum, so a track is up exactly five minutes, whatever waits.
+4. Anything that waited in its lane longer than **`LIVE_MAX_WAIT` (10 min)** is dropped, so a busy evening never builds a backlog. A track holds the strip five minutes, so two in a row outlast the wait: what sits in Rest behind them is dropped, and so is a third track queued with them.
 
-| Source | Joins the queue | Minimum | Glows | Its row's `s` digit / click |
-|---|---|---|---|---|
-| `DailyMatch` | the claim, and again on every move (`updated`) | `LIVE_MATCH_MIN` (1 min) | no | the board |
-| `DailyResult` | the finish (`finished_at`) | `LIVE_MATCH_MIN` (1 min) | yes | nothing (the board left the lobby) |
-| `BoothTrack` | when it was queued, not when it starts playing | `LIVE_TRACK_MIN` (2 min) | while it is the one playing | tune in to YouTube, or the booth if already there |
-| `Stream` | when its media first flowed (`went_live_at`), never at `/golive` | `LIVE_STREAM_MIN` (2 min) | yes | the streamer's room on Home |
-| `DoorGame` | when the game started on its door host (`started_unix` on the roster) | `LIVE_DOOR_GAME_MIN` (2 min) | yes | the open watch on the Games screen |
-| `Realm` | each moment the row's `news` records (a world rising, an arrival, a take, a fall, the end), at the instant the write stamped it | `LIVE_MATCH_MIN` (1 min) | while the world is being fought over | the realm board, to play or to watch |
+| Source | Lane | Joins its lane | Minimum | Glows | Its row's `s` digit / click |
+|---|---|---|---|---|---|
+| `DailyMatch` | Rest | the claim, and again on every move (`updated`) | `LIVE_MATCH_MIN` (1 min) | no | the board |
+| `DailyResult` | Rest | the finish (`finished_at`) | `LIVE_MATCH_MIN` (1 min) | yes | nothing (the board left the lobby) |
+| `BoothTrack` | Tracks | when it was queued, not when it starts playing | `LIVE_TRACK_MIN` (5 min, equal to the max, so exactly 5) | while it is the one playing | tune in to YouTube, or the booth if already there |
+| `Stream` | Rest | when its media first flowed (`went_live_at`), never at `/golive` | `LIVE_STREAM_MIN` (2 min) | yes | the streamer's room on Home |
+| `DoorGame` | Rest | when the game started on its door host (`started_unix` on the roster) | `LIVE_DOOR_GAME_MIN` (2 min) | yes | the open watch on the Games screen |
+| `Realm` | Rest | each moment the row's `news` records (a world rising, an arrival, a take, a fall, the end), at the instant the write stamped it | `LIVE_MATCH_MIN` (1 min) | while the world is being fought over | the realm board, to play or to watch |
 
 The cases, in words:
-- **A match moves again.** Its entry is its newest move, so it joins the back of the queue again; with nothing waiting, it goes straight back up and its five minutes restart. A session showing it keeps it for its minimum even though the replay's history moved (`pick_queued`).
-- **A YouTube track.** Every track playing or waiting in the booth is an entry, stamped when it was queued. Queue three and each takes at least two minutes in order, reading "#3 in line", "up next" or "playing now" as it stands. A track that starts playing long after it was queued does not join again.
-- **A door game starts.** Somebody launches DCSS, NetHack or Brogue: it joins the queue once, stamped with the host's start time, and takes at least two minutes like a stream. It is a candidate until the game ends, so with nothing waiting it stays its five minutes. The player's own tile leaves it out (§0).
-- **A stream goes live.** It joins the queue once, at the `Pending -> Live` edge, and takes at least two minutes like a track. A refresh through grace keeps its stamp, so it does not join again; it is a candidate until the stream ends, so with nothing waiting it stays its five minutes.
-- **A match ends.** Its move leaves with the active row and its result joins the queue, showing the final board and the result line.
-- **Something disappears** (a track skipped, a stream ended): if it was up, the strip moves on at once; if it was waiting, it leaves the queue.
+- **A match moves again.** Its entry is its newest move, so it joins the back of its lane again; with nothing waiting, it goes straight back up and its five minutes restart. A session showing it keeps it for its minimum even though the replay's history moved (`pick_queued`).
+- **A YouTube track.** Every track playing or waiting in the booth is an entry, stamped when it was queued. Each takes exactly five minutes in order, ahead of whatever waits in Rest, its picture up the whole time (it is fresh for its minimum), reading "#3 in line", "up next" or "playing now" as it stands. A track that starts playing long after it was queued does not join again.
+- **A door game starts.** Somebody launches DCSS, NetHack or Brogue: it joins its lane once, stamped with the host's start time, and takes at least two minutes like a stream. It is a candidate until the game ends, so with nothing waiting it stays its five minutes. The player's own tile leaves it out (§0).
+- **A stream goes live.** It joins its lane once, at the `Pending -> Live` edge, and takes at least two minutes. A refresh through grace keeps its stamp, so it does not join again; it is a candidate until the stream ends, so with nothing waiting it stays its five minutes.
+- **A match ends.** Its move leaves with the active row and its result joins the lane, showing the final board and the result line.
+- **Something disappears** (a track skipped, a stream ended): if it was up, the strip moves on at once; if it was waiting, it leaves its lane.
 - **Fresh.** What just went up is fresh for its minimum (`LiveState::fresh`): the `now` tile draws its picture then, and its one row after. A pool shot is a move like any other, so the table and its picture come up when the shot lands, not while the cue moves. The flip is a `changed` tick.
 
 ## 1. What it is
@@ -51,7 +51,7 @@ A News share is not on the strip: it posts its card into #lounge, which is how t
 | File | Role |
 |---|---|
 | `mod.rs` | Declarations only. |
-| `pick.rs` | Pure rules: `LiveSource` (the closed enum of what the strip can show), `Viewer` (who is looking, and `owns`: their own stream and door game, left out of the strip and the live rows), `min_for`, `LiveCandidate`, `Featured`, `pick_queued` over `replay`, and the clocks `LIVE_MATCH_MIN` (1 min), `LIVE_TRACK_MIN` (2 min), `LIVE_STREAM_MIN` (2 min), `LIVE_DOOR_GAME_MIN` (2 min), `LIVE_MAX_UP` (5 min), `LIVE_MAX_WAIT` (10 min), `LIVE_STAMP_HORIZON` (the two added: the oldest stamp the strip can still show). |
+| `pick.rs` | Pure rules: `LiveSource` (the closed enum of what the strip can show), `Viewer` (who is looking, and `owns`: their own stream and door game, left out of the strip and the live rows), `Lane` and `lane`, `min_for`, `LiveCandidate`, `Featured`, `pick_queued` over `replay` and `take_next`, and the clocks `LIVE_MATCH_MIN` (1 min), `LIVE_TRACK_MIN` (5 min), `LIVE_STREAM_MIN` (2 min), `LIVE_DOOR_GAME_MIN` (2 min), `LIVE_MAX_UP` (5 min), `LIVE_MAX_WAIT` (10 min), `LIVE_STAMP_HORIZON` (the two added: the oldest stamp the strip can still show). |
 | `state.rs` | Per-session `LiveState`: what the queue has up (`queued`, which is what the strip shows), whether it is `fresh` (§0). `refresh` is the pure rule over candidates and clocks; `tick` and `view` are the glue that reads `DailyState`, `AudioState`, the session's copy of the stream registry (`chat.live_streams`), the watchable doors' live games (`LiveGamesService::live_rows`) and the realm snapshot (`RealmState`); `tick` drops what the `Viewer` owns before the queue sees it. `tick` also keeps the featured booth track's thumbnail rendered for this session's terminal (`TrackPicture`), so the frame never renders an image. `LiveStripView` is what gets painted, one variant per kind of body. |
 | `ui.rs` | What the `now` tile draws of the strip: `headline_line` (the row, wearing the key the tile hands it), `picture_lines` over `PictureForm` (`Wide`, `Tall`), `wide_lines`, `glows` (whether the source asks the tile's rule to light), `PICTURE_ROWS` (8), `PICTURE_COLS` (21), `MIN_FULL_WIDTH` (56), `EVENT_MARK` (the `•` the headline row and the live rows lead with), `StripBody` (what a source hands the frame: picture and words), `key_hint_spans` over `HintPart` (a key hint in words: keys in amber, words faint; Home's board-day row uses it), `status_text` (the one-row form laid out for the status line's one title cap, `statusline::data::TITLE_COLS`, 20, for its Live segment). |
 | `input.rs` | `open_from_status_line` (the status line's Live click), `open_source` (what a source opens, the `now` tile's headline row by its digit or click), `open_panel_target` (a live row's key or click): exhaustive matches on `LiveSource` that say what each key does to each source, and on `panel::PanelTarget` for a live row (a stream or a game opens as the strip opens it, a News share opens the reader). Which row is where is the `now` tile's (`../zen/now.rs`). |
@@ -78,7 +78,7 @@ What opening it does (`input.rs`): the headline row's `s` digit and a click on t
 Sources are state, not events: a candidate exists while the thing is still going on (the match is active, the track is in the booth, the stream is live), so the strip never advertises something that is over. A result is the exception that proves it: the finished list (the unseen-result part of `DailyMatch::list_lobby`) drops a row once both players have seen it, which in a live pool game is a second after the finish, so `DailyState` keeps each result it saw, stamped with the shared `finished_at`, for `LIVE_STAMP_HORIZON`: long enough to wait its longest and then stay up its longest. A result both players saw before this session's first snapshot is never noted.
 
 ### Adding a source
-1. Add a variant to `LiveSource`. The build breaks at `pick.rs::min_for`, `state.rs::view` and `opens`, `input.rs`, and wherever a body is matched.
+1. Add a variant to `LiveSource`. The build breaks at `pick.rs::lane` and `min_for`, `state.rs::view` and `opens`, `input.rs`, and wherever a body is matched.
 2. In the source's own domain, offer candidates (a stamp every replica shares) and a view, and paint a `StripBody` (the picture and the words beside it) plus the one-row form.
 3. Add a `LiveStripView` variant if the body is a new kind, and extend `LiveState::tick`.
 4. Say what opening it does in `input.rs`.
@@ -86,7 +86,7 @@ Sources are state, not events: a candidate exists while the thing is still going
 
 ## 4. The pick (`pick.rs`)
 
-`replay` runs the queue from the candidates' stamps up to now. It walks from one moment that matters to the next (a stamp joining the queue, the end of the up source's minimum, the end of its `LIVE_MAX_UP`), dropping entries past `LIVE_MAX_WAIT` and handing over to the oldest entry waiting. A stamp ahead of the clock has not happened yet. `LiveSource`'s ordering only breaks a tie between two equal stamps.
+`replay` runs the queue from the candidates' stamps up to now. It walks from one moment that matters to the next (a stamp joining its lane, the end of the up source's minimum, the end of its `LIVE_MAX_UP`), dropping entries past `LIVE_MAX_WAIT` and handing over to the oldest track waiting, else the oldest of the rest (`take_next`). A stamp ahead of the clock has not happened yet. `LiveSource`'s ordering only breaks a tie between two equal stamps.
 
 The replay reads only each candidate's latest stamp, so a match that moves again rewrites the history. `pick_queued` is the replay plus one session rule: what this session has up keeps it for its minimum from when this session put it up, as long as it is still a candidate. A session with nothing up takes the replay's pick as it stands, so one that connects mid-queue sees what the room sees.
 
@@ -129,8 +129,8 @@ The pick reads only stamps that live in the database, so it is as shared as the 
 
 ## 9. Tests
 
-- `pick_test.rs`: the queue handing over at each minimum, oldest first, and the strip coming down at the max; a stream queuing behind a track and keeping its two minutes; a burst of booth tracks with one dropped past `LIVE_MAX_WAIT`; a session keeping its minimum when a match moves again, and not when its source is gone.
-- `state_test.rs`: a track holding its two minutes, a move, the match's result joining in its place and opening nothing, and the strip coming down, asserted as the whole of what the strip shows, opens and whether it is fresh at each step.
+- `pick_test.rs`: the queue handing over at each minimum, oldest first, and the strip coming down at the max; booth tracks going up ahead of a move and a stream that waited longer, then the rest in order; a stream queuing behind a track's five minutes and keeping its own two; a burst of booth tracks, three shown and the rest dropped past `LIVE_MAX_WAIT`; a session keeping its minimum when a match moves again, and not when its source is gone.
+- `state_test.rs`: a track holding its five minutes, a move, the match's result joining in its place and opening nothing, and the strip coming down, asserted as the whole of what the strip shows, opens and whether it is fresh at each step.
 - `ui_test.rs`: a picture wider than its column cut clear of the words; the tall picture fitting the tile and the headline row wearing the key it is handed, blank without one; every key in a hint lit, one faint run once it no longer fits.
 - Bodies are tested with their source: `../lobby/daily/live_strip_test.rs`, `../audio/booth/live_test.rs`, `../stream/live_test.rs` (only a stream that went live offered, its words), `../door/spectate/live_test.rs` (every game offered at its start, its words and one-row form, the time in until the host read a status); results in `../lobby/daily/state_test.rs` (offered on a replica that wrote nothing, outliving their row once both players saw them).
 - The `now` tile: its rows, keys and targets in `../zen/now_ui_test.rs`, `s1` opening a shared article from it on Home's `zen` layout in `../input_flow_test.rs`.

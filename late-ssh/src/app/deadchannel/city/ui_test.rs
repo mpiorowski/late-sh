@@ -126,6 +126,7 @@ fn the_street_shows_a_call_to_the_runner_with_the_key_that_steps_in() {
             outcome: None,
             caller_settled_at: None,
             called_settled_at: None,
+            called_absent: false,
         }],
         live: None,
         records: HashMap::new(),
@@ -149,7 +150,7 @@ fn the_street_shows_a_call_to_the_runner_with_the_key_that_steps_in() {
     let screen = ringed(&state);
     assert!(screen.contains("the ring"), "the notice's title\n{screen}");
     assert!(
-        screen.contains("tom calls you to the ring. 10:00 to answer."),
+        screen.contains("tom calls you to the ring. 10:00 to step in."),
         "{screen}"
     );
     assert!(screen.contains("[r] answer"), "{screen}");

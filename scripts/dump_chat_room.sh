@@ -10,6 +10,9 @@
 #   # refresh the committed snapshot contributors browse for open tasks:
 #   LATE_DUMP_DIR=feedback scripts/dump_chat_room.sh
 #
+#   # a room of another kind, and only its newest messages:
+#   LATE_DUMP_KIND=deadchannel LATE_DUMP_LAST=100 scripts/dump_chat_room.sh deadchannel
+#
 # Output:
 #   chat_dumps/<slug>.txt   (override dir with LATE_DUMP_DIR; chat_dumps/
 #   itself is gitignored scratch space, use a different dir to commit output)
@@ -22,6 +25,7 @@
 #   KUBECTL=kubectl  KUBE_CONTEXT=<ctx>  KUBE_NAMESPACE=default
 #   LATE_DB_KUBE_SERVICE=postgres-rw  LATE_DB_KUBE_SECRET=postgres-app
 #   LATE_DB_KUBE_POD=<pod>  LATE_DB_LOCAL_PORT=<port>  LATE_DUMP_DIR=chat_dumps
+#   LATE_DUMP_KIND=topic (chat_rooms.kind)  LATE_DUMP_LAST=<n> (newest n only)
 
 set -euo pipefail
 
@@ -35,6 +39,11 @@ DB_POD="${LATE_DB_KUBE_POD:-}"
 LOCAL_HOST="127.0.0.1"
 LOCAL_PORT="${LATE_DB_LOCAL_PORT:-}"
 OUT_DIR="${LATE_DUMP_DIR:-chat_dumps}"
+ROOM_KIND="${LATE_DUMP_KIND:-topic}"
+LAST="${LATE_DUMP_LAST:-}"
+if [[ -n "${LAST}" && ! "${LAST}" =~ ^[1-9][0-9]*$ ]]; then
+  echo "LATE_DUMP_LAST must be a positive integer" >&2; exit 1
+fi
 
 SLUGS=("$@")
 if [[ ${#SLUGS[@]} -eq 0 ]]; then
@@ -133,7 +142,9 @@ RUN_PSQL=("${PSQL}" -h "${LOCAL_HOST}" -p "${LOCAL_PORT}" -U "${DB_USER}" -d "${
 #   ----------------------------------------------------------------------
 MSG_SQL_PATH="${TMP_DIR}/dump.sql"
 cat >"${MSG_SQL_PATH}" <<'SQL'
+select block from (
 select
+  m.created, m.id,
   E'\n' ||
   '[' || to_char(m.created at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS') || ' UTC] ' ||
   coalesce(u.username, '<deleted>') ||
@@ -143,14 +154,17 @@ select
   else '' end ||
   '  id=' || m.id ||
   E'\n' || m.body || E'\n' ||
-  '----------------------------------------------------------------------'
+  '----------------------------------------------------------------------' as block
 from chat_messages m
 join chat_rooms r on r.id = m.room_id
 join users u on u.id = m.user_id
 left join chat_messages rm on rm.id = m.reply_to_message_id
 left join users ru on ru.id = rm.user_id
-where r.slug = :'slug' and r.kind = 'topic'
-order by m.created, m.id;
+where r.slug = :'slug' and r.kind = :'kind'
+order by m.created desc, m.id desc
+limit :last
+) newest
+order by created, id;
 SQL
 
 for slug in "${SLUGS[@]}"; do
@@ -159,19 +173,24 @@ for slug in "${SLUGS[@]}"; do
   # these files get committed, and a "dumped now" stamp would diff on every
   # no-op refresh.
   stats="$("${RUN_PSQL[@]}" -tA -F '|' -c \
-    "select count(*), coalesce(to_char(max(m.created) at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS'), '') from chat_messages m join chat_rooms r on r.id=m.room_id where r.slug='${slug//\'/\'\'}' and r.kind='topic';")"
+    "select count(*), coalesce(to_char(max(m.created) at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS'), '') from chat_messages m join chat_rooms r on r.id=m.room_id where r.slug='${slug//\'/\'\'}' and r.kind='${ROOM_KIND//\'/\'\'}';")"
   count="${stats%%|*}"
   last_at="${stats#*|}"
   if [[ -z "${count}" || "${count}" == "0" ]]; then
-    echo "!! no topic room '${slug}' (or it has 0 messages); skipping" >&2
+    echo "!! no ${ROOM_KIND} room '${slug}' (or it has 0 messages); skipping" >&2
     continue
   fi
   out="${OUT_DIR}/${slug}.txt"
-  {
-    echo "=== #${slug} — ${count} messages — last message ${last_at} UTC ==="
-  } >"${out}"
-  "${RUN_PSQL[@]}" -tA -v slug="${slug}" -f "${MSG_SQL_PATH}" >>"${out}"
-  echo "-> wrote ${count} messages to ${out}"
+  if [[ -n "${LAST}" && "${LAST}" -lt "${count}" ]]; then
+    shown="${LAST}"
+    echo "=== #${slug} — newest ${shown} of ${count} messages — last message ${last_at} UTC ===" >"${out}"
+  else
+    shown="${count}"
+    echo "=== #${slug} — ${count} messages — last message ${last_at} UTC ===" >"${out}"
+  fi
+  "${RUN_PSQL[@]}" -tA -v slug="${slug}" -v kind="${ROOM_KIND}" -v last="${LAST:-all}" \
+    -f "${MSG_SQL_PATH}" >>"${out}"
+  echo "-> wrote ${shown} messages to ${out}"
 done
 
 echo "done."

@@ -1,7 +1,8 @@
 //! Orchestration for the ring (GAME.md, "The arena pass"): the call and
 //! its answer, the deck a runner brings, the bets, a corner's slots, the
-//! sweeper on every replica (a call past its time lapses, the bell rings,
-//! a round past its clock is called, a bout nobody settled is settled),
+//! sweeper on every replica (a call past its time becomes a bout against
+//! the deck of the runner who did not take it, the bell rings, a round
+//! past its clock is called, a bout nobody settled is settled),
 //! the pay after a bout, the wire's lines, and the notify worker that
 //! keeps every replica's copy of the board in step. The only ring layer
 //! touching the database, logging, and metrics; `state.rs` decides, this
@@ -27,6 +28,7 @@ use chrono::{DateTime, Utc};
 use late_core::db::Db;
 use late_core::models::deadchannel_bout::{
     AcceptResult, Bout, BoutBet, BoutOutcome, CallResult, NewCall, RingDeck, Side, StakeResult,
+    Start,
 };
 use tokio::sync::{mpsc, watch};
 use tracing::{Instrument, info_span};
@@ -130,6 +132,9 @@ pub(crate) enum BetRefusal {
 pub(crate) enum ActRefusal {
     /// No bout on under that id, or this runner is not in it.
     NotYours,
+    /// The bout is this runner's deck fighting without them: they did not
+    /// take the call, and nobody steps in late.
+    Absent,
     /// The round the runner was looking at came out before the key
     /// landed: nothing is laid or locked on a hand they have not seen.
     RoundGone,
@@ -160,6 +165,21 @@ pub(crate) enum Reply {
     Locked,
     ActRefused(ActRefusal),
     Failed,
+}
+
+/// What turning a call into a bout came to.
+#[derive(Debug)]
+enum Begun {
+    /// The bout is set: decks in, round 1 dealt, the bell on the clock.
+    Set(Box<Bout>),
+    /// No open call there for this start: answered, ended or started
+    /// already, here or on another replica.
+    Gone,
+    RingTaken,
+    FoughtToday,
+    /// A fighter walked off the ledge since the call and has no sheet:
+    /// there is nobody, and no deck, to fight.
+    NoSheet,
 }
 
 /// What a write under the bout's lock left the round at.
@@ -298,17 +318,18 @@ impl RingService {
     }
 
     /// One tick of the sweeper, off this replica's copy of the board:
-    /// lapse the calls past their time, and ring the bell or call the
-    /// round when the bout in the ring is due. A `slow` tick also does
-    /// what the copy cannot show: it lapses and settles straight off the
-    /// rows, then re-reads the board. Every failure is logged here.
+    /// start the calls past their time as bouts against the deck, and
+    /// ring the bell or call the round when the bout in the ring is due.
+    /// A `slow` tick also does what the copy cannot show: it starts and
+    /// settles straight off the rows, then re-reads the board. Every
+    /// failure is logged here.
     pub(crate) async fn sweep(&self, now: DateTime<Utc>, slow: bool) {
         let board = self.board_tx.borrow().clone();
         if slow || board.calls.iter().any(|call| call.expires_at <= now) {
-            match self.expire_calls(now).await {
+            match self.start_the_unanswered(now).await {
                 Ok(()) => {}
                 Err(error) => {
-                    tracing::error!(error = ?error, "failed to lapse the ring's calls");
+                    tracing::error!(error = ?error, "failed to read the ring's lapsed calls");
                 }
             }
         }
@@ -336,13 +357,90 @@ impl RingService {
         }
     }
 
-    async fn expire_calls(&self, now: DateTime<Utc>) -> Result<()> {
-        let client = self.db.get().await?;
-        for call in Bout::expire_calls(&**client, now).await? {
-            metrics::record_deadchannel_ring(RingBeat::Expired);
-            tracing::info!(bout_id = %call.id, caller = %call.caller_username, called = %call.called_username, "ring call lapsed unanswered");
+    /// Every call past its time, each on its own: one that fails is
+    /// logged and counted here and costs the others nothing.
+    async fn start_the_unanswered(&self, now: DateTime<Utc>) -> Result<()> {
+        let mut client = self.db.get().await?;
+        for call in Bout::lapsed_calls(&**client, now).await? {
+            match self.start_unanswered(&mut **client, &call, now).await {
+                Ok(()) => {}
+                Err(error) => {
+                    metrics::record_deadchannel_ring(RingBeat::Failed);
+                    tracing::error!(error = ?error, bout_id = %call.id, "failed to start an unanswered ring call");
+                }
+            }
         }
         Ok(())
+    }
+
+    /// A call nobody took in its time: the caller fights the deck of the
+    /// runner called, and the wire says so. A call that cannot become a
+    /// bout (the ring is taken, the two fought today, a runner walked
+    /// off) ends as expired, with no wire line.
+    async fn start_unanswered(
+        &self,
+        client: &mut tokio_postgres::Client,
+        call: &Bout,
+        now: DateTime<Utc>,
+    ) -> Result<()> {
+        match self.begin(client, call, Start::Unanswered, now).await? {
+            Begun::Set(bout) => {
+                metrics::record_deadchannel_ring(RingBeat::NoShow);
+                tracing::info!(bout_id = %bout.id, caller = %bout.caller_username, called = %bout.called_username, "ring call unanswered; the caller fights the deck");
+                self.chat.post_wire_line_task(data::set_line(&bout));
+            }
+            // Another replica got to it first.
+            Begun::Gone => {}
+            refused @ (Begun::RingTaken | Begun::FoughtToday | Begun::NoSheet) => {
+                let lapsed = Bout::end_call(&*client, call.id, BoutOutcome::Expired, now).await?;
+                if lapsed.is_some() {
+                    metrics::record_deadchannel_ring(RingBeat::Expired);
+                    tracing::info!(bout_id = %call.id, caller = %call.caller_username, called = %call.called_username, refused = ?refused, "ring call lapsed with no bout to start");
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Turn an open call into a bout: both decks are read and locked in,
+    /// round 1 is dealt, and the bell is set. The row says whether the
+    /// call was still there for this `start`, and its indexes whether the
+    /// ring and the pair's day are still free.
+    async fn begin(
+        &self,
+        client: &mut tokio_postgres::Client,
+        call: &Bout,
+        start: Start,
+        now: DateTime<Utc>,
+    ) -> Result<Begun> {
+        let mut decks = Vec::with_capacity(SIDES.len());
+        for side in SIDES {
+            let fighter = call.user(side);
+            let Some(sheet) = self.fight.settled_sheet(fighter).await? else {
+                return Ok(Begun::NoSheet);
+            };
+            decks.push(picks_of(client, fighter).await?.deck(&sheet.inks));
+        }
+        let duel = Duel::deal(decks[0].clone(), decks[1].clone(), &mut rand::thread_rng());
+        let bell_at = now + chrono::Duration::seconds(BELL_SECS);
+        let accepted = Bout::accept(
+            client,
+            call.id,
+            start,
+            &serde_json::json!(decks[0]),
+            &serde_json::json!(decks[1]),
+            &serde_json::to_value(&duel).context("writing the duel")?,
+            bell_at,
+            bell_at + chrono::Duration::seconds(ROUND_SECS),
+            now,
+        )
+        .await?;
+        Ok(match accepted {
+            AcceptResult::Accepted(bout) => Begun::Set(bout),
+            AcceptResult::Gone => Begun::Gone,
+            AcceptResult::RingTaken => Begun::RingTaken,
+            AcceptResult::FoughtToday => Begun::FoughtToday,
+        })
     }
 
     /// Do whatever the bout's clock says is due, under its lock: the
@@ -696,7 +794,9 @@ impl RingService {
 
     /// One call: both runners marked, the one called on the wire, and
     /// then the row decides (one open call a caller, nobody calls while
-    /// the ring is taken).
+    /// the ring is taken). Who is away is the roster's to hide
+    /// (`session::roster`), not a rule here: a call to a runner who just
+    /// went quiet still gets its fight, against their deck.
     pub(crate) async fn call(
         &self,
         caller: Uuid,
@@ -746,10 +846,10 @@ impl RingService {
         }
     }
 
-    /// Take a call: both decks are read and locked in, round 1 is dealt,
-    /// and the bell is set. The row's indexes say whether the ring and
-    /// the pair's day are still free. A call to a pair that already
-    /// fought today is ended on the spot instead of left to lapse.
+    /// Take a call, inside its time: the bout is set (`begin`) and the
+    /// wire says so. A call to a pair that already fought today, or to a
+    /// runner who walked off the ledge since, is ended on the spot
+    /// instead of left to run out.
     pub(crate) async fn accept(
         &self,
         user_id: Uuid,
@@ -766,40 +866,20 @@ impl RingService {
         if call.is_accepted() || call.ended_at.is_some() {
             return Ok(Reply::AnswerRefused(AnswerRefusal::Gone));
         }
-        let mut decks = Vec::with_capacity(SIDES.len());
-        for side in SIDES {
-            let fighter = call.user(side);
-            // A runner who walked off the ledge since the call has no
-            // sheet: there is nobody to fight.
-            let Some(sheet) = self.fight.settled_sheet(fighter).await? else {
-                Bout::end_call(&**client, bout_id, BoutOutcome::Declined, now).await?;
-                return Ok(Reply::AnswerRefused(AnswerRefusal::Gone));
-            };
-            decks.push(picks_of(&client, fighter).await?.deck(&sheet.inks));
-        }
-        let duel = Duel::deal(decks[0].clone(), decks[1].clone(), &mut rand::thread_rng());
-        let bell_at = now + chrono::Duration::seconds(BELL_SECS);
-        let accepted = Bout::accept(
-            &mut **client,
-            bout_id,
-            &serde_json::json!(decks[0]),
-            &serde_json::json!(decks[1]),
-            &serde_json::to_value(&duel).context("writing the duel")?,
-            bell_at,
-            bell_at + chrono::Duration::seconds(ROUND_SECS),
-            now,
-        )
-        .await?;
-        match accepted {
-            AcceptResult::Accepted(bout) => {
+        match self.begin(&mut **client, &call, Start::Taken, now).await? {
+            Begun::Set(bout) => {
                 self.chat.post_wire_line_task(data::set_line(&bout));
                 Ok(Reply::Accepted)
             }
-            AcceptResult::Gone => Ok(Reply::AnswerRefused(AnswerRefusal::Gone)),
-            AcceptResult::RingTaken => Ok(Reply::AnswerRefused(AnswerRefusal::RingTaken)),
-            AcceptResult::FoughtToday => {
+            Begun::Gone => Ok(Reply::AnswerRefused(AnswerRefusal::Gone)),
+            Begun::RingTaken => Ok(Reply::AnswerRefused(AnswerRefusal::RingTaken)),
+            Begun::FoughtToday => {
                 Bout::end_call(&**client, bout_id, BoutOutcome::Declined, now).await?;
                 Ok(Reply::AnswerRefused(AnswerRefusal::FoughtToday))
+            }
+            Begun::NoSheet => {
+                Bout::end_call(&**client, bout_id, BoutOutcome::Declined, now).await?;
+                Ok(Reply::AnswerRefused(AnswerRefusal::Gone))
             }
         }
     }
@@ -900,8 +980,8 @@ impl RingService {
 
     /// One change to a corner's round, under the bout's lock. `round` is
     /// the round the runner was looking at: a key that lands after it
-    /// came out is refused. A lock that finds both corners in and the
-    /// bell rung resolves the round on the spot.
+    /// came out is refused. A lock that finds every standing corner in
+    /// and the bell rung resolves the round on the spot.
     pub(crate) async fn act(
         &self,
         user_id: Uuid,
@@ -918,6 +998,9 @@ impl RingService {
         let Some(side) = bout.side_of(user_id) else {
             return Ok(Reply::ActRefused(ActRefusal::NotYours));
         };
+        if bout.absent(side) {
+            return Ok(Reply::ActRefused(ActRefusal::Absent));
+        }
         if !bout.is_accepted() || bout.ended_at.is_some() {
             return Ok(Reply::ActRefused(ActRefusal::Round(state::Refusal::Over)));
         }
@@ -952,19 +1035,30 @@ impl RingService {
     }
 }
 
+/// Whether every corner a runner stands in has locked its round, the
+/// bout still on. A deck with nobody in its corner waits on no one: the
+/// ring lays its round when the round is called (`Duel::call_time`).
+fn all_in(bout: &Bout, duel: &Duel) -> bool {
+    duel.ending.is_none()
+        && SIDES
+            .iter()
+            .all(|side| bout.absent(*side) || duel.corner(*side).locked)
+}
+
 /// Whether the bout's clock asks for a write at `now`: the bell has rung
-/// and either both corners are in or the round's time is up.
+/// and either every standing corner is in or the round's time is up.
 fn is_due(bout: &Bout, duel: &Duel, now: DateTime<Utc>) -> bool {
     if bout.ended_at.is_some() {
         return false;
     }
     let rung = bout.bell_at.is_some_and(|bell| bell <= now);
     let out_of_time = bout.deadline_at.is_some_and(|deadline| deadline <= now);
-    rung && (duel.ready() || out_of_time)
+    rung && (all_in(bout, duel) || out_of_time)
 }
 
 /// Do what is due on a locked, accepted, unended bout and store it: a
-/// round past its clock is called, a round both corners locked resolves,
+/// round past its clock is called, a round every standing corner locked
+/// resolves (a deck with nobody in its corner is laid by the ring then),
 /// and the bout ends or the next round goes on the clock. Nothing is
 /// written when nothing is due.
 async fn advance_in(
@@ -979,7 +1073,7 @@ async fn advance_in(
             timed_out: false,
         });
     }
-    let timed_out = !duel.ready();
+    let timed_out = !all_in(bout, duel);
     duel.call_time();
     duel.resolve(&mut rand::thread_rng());
     let state = serde_json::to_value(&*duel).context("writing the duel")?;

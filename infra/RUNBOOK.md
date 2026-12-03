@@ -127,7 +127,9 @@ kubectl logs -n default <postgres-pod> -c postgres --tail=300
 
 `scripts/dump_chat_room.sh` snapshots public topic rooms to text (`#bugs`,
 `#suggestions` by default; `LATE_DUMP_DIR=feedback` refreshes the committed
-copies). Every message header ends with `id=<uuid>`. Feed those ids to
+copies). `LATE_DUMP_KIND` names another `chat_rooms.kind` (`#deadchannel` is
+kind `deadchannel`) and `LATE_DUMP_LAST=<n>` keeps only the newest n messages.
+Every message header ends with `id=<uuid>`. Feed those ids to
 `scripts/delete_chat_messages.sh` to prune handled entries: it deletes exactly
 the ids given, nothing else, after a preview and a confirmation prompt.
 

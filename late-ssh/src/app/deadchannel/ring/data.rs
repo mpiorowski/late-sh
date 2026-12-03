@@ -28,12 +28,14 @@ pub(crate) const ROUNDS: u8 = 4;
 /// the empty slot sits is a choice.
 pub(crate) const SLOTS: usize = 4;
 
-/// How long a call waits for its answer.
-pub(crate) const CALL_SECS: i64 = 600;
-/// From the accept to the bell: the time the street has to bet.
-pub(crate) const BELL_SECS: i64 = 300;
+/// How long the runner called has to step in. Past it the bout starts
+/// without them: their deck fights, played by the ring's own hand.
+pub(crate) const CALL_SECS: i64 = 300;
+/// From a call becoming a bout to the bell: the time the street has to
+/// bet, and a fighter who was elsewhere has to get to the ropes.
+pub(crate) const BELL_SECS: i64 = 60;
 /// What a round gets on the clock, from the bell or from the last reveal.
-pub(crate) const ROUND_SECS: i64 = 30;
+pub(crate) const ROUND_SECS: i64 = 45;
 /// What the reveal of a resolved round takes before the next one's clock
 /// starts.
 pub(crate) const REVEAL_SECS: i64 = 6;
@@ -60,15 +62,32 @@ pub(crate) fn powers() -> Powers {
     )
 }
 
+/// A span of the ring's clock in words: `1 minute`, `5 minutes`.
+pub(crate) fn minutes(secs: i64) -> String {
+    match secs / 60 {
+        1 => "1 minute".to_string(),
+        minutes => format!("{minutes} minutes"),
+    }
+}
+
+/// Who fights in `side`'s corner, as every line of the ring names them:
+/// the runner, or `their name's deck` when nobody stands there.
+pub(crate) fn fighter(bout: &Bout, side: Side) -> String {
+    match bout.absent(side) {
+        true => format!("{}'s deck", bout.username(side)),
+        false => bout.username(side).to_string(),
+    }
+}
+
 /// The wire's line for a call: the street's news of it, and a mention of
 /// the runner called, so it rings them in the room as well as in the DM
 /// ([`call_dm`]).
 pub(crate) fn call_line(bout: &Bout) -> String {
     format!(
-        "{} calls @{} to the ring. {} minutes to answer, at RING.",
+        "{} calls @{} to the ring. {} to step in at RING, or their deck fights without them.",
         bout.caller_username,
         bout.called_username,
-        CALL_SECS / 60
+        minutes(CALL_SECS)
     )
 }
 
@@ -76,28 +95,33 @@ pub(crate) fn call_line(bout: &Bout) -> String {
 /// must not be missed, so it goes to them and not past them.
 pub(crate) fn call_dm(bout: &Bout) -> String {
     format!(
-        "{} calls you to the ring. you have {} minutes. go down to the city and press `r`: `a` takes it, `x` says no.",
+        "{} calls you to the ring. you have {}. go down to the city and press `r`: `a` takes it, `x` says no. not there by then, your deck fights without you.",
         bout.caller_username,
-        CALL_SECS / 60
+        minutes(CALL_SECS)
     )
 }
 
-/// The wire's line for an accepted call. It mentions the caller, the one
-/// of the two who may be anywhere by now: the runner called is at the
-/// ropes, having just taken it.
+/// The wire's line for a call that became a bout. It mentions the
+/// caller, the one of the two who may be anywhere by now: taken, the
+/// runner called is at the ropes, having just taken it; unanswered, the
+/// caller has waited the call out and the fight is theirs alone.
 pub(crate) fn set_line(bout: &Bout) -> String {
-    format!(
-        "{} takes the call: @{} and {} step into the ring. the bell in {} minutes. bits down at RING.",
-        bout.called_username,
-        bout.caller_username,
-        bout.called_username,
-        BELL_SECS / 60
-    )
+    let bell = minutes(BELL_SECS);
+    match bout.called_absent {
+        false => format!(
+            "{} takes the call: @{} and {} step into the ring. the bell in {bell}. bits down at RING.",
+            bout.called_username, bout.caller_username, bout.called_username,
+        ),
+        true => format!(
+            "{} did not step in: @{} fights their deck. the bell in {bell}. bits down at RING.",
+            bout.called_username, bout.caller_username,
+        ),
+    }
 }
 
 /// The wire's line for a bout that ended.
 pub(crate) fn result_line(bout: &Bout, duel: &Duel, ending: Ending) -> String {
-    let name = |side: Side| bout.username(side);
+    let name = |side: Side| fighter(bout, side);
     let fought = match ending {
         Ending::Knockout(winner) => format!(
             "{} put {} down in round {}.",
@@ -124,7 +148,7 @@ pub(crate) fn result_line(bout: &Bout, duel: &Duel, ending: Ending) -> String {
     }
 }
 
-pub(crate) const NOBODY_TO_CALL_LINE: &str = "nobody with a mark is on the wire.";
+pub(crate) const NOBODY_TO_CALL_LINE: &str = "nobody with a mark is on the wire and awake.";
 pub(crate) const SLOTS_FULL_LINE: &str = "every slot is laid. take a card back first.";
 
 /// The banner for a runner called while they are somewhere else.
@@ -132,11 +156,36 @@ pub(crate) fn called_banner(caller: &str) -> String {
     format!("{caller} calls you to the ring. Press r down in the city to answer.")
 }
 
+/// The banner for a fighter of a bout that was just set while they are
+/// somewhere else: the caller hears their call was taken, or that nobody
+/// took it and the deck is waiting; the runner whose deck went in without
+/// them hears that. `None` for the runner who just took the call: they
+/// are at the ropes.
+pub(crate) fn set_banner(bout: &Bout, side: Side) -> Option<String> {
+    let other = bout.username(side.other());
+    let bell = minutes(BELL_SECS);
+    match (side, bout.called_absent) {
+        (Side::Caller, false) => Some(format!(
+            "{other} took your call. The bell in {bell}: press r down in the city."
+        )),
+        (Side::Caller, true) => Some(format!(
+            "{other} did not step in. You fight their deck, the bell in {bell}: press r down in the city."
+        )),
+        (Side::Called, true) => Some(format!(
+            "You did not step in: your deck fights {other} without you. Press r down in the city to watch."
+        )),
+        (Side::Called, false) => None,
+    }
+}
+
 /// The ring's word for an answer. `None` for an answer the board shows
 /// by itself: a card laid, a deck read.
 pub(crate) fn reply_line(reply: Reply) -> Option<String> {
     let line = match reply {
-        Reply::Called => format!("the call is out. {} minutes.", CALL_SECS / 60),
+        Reply::Called => format!(
+            "the call is out. {} to step in, or you fight their deck.",
+            minutes(CALL_SECS)
+        ),
         Reply::CallRefused(refusal) => match refusal {
             CallRefusal::Yourself => "you cannot call yourself.",
             CallRefusal::NotMarked => "the ropes are for runners who put the Old Signal down.",
@@ -147,7 +196,7 @@ pub(crate) fn reply_line(reply: Reply) -> Option<String> {
             CallRefusal::TooSoon => "you just called them. give it a few minutes.",
         }
         .to_string(),
-        Reply::Accepted => format!("you are in. the bell in {} minutes.", BELL_SECS / 60),
+        Reply::Accepted => format!("you are in. the bell in {}.", minutes(BELL_SECS)),
         Reply::Declined => "the call is off.".to_string(),
         Reply::AnswerRefused(refusal) => match refusal {
             AnswerRefusal::Gone => "that call is gone.",
@@ -169,6 +218,7 @@ pub(crate) fn reply_line(reply: Reply) -> Option<String> {
         },
         Reply::ActRefused(refusal) => match refusal {
             ActRefusal::NotYours => "that is not your bout.",
+            ActRefusal::Absent => "you were not here to take the call. your deck fights this one.",
             ActRefusal::RoundGone => "that round came out already.",
             ActRefusal::Round(Refusal::Over) => "the bout is over.",
             ActRefusal::Round(Refusal::Locked) => "your round is locked.",
