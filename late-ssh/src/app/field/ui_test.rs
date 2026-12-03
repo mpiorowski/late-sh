@@ -23,7 +23,12 @@ fn at() -> DateTime<Utc> {
 fn texts(lines: &[Line<'_>]) -> Vec<String> {
     lines
         .iter()
-        .map(|line| line.spans.iter().map(|span| span.content.as_ref()).collect())
+        .map(|line| {
+            line.spans
+                .iter()
+                .map(|span| span.content.as_ref())
+                .collect()
+        })
         .collect()
 }
 

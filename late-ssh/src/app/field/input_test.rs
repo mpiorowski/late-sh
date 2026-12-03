@@ -1,7 +1,5 @@
 use chrono::Utc;
-use late_core::models::{
-    chat_room::ChatRoom, chat_room_member::ChatRoomMember, field::FieldBoard,
-};
+use late_core::models::{chat_room::ChatRoom, chat_room_member::ChatRoomMember, field::FieldBoard};
 use late_core::test_utils::create_test_user;
 
 use super::board::FieldRules;
@@ -60,7 +58,11 @@ async fn the_arcade_card_opens_the_board_and_an_open_puts_it_among_the_backtick_
     // The card heads the lobby, one step up from the first daily.
     app.set_screen(Screen::Arcade);
     wait_for_render_contains(&mut app, "Shared Games").await;
-    wait_for_render_contains(&mut app, "board 1 \u{b7} 36 left \u{b7} 0 hands \u{b7} 3 opens wait").await;
+    wait_for_render_contains(
+        &mut app,
+        "board 1 \u{b7} 36 left \u{b7} 0 hands \u{b7} 3 opens wait",
+    )
+    .await;
     app.handle_input(b"k\r");
     assert!(app.arcade.is_playing_game);
     assert_eq!(app.arcade.game_selection, LobbyCard::Field);

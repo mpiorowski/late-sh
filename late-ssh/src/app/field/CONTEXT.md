@@ -34,7 +34,7 @@ The rules, all of them:
   uncovers.
 - **A cleared board pays its hands.** Everyone with 6 or more opens on the
   board, mines hit included, gets 1,000 chips when the last safe cell is
-  opened, the size of a weekly quest. It is the same sum for all of them:
+  opened, a little over a weekly quest's 750. It is the same sum for all of them:
   opening more cells earns a place in the #lounge headline, not more
   chips, so nobody is paid to race the others to the easy cells. A mine
   costs no chips.
@@ -73,7 +73,7 @@ boards are one drawing, so a tweak to either is a tweak to both.
 | Opens a day | 5 | Enough to matter, too few for one person to clear a board. |
 | Marks a day | 10 | Enough to flag a whole deduction, too few to paint the board. |
 | Lapse | 7 days | How long the board keeps waiting on somebody who stopped opening. |
-| Reward | 1,000 chips at 6 opens | A weekly quest's worth for a week's board; more than 5 opens is two days of showing up, so one curious click is not a share. |
+| Reward | 1,000 chips at 6 opens | A little over a weekly quest's 750 for a week's board; more than 5 opens is two days of showing up, so one curious click is not a share. |
 
 A new board is raised with the rules of the process that raises it; a
 standing board keeps the size it was raised with (`field_boards.rows`,
@@ -95,7 +95,7 @@ field_cells    one row an uncovered cell: (board, cell) primary key, the
 field_marks    one row a mark: (board, cell) primary key, user, kind, day.
 ```
 
-`field_moves.user_id` is `ON DELETE SET NULL`, the one exception to the
+`field_moves.user_id` is `ON DELETE SET NULL`, one of the exceptions to the
 cascade rule in `late-core/CONTEXT.md`: a deleted account's cells stay
 open, credited to one nameless hand (`GONE_NAME`), because the board is the
 house's and a hole in it would be a lie. Marks cascade.

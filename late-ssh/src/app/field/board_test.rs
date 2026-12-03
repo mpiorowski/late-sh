@@ -226,14 +226,17 @@ fn a_board_reads_as_who_opened_what_with_no_mine_in_it() {
     );
     assert!(view.cells()[9..].iter().all(|c| *c == CellView::Hidden));
     assert_eq!(
-        (view.safe_total(), view.opened(), view.left(), view.craters()),
+        (
+            view.safe_total(),
+            view.opened(),
+            view.left(),
+            view.craters()
+        ),
         (19, 3, 16, 1)
     );
     assert_eq!(view.hands[2].name, GONE_NAME);
     assert_eq!((view.hand_of(kira), view.hand_of(mo)), (Some(0), Some(1)));
     assert_eq!(view.hand_of(Uuid::now_v7()), None);
     assert_eq!(view.mark(12).map(|mark| mark.name.as_str()), Some("mo"));
-    assert_eq!(view.marks_set_on(mo, day(1)), 1);
-    assert_eq!(view.marks_set_on(mo, day(2)), 0);
     assert_eq!(view.log[0].what, LogWhat::Crater);
 }

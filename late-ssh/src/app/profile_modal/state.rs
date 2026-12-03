@@ -1,9 +1,9 @@
 use std::cell::{Cell, RefCell};
 
 use late_core::models::artboard_piece::GalleryCounts;
-use late_core::models::field::FieldTotals;
 use late_core::models::chat_message_gild::GildCounts;
 use late_core::models::chips::MonthChips;
+use late_core::models::field::FieldTotals;
 use late_core::models::profile::Profile;
 use late_core::models::profile_award::ProfileAward;
 use late_core::models::showcase::Showcase;

@@ -30,7 +30,10 @@ fn a_dailys_page_states_the_chips_its_tiers_pay() {
     use late_core::models::leaderboard::DailyPuzzle;
 
     for puzzle in DailyPuzzle::ALL.iter().copied() {
-        let rules = rules_for(LobbyCard::Game(ArcadeGame::Puzzle(puzzle)), FieldRules::HOUSE);
+        let rules = rules_for(
+            LobbyCard::Game(ArcadeGame::Puzzle(puzzle)),
+            FieldRules::HOUSE,
+        );
         let text: String = rules
             .body
             .iter()

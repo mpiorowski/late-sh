@@ -3,15 +3,11 @@
 //! the same room see the same thing in the same order, but for the viewer's
 //! own stream and door game, which their own strip leaves out (`Viewer`).
 //!
-//! One queue and one overlay:
-//! - **The queue.** Everything waits in one queue, first come first served.
-//!   Whatever is up stays at least its minimum (`min_for`); after that it
-//!   hands over as soon as anything is waiting, and with nothing waiting it
-//!   comes down `LIVE_MAX_UP` after it went up. Anything that waits longer
-//!   than `LIVE_MAX_WAIT` is dropped.
-//! - **The aim.** While a pool shooter moves the cue, that table is drawn
-//!   over whatever the queue has up. The queue's clock keeps running
-//!   underneath.
+//! Everything waits in one queue, first come first served. Whatever is up
+//! stays at least its minimum (`min_for`); after that it hands over as soon
+//! as anything is waiting, and with nothing waiting it comes down
+//! `LIVE_MAX_UP` after it went up. Anything that waits longer than
+//! `LIVE_MAX_WAIT` is dropped.
 
 use std::time::Duration;
 

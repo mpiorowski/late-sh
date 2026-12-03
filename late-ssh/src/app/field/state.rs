@@ -107,6 +107,8 @@ impl FieldState {
     /// it, no click armed.
     pub fn enter(&mut self) {
         self.past = None;
+        // A board asked for before this has nowhere to arrive.
+        (self.past_tx, self.past_rx) = mpsc::unbounded_channel();
         self.armed = None;
         self.place_cursor();
     }
@@ -165,10 +167,6 @@ impl FieldState {
 
     pub fn set_grid(&self, grid: Option<Grid>) {
         self.grid.set(grid);
-    }
-
-    pub fn grid(&self) -> Option<Grid> {
-        self.grid.get()
     }
 
     /// Put the cursor on the shown board: where it was when that is the
@@ -283,6 +281,9 @@ impl FieldState {
         match target >= standing {
             true => {
                 self.past = None;
+                // A past board still loading would land after this and
+                // take the standing one off the screen again.
+                (self.past_tx, self.past_rx) = mpsc::unbounded_channel();
                 self.place_cursor();
             }
             false => self.svc.load_board_task(target, self.past_tx.clone()),

@@ -27,7 +27,7 @@ use late_core::{
     },
 };
 use rand_core::{OsRng, RngCore};
-use tokio::sync::{broadcast, mpsc, watch};
+use tokio::sync::{Mutex, broadcast, mpsc, watch};
 use tokio_postgres::{IsolationLevel, Transaction};
 use tracing::{Instrument, info_span};
 use uuid::Uuid;
@@ -38,9 +38,7 @@ use crate::{
     pg_listener::{Channel, Refresh, Signal, read_until_ok},
 };
 
-use super::board::{
-    BoardView, FieldRules, FieldSnapshot, Ration, Resolved, Spec, resolve, took,
-};
+use super::board::{BoardView, FieldRules, FieldSnapshot, Ration, Resolved, Spec, resolve, took};
 
 /// Answers are per-session and short-lived; a session this far behind has
 /// bigger problems than a stale banner.
@@ -189,10 +187,18 @@ pub enum OpenResult {
 /// that ran the write, which is the one the actor is connected to.
 #[derive(Clone, Debug)]
 pub enum FieldEvent {
-    Opened { user_id: Uuid, opened: Opened },
-    Refused { user_id: Uuid, refusal: FieldRefusal },
+    Opened {
+        user_id: Uuid,
+        opened: Opened,
+    },
+    Refused {
+        user_id: Uuid,
+        refusal: FieldRefusal,
+    },
     /// The write failed. Nothing was spent.
-    Failed { user_id: Uuid },
+    Failed {
+        user_id: Uuid,
+    },
 }
 
 /// The answer to a session that asked for a board by its number.
@@ -213,6 +219,11 @@ pub struct FieldService {
     /// tells nobody.
     activity: Option<ActivityPublisher>,
     snapshot_tx: watch::Sender<Arc<FieldSnapshot>>,
+    /// Held across a whole read-and-publish, so the snapshot only ever
+    /// moves forward: this replica refreshes from its notify worker and
+    /// from every write of its own, and a read that started first must
+    /// not be the one that lands last.
+    refresh_lock: Arc<Mutex<()>>,
     evt_tx: broadcast::Sender<FieldEvent>,
 }
 
@@ -225,6 +236,7 @@ impl FieldService {
             rules,
             activity: None,
             snapshot_tx,
+            refresh_lock: Arc::new(Mutex::new(())),
             evt_tx,
         }
     }
@@ -308,8 +320,10 @@ impl FieldService {
 
     /// Re-read the standing board and publish it. One repeatable-read
     /// transaction, so every cell's opener is among the hands read beside
-    /// it.
+    /// it, and one refresh at a time, so a later call publishes a later
+    /// read.
     pub async fn refresh(&self) -> Result<()> {
+        let _in_order = self.refresh_lock.lock().await;
         let mut client = self.db.get().await?;
         let tx = client
             .build_transaction()
@@ -415,11 +429,7 @@ impl FieldService {
         let board = lock_board(&tx, board_id).await?;
         let spec = Spec::from_board(&board)?;
         if cell >= spec.size.len() {
-            return Err(anyhow::anyhow!(
-                "cell {cell} is off field board {}",
-                board.number
-            )
-            .into());
+            return Err(anyhow::anyhow!("cell {cell} is off field board {}", board.number).into());
         }
         let cell_id = cell as i32;
 
@@ -607,11 +617,7 @@ impl FieldService {
         let board = lock_board(&tx, board_id).await?;
         let spec = Spec::from_board(&board)?;
         if cell >= spec.size.len() {
-            return Err(anyhow::anyhow!(
-                "cell {cell} is off field board {}",
-                board.number
-            )
-            .into());
+            return Err(anyhow::anyhow!("cell {cell} is off field board {}", board.number).into());
         }
         let cell_id = cell as i32;
         match intent {

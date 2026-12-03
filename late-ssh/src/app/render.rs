@@ -3704,7 +3704,9 @@ mod render_test;
 
 /// The minefield as the frame reads it: the session's state and the clock
 /// its ration and ages are told against.
-fn field_view(field: &crate::app::field::state::FieldState) -> crate::app::field::ui::FieldView<'_> {
+fn field_view(
+    field: &crate::app::field::state::FieldState,
+) -> crate::app::field::ui::FieldView<'_> {
     let now = chrono::Utc::now();
     crate::app::field::ui::FieldView {
         state: field,

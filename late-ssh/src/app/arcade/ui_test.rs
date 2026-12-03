@@ -136,10 +136,11 @@ async fn sliding_puzzle_card_renders_rewards_and_launches() {
     let mut app = make_app(test_db.db.clone(), user.id, "sliding-puzzle-ui-token");
     app.resize(80, 24).expect("resize test terminal");
     app.set_screen(Screen::Arcade);
-    app.arcade.game_selection =
-        crate::app::arcade::state::LobbyCard::Game(late_core::models::leaderboard::ArcadeGame::Puzzle(
+    app.arcade.game_selection = crate::app::arcade::state::LobbyCard::Game(
+        late_core::models::leaderboard::ArcadeGame::Puzzle(
             late_core::models::leaderboard::DailyPuzzle::SlidingPuzzle,
-        ));
+        ),
+    );
 
     let lobby = render_plain(&mut app);
     assert!(lobby.contains("Sliding Puzzle"));
@@ -284,10 +285,11 @@ async fn a_daily_win_turns_the_lobby_mark_green_before_the_leaderboard_refresh()
     let mut app = make_app(test_db.db.clone(), user.id, "sliding-puzzle-instant-token");
     app.resize(80, 24).expect("resize test terminal");
     app.set_screen(Screen::Arcade);
-    app.arcade.game_selection =
-        crate::app::arcade::state::LobbyCard::Game(late_core::models::leaderboard::ArcadeGame::Puzzle(
+    app.arcade.game_selection = crate::app::arcade::state::LobbyCard::Game(
+        late_core::models::leaderboard::ArcadeGame::Puzzle(
             late_core::models::leaderboard::DailyPuzzle::SlidingPuzzle,
-        ));
+        ),
+    );
     let (activity_tx, activity_rx) = broadcast::channel::<ActivityEvent>(8);
     app.activity_feed_rx = Some(activity_rx);
 
@@ -382,7 +384,8 @@ async fn the_lobby_draws_the_week_and_marks_the_rungs_card() {
     // The rung's card can sit below the fold from the first card; selecting
     // its game scrolls it into view, whatever day it is.
     let first = app.arcade.game_selection;
-    app.arcade.game_selection = crate::app::arcade::state::LobbyCard::Game(ArcadeGame::Puzzle(rung.puzzle));
+    app.arcade.game_selection =
+        crate::app::arcade::state::LobbyCard::Game(ArcadeGame::Puzzle(rung.puzzle));
     let lobby = render_plain(&mut app);
     let card = lobby
         .lines()
@@ -466,7 +469,8 @@ async fn the_lobby_counts_todays_solvers_and_o_opens_the_roster() {
     let mut app = make_app(test_db.db.clone(), user.id, "solvers-roster-token");
     app.resize(120, 30).expect("resize test terminal");
     app.set_screen(Screen::Arcade);
-    app.arcade.game_selection = crate::app::arcade::state::LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::Sudoku));
+    app.arcade.game_selection =
+        crate::app::arcade::state::LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::Sudoku));
 
     let alice = Uuid::from_u128(0xa11ce);
     let bob = Uuid::from_u128(0xb0b);
@@ -578,7 +582,8 @@ async fn yesterdays_marks_do_not_show_on_todays_lobby() {
     let mut app = make_app(test_db.db.clone(), user.id, "stale-marks-token");
     app.resize(120, 30).expect("resize test terminal");
     app.set_screen(Screen::Arcade);
-    app.arcade.game_selection = crate::app::arcade::state::LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::Sudoku));
+    app.arcade.game_selection =
+        crate::app::arcade::state::LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::Sudoku));
 
     let mut own = DailyCompletionStatus::default();
     own.mark_completed(DailyPuzzle::Sudoku, "easy".to_string());

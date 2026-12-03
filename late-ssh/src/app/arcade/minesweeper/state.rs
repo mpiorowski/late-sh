@@ -664,9 +664,7 @@ fn generate_snapshot(
 }
 
 fn flood_reveal(mine_map: &[Vec<bool>], player_grid: &mut [Vec<Cell>], row: usize, col: usize) {
-    let opened = mines::flood(mine_map, row, col, |r, c| {
-        player_grid[r][c] == Cell::Hidden
-    });
+    let opened = mines::flood(mine_map, row, col, |r, c| player_grid[r][c] == Cell::Hidden);
     for (r, c) in opened {
         player_grid[r][c] = Cell::Revealed;
     }

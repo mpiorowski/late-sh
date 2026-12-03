@@ -9,7 +9,11 @@ fn a_board_is_drawn_in_the_rows_and_columns_its_size_says() {
 
     assert_eq!(lines.len(), usize::from(height(3)));
     for line in &lines[1..] {
-        let text: String = line.spans.iter().map(|span| span.content.as_ref()).collect();
+        let text: String = line
+            .spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect();
         assert_eq!(text_layout::width(&text), usize::from(width(5)), "{text}");
     }
     let third_row: String = lines[usize::from(line_of_row(2))]

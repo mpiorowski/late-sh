@@ -416,10 +416,7 @@ pub(super) fn side_lines(
         let room = columns.saturating_sub(text_layout::width(&age) + 1);
         lines.push(Line::from(vec![
             Span::styled(
-                text_layout::pad_right(
-                    &text_layout::ellipsize(&log_text(line, board), room),
-                    room,
-                ),
+                text_layout::pad_right(&text_layout::ellipsize(&log_text(line, board), room), room),
                 match line.what {
                     LogWhat::Opened { .. } => dim,
                     LogWhat::Crater => Style::default().fg(CRATER),
@@ -534,8 +531,8 @@ pub(super) fn picture_lines(board: &BoardView) -> Vec<Line<'static>> {
         .map(|picture_row| {
             let spans: Vec<Span<'static>> = (0..size.cols.div_ceil(block_cols))
                 .map(|picture_col| {
-                    let rows = picture_row * block_rows
-                        ..((picture_row + 1) * block_rows).min(size.rows);
+                    let rows =
+                        picture_row * block_rows..((picture_row + 1) * block_rows).min(size.rows);
                     let (mut hidden, mut total, mut crater) = (0u32, 0u32, false);
                     for row in rows {
                         let cols = picture_col * block_cols

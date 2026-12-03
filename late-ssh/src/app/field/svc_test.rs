@@ -15,7 +15,7 @@ use super::board::{CellView, FieldRules, Ration, took};
 use super::svc::{FieldError, FieldRefusal, FieldService, MarkIntent, Opened, OpenedWhat};
 use crate::app::activity::event::FieldClearedStory;
 use crate::app::games::mines;
-use crate::test_helpers::new_test_db;
+use crate::test_helpers::{new_test_db, wait_until};
 
 /// A board small enough to clear in a test and mined enough to stay in
 /// pieces: three opens and two marks a day.
@@ -131,7 +131,11 @@ async fn the_first_open_is_safe_and_a_flood_spends_one_open() {
     assert_eq!(view.opened(), cells);
     assert_eq!(view.hands.len(), 1);
     assert_eq!(
-        (view.hands[0].name.as_str(), view.hands[0].opens, view.hands[0].cells),
+        (
+            view.hands[0].name.as_str(),
+            view.hands[0].opens,
+            view.hands[0].cells
+        ),
         (kira.username.as_str(), 1, cells)
     );
     assert_eq!(
@@ -151,7 +155,9 @@ async fn the_day_s_opens_run_out_unspent_cells_stay_hidden_and_tomorrow_they_are
     svc.open_at(kira.id, board.id, FIRST, now).await.expect("1");
     for _ in 0..2 {
         let cell = next_safe(db, &board).await;
-        svc.open_at(kira.id, board.id, cell, now).await.expect("open");
+        svc.open_at(kira.id, board.id, cell, now)
+            .await
+            .expect("open");
     }
     let fourth = next_safe(db, &board).await;
 
@@ -160,7 +166,11 @@ async fn the_day_s_opens_run_out_unspent_cells_stay_hidden_and_tomorrow_they_are
         FieldRefusal::RationSpent
     );
     assert_eq!(moves_on(db, kira.id, now).await, 3);
-    assert_eq!(next_safe(db, &board).await, fourth, "the cell stayed hidden");
+    assert_eq!(
+        next_safe(db, &board).await,
+        fourth,
+        "the cell stayed hidden"
+    );
 
     let tomorrow = now + Days::new(1);
     let opened = svc
@@ -222,11 +232,16 @@ async fn a_mine_ends_the_opener_s_day_and_leaves_a_crater_nobody_can_open_again(
             .crater
     );
     assert_eq!(
-        svc.open_at(kira.id, board.id, next_safe(db, &board).await, now + Days::new(1))
-            .await
-            .expect("the day after a mine")
-            .ration
-            .opens_left,
+        svc.open_at(
+            kira.id,
+            board.id,
+            next_safe(db, &board).await,
+            now + Days::new(1)
+        )
+        .await
+        .expect("the day after a mine")
+        .ration
+        .opens_left,
         2
     );
 }
@@ -450,5 +465,71 @@ async fn a_database_with_no_board_gets_its_first_from_the_resync_and_only_one() 
             .await
             .expect("read")
             .is_none()
+    );
+}
+
+/// How many of this database's connections wait for a lock on the moves.
+async fn waiting_on_the_moves(db: &Db) -> i64 {
+    let client = db.get().await.expect("db client");
+    client
+        .query_one(
+            "SELECT COUNT(*) FROM pg_locks
+             WHERE NOT granted
+               AND relation = 'field_moves'::regclass
+               AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
+            &[],
+        )
+        .await
+        .expect("lock waiters")
+        .get(0)
+}
+
+#[tokio::test]
+async fn a_refresh_that_started_first_does_not_land_over_a_later_one() {
+    let test_db = new_test_db().await;
+    let db = &test_db.db;
+    let kira = create_test_user(db, "kira").await;
+    let (svc, board) = raised(db).await;
+
+    // Hold the first refresh in the middle of its read: it has taken its
+    // view of the board and waits for the moves.
+    let mut blocker = db.get().await.expect("db client");
+    let held = blocker.transaction().await.expect("tx");
+    held.batch_execute("LOCK TABLE field_moves IN ACCESS EXCLUSIVE MODE")
+        .await
+        .expect("lock the moves");
+    let first = tokio::spawn({
+        let svc = svc.clone();
+        async move { svc.refresh().await }
+    });
+    wait_until(
+        || async move { waiting_on_the_moves(db).await == 1 },
+        "the first refresh to wait on its read",
+    )
+    .await;
+
+    // A write the first read cannot see, then the refresh that follows it.
+    svc.mark_at(
+        kira.id,
+        board.id,
+        FIRST,
+        MarkIntent::Set(FieldMarkKind::Flag),
+        Utc::now(),
+    )
+    .await
+    .expect("flag");
+    let second = tokio::spawn({
+        let svc = svc.clone();
+        async move { svc.refresh().await }
+    });
+    held.commit().await.expect("release the moves");
+    first.await.expect("join").expect("the first refresh");
+    second.await.expect("join").expect("the second refresh");
+
+    let snapshot = svc.subscribe_snapshot().borrow().clone();
+    let view = snapshot.board.as_ref().expect("a standing board");
+    assert!(
+        view.mark(FIRST).is_some(),
+        "the published board is the later read, flag and all"
     );
 }

@@ -38,7 +38,9 @@ fn lobby_navigation_walks_the_roster_order_and_wraps() {
         LobbyCard::Field
     );
     assert_eq!(
-        prev_lobby_selection(LobbyCard::Game(ArcadeGame::Score(ScoreGame::TwentyFortyEight))),
+        prev_lobby_selection(LobbyCard::Game(ArcadeGame::Score(
+            ScoreGame::TwentyFortyEight
+        ))),
         LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::RubiksCube))
     );
 }

@@ -54,7 +54,9 @@ pub enum FlagLook {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CellLook {
     /// Not opened. `dots` draws it as a dot, else as a solid block.
-    Hidden { dots: bool },
+    Hidden {
+        dots: bool,
+    },
     /// Opened, showing how many mines touch it.
     Open(u8),
     Flag(FlagLook),
@@ -195,10 +197,7 @@ fn rule(cols: usize, left: char, tee: char, right: char) -> Line<'static> {
         text.push_str("\u{2500}\u{2500}\u{2500}");
         text.push(if col + 1 < cols { tee } else { right });
     }
-    Line::from(Span::styled(
-        text,
-        Style::default().fg(theme::BORDER_DIM()),
-    ))
+    Line::from(Span::styled(text, Style::default().fg(theme::BORDER_DIM())))
 }
 
 /// The cell drawn at (`x`, `y`), when the board's lines were drawn centred

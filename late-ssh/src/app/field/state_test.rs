@@ -144,7 +144,11 @@ async fn a_click_moves_the_cursor_and_a_second_on_the_same_cell_opens_it() {
 
     let banner = banner.expect("an answer");
     assert!(matches!(banner.kind, BannerKind::Success));
-    assert!(banner.message.ends_with("2 opens left today"), "{}", banner.message);
+    assert!(
+        banner.message.ends_with("2 opens left today"),
+        "{}",
+        banner.message
+    );
     assert!(matches!(
         state.shown().expect("a board").cell(10),
         CellView::Open { hand: 0, .. }

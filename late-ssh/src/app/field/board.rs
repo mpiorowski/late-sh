@@ -134,7 +134,10 @@ impl Spec {
         // The first open and its neighbours are kept clear, so the mines
         // need somewhere else to go.
         if mines + 9 > size.len() {
-            bail!("field board {} has no room to keep a first open safe", board.number);
+            bail!(
+                "field board {} has no room to keep a first open safe",
+                board.number
+            );
         }
         Ok(Self {
             size,
@@ -203,9 +206,14 @@ pub fn resolve(spec: &Spec, uncovered: &[bool], cell: u32) -> Resolved {
 pub enum CellView {
     Hidden,
     /// Open, showing `adjacent`, opened by `hands[hand]`.
-    Open { adjacent: u8, hand: usize },
+    Open {
+        adjacent: u8,
+        hand: usize,
+    },
     /// The mine `hands[hand]` hit.
-    Crater { hand: usize },
+    Crater {
+        hand: usize,
+    },
 }
 
 /// One person's part in a board. Its place in `BoardView::hands` is the
@@ -228,9 +236,7 @@ pub const GONE_NAME: &str = "someone gone";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Mark {
     pub kind: FieldMarkKind,
-    pub user_id: Uuid,
     pub name: String,
-    pub day: NaiveDate,
 }
 
 /// What one open did, for the log and the live line.
@@ -287,7 +293,10 @@ impl BoardView {
         for cell in cells {
             let index = usize::try_from(cell.cell)?;
             let Some(slot) = view_cells.get_mut(index) else {
-                bail!("field board {} holds cell {index} off its edge", board.number);
+                bail!(
+                    "field board {} holds cell {index} off its edge",
+                    board.number
+                );
             };
             let Some(&hand) = hand_of.get(&cell.user_id) else {
                 bail!("field board {} holds a cell with no hand", board.number);
@@ -315,9 +324,7 @@ impl BoardView {
                         u32::try_from(mark.cell)?,
                         Mark {
                             kind: mark.kind,
-                            user_id: mark.user_id,
                             name: mark.username,
-                            day: mark.day,
                         },
                     ))
                 })
@@ -395,14 +402,6 @@ impl BoardView {
             .count() as u32
     }
 
-    /// Marks `user_id` set on this board on `day`.
-    pub fn marks_set_on(&self, user_id: Uuid, day: NaiveDate) -> u32 {
-        self.marks
-            .values()
-            .filter(|mark| mark.user_id == user_id && mark.day == day)
-            .count() as u32
-    }
-
     /// Where `user_id` stands among the hands, if they have opened a cell
     /// here.
     pub fn hand_of(&self, user_id: Uuid) -> Option<usize> {
@@ -475,14 +474,5 @@ impl FieldSnapshot {
             Some((day, _)) => (today - *day).num_days() <= i64::from(lapse_days),
             None => false,
         }
-    }
-
-    /// How many more marks `user_id` may set on the standing board today.
-    pub fn marks_left(&self, user_id: Uuid, today: NaiveDate, daily_marks: u8) -> u8 {
-        let set = self
-            .board
-            .as_ref()
-            .map_or(0, |board| board.marks_set_on(user_id, today));
-        daily_marks.saturating_sub(u8::try_from(set).unwrap_or(u8::MAX))
     }
 }

@@ -351,33 +351,55 @@ async fn marks_are_capped_per_day_and_held_by_the_last_setter() {
     let mut client = test_db.db.get().await.expect("db client");
     let tx = client.transaction().await.expect("tx");
     let board = FieldBoard::raise_in_tx(&tx, PARAMS).await.expect("raise");
-    let set = |cell, user_id, kind, on| {
-        FieldMark::set_in_tx(&tx, board.id, cell, user_id, kind, on, 2)
-    };
+    let set =
+        |cell, user_id, kind, on| FieldMark::set_in_tx(&tx, board.id, cell, user_id, kind, on, 2);
 
-    assert!(set(1, flagger.id, FieldMarkKind::Flag, day(1)).await.expect("set"));
-    assert!(set(2, flagger.id, FieldMarkKind::Flag, day(1)).await.expect("set"));
     assert!(
-        !set(3, flagger.id, FieldMarkKind::Flag, day(1)).await.expect("set"),
+        set(1, flagger.id, FieldMarkKind::Flag, day(1))
+            .await
+            .expect("set")
+    );
+    assert!(
+        set(2, flagger.id, FieldMarkKind::Flag, day(1))
+            .await
+            .expect("set")
+    );
+    assert!(
+        !set(3, flagger.id, FieldMarkKind::Flag, day(1))
+            .await
+            .expect("set"),
         "a third mark on a two-mark day is refused"
     );
     assert!(
-        set(2, flagger.id, FieldMarkKind::Question, day(1)).await.expect("set"),
+        set(2, flagger.id, FieldMarkKind::Question, day(1))
+            .await
+            .expect("set"),
         "changing your own mark is not a new one"
     );
     assert!(
-        set(3, flagger.id, FieldMarkKind::Flag, day(2)).await.expect("set"),
+        set(3, flagger.id, FieldMarkKind::Flag, day(2))
+            .await
+            .expect("set"),
         "yesterday's marks do not count against today"
     );
-    assert!(set(1, other.id, FieldMarkKind::Question, day(2)).await.expect("set"));
+    assert!(
+        set(1, other.id, FieldMarkKind::Question, day(2))
+            .await
+            .expect("set")
+    );
     assert_eq!(
         FieldMark::find_in_tx(&tx, board.id, 1).await.expect("find"),
         Some(FieldMarkKind::Question)
     );
-    assert_eq!(FieldMark::find_in_tx(&tx, board.id, 9).await.expect("find"), None);
+    assert_eq!(
+        FieldMark::find_in_tx(&tx, board.id, 9).await.expect("find"),
+        None
+    );
 
     assert_eq!(
-        FieldMark::clear_in_tx(&tx, board.id, &[2, 9]).await.expect("clear"),
+        FieldMark::clear_in_tx(&tx, board.id, &[2, 9])
+            .await
+            .expect("clear"),
         1
     );
     tx.commit().await.expect("commit");

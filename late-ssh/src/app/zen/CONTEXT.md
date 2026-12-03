@@ -256,7 +256,7 @@ edge, top to bottom:
   bonsai, the pet's care box), where the chore is done;
 - the headline: what the live strip shows (`../live/CONTEXT.md`), its
   picture over its one row while it is fresh (`LiveState::fresh`: inside
-  its minimum, or a cue moving), with the words beside the picture on a
+  its minimum), with the words beside the picture on a
   tile `MIN_FULL_WIDTH` wide, then the one row; the picture is unframed,
   the tile is its frame, and the row leads with the event mark `•` lit;
   its `s` digit or a click opens it;
@@ -282,8 +282,7 @@ every row it drew in `ZenState::now_hits` (cleared before each frame), and
 the `s` digit and the click read that record (`zen::input::open_now_key`,
 `open_now_click`), so a key opens the row on screen. The rule glows while an
 open challenge is unseen or the headline asks to be lit. Everything the tile
-reads is gathered only while a page shows it (`App::home_shows_now`, which
-also gates the cue's half-tick wake).
+reads is gathered only while a page shows it (`App::home_shows_now`).
 
 A stored layout from before the tile reads its `lobby` and `live` tiles as
 `now` (serde aliases) and the `guests` the tiles once hosted as nothing; a
