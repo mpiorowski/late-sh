@@ -2,6 +2,7 @@ use uuid::Uuid;
 
 use crate::app::activity::event::ActivityEvent;
 use crate::app::activity::filter::*;
+use crate::app::chat::headline::Headline;
 
 #[test]
 fn lounge_includes_rented_badges_and_titles() {
@@ -98,7 +99,10 @@ fn lounge_includes_the_pots_draw_line() {
     );
     assert_eq!(
         lounge_headline(&drawn),
-        Some("\u{1F3B0} @mira won the pot: 67,360 chips on 3 of 312 tickets.".to_string())
+        Some((
+            Headline::PotDrawn,
+            "\u{1F3B0} @mira won the pot: 67,360 chips on 3 of 312 tickets.".to_string()
+        ))
     );
 
     // Feed bodies never carry an @.
@@ -119,15 +123,20 @@ fn lounge_headlines_a_stream_going_live_with_the_title_and_the_watch_url() {
     );
     assert!(lounge_includes(&titled));
     assert_eq!(
-        lounge_headline(&titled).as_deref(),
-        Some(
+        lounge_headline(&titled),
+        Some((
+            Headline::WentLive,
             "\u{1F4FA} @mat is live: refactoring the render loop with mira.\nhttps://late.sh/live/abc"
-        )
+                .to_string()
+        ))
     );
 
     let untitled = ActivityEvent::went_live(Uuid::nil(), "mat", None, url);
     assert_eq!(
-        lounge_headline(&untitled).as_deref(),
-        Some("\u{1F4FA} @mat is live.\nhttps://late.sh/live/abc")
+        lounge_headline(&untitled),
+        Some((
+            Headline::WentLive,
+            "\u{1F4FA} @mat is live.\nhttps://late.sh/live/abc".to_string()
+        ))
     );
 }

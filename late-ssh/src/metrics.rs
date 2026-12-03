@@ -20,6 +20,7 @@ use crate::app::audio::svc::{BoothFavoriteOutcome, ThumbnailFetch};
 use crate::app::bonsai::state::BonsaiAction;
 use crate::app::bonsai::svc::BonsaiActionResult;
 use crate::app::calendar::svc::{CalendarAnnouncement, CalendarOp, CalendarWrite};
+use crate::app::chat::headline::Headline;
 use crate::app::chat::news::svc::{
     BodyFetchOutcome, NewsCardOutcome, NewsSaveOutcome, XMediaLookup,
 };
@@ -877,6 +878,7 @@ mod inner {
     use super::BoothFavoriteOutcome;
     use super::DoorKind;
     use super::GalleryCardOutcome;
+    use super::Headline;
     use super::HomeRoom;
     use super::PosterBeat;
     use super::PulseSampleOutcome;
@@ -1226,6 +1228,16 @@ mod inner {
             meter()
                 .u64_counter("late_ssh_chat_messages_sent_total")
                 .with_description("Chat messages successfully sent")
+                .build()
+        })
+    }
+
+    fn chat_headlines_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_chat_headlines_total")
+                .with_description("Headlines the house posted and pinned, by kind")
                 .build()
         })
     }
@@ -2835,6 +2847,11 @@ mod inner {
 
     pub fn record_chat_message_edited() {
         chat_messages_edited_total().add(1, &[]);
+    }
+
+    /// A headline written to its room (`app/chat/headline.rs`).
+    pub fn record_chat_headline(headline: Headline) {
+        chat_headlines_total().add(1, &[KeyValue::new("headline", headline.label())]);
     }
 
     fn game_family_label(family: GameFamily) -> &'static str {
@@ -4944,6 +4961,7 @@ mod inner {
     use super::BoothFavoriteOutcome;
     use super::DoorKind;
     use super::GalleryCardOutcome;
+    use super::Headline;
     use super::PosterBeat;
     use super::PulseSampleOutcome;
     use super::RadioNudgeSpot;
@@ -5030,6 +5048,7 @@ mod inner {
     pub fn record_render_pass(_reason: RenderReason, _screen: Screen, _seconds: f64) {}
     pub fn record_chat_message_sent() {}
     pub fn record_chat_message_edited() {}
+    pub fn record_chat_headline(_headline: Headline) {}
     pub fn record_game_win(_game: ActivityGame) {}
     pub fn record_session_start(
         _stage: SessionStartStage,

@@ -9058,3 +9058,70 @@ async fn leaving_a_synced_background_forgets_it_before_drawing() {
         "the reset frame filled from the synced canvas: {drawn:?}"
     );
 }
+
+/// A headline is pinned to its room's title: #lounge's rule shows the first
+/// line of it with the key, `o` puts the cursor on the message, and when
+/// the message is further back than the loaded tail `o` opens the history
+/// modal on it instead, as a search hit does.
+#[tokio::test]
+async fn a_headline_is_pinned_to_the_lounge_title_and_o_goes_to_its_message() {
+    const FIRST_LINE: &str = "The November awards are in!";
+
+    let test_db = new_test_db().await;
+    let user = create_test_user(&test_db.db, "pin-flow-it").await;
+    let house = create_test_user(&test_db.db, "pin-flow-house").await;
+    let client = test_db.db.get().await.expect("db client");
+    let lounge = ChatRoom::ensure_lounge(&client)
+        .await
+        .expect("ensure lounge room");
+    ChatRoomMember::join(&client, lounge.id, user.id)
+        .await
+        .expect("join lounge room");
+    let headline = ChatMessage::create_headline(
+        &client,
+        ChatMessageParams {
+            room_id: lounge.id,
+            user_id: house.id,
+            body: format!("{FIRST_LINE}\nChips: @pin-flow-it\nCongrats!"),
+        },
+        chrono::Utc::now() + chrono::Duration::hours(2),
+    )
+    .await
+    .expect("create headline");
+
+    let mut app = make_app(test_db.db.clone(), user.id, "pin-flow-it");
+    app.resize(200, 50).expect("resize test terminal");
+    // The key follows the first line on the title row only: the message
+    // itself goes on to its second line.
+    wait_for_render_contains(&mut app, &format!("{FIRST_LINE} o open")).await;
+    let frame = render_plain(&mut app);
+    assert_eq!(
+        frame.matches(FIRST_LINE).count(),
+        2,
+        "once on the title, once in the message: {frame:?}"
+    );
+    assert_eq!(
+        frame.matches("Congrats!").count(),
+        1,
+        "only the first line is pinned: {frame:?}"
+    );
+
+    assert_eq!(app.chat.selected_message_id, None);
+    app.handle_input(b"o");
+    assert_eq!(app.chat.selected_message_id, Some(headline.id));
+    assert!(!app.chat.history_modal.is_open());
+
+    // The same key with the message out of the loaded tail.
+    app.handle_input(b"G");
+    assert_eq!(app.chat.selected_message_id, None);
+    for (room, messages) in &mut app.chat.rooms {
+        if room.id == lounge.id {
+            messages.clear();
+        }
+    }
+    app.handle_input(b"o");
+    assert!(
+        app.chat.history_modal.is_open(),
+        "a pin further back than the tail opens in the history modal"
+    );
+}

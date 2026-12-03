@@ -17,6 +17,7 @@ late-ssh/src/app/chat/
 |-- mod.rs                       # Module declarations only
 |-- action.rs                    # Shared CTCP-style `/me` action encoding/parsing
 |-- commands.rs                  # Slash-command registry (`COMMANDS`), scope rules, and popup ranking
+|-- headline.rs                  # `Headline`, the list of every headline the house posts, the one pin time, and `Pins`, the pins a session holds (§9f)
 |-- svc.rs                       # ChatService: DB boundary, snapshots, events, room/message tasks
 |-- state.rs                     # ChatState: local UI state, receivers, composer, room/message selection
 |-- input.rs                     # Home chat input plus shared message actions used by Dashboard and embedded game chat
@@ -81,7 +82,7 @@ Keep `mod.rs` declaration-only; no `pub use` re-export layer.
 - Plain username display is centralized outside Chat in `State.username_directory` (`Uuid -> username`), loaded at startup, refreshed every 30 minutes, and updated on login/profile save/mod rename/account delete. Chat still owns richer author metadata such as bonsai glyphs, countries, badges, reactions, and unread state.
 - A service-owned refresh scheduler that refreshes registered sessions every 10s and on explicit signals.
 - `read_permits: Semaphore(8)` to cap concurrent snapshot, tail, and discover reads.
-- `send_lounge_message_task` is the shared internal producer for custom `#lounge` announcements. It resolves `#lounge`, optionally joins the author first, then sends through the normal `send_message` path with the caller's `Wording`. The activity feed uses it (`app/activity/lounge.rs`): `Wording::Activity` for a ticker line, which is stored marked (`chat_messages.is_activity`), and `Wording::Typed` for a headline.
+- `send_lounge_message_task` is the shared internal producer for custom `#lounge` announcements. It resolves `#lounge`, optionally joins the author first, then sends through the normal `send_message` path with the caller's `Wording`. The activity feed uses it (`app/activity/lounge.rs`): `Wording::Activity` for a ticker line, which is stored marked (`chat_messages.is_activity`), and `Wording::Headline` for a headline (§9f). A service that posts a headline from its own task awaits `send_lounge_headline` instead.
 
 Important constants in `svc.rs`:
 - `HISTORY_LIMIT = 500`
@@ -140,7 +141,7 @@ Room favorites:
 
 Home presence:
 - The empty composer's placeholder is the row's hint (`ComposerIdleHint`), replaced by the reaction picker's keys or the selected message's actions while either holds.
-- There is no top activity strip; presence (online count + connected friends) lives in Home's presence tile, and the public activity feed ships into #lounge as marked activity lines (`app/activity/lounge.rs`, `chat_messages.is_activity`) surfaced in the TUI as the one-row activity ticker above the composer, never as chat rows; the `system` user's headlines are ordinary messages. The `b1`-`b4` recent-room jump keys died with the Rooms demolition.
+- There is no top activity strip; presence (online count + connected friends) lives in Home's presence tile, and the public activity feed ships into #lounge as marked activity lines (`app/activity/lounge.rs`, `chat_messages.is_activity`) surfaced in the TUI as the one-row activity ticker above the composer, never as chat rows; the `system` user's headlines are ordinary messages, pinned to the room's title for a while (§9f). The `b1`-`b4` recent-room jump keys died with the Rooms demolition.
 
 `App::sync_visible_chat_room()` is the read/tail-load bridge. It computes the visible chat room from the current screen (Home/Dashboard, house table, daily board, Clubhouse, the Games hub while it has a door-game watch open, a player's own running DCSS, NetHack or Brogue game), stores it in `ChatState`, marks it read, and requests a tail on change. Call it after screen, selected room/synthetic entry, room favorite, or open-surface changes.
 
@@ -179,7 +180,21 @@ Keys:
 - Reaction leader shortcuts take priority over global page and Bonsai keys.
 - Digit `0` while reaction leader is active opens the icon picker for a custom reaction.
 
+- `o` goes to the headline pinned to the room (§9f); a room with nothing pinned leaves the key alone.
+
 Selection deltas are message-based, not row-based. Positive means older, negative means newer.
+
+---
+
+## 9f. Headlines And Their Pins
+
+A headline is a message the house posts in #lounge in its own name that everyone should get to read: the pot's winner, the monthly award roll, the week's project. `headline.rs::Headline` lists every one, a variant each, and names where each is worded; that enum is the place to look to know them all. A new headline is a new variant, and the build stops where the house decides something per headline (its metric label).
+
+- **Posting.** A sender hands chat the kind and the body: `Wording::Headline(kind)` through `send_lounge_message_task` (the activity feed, `activity/filter.rs::lounge_headline`) or `send_lounge_headline` (the herald's project, the award roll, a vote call, each after its own claim in the database). The author is the `system` user, which the sender looks up, before its claim where it has one. The row is `ChatMessage::create_headline`: an ordinary message (it reads, pages, searches, counts and notifies its `@name`s like one) with `chat_messages.pinned_until` set (migration 298). `late_ssh_chat_headlines_total{headline}` counts them.
+- **The pin.** Every headline is pinned for `headline::PIN_HOURS` (2), one time for all. While it lasts the room's tile title carries the headline's first line, so a body's first line has to say what happened on its own: `── chat · #lounge ── 🏆 The November awards are in! o open ──`. The title row is the tile tree's (`../zen/CONTEXT.md`), so the pin costs no row; the line is cut with an ellipsis on a short row and dropped under `PIN_TITLE_MIN_COLS` (`ui.rs::PinTitle`). The newest live pin shows, and an older one comes back when it runs out.
+- **The key.** `o` goes to the pinned message as a search hit is gone to: the cursor lands on it when the loaded tail holds it, and the history modal opens on it when it is further back (`ChatState::open_pin_in_room`). The key is named on the page's chat only; a tile that only watches the room shows the line without it.
+- **What a session holds.** `headline.rs::Pins`, fed three ways: a room load reads the room's live pins (`ChatMessage::list_pinned`, its own read since a pin can be older than the 500 message tail) and replaces what was known of that room; `MessageCreated` and `MessageEdited` carry the pin on the message; `MessageDeleted` takes it down. An ignored author's pins are dropped like their messages. The tick drops the ones that ran out and reports the change, so the draw reads no clock.
+- **Replicas.** The pin is a column, so it is the same on every replica and after a reconnect. A session on another replica learns of a new pin as it learns of the message, and at its next room load at the latest.
 
 ---
 
@@ -309,7 +324,7 @@ In `COMMANDS.md`, Keybindings: Home chat center, the dashboard lounge, and the s
 A patron deep enough into the tavern's drinks types like it. `ChatService::slurred_body` runs `chat/slur.rs` over the body as the last step of `send_message`, immediately before the row is written.
 
 - **Stored, not rendered.** The slurred text *is* the message body, so IRC, search, replies, and every viewer agree on one version. This is deliberate: the drunk level is decay-based, so a render-time transform would re-evaluate against the reader's *current* level and quietly sober up an old message hours later. The level at the moment of typing is the only one that ever made sense. The cost is that the original is unrecoverable, including for moderation.
-- **The patron's own words only.** A line sent as `Wording::HouseCard` (a News card, whose title is the page's, not the sharer's, or a hung Artboard piece's card) is stored as built and creates no mention notifications; everything a patron types is `Wording::Typed`.
+- **The patron's own words only.** A line sent as `Wording::HouseCard` (a News card, whose title is the page's, not the sharer's, or a hung Artboard piece's card) is stored as built and creates no mention notifications; everything a patron types is `Wording::Typed`. A headline (`Wording::Headline`, §9f) is the house's own words: stored as built, and its `@name`s do notify.
 - **Public rooms only** (`slurred_body` matches on `RoomKind`). DMs and private rooms can carry something that genuinely needs reading. The `UserDrinks::find` level lookup only runs where it can matter, and sober users and the ghost bots (who never drink) short-circuit to an unchanged body.
 - **Runs last**, so report markers, `contains_link` cooldown, and slow mode all judged the sober text. `create_mentions_task` gets the slurred body so the notification preview matches the room.
 - **Readability rests on one rule:** a word's first and last character never move. Only interior letters are reordered (never added or dropped), which is the typoglycemia effect and is why level 4 stays legible at all. Two dials climb per level: what share of words get scrambled (6/32/60/85%) and how far each goes (one swap, one swap, one-or-two swaps, full interior shuffle). Tipsy and buzzed deliberately share a depth: the same fumble, just far more often. The change in *kind* lands at sloshed. Measured over ordinary prose that is roughly 3/21/34/54% of *all* words visibly changed, since short words are ineligible; `each_drink_reads_harder_than_the_last` pins those bands.
@@ -387,8 +402,9 @@ Repo-wide rule from the root context still applies:
 - Targeted runs go through `make test ARGS="-p late-ssh --lib -E 'test(chat)'"` (`cargo nextest` with the check DB). The full sweep is `make check` and stays with the human owner.
 
 Where the coverage sits:
-- `svc_test.rs` is the DB-backed service suite (send, reactions, tails, ignores, discover, search scoping, gilds and each gild refusal); `svc_internal_test.rs` covers the pure service helpers (link detection and cooldown tiers, report kinds, poll copy).
+- `svc_test.rs` is the DB-backed service suite (send, reactions, tails, ignores, discover, search scoping, gilds and each gild refusal, a headline's pin, its notification and its place in the room load); `svc_internal_test.rs` covers the pure service helpers (link detection and cooldown tiers, report kinds, poll copy).
 - `state_internal_test.rs` reaches `pub(crate)` `ChatState` internals (command parsing, autocomplete ranking, visual order, reply helpers, translation display, inline preview links and YouTube link shapes); `state_test.rs` is a placeholder.
+- `headline_test.rs` drives the pin list whole (the newest shows, the older comes back, edits, deletes, a reload, ignores) and pins each headline's metric label. The title row's drawing is in `../zen/ui_test.rs`, and the whole path (pinned title, `o` to the message, `o` to the history modal) in `../input_flow_test.rs`.
 - `commands_test.rs` pins the command registry and popup ranking; `ui_test.rs`/`ui_text_test.rs` the layout, wrapping and hit testing; `slur_test.rs` the drunk-text contract (§14 Drunk Text).
 - Each synthetic entry (`news/`, `showcase/`, `work/`, ...) and `../ai/` carries its own `*_test.rs`, and the chat models' tests sit beside them in `late-core/src/models/`.
 

@@ -1822,7 +1822,7 @@ async fn opening_a_world_announces_it_to_the_house() {
     );
     assert!(
         crate::app::activity::filter::lounge_headline(&announced)
-            .is_some_and(|headline| headline.contains("the first point is spent in a day")),
+            .is_some_and(|(_, body)| body.contains("the first point is spent in a day")),
         "the #lounge headline carries the same deadline"
     );
     assert!(

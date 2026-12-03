@@ -52,6 +52,7 @@ use uuid::Uuid;
 
 use crate::app::activity::lounge::SYSTEM_FINGERPRINT;
 use crate::app::artboard::provenance::ArtboardProvenance;
+use crate::app::chat::headline::Headline;
 use crate::app::chat::svc::{ChatService, SendError, Wording};
 use crate::metrics::{self, GalleryApplauseResult, GalleryHangResult, GalleryTakeDownResult};
 use crate::pg_listener::{Channel, Refresh, Signal, read_until_ok};
@@ -449,11 +450,10 @@ impl GalleryService {
             }
         };
         let posted = chat
-            .send_lounge_message_returning(
+            .send_lounge_headline(
                 system_user_id,
+                Headline::VoteCall,
                 vote_call_body(call, claim.standings),
-                true,
-                Wording::Typed,
             )
             .await;
         let outcome = match posted {

@@ -21,6 +21,7 @@ use tokio::sync::{Notify, watch};
 use uuid::Uuid;
 
 use crate::app::activity::lounge::SYSTEM_FINGERPRINT;
+use crate::app::chat::headline::Headline;
 use crate::app::chat::svc::ChatService;
 use crate::app::common::primitives::thousands;
 use crate::metrics;
@@ -596,14 +597,14 @@ impl LeaderboardService {
                         // roll is done either way: a retry could not post it.
                         announced = Some(target_month);
                         let posted = chat
-                            .send_lounge_message(
+                            .send_lounge_headline(
                                 claimed.system_user_id,
+                                Headline::AwardRoll,
                                 award_roll_body(&claimed.roll),
-                                true,
                             )
                             .await;
                         match posted {
-                            Ok(()) => {
+                            Ok(_) => {
                                 metrics::record_award_announcement(
                                     AwardAnnouncementOutcome::Posted,
                                 );

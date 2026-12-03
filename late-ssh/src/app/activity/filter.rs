@@ -1,4 +1,5 @@
 use super::event::{ActivityEvent, ActivityGame, ActivityKind};
+use crate::app::chat::headline::Headline;
 
 /// THE routing decision for #lounge system lines: invitations and stories in,
 /// grind out. Every kind and every game is matched explicitly — when a new
@@ -178,14 +179,18 @@ pub fn lounge_includes(event: &ActivityEvent) -> bool {
 /// glanceable and gone; a headline is a message from `system` that sits in
 /// #lounge history like anything a person said, so it is reserved for the
 /// rare, public, everyone-cares moments. It is posted unmarked
-/// (`Wording::Typed`, never `Wording::Activity`), which is exactly what keeps
-/// it out of the ticker diversion and in the message list, history and
-/// search. Every name in a headline is written as
+/// (`Wording::Headline`, never `Wording::Activity`), which is exactly what
+/// keeps it out of the ticker diversion and in the message list, history and
+/// search, and it is pinned to the room's title for a couple of hours
+/// (`chat/headline.rs`, where every headline the house posts is one
+/// variant). Every name in a headline is written as
 /// an `@mention` so the people it is about get a notification: the winner is
 /// exactly the one most likely to have been offline for it. The ticker line
 /// keeps its bare names. Same shape as `lounge_includes`: every kind is
-/// matched, so a new event has to decide here whether it headlines.
-pub fn lounge_headline(event: &ActivityEvent) -> Option<String> {
+/// matched, so a new event has to decide here whether it headlines. The
+/// body's first line is what the pin shows, so it has to say what happened
+/// on its own.
+pub fn lounge_headline(event: &ActivityEvent) -> Option<(Headline, String)> {
     use crate::app::common::primitives::thousands;
     match &event.kind {
         // Once a day, and the one person it matters most to is the one most
@@ -199,11 +204,14 @@ pub fn lounge_headline(event: &ActivityEvent) -> Option<String> {
             ..
         } => {
             let winner = &event.username;
-            Some(format!(
-                "\u{1F3B0} @{winner} won the pot: {} chips on {} of {} tickets.",
-                thousands(*payout),
-                thousands(*winner_tickets),
-                thousands(*total_tickets)
+            Some((
+                Headline::PotDrawn,
+                format!(
+                    "\u{1F3B0} @{winner} won the pot: {} chips on {} of {} tickets.",
+                    thousands(*payout),
+                    thousands(*winner_tickets),
+                    thousands(*total_tickets)
+                ),
             ))
         }
         // Both people are named so both get a notification: the inviter for
@@ -212,11 +220,14 @@ pub fn lounge_headline(event: &ActivityEvent) -> Option<String> {
             invitee,
             inviter_chips,
             invitee_chips,
-        } => Some(format!(
-            "\u{1F91D} @{} earned {} chips for inviting @{invitee}, who is a regular now. @{invitee} gets a {} chip welcome bonus.",
-            event.username,
-            thousands(*inviter_chips),
-            thousands(*invitee_chips)
+        } => Some((
+            Headline::ReferralRewarded,
+            format!(
+                "\u{1F91D} @{} earned {} chips for inviting @{invitee}, who is a regular now. @{invitee} gets a {} chip welcome bonus.",
+                event.username,
+                thousands(*inviter_chips),
+                thousands(*invitee_chips)
+            ),
         )),
         // The last call, worded like `/pot` itself so the command to buy in
         // is right there. No `@`: nobody is being told anything personally.
@@ -226,30 +237,39 @@ pub fn lounge_headline(event: &ActivityEvent) -> Option<String> {
             ticket_price,
             draws_in_secs,
             ..
-        } => Some(format!(
-            "\u{1F3B0} Pot {} on {} tickets, draws in {}. /pot buy N at {} each.",
-            thousands(*size),
-            thousands(*total_tickets),
-            crate::app::pot::state::lead_time(*draws_in_secs),
-            thousands(*ticket_price)
+        } => Some((
+            Headline::PotClosing,
+            format!(
+                "\u{1F3B0} Pot {} on {} tickets, draws in {}. /pot buy N at {} each.",
+                thousands(*size),
+                thousands(*total_tickets),
+                crate::app::pot::state::lead_time(*draws_in_secs),
+                thousands(*ticket_price)
+            ),
         )),
         // A stream on air is an invitation that outlives the ticker: who,
         // what they called it (`action` already carries the mention-safe
         // title), and where to watch, on its own row so the URL is easy to
         // pick out and copy. The streamer is the one @mention.
-        ActivityKind::WentLive { watch_url, .. } => Some(format!(
-            "\u{1F4FA} @{} {}.\n{watch_url}",
-            event.username, event.action
+        ActivityKind::WentLive { watch_url, .. } => Some((
+            Headline::WentLive,
+            format!(
+                "\u{1F4FA} @{} {}.\n{watch_url}",
+                event.username, event.action
+            ),
         )),
         // The start is the one board line that outlives the ticker: whoever
         // meant to come and was away reads it in #lounge history. The
         // ticker already said who posted it; the headline is about now. No
         // `@`: nobody is being told anything personally.
-        ActivityKind::EventStarting { title, going, .. } => Some(match going {
-            0 => format!("\u{1F4C5} {title} is on now. Press 7 for the board."),
-            1 => format!("\u{1F4C5} {title} is on now, 1 in. Press 7 for the board."),
-            n => format!("\u{1F4C5} {title} is on now, {n} in. Press 7 for the board."),
-        }),
+        ActivityKind::EventStarting { title, going, .. } => Some((
+            Headline::EventStarting,
+            match going {
+                0 => format!("\u{1F4C5} {title} is on now. Press 7 for the board."),
+                1 => format!("\u{1F4C5} {title} is on now, 1 in. Press 7 for the board."),
+                n => format!("\u{1F4C5} {title} is on now, {n} in. Press 7 for the board."),
+            },
+        )),
         // A post is the ticker's: a headline for every post would be five
         // a day from one account, and the start will headline anyway.
         ActivityKind::EventPosted { .. } => None,
@@ -258,9 +278,12 @@ pub fn lounge_headline(event: &ActivityEvent) -> Option<String> {
         // when it rises. No `@`: nobody is being told anything personally.
         ActivityKind::RealmSeasonOpened {
             season, opens_in, ..
-        } => Some(format!(
-            "\u{2694}  A new realm rises: season {season}. The gates are open and the first \
-             point is spent in {opens_in}. Press 3, then Realm, to take your spot."
+        } => Some((
+            Headline::RealmSeasonOpened,
+            format!(
+                "\u{2694}  A new realm rises: season {season}. The gates are open and the \
+                 first point is spent in {opens_in}. Press 3, then Realm, to take your spot."
+            ),
         )),
         // The fall of a world outlives the ticker like a pot draw does: the
         // conqueror is named so they get the notification, and the house
@@ -271,24 +294,27 @@ pub fn lounge_headline(event: &ActivityEvent) -> Option<String> {
             pot,
             players,
             ..
-        } => Some(match (winner, *pot) {
-            (Some(winner), 0) => format!(
-                "\u{2694} @{} {}: season {season} is over after {players} players, too soon \
-                 to pay. The next world rises within the day.",
-                winner.username, winner.took_it
-            ),
-            (Some(winner), pot) => format!(
-                "\u{2694} @{} {}: season {season} is over after {players} players and {} chips \
-                 paid. The next world rises within the day.",
-                winner.username,
-                winner.took_it,
-                thousands(pot)
-            ),
-            (None, _) => format!(
-                "\u{2694} Season {season} of the realm fell silent: nobody held it. The next \
-                 world rises within the day."
-            ),
-        }),
+        } => Some((
+            Headline::RealmSeasonEnded,
+            match (winner, *pot) {
+                (Some(winner), 0) => format!(
+                    "\u{2694} @{} {}: season {season} is over after {players} players, too \
+                     soon to pay. The next world rises within the day.",
+                    winner.username, winner.took_it
+                ),
+                (Some(winner), pot) => format!(
+                    "\u{2694} @{} {}: season {season} is over after {players} players and {} \
+                     chips paid. The next world rises within the day.",
+                    winner.username,
+                    winner.took_it,
+                    thousands(pot)
+                ),
+                (None, _) => format!(
+                    "\u{2694} Season {season} of the realm fell silent: nobody held it. The \
+                     next world rises within the day."
+                ),
+            },
+        )),
         // No headline: @bartender already says it out loud in the room where
         // it was bought, and everyone it reached is online by definition, so a
         // #lounge row would be the third telling of one drink.

@@ -1532,8 +1532,24 @@ impl App {
                         }))
                     }
                 };
+                // The headline pinned to the room the tile shows. The
+                // active tile shows the rail's selection (as its label
+                // does), and it is the one tile `o` works on.
+                let pin_room = match active {
+                    true => match self.chat.synthetic_entry_selected() {
+                        true => None,
+                        false => self.chat.selected_room_id,
+                    },
+                    false => source.and_then(ChatTileSource::room_id),
+                };
                 crate::app::zen::ui::ZenChatTile {
                     label: label.clone(),
+                    pin: pin_room
+                        .and_then(|room_id| self.chat.pin_in_room(room_id))
+                        .map(|pin| chat::ui::PinTitle {
+                            line: pin.line.as_str(),
+                            keyed: active,
+                        }),
                     stream_badge: source
                         .and_then(ChatTileSource::room_id)
                         .and_then(|room_id| {
