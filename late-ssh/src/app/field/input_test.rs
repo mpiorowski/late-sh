@@ -19,6 +19,7 @@ const RULES: FieldRules = FieldRules {
     lapse_days: 7,
     reward_chips: 1_000,
     reward_opens: 2,
+    opens_hour: 20,
 };
 
 /// The minefield end to end, as a session meets it: its card on top of
@@ -37,7 +38,7 @@ async fn the_arcade_card_opens_the_board_and_an_open_puts_it_among_the_backtick_
         .await
         .expect("join lounge");
     let tx = client.transaction().await.expect("tx");
-    FieldBoard::raise_in_tx(&tx, RULES.board_params(42))
+    FieldBoard::raise_in_tx(&tx, RULES.board_params(42), chrono::DateTime::UNIX_EPOCH)
         .await
         .expect("raise a board");
     tx.commit().await.expect("commit");
@@ -53,7 +54,7 @@ async fn the_arcade_card_opens_the_board_and_an_open_puts_it_among_the_backtick_
     let today = Utc::now().date_naive();
 
     // Somebody who never opened a cell is not reminded of the board.
-    assert_eq!(app.field.opens_waiting(today), None);
+    assert_eq!(app.field.opens_waiting(Utc::now()), None);
 
     // The card heads the lobby, one step up from the first daily.
     app.set_screen(Screen::Arcade);
@@ -94,4 +95,51 @@ async fn the_arcade_card_opens_the_board_and_an_open_puts_it_among_the_backtick_
     app.handle_input(b"q");
     assert!(!app.arcade.is_playing_game, "q is back to the lobby");
     wait_for_render_contains(&mut app, "1 hand \u{b7} 2 opens wait").await;
+}
+
+/// A board raised by a clear and not open yet, as a session meets it: the
+/// lobby card counts down to it, the board says when it opens, a key on it
+/// spends nothing and says why, and it is nobody's backtick stop.
+#[tokio::test]
+async fn a_board_that_has_not_opened_says_when_it_does_and_takes_no_open() {
+    let test_db = new_test_db().await;
+    let db = &test_db.db;
+    let kira = create_test_user(db, "field-wait-kira").await;
+    let mut client = db.get().await.expect("db client");
+    let lounge = ChatRoom::ensure_lounge(&client)
+        .await
+        .expect("ensure lounge room");
+    ChatRoomMember::join(&client, lounge.id, kira.id)
+        .await
+        .expect("join lounge");
+    let opens_at = Utc::now() + chrono::Duration::hours(5) + chrono::Duration::minutes(30);
+    let tx = client.transaction().await.expect("tx");
+    FieldBoard::raise_in_tx(&tx, RULES.board_params(42), opens_at)
+        .await
+        .expect("raise a board");
+    tx.commit().await.expect("commit");
+    let svc = FieldService::new(db.clone(), RULES);
+    svc.refresh().await.expect("refresh");
+    let world = SessionWorld {
+        field_service: Some(svc),
+        ..SessionWorld::default()
+    };
+    let mut app = make_app_in_world(db.clone(), kira.id, "field-wait-it", world);
+    app.resize(160, 50).expect("resize test terminal");
+    wait_for_render_contains(&mut app, "lounge").await;
+
+    app.set_screen(Screen::Arcade);
+    wait_for_render_contains(&mut app, "board 1 \u{b7} opens in 5h").await;
+    app.handle_input(b"k\r");
+    assert_eq!(app.arcade.game_selection, LobbyCard::Field);
+    wait_for_render_contains(
+        &mut app,
+        &format!("BOARD 1 OPENS AT {}", opens_at.format("%H:%M UTC")),
+    )
+    .await;
+
+    app.handle_input(b" ");
+    wait_for_render_contains(&mut app, "This board opens at 20:00 UTC").await;
+    assert_eq!(app.field.ration(Utc::now().date_naive()).opens_left, 3);
+    assert_eq!(app.field.opens_waiting(Utc::now()), None);
 }

@@ -1,8 +1,8 @@
 //! The house field: orchestration. Every open and every mark is one
 //! transaction under the standing board's row lock; this module owns
-//! every refusal, every log line, the metrics, the #lounge line for a
-//! cleared board and the process-shared snapshot every session draws
-//! from. `late_core::models::field` owns the tables, `board.rs` the rules.
+//! every refusal, every log line, the metrics, the #lounge lines for a
+//! board opening and a board cleared, and the process-shared snapshot
+//! every session draws from. `late_core::models::field` owns the tables, `board.rs` the rules.
 //!
 //! Distribution is the pot's three channels: a `watch` for the board every
 //! session reads, a `broadcast` for the answer that belongs to the one
@@ -13,6 +13,7 @@
 //! that needs it and dropped with it. Nothing here hands it out.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, Days, Utc};
@@ -47,6 +48,11 @@ use super::board::{BoardView, FieldRules, FieldSnapshot, Ration, Resolved, Spec,
 /// bigger problems than a stale banner.
 const FIELD_EVENT_CAP: usize = 64;
 
+/// How often every replica looks for a standing board that has opened and
+/// was not told to #lounge yet. The claim makes one replica post it; this
+/// is how late after the house hour the headline can be.
+const OPENING_SWEEP_INTERVAL: Duration = Duration::from_secs(30);
+
 /// How many of a board's last opens the snapshot carries, for the log and
 /// the tile's live line.
 pub const LOG_ROWS: i64 = 20;
@@ -71,6 +77,9 @@ pub enum FieldRefusal {
     CraterToday,
     /// They already hold today's share of marks on this board.
     MarkCap,
+    /// The board was raised by a clear and opens at the house hour; until
+    /// then nothing opens or marks.
+    NotOpenYet,
 }
 
 impl FieldRefusal {
@@ -88,6 +97,10 @@ impl FieldRefusal {
             Self::MarkCap => format!(
                 "You hold {} marks set today, clear one first",
                 rules.daily_marks
+            ),
+            Self::NotOpenYet => format!(
+                "This board opens at {:02}:00 UTC, nothing opens before then",
+                rules.opens_hour
             ),
         }
     }
@@ -134,10 +147,6 @@ pub struct Opened {
     /// `Some` when this open uncovered the board's last safe cell: how the
     /// board went and who was paid, as #lounge is told it.
     pub cleared: Option<FieldClearedStory>,
-    /// `Some` when this open was the board's first: the board is in play,
-    /// as #lounge is told it. `None` on an open that also cleared the
-    /// board, whose headline already says the next one is up.
-    pub started: Option<FieldOpenedStory>,
 }
 
 impl Opened {
@@ -316,8 +325,14 @@ impl FieldService {
         match FieldBoard::lock_standing(&tx).await? {
             Some(_) => {}
             None => {
-                let board =
-                    FieldBoard::raise_in_tx(&tx, self.rules.board_params(OsRng.next_u64())).await?;
+                // The first board opens at once: there is no clear to wait
+                // a day after.
+                let board = FieldBoard::raise_in_tx(
+                    &tx,
+                    self.rules.board_params(OsRng.next_u64()),
+                    Utc::now(),
+                )
+                .await?;
                 tx.commit().await?;
                 tracing::info!(number = board.number, "raised the first field board");
             }
@@ -387,9 +402,6 @@ impl FieldService {
                             metrics::record_field_rewards_paid(cleared.paid);
                             service.announce_cleared(user_id, cleared.clone());
                         }
-                        if let Some(started) = &opened.started {
-                            service.announce_opened(user_id, started.clone());
-                        }
                         // The opener's replica reads the board now, so
                         // the answer and what it changed land together;
                         // the notify does the same for every other one.
@@ -436,7 +448,7 @@ impl FieldService {
         let today = now.date_naive();
         let mut client = self.db.get().await?;
         let tx = client.transaction().await?;
-        let board = lock_board(&tx, board_id).await?;
+        let board = lock_board(&tx, board_id, now).await?;
         let spec = Spec::from_board(&board)?;
         if cell >= spec.size.area() {
             return Err(anyhow::anyhow!("cell {cell} is off field board {}", board.number).into());
@@ -490,10 +502,7 @@ impl FieldService {
                 false => FieldRefusal::RationSpent,
             }));
         };
-        // The first open of a board sets its safe cell, under the board's
-        // lock, so exactly one open is the first.
-        let first = board.safe_cell.is_none();
-        if first {
+        if board.safe_cell.is_none() {
             FieldBoard::set_safe_cell_in_tx(&tx, board.id, cell_id).await?;
         }
         FieldCell::insert_in_tx(
@@ -540,7 +549,14 @@ impl FieldService {
                     .await?;
                     paid += 1;
                 }
-                FieldBoard::raise_in_tx(&tx, self.rules.board_params(OsRng.next_u64())).await?;
+                // The next board stands from now, so a session always has
+                // one to look at, and opens at the house hour tomorrow.
+                let next = FieldBoard::raise_in_tx(
+                    &tx,
+                    self.rules.board_params(OsRng.next_u64()),
+                    self.rules.next_opening(now),
+                )
+                .await?;
                 let mut top: Vec<(String, u32)> = hands
                     .iter()
                     .filter_map(|hand| Some((hand.username.clone()?, hand.cells as u32)))
@@ -551,7 +567,7 @@ impl FieldService {
                 Some(FieldClearedStory {
                     board_id: board.id,
                     number: board.number,
-                    took: took(board.created, now),
+                    took: took(board.opens_at, now),
                     hands: hands.len() as u32,
                     cells: spec.safe_total(),
                     craters: hands.iter().map(|hand| hand.craters).sum::<i64>() as u32,
@@ -559,18 +575,9 @@ impl FieldService {
                     paid,
                     reward_opens: self.rules.reward_opens,
                     reward_chips: self.rules.reward_chips,
+                    next_opens_at: next.opens_at,
                 })
             }
-        };
-        let started = match (first, &cleared) {
-            (true, None) => Some(FieldOpenedStory {
-                board_id: board.id,
-                number: board.number,
-                daily_opens: u32::from(self.rules.daily_opens),
-                reward_opens: self.rules.reward_opens,
-                reward_chips: self.rules.reward_chips,
-            }),
-            (true, Some(_)) | (false, _) => None,
         };
         let used = FieldMove::day_use_by_user(&*tx, user_id, today).await?;
         tx.commit().await?;
@@ -582,7 +589,6 @@ impl FieldService {
             },
             ration: Ration::after(used, self.rules.daily_opens),
             cleared,
-            started,
         })
     }
 
@@ -638,7 +644,7 @@ impl FieldService {
     ) -> Result<(), FieldError> {
         let mut client = self.db.get().await?;
         let tx = client.transaction().await?;
-        let board = lock_board(&tx, board_id).await?;
+        let board = lock_board(&tx, board_id, now).await?;
         let spec = Spec::from_board(&board)?;
         if cell >= spec.size.area() {
             return Err(anyhow::anyhow!("cell {cell} is off field board {}", board.number).into());
@@ -728,28 +734,82 @@ impl FieldService {
         }
     }
 
-    /// Tell #lounge a new board is in play and invite the house onto it.
-    /// Called once, by the replica whose open was the board's first: that
-    /// open set the safe cell under the board's lock, so no other write
-    /// can announce the same board.
-    fn announce_opened(&self, first_hand: Uuid, started: FieldOpenedStory) {
-        if let Some(activity) = &self.activity {
-            activity.field_opened_task(first_hand, started);
+    /// The opening's one background loop: tell #lounge of a board that
+    /// has opened. Every replica runs it; the claim in
+    /// [`Self::claim_opening`] is what makes one of them post. The first
+    /// sweep is at start, so a board that opened while no replica was up,
+    /// or before this was built, is told as soon as one is.
+    pub fn start_opening_task(&self) -> tokio::task::JoinHandle<()> {
+        let service = self.clone();
+        tokio::spawn(async move {
+            loop {
+                match service.claim_opening(Utc::now()).await {
+                    Ok(None) => {}
+                    Ok(Some(opened)) => {
+                        tracing::info!(number = opened.number, "a field board opened");
+                        if let Some(activity) = &service.activity {
+                            activity.field_opened_task(opened);
+                        }
+                    }
+                    Err(error) => {
+                        late_core::error_span!(
+                            "field_opening_failed",
+                            error = ?error,
+                            "failed to claim a field board's opening"
+                        );
+                    }
+                }
+                tokio::time::sleep(OPENING_SWEEP_INTERVAL).await;
+            }
+        })
+    }
+
+    /// The standing board's opening, when it is due at `now` and this call
+    /// claimed it: what #lounge is told, every number read from the rules.
+    /// The claim's write is what tells every replica the board opened.
+    pub(super) async fn claim_opening(
+        &self,
+        now: DateTime<Utc>,
+    ) -> Result<Option<FieldOpenedStory>> {
+        let client = self.db.get().await?;
+        // Read first: the claim's trigger notifies every replica even when
+        // it updates nothing, so it is only run when it would land.
+        let Some(board) = FieldBoard::find_standing(&**client).await? else {
+            return Ok(None);
+        };
+        if board.announced_at.is_some() || now < board.opens_at {
+            return Ok(None);
         }
+        if !FieldBoard::claim_announcement(&**client, board.id, now).await? {
+            return Ok(None);
+        }
+        Ok(Some(FieldOpenedStory {
+            board_id: board.id,
+            number: board.number,
+            daily_opens: u32::from(self.rules.daily_opens),
+            reward_opens: self.rules.reward_opens,
+            reward_chips: self.rules.reward_chips,
+        }))
     }
 }
 
 /// The standing board under its lock, or the refusal for a session that
-/// was looking at one that has since been cleared.
-async fn lock_board(tx: &Transaction<'_>, board_id: Uuid) -> Result<FieldBoard, FieldError> {
+/// was looking at one that has since been cleared, or at one that does not
+/// open until later.
+async fn lock_board(
+    tx: &Transaction<'_>,
+    board_id: Uuid,
+    now: DateTime<Utc>,
+) -> Result<FieldBoard, FieldError> {
     let Some(board) = FieldBoard::lock_standing(tx).await? else {
         // The resync raises the first board and every clear raises the
         // next, so a session can only ask while one stands.
         return Err(anyhow::anyhow!("no field board stands").into());
     };
-    match board.id == board_id {
-        true => Ok(board),
-        false => Err(FieldError::Refused(FieldRefusal::BoardMoved)),
+    match (board.id == board_id, now >= board.opens_at) {
+        (true, true) => Ok(board),
+        (true, false) => Err(FieldError::Refused(FieldRefusal::NotOpenYet)),
+        (false, _) => Err(FieldError::Refused(FieldRefusal::BoardMoved)),
     }
 }
 

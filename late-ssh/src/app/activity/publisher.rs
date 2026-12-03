@@ -298,16 +298,10 @@ impl ActivityPublisher {
         });
     }
 
-    /// A house field board took its first open. The first hand is resolved
-    /// to a username here like every other line.
-    pub fn field_opened_task(&self, first_hand_id: Uuid, story: FieldOpenedStory) {
-        let publisher = self.clone();
-        tokio::spawn(async move {
-            let username = publisher.username_for(first_hand_id).await;
-            let _ = publisher
-                .tx
-                .send(ActivityEvent::field_opened(first_hand_id, username, story));
-        });
+    /// A house field board opened. Nobody to resolve: the line is the
+    /// house's.
+    pub fn field_opened_task(&self, story: FieldOpenedStory) {
+        let _ = self.tx.send(ActivityEvent::field_opened(story));
     }
 
     /// No username to resolve: the reminder is the pot's own line.

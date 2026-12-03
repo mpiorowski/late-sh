@@ -456,7 +456,7 @@ async fn main() -> anyhow::Result<()> {
     let _ring_sweeper_task = ring_service.start_sweeper_task();
     // The house field: every open is one transaction under the standing
     // board's row lock, and the board crosses replicas over Postgres. The
-    // resync raises the first board; no sweeper. See `app/field/svc.rs`.
+    // resync raises the first board. See `app/field/svc.rs`.
     let field_service = late_ssh::app::field::svc::FieldService::new(
         db.clone(),
         late_ssh::app::field::board::FieldRules::HOUSE,
@@ -465,6 +465,9 @@ async fn main() -> anyhow::Result<()> {
     let _field_notify_task = field_service.start_notify_worker(
         pg_listener.subscribe(late_ssh::app::field::svc::FieldService::CHANNELS),
     );
+    // A board raised by a clear opens at the house hour the next day; this
+    // tells #lounge once it has, the claim making one replica post it.
+    let _field_opening_task = field_service.start_opening_task();
     // The pot's panel and its winner banner cross replicas over Postgres,
     // and the draw is settled by a status transition so exactly one replica
     // pays however many are sweeping. See `app/pot/svc.rs`.

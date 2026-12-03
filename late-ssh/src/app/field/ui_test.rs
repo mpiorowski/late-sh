@@ -73,6 +73,8 @@ fn fixture(cleared: bool) -> (BoardView, Uuid, Uuid) {
             false => FieldStatus::Standing,
         },
         created: at() - Duration::hours(52),
+        opens_at: at() - Duration::hours(52),
+        announced_at: Some(at() - Duration::hours(52)),
         cleared_at: cleared.then(at),
     };
     let hand = |user_id, name: &str, opens, cells, craters| FieldHand {

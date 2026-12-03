@@ -21,6 +21,7 @@ const RULES: FieldRules = FieldRules {
     lapse_days: 7,
     reward_chips: 1_000,
     reward_opens: 2,
+    opens_hour: 20,
 };
 
 /// The whole 6 by 8 board drawn from the screen's corner, unscrolled:
@@ -41,7 +42,7 @@ const GRID: Grid = Grid {
 async fn open_board(db: &Db, user_id: Uuid) -> FieldState {
     let mut client = db.get().await.expect("db client");
     let tx = client.transaction().await.expect("tx");
-    FieldBoard::raise_in_tx(&tx, RULES.board_params(42))
+    FieldBoard::raise_in_tx(&tx, RULES.board_params(42), chrono::DateTime::UNIX_EPOCH)
         .await
         .expect("raise a board");
     tx.commit().await.expect("commit");
@@ -113,7 +114,8 @@ async fn a_click_moves_the_cursor_and_a_second_on_the_same_cell_opens_it() {
     let db = &test_db.db;
     let kira = create_test_user(db, "kira").await;
     let mut state = open_board(db, kira.id).await;
-    let today = Utc::now().date_naive();
+    let now = Utc::now();
+    let today = now.date_naive();
 
     // Row 1, column 2: cell 10.
     assert!(state.click(12, 4));
@@ -124,7 +126,7 @@ async fn a_click_moves_the_cursor_and_a_second_on_the_same_cell_opens_it() {
     assert_eq!(state.cursor(), 10);
     assert_eq!(state.ration(today).opens_left, 3, "nothing was opened yet");
     assert_eq!(
-        state.opens_waiting(today),
+        state.opens_waiting(now),
         None,
         "the board waits on nobody who has not opened a cell"
     );
@@ -156,9 +158,9 @@ async fn a_click_moves_the_cursor_and_a_second_on_the_same_cell_opens_it() {
     assert_eq!(state.ration(today).opens_left, 2);
     // Having opened a cell they are a player: the board holds the rest of
     // today's opens for them, and a week on it has stopped waiting.
-    assert_eq!(state.opens_waiting(today), Some(2));
-    assert_eq!(state.opens_waiting(today + chrono::Days::new(7)), Some(3));
-    assert_eq!(state.opens_waiting(today + chrono::Days::new(8)), None);
+    assert_eq!(state.opens_waiting(now), Some(2));
+    assert_eq!(state.opens_waiting(now + chrono::Days::new(7)), Some(3));
+    assert_eq!(state.opens_waiting(now + chrono::Days::new(8)), None);
     // A click off the board is not the field's.
     assert!(!state.click(40, 1));
 }

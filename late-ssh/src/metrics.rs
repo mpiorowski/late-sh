@@ -1564,6 +1564,7 @@ mod inner {
             FieldRefusal::RationSpent => "ration_spent",
             FieldRefusal::CraterToday => "crater_today",
             FieldRefusal::MarkCap => "mark_cap",
+            FieldRefusal::NotOpenYet => "not_open_yet",
         }
     }
 

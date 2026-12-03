@@ -138,8 +138,8 @@ pub fn lounge_includes(event: &ActivityEvent) -> bool {
         // the one field line the room gets. Opens and craters stay on the
         // board and its own log.
         ActivityKind::FieldCleared(_) => true,
-        // A new board's first open: the invitation to the whole house, once
-        // per board, the week before the clear.
+        // A board opening: the invitation to the whole house, once per
+        // board, at the house hour the day after the last one fell.
         ActivityKind::FieldOpened(_) => true,
         // A friend who stuck around: once per invitee forever, and the line
         // is the feature's whole advertisement.
@@ -328,7 +328,7 @@ pub fn lounge_headline(event: &ActivityEvent) -> Option<(Headline, String)> {
             Some((Headline::FieldCleared, format!(
                 "\u{1F6A9} Minefield board {} is cleared in {}: {} opened {} and hit {}.\n\
                  {most}@{} opened the last cell.\n\
-                 {paid} Board {} is up in the Arcade.",
+                 {paid} Board {} opens {} at {} UTC.",
                 story.number,
                 story.took,
                 count(story.hands, "hand", "hands"),
@@ -336,21 +336,22 @@ pub fn lounge_headline(event: &ActivityEvent) -> Option<(Headline, String)> {
                 count(story.craters, "mine", "mines"),
                 event.username,
                 story.number + 1,
+                story.next_opens_at.format("%A"),
+                story.next_opens_at.format("%H:%M"),
             )))
         }
-        // A board in play is a week-long invitation, and the people it is
-        // for are the ones not on the board yet: the row says it is on,
-        // what it takes to join and what it pays, and where it is. The
-        // first hand is named, so they get the notification.
+        // A board opening is a week-long invitation, and the people it is
+        // for are the ones not on the board yet: the row says it is open,
+        // what it takes to join and what it pays, and where it is. No `@`:
+        // nobody is being told anything personally.
         ActivityKind::FieldOpened(story) => Some((
             Headline::FieldOpened,
             format!(
-                "\u{1F6A9} Minefield board {} is on: @{} opened the first cell.\n\
+                "\u{1F6A9} Minefield board {} is open.\n\
                  The whole house clears it together, {} opens a day each. Everyone with {} \
                  or more opens on it gets {} chips when it is cleared. Press 2 for the \
                  Arcade to join.",
                 story.number,
-                event.username,
                 story.daily_opens,
                 story.reward_opens,
                 thousands(story.reward_chips),

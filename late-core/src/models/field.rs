@@ -116,6 +116,11 @@ pub struct FieldBoard {
     pub safe_cell: Option<i32>,
     pub status: FieldStatus,
     pub created: DateTime<Utc>,
+    /// When the board takes its first open. A board raised by a clear
+    /// stands locked until the next day's house hour.
+    pub opens_at: DateTime<Utc>,
+    /// When #lounge was told it is open; `None` until a replica claims it.
+    pub announced_at: Option<DateTime<Utc>>,
     pub cleared_at: Option<DateTime<Utc>>,
 }
 
@@ -131,6 +136,8 @@ impl From<Row> for FieldBoard {
             safe_cell: row.get("safe_cell"),
             status: row.get("status"),
             created: row.get("created"),
+            opens_at: row.get("opens_at"),
+            announced_at: row.get("announced_at"),
             cleared_at: row.get("cleared_at"),
         }
     }
@@ -186,18 +193,50 @@ impl FieldBoard {
         Ok(row.map(Self::from))
     }
 
-    /// Raise the next board. Numbered one past the last, which is exact
-    /// because the caller holds [`Self::lock_standing`].
-    pub async fn raise_in_tx(tx: &Transaction<'_>, params: FieldBoardParams) -> Result<Self> {
+    /// Raise the next board, to open at `opens_at`. Numbered one past the
+    /// last, which is exact because the caller holds
+    /// [`Self::lock_standing`].
+    pub async fn raise_in_tx(
+        tx: &Transaction<'_>,
+        params: FieldBoardParams,
+        opens_at: DateTime<Utc>,
+    ) -> Result<Self> {
         let row = tx
             .query_one(
-                "INSERT INTO field_boards (number, rows, cols, mines, seed)
-                 SELECT COALESCE(MAX(number), 0) + 1, $1, $2, $3, $4 FROM field_boards
+                "INSERT INTO field_boards (number, rows, cols, mines, seed, opens_at)
+                 SELECT COALESCE(MAX(number), 0) + 1, $1, $2, $3, $4, $5 FROM field_boards
                  RETURNING *",
-                &[&params.rows, &params.cols, &params.mines, &params.seed],
+                &[
+                    &params.rows,
+                    &params.cols,
+                    &params.mines,
+                    &params.seed,
+                    &opens_at,
+                ],
             )
             .await?;
         Ok(Self::from(row))
+    }
+
+    /// Claim the telling of a board's opening in #lounge. Guarded on a
+    /// standing board that is open by `now` and was never told, so one
+    /// replica, once, gets `true`. Only called once a read says the claim
+    /// is due: the statement-level trigger notifies even an update that
+    /// touched no row.
+    pub async fn claim_announcement(
+        client: &impl GenericClient,
+        board_id: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<bool> {
+        let updated = client
+            .execute(
+                "UPDATE field_boards SET announced_at = $2
+                 WHERE id = $1 AND status = 'standing'
+                   AND announced_at IS NULL AND opens_at <= $2",
+                &[&board_id, &now],
+            )
+            .await?;
+        Ok(updated == 1)
     }
 
     /// Record the board's first open: the cell the mines are moved off.

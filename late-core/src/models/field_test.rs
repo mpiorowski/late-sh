@@ -1,7 +1,7 @@
 use std::future::poll_fn;
 use std::time::Duration;
 
-use chrono::{NaiveDate, Utc};
+use chrono::{NaiveDate, SubsecRound, Utc};
 use tokio_postgres::{AsyncMessage, NoTls, Transaction};
 use uuid::Uuid;
 
@@ -66,6 +66,47 @@ async fn open(
 
 /// One board stands at a time, the table holds that itself, and the
 /// boards count up from one.
+/// A board's opening is told once: not before it opens, then by the one
+/// claim that lands, and never for a board that is not standing.
+#[tokio::test]
+async fn a_board_s_opening_is_claimed_once_and_only_once_it_is_open() {
+    let test_db = test_db().await;
+    let mut client = test_db.db.get().await.expect("db client");
+    let opens_at = Utc::now();
+
+    let tx = client.transaction().await.expect("tx");
+    let board = FieldBoard::raise_in_tx(&tx, PARAMS, opens_at)
+        .await
+        .expect("raise");
+    tx.commit().await.expect("commit");
+    assert_eq!(board.announced_at, None);
+
+    let before = opens_at - chrono::Duration::minutes(1);
+    assert!(
+        !FieldBoard::claim_announcement(&**client, board.id, before)
+            .await
+            .expect("claim"),
+        "a board is not told before it opens"
+    );
+    assert!(
+        FieldBoard::claim_announcement(&**client, board.id, opens_at)
+            .await
+            .expect("claim")
+    );
+    assert!(
+        !FieldBoard::claim_announcement(&**client, board.id, opens_at)
+            .await
+            .expect("claim"),
+        "a board is told once"
+    );
+    let told = FieldBoard::find_standing(&**client)
+        .await
+        .expect("standing")
+        .expect("a standing board");
+    assert_eq!(told.opens_at, opens_at.trunc_subsecs(6));
+    assert_eq!(told.announced_at, Some(opens_at.trunc_subsecs(6)));
+}
+
 #[tokio::test]
 async fn one_board_stands_and_the_next_is_numbered_after_it() {
     let test_db = test_db().await;
@@ -73,7 +114,9 @@ async fn one_board_stands_and_the_next_is_numbered_after_it() {
 
     let tx = client.transaction().await.expect("tx");
     assert_eq!(FieldBoard::lock_standing(&tx).await.expect("lock"), None);
-    let first = FieldBoard::raise_in_tx(&tx, PARAMS).await.expect("raise");
+    let first = FieldBoard::raise_in_tx(&tx, PARAMS, Utc::now())
+        .await
+        .expect("raise");
     tx.commit().await.expect("commit");
     assert_eq!(first.number, 1);
     assert_eq!(first.status, FieldStatus::Standing);
@@ -81,7 +124,11 @@ async fn one_board_stands_and_the_next_is_numbered_after_it() {
 
     // A second standing board is refused by the index, not by the caller.
     let tx = client.transaction().await.expect("tx");
-    assert!(FieldBoard::raise_in_tx(&tx, PARAMS).await.is_err());
+    assert!(
+        FieldBoard::raise_in_tx(&tx, PARAMS, Utc::now())
+            .await
+            .is_err()
+    );
     drop(tx);
 
     let tx = client.transaction().await.expect("tx");
@@ -115,7 +162,9 @@ async fn one_board_stands_and_the_next_is_numbered_after_it() {
         None,
         "a board is cleared once"
     );
-    let second = FieldBoard::raise_in_tx(&tx, PARAMS).await.expect("raise");
+    let second = FieldBoard::raise_in_tx(&tx, PARAMS, Utc::now())
+        .await
+        .expect("raise");
     tx.commit().await.expect("commit");
     assert_eq!(second.number, 2);
 
@@ -144,7 +193,9 @@ async fn the_ration_is_refused_in_the_query() {
     let unlucky = create_test_user(&test_db.db, "field-unlucky").await.id;
     let mut client = test_db.db.get().await.expect("db client");
     let tx = client.transaction().await.expect("tx");
-    let board = FieldBoard::raise_in_tx(&tx, PARAMS).await.expect("raise");
+    let board = FieldBoard::raise_in_tx(&tx, PARAMS, Utc::now())
+        .await
+        .expect("raise");
 
     for cell in 0..3 {
         assert!(
@@ -210,7 +261,9 @@ async fn a_cell_cannot_be_uncovered_twice() {
     let user = create_test_user(&test_db.db, "field-twice").await.id;
     let mut client = test_db.db.get().await.expect("db client");
     let tx = client.transaction().await.expect("tx");
-    let board = FieldBoard::raise_in_tx(&tx, PARAMS).await.expect("raise");
+    let board = FieldBoard::raise_in_tx(&tx, PARAMS, Utc::now())
+        .await
+        .expect("raise");
     let move_id = open(&tx, &board, user, 5, FieldOutcome::Opened, day(1))
         .await
         .expect("an open");
@@ -231,7 +284,9 @@ async fn a_board_reads_back_as_who_did_what() {
     let second = create_test_user(&test_db.db, "field-second").await;
     let mut client = test_db.db.get().await.expect("db client");
     let tx = client.transaction().await.expect("tx");
-    let board = FieldBoard::raise_in_tx(&tx, PARAMS).await.expect("raise");
+    let board = FieldBoard::raise_in_tx(&tx, PARAMS, Utc::now())
+        .await
+        .expect("raise");
     let flood = FieldMove::claim_in_tx(
         &tx,
         FieldMoveParams {
@@ -350,7 +405,9 @@ async fn marks_are_capped_per_day_and_held_by_the_last_setter() {
     let other = create_test_user(&test_db.db, "field-other").await;
     let mut client = test_db.db.get().await.expect("db client");
     let tx = client.transaction().await.expect("tx");
-    let board = FieldBoard::raise_in_tx(&tx, PARAMS).await.expect("raise");
+    let board = FieldBoard::raise_in_tx(&tx, PARAMS, Utc::now())
+        .await
+        .expect("raise");
     let set =
         |cell, user_id, kind, on| FieldMark::set_in_tx(&tx, board.id, cell, user_id, kind, on, 2);
 
@@ -454,13 +511,15 @@ async fn a_committed_write_notifies_on_the_field_channel() {
     }
 
     let rolled_back = client.transaction().await.expect("tx");
-    FieldBoard::raise_in_tx(&rolled_back, PARAMS)
+    FieldBoard::raise_in_tx(&rolled_back, PARAMS, Utc::now())
         .await
         .expect("raise");
     drop(rolled_back);
 
     let tx = client.transaction().await.expect("tx");
-    FieldBoard::raise_in_tx(&tx, PARAMS).await.expect("raise");
+    FieldBoard::raise_in_tx(&tx, PARAMS, Utc::now())
+        .await
+        .expect("raise");
     tx.commit().await.expect("commit");
 
     let notification = loop {

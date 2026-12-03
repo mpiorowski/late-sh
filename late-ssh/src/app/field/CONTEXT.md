@@ -2,14 +2,15 @@
 
 ## Metadata
 - Domain: the minefield (`field` in the code, `Minefield` on screen), one Minesweeper board the whole house clears together
-- Scope: `late-ssh/src/app/field/`, `late-core/src/models/field.rs`, migration 295, the Arcade's `LobbyCard::Field`, the backtick cycle's `GameWorkspace::Field`
+- Scope: `late-ssh/src/app/field/`, `late-core/src/models/field.rs`, migrations 295 and 299, the Arcade's `LobbyCard::Field`, the backtick cycle's `GameWorkspace::Field`
 - Read this before: changing the ration, the board's size, what a mine costs, the marks, who the board waits on, the #lounge lines, or anything that reads `field_*`
 - Related: root `CONTEXT.md` (the multi-replica rule), `late-ssh/src/app/arcade/CONTEXT.md` (the page that hosts it), `late-ssh/src/app/workspace/CONTEXT.md` (the backtick stop), `late-ssh/src/app/games/CONTEXT.md` (the `mines` kernel and the `mines_grid` drawing), root `AUDIENCE.md` (why it exists and what would say it worked)
 
 ## 1. Summary
 
 One board stands at a time, until it is cleared; then the next one rises in
-the same transaction, so there is always exactly one. Everyone opens cells
+the same transaction, so there is always exactly one, and opens at 20:00
+UTC the day after the clear. Everyone opens cells
 on the same board, a few a day each. It is the async, shared shape between
 the solo dailies and the live tables, and a way to take part that is not
 talking. It lives in the Arcade, the first card of the lobby, and is the
@@ -18,6 +19,12 @@ page: a week's work for the house, paid in chips when it falls.
 
 The rules, all of them:
 
+- **A board opens at the house hour.** The board a clear raises stands at
+  once but takes no open and no mark until 20:00 UTC on the next UTC day
+  (`FieldRules::next_opening`), whenever that day the last one fell: a
+  pause to tell the house, and a start at one known time, evening in
+  Europe and midday in the Americas. The first board on a database with
+  none opens at once.
 - **5 opens per person per UTC day.** A flood counts as one open. The
   ration is per account across every board, comes back at 00:00 UTC and
   does not carry over.
@@ -72,6 +79,7 @@ boards are one drawing, so a tweak to either is a tweak to both.
 | Board | 60 by 24, 300 mines | A week for 20 people on 5 opens a day, which is 700 opens. Expert Minesweeper's density (one cell in five) on three times its area: 1,140 safe cells. Simulated, a board this size takes about 540 opens at the fewest (its 3BV) and about 640 from a hand that opens any safe cell on the edge of what is open; mines hit and opens nobody spends make up the rest. It is 244 columns by 50 lines, wider than any page, so it scrolls under the cursor both ways. |
 | Opens a day | 5 | Enough to matter, too few for one person to clear a board. |
 | Marks a day | 10 | Enough to flag a whole deduction, too few to paint the board. |
+| Opening hour | 20:00 UTC, the day after a clear | One time the house can be told a day ahead. A clear at 00:05 waits almost two days and one at 23:55 under one; the start is always the same hour, which is the point. |
 | Lapse | 3 days | How long the board keeps waiting on somebody who stopped opening. It runs across boards, so the players of one board are told of the next; short, so one curious open is not a week of a card on Home, and long enough to miss a weekend day or two. |
 | Reward | 1,000 chips at 6 opens | A little over a weekly quest's 750 for a week's board; more than 5 opens is two days of showing up, so one curious click is not a share. |
 
@@ -85,8 +93,10 @@ letter and its column from one (`C7`).
 
 ```
 field_boards   one row a board: number, rows, cols, mines, seed,
-               safe_cell (the first cell opened), status, cleared_at.
-               A partial unique index allows one 'standing' row.
+               safe_cell (the first cell opened), status, opens_at
+               (nothing opens before it), announced_at (#lounge told
+               it opened), cleared_at. A partial unique index allows
+               one 'standing' row.
 field_moves    one row an open: board, user, cell, outcome
                ('opened' | 'crater'), cells uncovered, the UTC day it is
                rationed against. The credit and the log.
@@ -106,7 +116,8 @@ Every open is one transaction (`FieldService::open_at`):
    `FOR UPDATE`. The advisory lock is what serializes two replicas raising
    the first board, when there is no row to lock. A session that was
    looking at a board cleared since is refused (`BoardMoved`): its cell
-   number means another cell now.
+   number means another cell now. Before the board's `opens_at` every
+   open and mark is refused (`NotOpenYet`).
 2. Refuse a cell already uncovered or flagged.
 3. Rebuild the mine map from the seed and `safe_cell`, resolve the open
    (`board::resolve`), drop the map.
@@ -115,12 +126,12 @@ Every open is one transaction (`FieldService::open_at`):
    last and its refusal says nothing about the cell, so somebody out of
    opens learns nothing by trying.
 5. Write the cells (the primary key is the second guard against a cell
-   uncovered twice), clear their marks, set `safe_cell` on a first open
-   (which is what makes it the board's one #lounge invitation, §6).
+   uncovered twice), clear their marks, set `safe_cell` on a first open.
 6. When that was the last safe cell: `clear_in_tx`, pay every hand with
    `reward_opens` opens on the board (`ChipMove::FieldCleared`, the board's
-   id as its `source_ref`), then `raise_in_tx` the next board. The payout
-   rides the guarded status change, so a board pays exactly once.
+   id as its `source_ref`), then `raise_in_tx` the next board with its
+   `opens_at` at the house hour tomorrow. The payout rides the guarded
+   status change, so a board pays exactly once.
 
 Every early return drops the transaction: a refusal writes nothing and
 spends nothing. Marks take the same lock (`mark_at`), so the cap is exact.
@@ -217,21 +228,33 @@ somebody hit a mine in is a `*`. The card is drawn whole or not at all
 for the words (under 21 columns), keeps the stop's one row
 (`* mines 5 moves`).
 
-**#lounge** hears of each board twice: when it is put in play and when it
-falls. Each is the ticker's line and a headline, which is a message from
-`system` that stays in history and search, notifies the people it names,
-and is pinned to #lounge's title for two hours by its first line
+**A board not open yet** draws whole, every cell hidden, under a banner
+with its time (`BOARD 8 OPENS AT 20:00 UTC`, `in 14h`); the lobby card
+reads `board 8 · opens in 14h`, and a key on the board is refused with the
+hour. It is nobody's backtick stop and no `now` card until it opens
+(`FieldState::opens_waiting`).
+
+**#lounge** hears of each board twice: when it opens and when it falls.
+Each is the ticker's line and a headline, which is a message from `system`
+that stays in history and search, notifies the people it names, and is
+pinned to #lounge's title for two hours by its first line
 (`activity::filter::lounge_headline`, `../chat/CONTEXT.md` §9f).
 
-The first open of a board is the invitation (`ActivityKind::FieldOpened`, a
-`FieldOpenedStory`, `Headline::FieldOpened`). It is told once, by the open
-that set the board's `safe_cell` under the board's lock, so no other open
-can be the first; every number in it is read from the service's
-`FieldRules`. An open that is both the first and the last (only a test
-board is that small) tells the clear alone.
+The opening is the invitation (`ActivityKind::FieldOpened`, a
+`FieldOpenedStory`, `Headline::FieldOpened`), the house's, with no author.
+Every replica runs `FieldService::start_opening_task`, which every 30
+seconds reads the standing board and, once it is open and was never told,
+claims `announced_at` (`FieldBoard::claim_announcement`, guarded on it
+being NULL), so one replica posts it, once, and the claim's notify moves
+every session onto the open board. The read comes first because the
+table's statement trigger notifies even an update that touched no row.
+The first sweep runs at start, so a board that opened while no replica was
+up is told when one is, and so is the board that stood when this shipped
+(migration 299 leaves the standing board's `announced_at` NULL). Every
+number in it is read from the service's `FieldRules`.
 
 ```
-🚩 Minefield board 8 is on: @kira opened the first cell.
+🚩 Minefield board 8 is open.
 The whole house clears it together, 5 opens a day each. Everyone with 6 or more opens on it gets 1,000 chips when it is cleared. Press 2 for the Arcade to join.
 ```
 
@@ -242,8 +265,11 @@ The clear is told once, from the write that cleared it
 ```
 🚩 Minefield board 7 is cleared in 6d 4h: 31 hands opened 1,140 cells and hit 12 mines.
 Most cells: @kira 212, @mo 140, @eggy 96. @mira opened the last cell.
-The 18 hands with 6 or more opens on it get 1,000 chips each. Board 8 is up in the Arcade.
+The 18 hands with 6 or more opens on it get 1,000 chips each. Board 8 opens Friday at 20:00 UTC.
 ```
+
+How long a board took is counted from its `opens_at`, not from when it
+was raised.
 
 Opens and craters stay on the board and its log (`devdocs/FEED-BUDGET.md`).
 
