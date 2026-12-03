@@ -362,7 +362,7 @@ impl RingService {
     async fn start_the_unanswered(&self, now: DateTime<Utc>) -> Result<()> {
         let mut client = self.db.get().await?;
         for call in Bout::lapsed_calls(&**client, now).await? {
-            match self.start_unanswered(&mut **client, &call, now).await {
+            match self.start_unanswered(&mut client, &call, now).await {
                 Ok(()) => {}
                 Err(error) => {
                     metrics::record_deadchannel_ring(RingBeat::Failed);
@@ -866,7 +866,7 @@ impl RingService {
         if call.is_accepted() || call.ended_at.is_some() {
             return Ok(Reply::AnswerRefused(AnswerRefusal::Gone));
         }
-        match self.begin(&mut **client, &call, Start::Taken, now).await? {
+        match self.begin(&mut client, &call, Start::Taken, now).await? {
             Begun::Set(bout) => {
                 self.chat.post_wire_line_task(data::set_line(&bout));
                 Ok(Reply::Accepted)
