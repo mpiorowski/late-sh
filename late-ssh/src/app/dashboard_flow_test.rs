@@ -518,8 +518,9 @@ async fn the_headline_on_a_booth_track_tunes_in_then_opens_the_booth() {
         )
         .await
         .expect("queue a track");
-    // The `now` tile's headline row: `• booth strip-booth-… s1`.
-    wait_for_render_contains(&mut app, "booth strip-booth-").await;
+    // The `now` tile's headline row: `• Blue in Green s1`. The row is too
+    // narrow to name who queued it after the title.
+    wait_for_render_contains(&mut app, "\u{2022} Blue in Green").await;
 
     app.handle_input(b"s1");
     assert_eq!(app.paired_source, AudioSource::Youtube, "s1 tunes in");
@@ -566,7 +567,9 @@ async fn the_headline_on_a_booth_track_that_left_the_booth_changes_nothing() {
         )
         .await
         .expect("queue a track");
-    wait_for_render_contains(&mut app, "booth strip-gone-").await;
+    // A page this short has no row for the `now` tile's headline: the
+    // status bar's strip is what says the track is up.
+    wait_for_render_contains(&mut app, "now Naima").await;
 
     // The track is skipped, and the key lands before the next tick.
     app.audio

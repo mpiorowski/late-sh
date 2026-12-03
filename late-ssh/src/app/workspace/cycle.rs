@@ -1,4 +1,5 @@
 //! The backtick workspace cycle: Home -> each daily board waiting on your move
+//! -> the minefield while it holds opens for you today
 //! -> each house table you're seated at -> each Arcade daily puzzle you've
 //! started but not finished -> each live door game (a recently-detached
 //! Lateania world, the running roguelikes, then the two loaded native
@@ -17,6 +18,7 @@ use late_core::models::leaderboard::DailyPuzzle;
 use uuid::Uuid;
 
 use crate::app::{
+    arcade::state::LobbyCard,
     common::primitives::{Banner, Screen},
     door::spectate::state::LiveGameKey,
     lobby::{daily::state::BoardEntry, house::tables::HouseTable},
@@ -34,6 +36,9 @@ pub(crate) enum GameWorkspace {
     /// Home, where the chain starts and comes home to.
     Base,
     DailyBoard(Uuid),
+    /// The minefield (`app/field`), the Arcade's shared board: a stop while
+    /// it holds opens for a player today (`FieldState::opens_waiting`).
+    Field,
     HouseTable(HouseTable),
     Arcade(DailyPuzzle),
     /// A live door game, identified by its live-game screen. For the
@@ -65,14 +70,13 @@ fn current_stop(app: &App) -> Option<GameWorkspace> {
             Some(table) => GameWorkspace::HouseTable(table),
             None => GameWorkspace::Base,
         },
-        Screen::Arcade => {
-            let stop = app
-                .arcade
-                .is_playing_game
-                .then(|| active_daily_stop(app))
-                .flatten()?;
-            GameWorkspace::Arcade(stop)
-        }
+        Screen::Arcade => match (app.arcade.is_playing_game, app.arcade.game_selection) {
+            (false, _) => return None,
+            // The open minefield always answers the key, opens left or
+            // not: from it the hop walks on like from any stop.
+            (true, LobbyCard::Field) => GameWorkspace::Field,
+            (true, LobbyCard::Game(_)) => GameWorkspace::Arcade(active_daily_stop(app)?),
+        },
         // A running roguelike reaches here through the detach path in
         // `App::handle_input` (backtick is otherwise forwarded raw to the
         // game); `set_screen` keeps the running state alive on the hop out.
@@ -127,7 +131,8 @@ pub(crate) fn title_offers_hop(app: &App) -> bool {
 }
 
 /// Backtick: hop Home -> each match waiting on your move (nearest deadline
-/// first) -> each house table you're seated at (roster order) -> each
+/// first) -> the minefield while it holds opens for you -> each house
+/// table you're seated at (roster order) -> each
 /// unfinished Arcade daily (lobby order) -> each live door game (hub
 /// sidebar order) -> back to Home.
 pub(crate) fn cycle_game_workspace(app: &mut App) -> bool {
@@ -169,8 +174,10 @@ pub(crate) fn hop_to(app: &mut App, stop: GameWorkspace) -> bool {
     go_to(app, stop)
 }
 
-/// What a stop's row says: `▶ chess vs eggy` for a board on your move, the
-/// table's name, the puzzle's, the door's, `watch dcss eggy` for a watch.
+/// What a stop's row says: `▶ chess vs eggy` for a board on your move,
+/// `* mines 5 moves` for the shared board (the row Home's `now` tile
+/// draws when it has no room for the board's card), the table's name, the
+/// puzzle's, the door's, `watch dcss eggy` for a watch.
 fn stop_words(app: &App, stop: GameWorkspace) -> (&'static str, String) {
     match stop {
         GameWorkspace::Base => ("·", "home".to_string()),
@@ -189,6 +196,19 @@ fn stop_words(app: &App, stop: GameWorkspace) -> (&'static str, String) {
                     )
                 });
             ("▶", opponent.unwrap_or_else(|| "your move".to_string()))
+        }
+        // The mark is the board's own mine. "moves", not "opens": the row
+        // is read on Home, away from the board that gives the word sense.
+        GameWorkspace::Field => {
+            let waiting = app
+                .field
+                .opens_waiting(chrono::Utc::now().date_naive())
+                .unwrap_or(0);
+            let moves = match waiting {
+                1 => "1 move".to_string(),
+                waiting => format!("{waiting} moves"),
+            };
+            ("*", format!("mines {moves}"))
         }
         GameWorkspace::HouseTable(table) => ("♠", table.display_name().to_lowercase()),
         GameWorkspace::Arcade(puzzle) => ("◇", puzzle.title().to_lowercase()),
@@ -217,6 +237,9 @@ fn stops(app: &App) -> Vec<GameWorkspace> {
         .collect();
     stop_list(
         &my_turn_ids,
+        app.field
+            .opens_waiting(chrono::Utc::now().date_naive())
+            .is_some(),
         &app.house.my_seated_tables(),
         &unfinished_daily_stops(app),
         &crate::app::door::hub::state::live_doors(app),
@@ -241,10 +264,18 @@ fn go_to(app: &mut App, next: GameWorkspace) -> bool {
         Screen::HouseTable => app.house.return_screen,
         _ => base,
     };
-    // Hopping out of an active Arcade puzzle closes the view (the board
-    // itself is already saved move-by-move), mirroring how a kept seat
-    // outlives a closed table view.
-    if app.screen == Screen::Arcade && !matches!(next, GameWorkspace::Arcade(_)) {
+    // Hopping out of an active Arcade board closes the view (a puzzle is
+    // already saved move-by-move, the minefield is the database's),
+    // mirroring how a kept seat outlives a closed table view.
+    let stays_in_arcade = match next {
+        GameWorkspace::Arcade(_) | GameWorkspace::Field => true,
+        GameWorkspace::Base
+        | GameWorkspace::DailyBoard(_)
+        | GameWorkspace::HouseTable(_)
+        | GameWorkspace::Door(_)
+        | GameWorkspace::Watch(_) => false,
+    };
+    if app.screen == Screen::Arcade && !stays_in_arcade {
         app.arcade.is_playing_game = false;
     }
     match next {
@@ -296,6 +327,11 @@ fn go_to(app: &mut App, next: GameWorkspace) -> bool {
             };
             app.daily.open_board(&item, return_screen, entry);
             app.set_screen(Screen::DailyMatch);
+            true
+        }
+        GameWorkspace::Field => {
+            crate::app::arcade::input::open_field(app);
+            app.set_screen(Screen::Arcade);
             true
         }
         GameWorkspace::HouseTable(table) => {
@@ -360,10 +396,11 @@ fn watch_keys(app: &App) -> Vec<LiveGameKey> {
     keys
 }
 
-/// The stops past the base in the cycle's order: `[boards..., tables...,
-/// arcade..., doors..., watches...]`.
+/// The stops past the base in the cycle's order: `[boards..., the
+/// minefield, tables..., arcade..., doors..., watches...]`.
 fn stop_list(
     my_turn_ids: &[Uuid],
+    field_waits: bool,
     seated_tables: &[HouseTable],
     arcade_stops: &[DailyPuzzle],
     door_stops: &[Screen],
@@ -373,6 +410,7 @@ fn stop_list(
         .iter()
         .copied()
         .map(GameWorkspace::DailyBoard)
+        .chain(field_waits.then_some(GameWorkspace::Field))
         .chain(seated_tables.iter().copied().map(GameWorkspace::HouseTable))
         .chain(arcade_stops.iter().copied().map(GameWorkspace::Arcade))
         .chain(door_stops.iter().copied().map(GameWorkspace::Door))

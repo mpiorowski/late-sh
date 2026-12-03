@@ -838,6 +838,29 @@ fn late_fetch_lines(
         ));
     }
 
+    // The house field: shown once they have opened a cell or hit a mine.
+    let field = state.field_totals();
+    if field.cells > 0 || field.craters > 0 {
+        let count = |count: i64, one: &str, many: &str| match count {
+            1 => format!("1 {one}"),
+            count => format!("{count} {many}"),
+        };
+        lines.extend(row(
+            "field",
+            vec![
+                Span::styled(count(field.boards_cleared, "board", "boards"), value),
+                Span::styled(
+                    format!(
+                        " · {} · {}",
+                        count(field.cells, "cell", "cells"),
+                        count(field.craters, "crater", "craters")
+                    ),
+                    dim,
+                ),
+            ],
+        ));
+    }
+
     if !state.profile_awards().is_empty() {
         lines.extend(row(
             "badges",

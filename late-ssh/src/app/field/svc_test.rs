@@ -1,0 +1,417 @@
+//! The field's service against a real ephemeral DB: every rule of the
+//! board lands in one transaction, so that is where they are tested.
+//!
+//! Each test raises its own board under a fixed seed, so the mines are
+//! where they were the last time it ran.
+
+use chrono::{DateTime, Days, Utc};
+use late_core::db::Db;
+use late_core::models::field::{FieldBoard, FieldCell, FieldMark, FieldMarkKind, FieldMove};
+use late_core::test_utils::create_test_user;
+use uuid::Uuid;
+
+use super::board::{CellView, FieldRules, Ration};
+use super::svc::{
+    Cleared, FieldError, FieldRefusal, FieldService, MarkIntent, Opened, OpenedWhat,
+};
+use crate::app::games::mines;
+use crate::test_helpers::new_test_db;
+
+/// A board small enough to clear in a test and mined enough to stay in
+/// pieces: three opens and two marks a day.
+const RULES: FieldRules = FieldRules {
+    rows: 6,
+    cols: 8,
+    mines: 12,
+    daily_opens: 3,
+    daily_marks: 2,
+    lapse_days: 7,
+};
+
+/// Where every test opens first: the middle, so the mines move off it.
+const FIRST: u32 = 27;
+
+/// A service with a board standing under a fixed seed.
+async fn raised(db: &Db) -> (FieldService, FieldBoard) {
+    let mut client = db.get().await.expect("db client");
+    let tx = client.transaction().await.expect("tx");
+    let board = FieldBoard::raise_in_tx(&tx, RULES.board_params(42))
+        .await
+        .expect("raise a board");
+    tx.commit().await.expect("commit");
+    (FieldService::new(db.clone(), RULES), board)
+}
+
+/// The board's still-hidden cells, the safe ones then the mines, given
+/// that its first open was `FIRST`. Only a test may know where the mines
+/// are.
+async fn hidden(db: &Db, board: &FieldBoard) -> (Vec<u32>, Vec<u32>) {
+    let (rows, cols) = (usize::from(RULES.rows), usize::from(RULES.cols));
+    let mut map = mines::generate(board.seed as u64, rows, cols, RULES.mines as usize);
+    mines::clear_first_click(
+        &mut map,
+        FIRST as usize / cols,
+        FIRST as usize % cols,
+        board.seed as u64,
+    );
+    let client = db.get().await.expect("db client");
+    let uncovered: Vec<i32> = FieldCell::list(&**client, board.id)
+        .await
+        .expect("cells")
+        .into_iter()
+        .map(|cell| cell.cell)
+        .collect();
+    let (mut safe, mut mined) = (Vec::new(), Vec::new());
+    for cell in 0..(rows * cols) as u32 {
+        if uncovered.contains(&(cell as i32)) {
+            continue;
+        }
+        match map[cell as usize / cols][cell as usize % cols] {
+            true => mined.push(cell),
+            false => safe.push(cell),
+        }
+    }
+    (safe, mined)
+}
+
+async fn next_safe(db: &Db, board: &FieldBoard) -> u32 {
+    *hidden(db, board)
+        .await
+        .0
+        .first()
+        .expect("a safe cell still hidden")
+}
+
+fn refused(result: Result<Opened, FieldError>) -> FieldRefusal {
+    match result {
+        Err(FieldError::Refused(refusal)) => refusal,
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+}
+
+async fn moves_on(db: &Db, user_id: Uuid, now: DateTime<Utc>) -> i64 {
+    let client = db.get().await.expect("db client");
+    FieldMove::day_use_by_user(&**client, user_id, now.date_naive())
+        .await
+        .expect("day use")
+        .opens
+}
+
+#[tokio::test]
+async fn the_first_open_is_safe_and_a_flood_spends_one_open() {
+    let test_db = new_test_db().await;
+    let db = &test_db.db;
+    let kira = create_test_user(db, "kira").await;
+    let (svc, board) = raised(db).await;
+    let now = Utc::now();
+
+    let opened = svc
+        .open_at(kira.id, board.id, FIRST, now)
+        .await
+        .expect("the first open");
+
+    let OpenedWhat::Cells(cells) = opened.what else {
+        panic!("the first open was a mine");
+    };
+    assert!(cells >= 9, "the first open floods its neighbours: {cells}");
+    assert_eq!(
+        opened.ration,
+        Ration {
+            opens_left: 2,
+            crater: false
+        }
+    );
+    assert_eq!(opened.cleared, None);
+
+    svc.refresh().await.expect("refresh");
+    let snapshot = svc.subscribe_snapshot().borrow().clone();
+    let view = snapshot.board.as_ref().expect("a standing board");
+    assert_eq!(view.opened(), cells);
+    assert_eq!(view.hands.len(), 1);
+    assert_eq!(
+        (view.hands[0].name.as_str(), view.hands[0].opens, view.hands[0].cells),
+        (kira.username.as_str(), 1, cells)
+    );
+    assert_eq!(
+        snapshot.ration(kira.id, now.date_naive(), RULES.daily_opens),
+        opened.ration
+    );
+}
+
+#[tokio::test]
+async fn the_day_s_opens_run_out_unspent_cells_stay_hidden_and_tomorrow_they_are_back() {
+    let test_db = new_test_db().await;
+    let db = &test_db.db;
+    let kira = create_test_user(db, "kira").await;
+    let (svc, board) = raised(db).await;
+    let now = Utc::now();
+
+    svc.open_at(kira.id, board.id, FIRST, now).await.expect("1");
+    for _ in 0..2 {
+        let cell = next_safe(db, &board).await;
+        svc.open_at(kira.id, board.id, cell, now).await.expect("open");
+    }
+    let fourth = next_safe(db, &board).await;
+
+    assert_eq!(
+        refused(svc.open_at(kira.id, board.id, fourth, now).await),
+        FieldRefusal::RationSpent
+    );
+    assert_eq!(moves_on(db, kira.id, now).await, 3);
+    assert_eq!(next_safe(db, &board).await, fourth, "the cell stayed hidden");
+
+    let tomorrow = now + Days::new(1);
+    let opened = svc
+        .open_at(kira.id, board.id, fourth, tomorrow)
+        .await
+        .expect("tomorrow's first open");
+    assert_eq!(opened.ration.opens_left, 2);
+}
+
+#[tokio::test]
+async fn a_mine_ends_the_opener_s_day_and_leaves_a_crater_nobody_can_open_again() {
+    let test_db = new_test_db().await;
+    let db = &test_db.db;
+    let kira = create_test_user(db, "kira").await;
+    let mo = create_test_user(db, "mo").await;
+    let (svc, board) = raised(db).await;
+    let now = Utc::now();
+    svc.open_at(kira.id, board.id, FIRST, now).await.expect("1");
+    let (safe, mined) = hidden(db, &board).await;
+    let (safe, mine) = (safe[0], mined[0]);
+
+    let hit = svc
+        .open_at(kira.id, board.id, mine, now)
+        .await
+        .expect("the open lands, on a mine");
+    assert_eq!(hit.what, OpenedWhat::Crater);
+    assert_eq!(
+        hit.ration,
+        Ration {
+            opens_left: 0,
+            crater: true
+        }
+    );
+    assert_eq!(hit.cleared, None);
+
+    // Two of the day's three opens were spent, and the third is gone too.
+    assert_eq!(
+        refused(svc.open_at(kira.id, board.id, safe, now).await),
+        FieldRefusal::CraterToday
+    );
+    assert_eq!(
+        refused(svc.open_at(mo.id, board.id, mine, now).await),
+        FieldRefusal::AlreadyOpen
+    );
+    // The mine cost the board nothing: anyone else plays on.
+    svc.open_at(mo.id, board.id, safe, now)
+        .await
+        .expect("another hand opens the cell");
+
+    svc.refresh().await.expect("refresh");
+    let snapshot = svc.subscribe_snapshot().borrow().clone();
+    let view = snapshot.board.as_ref().expect("a standing board");
+    assert_eq!(view.cell(mine), CellView::Crater { hand: 0 });
+    assert_eq!(view.craters(), 1);
+    assert_eq!(view.hands.len(), 2);
+    assert!(
+        snapshot
+            .ration(kira.id, now.date_naive(), RULES.daily_opens)
+            .crater
+    );
+    assert_eq!(
+        svc.open_at(kira.id, board.id, next_safe(db, &board).await, now + Days::new(1))
+            .await
+            .expect("the day after a mine")
+            .ration
+            .opens_left,
+        2
+    );
+}
+
+#[tokio::test]
+async fn a_flag_holds_an_open_back_for_free_and_marks_are_capped_a_day() {
+    let test_db = new_test_db().await;
+    let db = &test_db.db;
+    let kira = create_test_user(db, "kira").await;
+    let mo = create_test_user(db, "mo").await;
+    let (svc, board) = raised(db).await;
+    let now = Utc::now();
+    svc.open_at(kira.id, board.id, FIRST, now).await.expect("1");
+    let (safe, mined) = hidden(db, &board).await;
+    let flagged = safe[0];
+    let flag = MarkIntent::Set(FieldMarkKind::Flag);
+
+    svc.mark_at(mo.id, board.id, flagged, flag, now)
+        .await
+        .expect("flag");
+    assert_eq!(
+        refused(svc.open_at(kira.id, board.id, flagged, now).await),
+        FieldRefusal::Flagged
+    );
+    assert_eq!(moves_on(db, kira.id, now).await, 1, "the refusal was free");
+
+    // Anyone may change a mark, a question holds nothing back, and the
+    // open takes the mark with it.
+    svc.mark_at(
+        kira.id,
+        board.id,
+        flagged,
+        MarkIntent::Set(FieldMarkKind::Question),
+        now,
+    )
+    .await
+    .expect("anyone changes a mark");
+    svc.open_at(kira.id, board.id, flagged, now)
+        .await
+        .expect("a question does not hold an open back");
+    let client = db.get().await.expect("db client");
+    assert!(
+        FieldMark::list(&**client, board.id)
+            .await
+            .expect("marks")
+            .is_empty()
+    );
+
+    // A mark on an open cell means nothing.
+    assert!(matches!(
+        svc.mark_at(mo.id, board.id, flagged, flag, now).await,
+        Err(FieldError::Refused(FieldRefusal::AlreadyOpen))
+    ));
+    // Two a day in these rules, and clearing one frees its place.
+    svc.mark_at(mo.id, board.id, mined[0], flag, now)
+        .await
+        .expect("mark 1");
+    svc.mark_at(mo.id, board.id, mined[1], flag, now)
+        .await
+        .expect("mark 2");
+    assert!(matches!(
+        svc.mark_at(mo.id, board.id, mined[2], flag, now).await,
+        Err(FieldError::Refused(FieldRefusal::MarkCap))
+    ));
+    svc.mark_at(kira.id, board.id, mined[0], MarkIntent::Clear, now)
+        .await
+        .expect("anyone clears a mark");
+    svc.mark_at(mo.id, board.id, mined[2], flag, now)
+        .await
+        .expect("a cleared mark frees its place");
+}
+
+#[tokio::test]
+async fn the_last_safe_cell_clears_the_board_and_raises_the_next() {
+    let test_db = new_test_db().await;
+    let db = &test_db.db;
+    let kira = create_test_user(db, "kira").await;
+    let mo = create_test_user(db, "mo").await;
+    let (svc, board) = raised(db).await;
+    let now = Utc::now();
+    svc.open_at(mo.id, board.id, FIRST, now).await.expect("1");
+    let mine = hidden(db, &board).await.1[0];
+    svc.open_at(mo.id, board.id, mine, now).await.expect("mine");
+
+    // One open a day, so the ration never comes into it.
+    let mut last = None;
+    for day in 0u64.. {
+        let (safe, _) = hidden(db, &board).await;
+        let Some(cell) = safe.first() else { break };
+        let opened = svc
+            .open_at(kira.id, board.id, *cell, now + Days::new(day))
+            .await
+            .expect("open");
+        assert_eq!(opened.cleared.is_some(), safe.len() as u32 == opened_cells(opened));
+        last = Some(opened);
+    }
+
+    assert_eq!(
+        last.expect("the board took an open to clear").cleared,
+        Some(Cleared {
+            board_id: board.id,
+            number: 1,
+            hands: 2,
+            craters: 1,
+        })
+    );
+    let client = db.get().await.expect("db client");
+    let next = FieldBoard::find_standing(&**client)
+        .await
+        .expect("standing")
+        .expect("a board always stands");
+    assert_eq!((next.number, next.safe_cell), (2, None));
+    assert_ne!(next.id, board.id);
+
+    // A session still looking at the old board is told, not charged.
+    assert_eq!(
+        refused(svc.open_at(mo.id, board.id, 0, now + Days::new(400)).await),
+        FieldRefusal::BoardMoved
+    );
+    // The cleared board stays on record, as it fell.
+    let past = svc
+        .board_by_number(1)
+        .await
+        .expect("read")
+        .expect("board 1 is kept");
+    assert!(past.cleared_at.is_some());
+    assert_eq!((past.left(), past.craters(), past.hands.len()), (0, 1, 2));
+    assert!(svc.board_by_number(9).await.expect("read").is_none());
+    // And the profile counts it for both hands.
+    let totals = FieldMove::totals_by_user(&**client, mo.id)
+        .await
+        .expect("totals");
+    assert_eq!((totals.boards_cleared, totals.craters), (1, 1));
+}
+
+fn opened_cells(opened: Opened) -> u32 {
+    match opened.what {
+        OpenedWhat::Cells(cells) => cells,
+        OpenedWhat::Crater => panic!("a safe cell was a mine"),
+    }
+}
+
+#[tokio::test]
+async fn two_hands_on_one_cell_open_it_once() {
+    let test_db = new_test_db().await;
+    let db = &test_db.db;
+    let kira = create_test_user(db, "kira").await;
+    let mo = create_test_user(db, "mo").await;
+    let (svc, board) = raised(db).await;
+    let now = Utc::now();
+
+    let (first, second) = tokio::join!(
+        svc.open_at(kira.id, board.id, FIRST, now),
+        svc.open_at(mo.id, board.id, FIRST, now),
+    );
+
+    let (won, lost) = match (first, second) {
+        (Ok(opened), lost) => (opened, lost),
+        (lost, Ok(opened)) => (opened, lost),
+        (Err(a), Err(b)) => panic!("neither open landed: {a:?}, {b:?}"),
+    };
+    assert_eq!(refused(lost), FieldRefusal::AlreadyOpen);
+    assert!(matches!(won.what, OpenedWhat::Cells(_)));
+    assert_eq!(
+        moves_on(db, kira.id, now).await + moves_on(db, mo.id, now).await,
+        1
+    );
+}
+
+#[tokio::test]
+async fn a_database_with_no_board_gets_its_first_from_the_resync_and_only_one() {
+    let test_db = new_test_db().await;
+    let db = &test_db.db;
+    let svc = FieldService::new(db.clone(), RULES);
+
+    let (a, b) = tokio::join!(svc.resync(), svc.resync());
+    a.expect("resync");
+    b.expect("resync");
+
+    let snapshot = svc.subscribe_snapshot().borrow().clone();
+    let view = snapshot.board.as_ref().expect("a standing board");
+    assert_eq!((view.number, view.left()), (1, 36));
+    let client = db.get().await.expect("db client");
+    assert!(
+        FieldBoard::find_by_number(&**client, 2)
+            .await
+            .expect("read")
+            .is_none()
+    );
+}

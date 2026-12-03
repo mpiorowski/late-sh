@@ -183,6 +183,8 @@ fn repeat_key(event: &ActivityEvent) -> String {
         // throttling each other.
         ActivityKind::PotDrawn { pot_id, .. } => format!("pot-drawn:{pot_id}"),
         ActivityKind::PotClosing { pot_id, .. } => format!("pot-closing:{pot_id}"),
+        // Keyed on the board, which clears once.
+        ActivityKind::FieldCleared { board_id, .. } => format!("field-cleared:{board_id}"),
         // Keyed on the invitee: the referral pays once per invitee, so the
         // key only has to keep two invites paid in one sweep from throttling
         // each other.

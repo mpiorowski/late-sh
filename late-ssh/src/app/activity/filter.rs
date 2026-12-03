@@ -154,6 +154,10 @@ pub fn lounge_includes(event: &ActivityEvent) -> bool {
         // The other pot line: an hour before the draw, once per pot,
         // so anyone who meant to buy in still can.
         ActivityKind::PotClosing { .. } => true,
+        // A board the whole house cleared: once per board, days apart, and
+        // the one field line the room gets. Opens and craters stay on the
+        // board and its own log.
+        ActivityKind::FieldCleared { .. } => true,
         // A friend who stuck around: once per invitee forever, and the line
         // is the feature's whole advertisement.
         ActivityKind::ReferralRewarded { .. } => true,
@@ -281,6 +285,19 @@ pub fn lounge_headline(event: &ActivityEvent) -> Option<String> {
         } => Some(format!(
             "\u{2694}  A new realm rises: season {season}. The gates are open and the first \
              point is spent in {opens_in}. Press 3, then Realm, to take your spot."
+        )),
+        // A cleared board took days and dozens of hands, most of them
+        // offline when it fell: the row is where they read it. The last
+        // hand is named so they get the notification.
+        ActivityKind::FieldCleared {
+            number,
+            hands,
+            craters,
+            ..
+        } => Some(format!(
+            "\u{1F6A9} Minefield board {number} is cleared: {hands} hands, {craters} craters. \
+             @{} opened the last cell. The next board is up in the Arcade.",
+            event.username
         )),
         // The fall of a world outlives the ticker like a pot draw does: the
         // conqueror is named so they get the notification, and the house

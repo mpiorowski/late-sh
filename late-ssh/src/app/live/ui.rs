@@ -187,8 +187,8 @@ fn compact_body_spans(rest: u16, strip: &LiveStripView<'_>) -> Vec<Span<'static>
 
 /// What the strip shows, as the status line's Live segment reads it
 /// (`statusline/`): the source's own one-row form, laid out for the bar's
-/// one title cap, `statusline::data::TITLE_COLS` (the kind, who, and the
-/// start of what).
+/// one title cap, `statusline::data::TITLE_COLS` (each source leads with
+/// what matters most at that width).
 pub(crate) fn status_text(strip: &LiveStripView<'_>) -> String {
     compact_body_spans(TITLE_COLS as u16, strip)
         .iter()

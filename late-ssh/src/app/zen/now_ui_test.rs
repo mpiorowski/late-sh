@@ -23,6 +23,7 @@ fn view(attention: Vec<Item>) -> NowView<'static> {
             glyph: "▶",
             label: "chess vs eggy".to_string(),
         }],
+        minefield: None,
         attention,
         strip: None,
         fresh: false,
@@ -224,4 +225,55 @@ fn rows_past_s9_wear_no_key() {
         "{:?}",
         text(&rows[10].line)
     );
+}
+
+/// A player with moves left sees the board in small where its stop's row
+/// would be, the key on its last row, every row opening the board; a tile
+/// without the rows keeps the plain stop.
+#[test]
+fn the_minefield_draws_its_board_in_place_of_its_stop_while_the_tile_has_the_rows() {
+    let mut view = view(Vec::new());
+    view.stops.push(StopRow {
+        stop: GameWorkspace::Field,
+        glyph: "*",
+        label: "mines 5 moves".to_string(),
+    });
+    view.minefield = Some(crate::app::field::ui::NowCard {
+        picture: ["████████", "██▓░  *█", "█▒      ", "        "]
+            .into_iter()
+            .map(Line::from)
+            .collect(),
+        board: 3,
+        left: 138,
+        moves: 5,
+    });
+
+    // The stock right column's width.
+    let lines = now_lines(21, 12, &view);
+    let texts: Vec<String> = lines.iter().map(|row| text(&row.line)).collect();
+    assert_eq!(
+        texts[1..5],
+        [
+            "████████ minefield   ",
+            "██▓░  *█ board 3     ",
+            "█▒       138 left    ",
+            "         5 moves    `",
+        ]
+    );
+    for row in &lines[1..5] {
+        assert_eq!(
+            row.click,
+            NowClick::Row {
+                number: None,
+                target: NowTarget::Stop(GameWorkspace::Field),
+            }
+        );
+    }
+
+    // Five rows: both stops, the live row, the tables and the counts.
+    let short: Vec<String> = now_lines(21, 5, &view)
+        .iter()
+        .map(|row| text(&row.line))
+        .collect();
+    assert_eq!(short[1], "* mines 5 moves     `");
 }

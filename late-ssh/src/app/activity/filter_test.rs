@@ -112,6 +112,27 @@ fn lounge_includes_the_pots_draw_line() {
     assert!(!drawn.action.contains('@'));
 }
 
+/// A cleared field board is the one field line #lounge gets, a real row
+/// naming whoever opened the last cell.
+#[test]
+fn lounge_includes_the_fields_cleared_board_line() {
+    let cleared = ActivityEvent::field_cleared(Uuid::nil(), "mira", Uuid::nil(), 7, 31, 12);
+    assert!(lounge_includes(&cleared));
+    assert_eq!(
+        cleared.action,
+        "opened the last cell of minefield board 7, cleared by 31 hands"
+    );
+    assert_eq!(
+        lounge_headline(&cleared),
+        Some(
+            "\u{1F6A9} Minefield board 7 is cleared: 31 hands, 12 craters. @mira opened the \
+             last cell. The next board is up in the Arcade."
+                .to_string()
+        )
+    );
+    assert!(!cleared.action.contains('@'));
+}
+
 /// Going live headlines too: a real #lounge row with the streamer as an
 /// @mention, the title the ticker line already made mention-safe, and the
 /// watch URL, so someone who missed the ticker can still walk in.

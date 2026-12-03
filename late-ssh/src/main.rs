@@ -454,6 +454,17 @@ async fn main() -> anyhow::Result<()> {
         pg_listener.subscribe(late_ssh::app::deadchannel::ring::svc::RingService::CHANNELS),
     );
     let _ring_sweeper_task = ring_service.start_sweeper_task();
+    // The house field: every open is one transaction under the standing
+    // board's row lock, and the board crosses replicas over Postgres. The
+    // resync raises the first board; no sweeper. See `app/field/svc.rs`.
+    let field_service = late_ssh::app::field::svc::FieldService::new(
+        db.clone(),
+        late_ssh::app::field::board::FieldRules::HOUSE,
+    )
+    .with_activity(activity_publisher.clone());
+    let _field_notify_task = field_service.start_notify_worker(
+        pg_listener.subscribe(late_ssh::app::field::svc::FieldService::CHANNELS),
+    );
     // The pot's panel and its winner banner cross replicas over Postgres,
     // and the draw is settled by a status transition so exactly one replica
     // pays however many are sweeping. See `app/pot/svc.rs`.
@@ -566,6 +577,7 @@ async fn main() -> anyhow::Result<()> {
         games_hub_service,
         daily_service,
         realm_service,
+        field_service,
         bonsai_service,
         pet_service,
         aquarium_service,

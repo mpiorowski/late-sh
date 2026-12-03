@@ -40,7 +40,9 @@ late-core/
   `user_id` in SQL: `user_scoped_model!` and explicit `_by_user` variants. A
   missing scope is a security bug.
 - **Cascades.** Foreign keys are `ON DELETE CASCADE`: deleting a user deletes
-  their data.
+  their data. The one exception is `field_moves.user_id`, `ON DELETE SET
+  NULL`: the minefield's board is shared, so a deleted account's cells
+  stay open under a nameless hand (`late-ssh/src/app/field/CONTEXT.md`).
 - **Migrations are forward only.** Never edit an applied migration. A table's
   change notice belongs in an `AFTER INSERT OR UPDATE` trigger so no write path
   can forget it (chips do this); app-side `pg_notify` calls are debt, listed in

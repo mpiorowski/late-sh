@@ -13,7 +13,7 @@
 //!   over whatever the queue has up. The queue's clock keeps running
 //!   underneath.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
@@ -76,8 +76,6 @@ impl Viewer<'_> {
     }
 }
 
-/// An aim older than this is a player who stopped, not one lining up.
-pub const LIVE_AIM_WINDOW: Duration = Duration::from_secs(8);
 /// A match move or result stays up at least this long.
 pub const LIVE_MATCH_MIN: Duration = Duration::from_secs(60);
 /// A booth track stays up at least this long: long enough to hear what it
@@ -126,9 +124,6 @@ pub struct LiveCandidate {
     /// went live, when a door game started. A match that moves again joins
     /// again at the back.
     pub updated: DateTime<Utc>,
-    /// When somebody last acted on it right now, if they have: a pool
-    /// shooter moving their cue, the one source of it today.
-    pub aimed_at: Option<Instant>,
 }
 
 /// What the queue has up, and since when.
@@ -173,20 +168,6 @@ pub fn pick_queued(
 /// went up, which the tile draws with its picture until then.
 pub fn within_minimum(featured: Featured, now_utc: DateTime<Utc>) -> bool {
     now_utc < featured.since + min_for(featured.source)
-}
-
-/// The table somebody is lining up a shot on, drawn over what the queue has
-/// up, the freshest aim if several.
-pub fn aim_overlay(candidates: &[LiveCandidate], now: Instant) -> Option<LiveSource> {
-    candidates
-        .iter()
-        .filter(|candidate| {
-            candidate
-                .aimed_at
-                .is_some_and(|at| now.saturating_duration_since(at) < LIVE_AIM_WINDOW)
-        })
-        .max_by_key(|candidate| candidate.aimed_at)
-        .map(|candidate| candidate.source)
 }
 
 /// Run the queue from the stamps up to `now_utc`, from data every session

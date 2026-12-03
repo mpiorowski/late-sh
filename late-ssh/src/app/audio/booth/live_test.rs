@@ -156,13 +156,34 @@ fn the_picture_is_the_thumbnail_once_it_has_loaded() {
     }
 }
 
-#[test]
-fn the_compact_line_names_who_queued_what() {
-    let snapshot = booth();
-    let track = view(&snapshot, Uuid::from_u128(2), None).unwrap();
-    let text: String = compact_spans(40, &track)
+fn compact_text(rest: u16, track: &TrackStripView) -> String {
+    compact_spans(rest, track)
         .iter()
         .map(|span| span.content.as_ref())
-        .collect();
-    assert_eq!(text, "booth mat · Naima");
+        .collect()
+}
+
+#[test]
+fn the_compact_line_names_what_then_who_queued_it() {
+    let snapshot = booth();
+    let track = view(&snapshot, Uuid::from_u128(2), None).unwrap();
+    assert_eq!(compact_text(40, &track), "Naima · booth mat");
+}
+
+/// A narrow row (Home's `now` tile) spends its columns on the title; who
+/// queued it follows whole or not at all.
+#[test]
+fn a_narrow_compact_line_keeps_the_title() {
+    let mut snapshot = booth();
+    snapshot.queue[0].title = Some("Cowboy Bebop | Tank! (Full Version)".to_string());
+    let track = view(&snapshot, Uuid::from_u128(2), None).unwrap();
+    assert_eq!(compact_text(20, &track), "Cowboy Bebop | Tank…");
+    assert_eq!(
+        compact_text(40, &track),
+        "Cowboy Bebop | Tank! (Full Version)"
+    );
+    assert_eq!(
+        compact_text(50, &track),
+        "Cowboy Bebop | Tank! (Full Version) · booth mat"
+    );
 }

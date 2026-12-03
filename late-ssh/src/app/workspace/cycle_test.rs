@@ -14,6 +14,7 @@ fn next(
     next_workspace(
         &stop_list(
             my_turn_ids,
+            false,
             seated_tables,
             arcade_stops,
             door_stops,
@@ -116,6 +117,32 @@ fn seated_tables_slot_after_your_turn_boards() {
             GameWorkspace::HouseTable(HouseTable::Tron)
         ),
         GameWorkspace::Base
+    );
+}
+
+/// The minefield comes after the boards waiting on a move and before the
+/// seats, while it holds opens for the player today.
+#[test]
+fn the_minefield_slots_between_your_turn_boards_and_the_tables() {
+    let stops = stop_list(&[id(1)], true, &[HouseTable::Poker], &[], &[], &[]);
+    assert_eq!(
+        stops,
+        [
+            GameWorkspace::DailyBoard(id(1)),
+            GameWorkspace::Field,
+            GameWorkspace::HouseTable(HouseTable::Poker),
+        ]
+    );
+    assert_eq!(
+        next_workspace(&stops, GameWorkspace::DailyBoard(id(1))),
+        GameWorkspace::Field
+    );
+    // Its opens spent, it is off the list, and the open board hops on from
+    // the front like any stop that is gone.
+    let stops = stop_list(&[id(1)], false, &[HouseTable::Poker], &[], &[], &[]);
+    assert_eq!(
+        next_workspace(&stops, GameWorkspace::Field),
+        GameWorkspace::DailyBoard(id(1))
     );
 }
 

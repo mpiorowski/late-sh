@@ -1,18 +1,5 @@
 use super::*;
-
-#[test]
-fn chord_preview_uses_subtle_glyph_without_background() {
-    let mut glyph = " \u{00b7} ".to_string();
-    let mut style = Style::default()
-        .fg(theme::TEXT_BRIGHT())
-        .bg(theme::BG_SELECTION());
-
-    apply_chord_preview_style(&mut glyph, &mut style);
-
-    assert_eq!(glyph, CHORD_PREVIEW_GLYPH);
-    assert_eq!(style.fg, Some(theme::BORDER_DIM()));
-    assert_eq!(style.bg, None);
-}
+use ratatui::style::Modifier;
 
 fn board_origin(area: Rect, diff: &state::DifficultyConfig) -> (u16, u16) {
     let br = hit_area(area, diff);

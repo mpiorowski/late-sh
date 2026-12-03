@@ -1,7 +1,6 @@
 //! The live board: one daily match painted small, for the live strip
 //! (`live_strip.rs`). Grid boards as two-column cells; pool on its own tiny
-//! half-block table (`fit_cloth`) with the shooter's guide and cue stick
-//! while an aim is fresh.
+//! half-block table (`fit_cloth`).
 
 use crate::app::common::text_layout;
 
@@ -18,14 +17,13 @@ use crate::app::games::{
         ball::CUE,
         canvas::{Canvas, Rgb},
         table::TableSpec,
-        table_ui::{CLOTH, GUIDE, POCKET, RAIL, SURROUND, ball_colour},
+        table_ui::{CLOTH, POCKET, RAIL, SURROUND, ball_colour},
     },
 };
 
 use super::{
     backgammon, battleship, briscola, checkers, connect4,
     live::{LiveBall, LiveBoard, LiveShot, LiveTrick, LiveView},
-    pool::PoolAimShare,
     reversi, std_deck,
     svc::DailyMatchItem,
 };
@@ -34,23 +32,9 @@ use super::{
 /// other game centres in it.
 pub(crate) const BOARD_ROWS: u16 = crate::app::live::ui::PICTURE_ROWS;
 
-/// `8ball eggy v weslin`, the player on the move in amber; `eggy is aiming`
-/// while they line up.
+/// `8ball eggy v weslin`, the player on the move in amber.
 pub(crate) fn live_compact_line(width: u16, view: &LiveView<'_>) -> Line<'static> {
     let item = view.item;
-    if view.aim.is_some() {
-        let shooter = if item.turn_user_id == Some(item.opponent_id) {
-            &item.opponent_username
-        } else {
-            &item.challenger_username
-        };
-        return Line::from(Span::styled(
-            text_layout::ellipsize(&format!("{} is aiming", name(shooter)), width as usize),
-            Style::default()
-                .fg(theme::AMBER_GLOW())
-                .add_modifier(Modifier::BOLD),
-        ));
-    }
     let label = item.game.label();
     let budget = (width as usize).saturating_sub(text_layout::width(label) + 1 + 3) / 2;
     let styled = |user_id: uuid::Uuid, username: &Option<String>| {
@@ -94,7 +78,7 @@ pub(crate) fn board_lines(width: u16, view: &LiveView<'_>, background: Rgb) -> V
         LiveBoard::Checkers { grid, last } => checkers_lines(width, grid, *last),
         LiveBoard::Pool {
             spec, balls, cue, ..
-        } => pool_lines(width, spec, balls, *cue, view.aim, background),
+        } => pool_lines(width, spec, balls, *cue, background),
         LiveBoard::Battleship {
             side0_id,
             shots,
@@ -437,14 +421,11 @@ impl Cloth {
     }
 }
 
-const CUE_STICK: Rgb = [206, 172, 118];
-
 fn pool_lines(
     width: u16,
     spec: &TableSpec,
     balls: &[LiveBall],
     cue: Option<[f64; 2]>,
-    aim: Option<&PoolAimShare>,
     background: Rgb,
 ) -> Vec<Line<'static>> {
     let mut canvas = Canvas::new(width, BOARD_ROWS, background);
@@ -469,30 +450,6 @@ fn pool_lines(
         canvas.set(x, y, POCKET);
     }
 
-    // Ball in hand puts the cue ball where the shooter is carrying it.
-    let cue = aim.and_then(|aim| aim.place).or(cue);
-    let cue_px = cue.map(|at| cloth.to_px(spec, at));
-    let dir = aim.and_then(|aim| {
-        let (sin, cos) = aim.azimuth.sin_cos();
-        let (dx, dy) = (
-            cos * cloth.w as f64 / spec.length,
-            sin * cloth.h as f64 / spec.width,
-        );
-        let len = (dx * dx + dy * dy).sqrt();
-        (len > 0.0).then_some((dx / len, dy / len, aim.pull.clamp(0.0, 1.0)))
-    });
-
-    // The guide goes under the balls, as on the full table: a ball in the
-    // way covers it.
-    if let (Some((cx, cy)), Some((dx, dy, _))) = (cue_px, dir) {
-        canvas.line(
-            (cx + dx * 1.5, cy + dy * 1.5),
-            (cx + dx * 7.0, cy + dy * 7.0),
-            GUIDE,
-            1,
-            1,
-        );
-    }
     for ball in balls {
         let (x, y) = cloth.cell(spec, ball.pos);
         canvas.set(x, y, ball_colour(ball.id));
@@ -500,17 +457,6 @@ fn pool_lines(
     if let Some(at) = cue {
         let (x, y) = cloth.cell(spec, at);
         canvas.set(x, y, ball_colour(CUE));
-    }
-    // The stick over everything, drawn back as the shooter pulls it.
-    if let (Some((cx, cy)), Some((dx, dy, pull))) = (cue_px, dir) {
-        let back = 1.5 + pull * 3.0;
-        canvas.line(
-            (cx - dx * back, cy - dy * back),
-            (cx - dx * (back + 7.0), cy - dy * (back + 7.0)),
-            CUE_STICK,
-            1,
-            0,
-        );
     }
     canvas.to_lines()
 }

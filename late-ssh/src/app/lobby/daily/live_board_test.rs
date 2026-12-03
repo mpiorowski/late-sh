@@ -4,10 +4,7 @@ use rand::{SeedableRng, rngs::StdRng};
 use uuid::Uuid;
 
 use super::*;
-use crate::app::games::{
-    chess_core::rules::random_chess960_board,
-    pool_core::{cue::ShotMode, rules::PoolRules},
-};
+use crate::app::games::{chess_core::rules::random_chess960_board, pool_core::rules::PoolRules};
 use crate::app::live::ui::{PICTURE_COLS, PICTURE_ROWS};
 use crate::app::lobby::daily::{
     cribbage::DailyCribbageState,
@@ -50,58 +47,6 @@ fn pool_item() -> DailyMatchItem {
     }
 }
 
-fn aim() -> PoolAimShare {
-    PoolAimShare {
-        azimuth: std::f64::consts::PI,
-        tip: [0.0, 0.0],
-        pull: 0.5,
-        mode: ShotMode::Aim,
-        place: None,
-        called_pocket: None,
-    }
-}
-
-fn has_pixel(lines: &[Line<'_>], colour: Rgb) -> bool {
-    let want = Color::Rgb(colour[0], colour[1], colour[2]);
-    lines
-        .iter()
-        .flat_map(|line| line.spans.iter())
-        .any(|span| span.style.fg == Some(want) || span.style.bg == Some(want))
-}
-
-#[test]
-fn a_fresh_aim_draws_the_stick() {
-    let item = pool_item();
-    let board = item.board.clone();
-
-    let still = board_lines(
-        WIDTH,
-        &LiveView {
-            item: &item,
-            board: &board,
-            aim: None,
-        },
-        BACKGROUND,
-    );
-    assert_eq!(still.len(), BOARD_ROWS as usize);
-    assert!(!has_pixel(&still, CUE_STICK));
-
-    let shot = aim();
-    let aiming = board_lines(
-        WIDTH,
-        &LiveView {
-            item: &item,
-            board: &board,
-            aim: Some(&shot),
-        },
-        BACKGROUND,
-    );
-    assert!(
-        has_pixel(&aiming, CUE_STICK),
-        "the stick shows while they aim"
-    );
-}
-
 #[test]
 fn the_cloth_and_its_rail_fit_the_board_for_every_table() {
     let px_h = BOARD_ROWS * 2;
@@ -120,29 +65,16 @@ fn the_cloth_and_its_rail_fit_the_board_for_every_table() {
 }
 
 #[test]
-fn the_one_row_form_names_the_game_and_the_players_or_the_shooter() {
+fn the_one_row_form_names_the_game_and_the_players() {
     let item = pool_item();
     let board = item.board.clone();
-    let still = LiveView {
+    let view = LiveView {
         item: &item,
         board: &board,
-        aim: None,
     };
     assert_eq!(
-        line_text(&live_compact_line(WIDTH, &still)),
+        line_text(&live_compact_line(WIDTH, &view)),
         "8ball eggy v weslin"
-    );
-
-    let shot = aim();
-    let aiming = LiveView {
-        item: &item,
-        board: &board,
-        aim: Some(&shot),
-    };
-    // eggy is on the move, so eggy is the one holding the cue.
-    assert_eq!(
-        line_text(&live_compact_line(WIDTH, &aiming)),
-        "eggy is aiming"
     );
 }
 
@@ -162,7 +94,6 @@ fn picture(item: &DailyMatchItem) -> Vec<Line<'static>> {
         &LiveView {
             item,
             board: &item.board,
-            aim: None,
         },
         BACKGROUND,
     )
@@ -222,7 +153,6 @@ fn every_games_picture_fits_the_strips_column() {
             &LiveView {
                 item: &item,
                 board: &item.board,
-                aim: None,
             },
             BACKGROUND,
         );

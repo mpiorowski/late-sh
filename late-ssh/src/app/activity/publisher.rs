@@ -286,6 +286,30 @@ impl ActivityPublisher {
         });
     }
 
+    /// The house field was cleared. The last hand is resolved to a username
+    /// here like every other line.
+    pub fn field_cleared_task(
+        &self,
+        last_hand_id: Uuid,
+        board_id: Uuid,
+        number: i64,
+        hands: u32,
+        craters: u32,
+    ) {
+        let publisher = self.clone();
+        tokio::spawn(async move {
+            let username = publisher.username_for(last_hand_id).await;
+            let _ = publisher.tx.send(ActivityEvent::field_cleared(
+                last_hand_id,
+                username,
+                board_id,
+                number,
+                hands,
+                craters,
+            ));
+        });
+    }
+
     /// No username to resolve: the reminder is the pot's own line.
     pub fn pot_closing(
         &self,

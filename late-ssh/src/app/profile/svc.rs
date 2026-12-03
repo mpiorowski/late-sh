@@ -2,6 +2,7 @@ use anyhow::Result;
 use chrono::{DateTime, Utc};
 use late_core::models::account_link;
 use late_core::models::artboard_piece::{ArtboardPiece, GalleryCounts};
+use late_core::models::field::{FieldMove, FieldTotals};
 use late_core::models::bonsai::Tree;
 use late_core::models::bonsai_decay_protection::BonsaiDecayProtection;
 use late_core::models::chat_message_gild::{ChatMessageGild, GildCounts};
@@ -99,6 +100,8 @@ pub struct ProfileSnapshot {
     /// Pieces this profile's owner has hung in the Artboard gallery, and
     /// the applause they gathered.
     pub gallery_counts: GalleryCounts,
+    /// What this profile's owner has done on the house field, ever.
+    pub field_totals: FieldTotals,
     /// The newest ledger rows, newest first, each with its ref resolved to
     /// what a reader can use: the public chip audit.
     pub chip_ledger: Vec<LedgerRow>,
@@ -451,6 +454,7 @@ impl ProfileService {
         let profile_awards = list_profile_awards_for_user(&client, user_id).await?;
         let gild_counts = ChatMessageGild::counts_for_author(&client, user_id).await?;
         let gallery_counts = ArtboardPiece::counts_for_user(&client, user_id).await?;
+        let field_totals = FieldMove::totals_by_user(&**client, user_id).await?;
         let chip_ledger = UserChips::recent_ledger(&client, user_id, PROFILE_LEDGER_ROWS).await?;
         let chips_month = UserChips::month_figures(&client, user_id).await?;
         let showcases = Showcase::list_by_user_id(&client, user_id).await?;
@@ -498,6 +502,7 @@ impl ProfileService {
                 profile_awards,
                 gild_counts,
                 gallery_counts,
+                field_totals,
                 chip_ledger,
                 chips_month,
                 showcases,

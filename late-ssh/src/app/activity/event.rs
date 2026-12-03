@@ -143,6 +143,16 @@ pub enum ActivityKind {
         ticket_price: i64,
         draws_in_secs: i64,
     },
+    /// The house field was cleared (`app/field`): whoever opened the last
+    /// cell is the line's author, with how many hands the board took and
+    /// how many mines were hit on the way. Once per board, by the write
+    /// that cleared it. `board_id` keys the #lounge repeat throttle.
+    FieldCleared {
+        board_id: Uuid,
+        number: i64,
+        hands: u32,
+        craters: u32,
+    },
     /// Someone this user invited became a regular, and both of them were
     /// paid for it. The event belongs to the inviter; `invitee` is the
     /// friend they brought. Once per invitee forever (the referral row is
@@ -269,6 +279,7 @@ impl ActivityKind {
             | Self::RoundBought { .. }
             | Self::PotDrawn { .. }
             | Self::PotClosing { .. }
+            | Self::FieldCleared { .. }
             | Self::ReferralRewarded { .. }
             | Self::CyberspacePosted { .. }
             | Self::WentLive { .. }
@@ -978,6 +989,30 @@ impl ActivityEvent {
                 total_tickets,
                 ticket_price,
                 draws_in_secs,
+            },
+            action,
+        )
+    }
+
+    /// The house field was cleared, told from the side of whoever opened
+    /// the last cell.
+    pub fn field_cleared(
+        last_hand_id: Uuid,
+        last_hand: impl Into<String>,
+        board_id: Uuid,
+        number: i64,
+        hands: u32,
+        craters: u32,
+    ) -> Self {
+        let action = format!("opened the last cell of minefield board {number}, cleared by {hands} hands");
+        Self::new(
+            Some(last_hand_id),
+            last_hand,
+            ActivityKind::FieldCleared {
+                board_id,
+                number,
+                hands,
+                craters,
             },
             action,
         )

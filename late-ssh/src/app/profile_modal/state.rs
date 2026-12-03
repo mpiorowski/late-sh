@@ -1,6 +1,7 @@
 use std::cell::{Cell, RefCell};
 
 use late_core::models::artboard_piece::GalleryCounts;
+use late_core::models::field::FieldTotals;
 use late_core::models::chat_message_gild::GildCounts;
 use late_core::models::chips::MonthChips;
 use late_core::models::profile::Profile;
@@ -65,6 +66,7 @@ pub(crate) struct ProfileModalState {
     profile_awards: Vec<ProfileAward>,
     gild_counts: GildCounts,
     gallery_counts: GalleryCounts,
+    field_totals: FieldTotals,
     chip_ledger: Vec<LedgerRow>,
     chips_month: MonthChips,
     snapshot_rx: Option<watch::Receiver<ProfileSnapshot>>,
@@ -104,6 +106,7 @@ impl ProfileModalState {
             profile_awards: Vec::new(),
             gild_counts: GildCounts::default(),
             gallery_counts: GalleryCounts::default(),
+            field_totals: FieldTotals::default(),
             chip_ledger: Vec::new(),
             chips_month: MonthChips::default(),
             snapshot_rx: None,
@@ -123,6 +126,7 @@ impl ProfileModalState {
         self.profile_awards.clear();
         self.gild_counts = GildCounts::default();
         self.gallery_counts = GalleryCounts::default();
+        self.field_totals = FieldTotals::default();
         self.chip_ledger.clear();
         self.chips_month = MonthChips::default();
         self.aquarium_fish.clear();
@@ -155,6 +159,7 @@ impl ProfileModalState {
         self.profile_awards.clear();
         self.gild_counts = GildCounts::default();
         self.gallery_counts = GalleryCounts::default();
+        self.field_totals = FieldTotals::default();
         self.chip_ledger.clear();
         self.chips_month = MonthChips::default();
         self.scroll_offset.set(0);
@@ -199,6 +204,7 @@ impl ProfileModalState {
             self.profile_awards.clear();
             self.gild_counts = GildCounts::default();
             self.gallery_counts = GalleryCounts::default();
+            self.field_totals = FieldTotals::default();
             self.chip_ledger.clear();
             self.chips_month = MonthChips::default();
             self.showcases.clear();
@@ -217,6 +223,7 @@ impl ProfileModalState {
         self.profile_awards = snapshot.profile_awards;
         self.gild_counts = snapshot.gild_counts;
         self.gallery_counts = snapshot.gallery_counts;
+        self.field_totals = snapshot.field_totals;
         self.chip_ledger = snapshot.chip_ledger;
         self.chips_month = snapshot.chips_month;
         self.showcases = snapshot.showcases;
@@ -309,6 +316,10 @@ impl ProfileModalState {
 
     pub(crate) fn gallery_counts(&self) -> GalleryCounts {
         self.gallery_counts
+    }
+
+    pub(crate) fn field_totals(&self) -> FieldTotals {
+        self.field_totals
     }
 
     pub(crate) fn chip_ledger(&self) -> &[LedgerRow] {
