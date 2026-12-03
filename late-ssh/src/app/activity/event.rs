@@ -6,16 +6,6 @@ use uuid::Uuid;
 
 use crate::metrics;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ActivityCategory {
-    Session,
-    Game,
-    Bonsai,
-    /// The pet and the aquarium: private daily care, like the bonsai.
-    Companion,
-    Quest,
-}
-
 /// Who took a realm, and how the headline says they took it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RealmWinner {
@@ -255,49 +245,6 @@ pub enum ActivityKind {
         /// rollover announced twice is announced once.
         day: i32,
     },
-}
-
-impl ActivityKind {
-    pub fn category(&self) -> ActivityCategory {
-        match self {
-            Self::UserJoined
-            | Self::UsernameEffectApplied { .. }
-            | Self::BadgeRented { .. }
-            | Self::TitleApplied { .. }
-            | Self::BurnMilestone { .. }
-            | Self::MessageGilded { .. }
-            | Self::RoundBought { .. }
-            | Self::PotDrawn { .. }
-            | Self::PotClosing { .. }
-            | Self::ReferralRewarded { .. }
-            | Self::CyberspacePosted { .. }
-            | Self::WentLive { .. }
-            | Self::WatchingStream { .. }
-            | Self::EventPosted { .. }
-            | Self::EventStarting { .. } => ActivityCategory::Session,
-            Self::GameWon { .. }
-            | Self::GameEvent { .. }
-            | Self::GameLost { .. }
-            | Self::GameStarted { .. }
-            | Self::BossSlain { .. }
-            | Self::SatDown { .. }
-            | Self::RealmCalls { .. }
-            | Self::RealmSeasonOpened { .. }
-            | Self::RealmSeasonEnded { .. }
-            | Self::DailyResult { .. } => ActivityCategory::Game,
-            Self::GameScored { .. } => ActivityCategory::Quest,
-            Self::BonsaiWatered | Self::BonsaiLost { .. } => ActivityCategory::Bonsai,
-            Self::AquariumFed
-            | Self::AquariumFryHatched { .. }
-            | Self::AquariumFryNoRoom
-            | Self::AquariumFishLost { .. }
-            | Self::AquariumSprouted { .. }
-            | Self::AquariumSproutRooted { .. }
-            | Self::AquariumSproutCut
-            | Self::AquariumSproutWithered
-            | Self::PetPetted => ActivityCategory::Companion,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1294,10 +1241,6 @@ impl ActivityEvent {
             at: Instant::now(),
             occurred_at,
         }
-    }
-
-    pub fn category(&self) -> ActivityCategory {
-        self.kind.category()
     }
 }
 

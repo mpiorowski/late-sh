@@ -5346,7 +5346,7 @@ async fn the_second_chat_tile_draws_the_pages_card_when_it_is_active() {
     )
     .await
     .expect("create system user");
-    ChatMessage::create(
+    ChatMessage::create_activity_line(
         &client,
         ChatMessageParams {
             room_id: lounge.id,

@@ -80,7 +80,7 @@ pub(crate) struct ChatHistoryModalState {
     pending_open: Option<Uuid>,
     /// An empty page came back, so that end of the room is reached. Set from
     /// an empty page only, never a short one: page filters (ignored users,
-    /// system lines) can shorten a page that still has more behind it.
+    /// activity lines) can shorten a page that still has more behind it.
     exhausted_older: bool,
     exhausted_newer: bool,
     /// Messages the last frame fully fit, recorded by the renderer: bodies

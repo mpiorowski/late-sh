@@ -369,14 +369,16 @@ removes a required secret follows the deploy skew rule in `infra/RUNBOOK.md`.
 ## 10. Shared shell pieces
 
 - **Activity** (`app/activity`). `ActivityEvent` (dedupe id, user, action,
-  `ActivityKind`, category, time) on one broadcast. `activity/lounge.rs` is one
+  `ActivityKind`, time) on one broadcast. `activity/lounge.rs` is one
   process task that filters through `filter::lounge_includes` (the one
   exhaustive kind+game match deciding what reaches #lounge), throttles repeats
   per user and event shape for 30 minutes, and posts survivors as `system` user
-  messages with the `· ` prefix. Its twin `lounge_headline` builds the
-  un-prefixed headlines. The TUI diverts system lines into the composer-gap
-  ticker (`app/chat/CONTEXT.md`), unread counts skip them, IRC sees plain
-  PRIVMSGs. `ActivityCategory::Quest` events (scores, settled hands) feed
+  messages marked `chat_messages.is_activity` (bodies start `· ` for IRC).
+  Its twin `lounge_headline` builds the headlines, unmarked `system`
+  messages that read, page, search and count like any message. The TUI
+  diverts activity lines into the composer-gap ticker
+  (`app/chat/CONTEXT.md`); history, search, unread counts, `/summary` and
+  the paper skip them by the mark; IRC sees plain PRIVMSGs. `ActivityKind::GameScored` events (scores, settled hands) feed
   `QuestService` and no public surface. Sessions keep a subscription only to
   edge-detect friend joins.
 - **Notify** (`app/notify`). `Kind` (`Friends`, `Dms`, `Mentions`,

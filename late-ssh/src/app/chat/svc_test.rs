@@ -4265,9 +4265,9 @@ async fn current_topic(db: &late_core::db::Db, room_id: Uuid) -> Option<String> 
 }
 
 /// Opening a brand-new public room tells two audiences: the creator, in the
-/// room they just opened, and the mods, in #moderators. Neither line carries
-/// the system-feed prefix, so both render as messages instead of being
-/// diverted into the activity ticker.
+/// room they just opened, and the mods, in #moderators. Neither is an
+/// activity line, so both render as messages instead of being diverted into
+/// the activity ticker.
 #[tokio::test]
 async fn opening_a_new_public_room_asks_the_creator_and_reports_to_moderators() {
     let test_db = new_test_db().await;
@@ -4298,14 +4298,23 @@ async fn opening_a_new_public_room_asks_the_creator_and_reports_to_moderators() 
     let room_id = wait_for_public_room(&test_db.db, "greenhouse").await;
     let welcome = wait_for_message_containing(&test_db.db, room_id, "greenhouse").await;
     assert!(
-        !welcome.starts_with('\u{b7}'),
-        "a room notice must not look like a feed line: {welcome}"
+        !welcome.is_activity,
+        "a room notice is a message, not an activity line: {}",
+        welcome.body
     );
-    assert!(welcome.contains("rules"), "the creator is asked for rules");
+    assert!(
+        welcome.body.contains("rules"),
+        "the creator is asked for rules"
+    );
 
     let report = wait_for_message_containing(&test_db.db, moderators.id, "greenhouse").await;
     assert!(
-        report.contains("announce_creator"),
+        !report.is_activity,
+        "the mods' report is a message, not an activity line: {}",
+        report.body
+    );
+    assert!(
+        report.body.contains("announce_creator"),
         "mods learn who opened it"
     );
 }
@@ -4329,15 +4338,15 @@ async fn wait_for_message_containing(
     db: &late_core::db::Db,
     room_id: Uuid,
     needle: &str,
-) -> String {
+) -> ChatMessage {
     for _ in 0..50 {
         let client = db.get().await.expect("db client");
         let messages = ChatMessage::list_recent(&client, room_id, 20)
             .await
             .expect("list messages");
         drop(client);
-        if let Some(found) = messages.iter().find(|m| m.body.contains(needle)) {
-            return found.body.clone();
+        if let Some(found) = messages.into_iter().find(|m| m.body.contains(needle)) {
+            return found;
         }
         sleep(Duration::from_millis(20)).await;
     }
@@ -5458,7 +5467,9 @@ async fn deadchannel_join_requires_the_invitation() {
     // The voice welcomes the new runner on the wire by name, not by
     // mention (they just joined and are looking at the room), and tells
     // them the way down and the way out.
-    let welcome = wait_for_message_containing(&test_db.db, room_id, "welcome to the wire").await;
+    let welcome = wait_for_message_containing(&test_db.db, room_id, "welcome to the wire")
+        .await
+        .body;
     assert!(welcome.starts_with("dc-hopeful."), "{welcome}");
     assert!(!welcome.contains('@'), "{welcome}");
     assert!(
