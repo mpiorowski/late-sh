@@ -45,7 +45,7 @@ impl FieldRules {
     /// The house's board: 60 by 24 with 300 mines, expert Minesweeper's
     /// density on three times its area, sized to take 20 people on five
     /// opens a day about a week (`CONTEXT.md` section 3). Ten marks a day,
-    /// a week away before it stops waiting, and 1,000 chips to every hand
+    /// three days away before it stops waiting, and 1,000 chips to every hand
     /// with more than five opens on a board when it falls.
     pub const HOUSE: FieldRules = FieldRules {
         rows: 24,
@@ -53,7 +53,7 @@ impl FieldRules {
         mines: 300,
         daily_opens: 5,
         daily_marks: 10,
-        lapse_days: 7,
+        lapse_days: 3,
         reward_chips: 1_000,
         reward_opens: 6,
     };

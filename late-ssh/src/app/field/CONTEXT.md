@@ -41,7 +41,7 @@ The rules, all of them:
 - **The board waits on its players.** Somebody who has opened a cell, on
   this board or one before it, has the board among their backtick stops
   each day while opens are left (the board in small on Home's `now` tile), until they
-  have gone `lapse_days` (7) without an open. Somebody who never opened one
+  have gone `lapse_days` (3) without an open. Somebody who never opened one
   is never reminded.
 - **Guesses stay in.** A random board forces a coin flip sooner or later;
   that is the story, not a defect.
@@ -72,7 +72,7 @@ boards are one drawing, so a tweak to either is a tweak to both.
 | Board | 60 by 24, 300 mines | A week for 20 people on 5 opens a day, which is 700 opens. Expert Minesweeper's density (one cell in five) on three times its area: 1,140 safe cells. Simulated, a board this size takes about 540 opens at the fewest (its 3BV) and about 640 from a hand that opens any safe cell on the edge of what is open; mines hit and opens nobody spends make up the rest. It is 244 columns by 50 lines, wider than any page, so it scrolls under the cursor both ways. |
 | Opens a day | 5 | Enough to matter, too few for one person to clear a board. |
 | Marks a day | 10 | Enough to flag a whole deduction, too few to paint the board. |
-| Lapse | 7 days | How long the board keeps waiting on somebody who stopped opening. |
+| Lapse | 3 days | How long the board keeps waiting on somebody who stopped opening. It runs across boards, so the players of one board are told of the next; short, so one curious open is not a week of a card on Home, and long enough to miss a weekend day or two. |
 | Reward | 1,000 chips at 6 opens | A little over a weekly quest's 750 for a week's board; more than 5 opens is two days of showing up, so one curious click is not a share. |
 
 A new board is raised with the rules of the process that raises it; a
