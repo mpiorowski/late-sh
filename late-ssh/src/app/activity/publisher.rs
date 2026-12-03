@@ -5,7 +5,7 @@ use crate::usernames::UsernameDirectory;
 
 use super::{
     channel::ActivitySender,
-    event::{ActivityEvent, ActivityGame, FieldClearedStory},
+    event::{ActivityEvent, ActivityGame, FieldClearedStory, FieldOpenedStory},
 };
 
 #[derive(Clone)]
@@ -296,6 +296,12 @@ impl ActivityPublisher {
                 .tx
                 .send(ActivityEvent::field_cleared(last_hand_id, username, story));
         });
+    }
+
+    /// A house field board opened. Nobody to resolve: the line is the
+    /// house's.
+    pub fn field_opened(&self, story: FieldOpenedStory) {
+        let _ = self.tx.send(ActivityEvent::field_opened(story));
     }
 
     /// No username to resolve: the reminder is the pot's own line.

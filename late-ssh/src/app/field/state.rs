@@ -6,7 +6,7 @@
 use std::cell::Cell;
 use std::sync::Arc;
 
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use late_core::models::field::FieldMarkKind;
 use ratatui::layout::Rect;
 use tokio::sync::{broadcast, mpsc, watch};
@@ -150,12 +150,15 @@ impl FieldState {
     }
 
     /// The opens the standing board still holds for this person today,
-    /// while it waits on them: they are one of its players (an open within
-    /// the rules' lapse) and have some of today's left. This is what puts
-    /// the board among the backtick stops.
-    pub fn opens_waiting(&self, today: NaiveDate) -> Option<u8> {
+    /// while it waits on them: it is open, they are one of its players (an
+    /// open within the rules' lapse) and have some of today's left. This
+    /// is what puts the board among the backtick stops.
+    pub fn opens_waiting(&self, now: DateTime<Utc>) -> Option<u8> {
         let rules = self.rules();
-        self.snapshot.board.as_ref()?;
+        let today = now.date_naive();
+        if !self.snapshot.board.as_ref()?.is_open(now) {
+            return None;
+        }
         if !self.snapshot.plays(self.user_id, today, rules.lapse_days) {
             return None;
         }

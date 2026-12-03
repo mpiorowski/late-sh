@@ -55,6 +55,7 @@ fn every_headline_has_its_own_metric_label() {
         (Headline::RealmSeasonOpened, "realm_season_opened"),
         (Headline::RealmSeasonEnded, "realm_season_ended"),
         (Headline::FieldCleared, "field_cleared"),
+        (Headline::FieldOpened, "field_opened"),
         (Headline::FeaturedProject, "featured_project"),
         (Headline::AwardRoll, "award_roll"),
         (Headline::VoteCall, "vote_call"),

@@ -1,6 +1,6 @@
 use uuid::Uuid;
 
-use crate::app::activity::event::{ActivityEvent, FieldClearedStory};
+use crate::app::activity::event::{ActivityEvent, FieldClearedStory, FieldOpenedStory};
 use crate::app::activity::filter::*;
 use crate::app::chat::headline::Headline;
 
@@ -128,6 +128,8 @@ fn lounge_includes_the_fields_cleared_board_line() {
         paid: 18,
         reward_opens: 6,
         reward_chips: 1_000,
+        next_opens_at: chrono::TimeZone::with_ymd_and_hms(&chrono::Utc, 2026, 12, 4, 20, 0, 0)
+            .unwrap(),
     };
     let cleared = ActivityEvent::field_cleared(Uuid::nil(), "mira", story.clone());
     assert!(lounge_includes(&cleared));
@@ -142,8 +144,8 @@ fn lounge_includes_the_fields_cleared_board_line() {
             "\u{1F6A9} Minefield board 7 is cleared in 6d 4h: 31 hands opened 1,140 cells \
              and hit 12 mines.\n\
              Most cells: @kira 212, @mo 140, @eggy 96. @mira opened the last cell.\n\
-             The 18 hands with 6 or more opens on it get 1,000 chips each. Board 8 is up \
-             in the Arcade."
+             The 18 hands with 6 or more opens on it get 1,000 chips each. Board 8 opens \
+             Friday at 20:00 UTC."
                 .to_string()
         ))
     );
@@ -168,10 +170,41 @@ fn lounge_includes_the_fields_cleared_board_line() {
             "\u{1F6A9} Minefield board 7 is cleared in 6d 4h: 1 hand opened 1,140 cells and \
              hit 1 mine.\n\
              Most cells: @mira 1,140. @mira opened the last cell.\n\
-             Nobody reached 6 opens on it, so it paid no chips. Board 8 is up in the Arcade."
+             Nobody reached 6 opens on it, so it paid no chips. Board 8 opens Friday at \
+             20:00 UTC."
                 .to_string()
         ))
     );
+}
+
+/// A field board opening is the call to join it: a real row from the
+/// house, with the rules and the pay a newcomer needs.
+#[test]
+fn lounge_includes_a_field_board_opening_as_an_invitation() {
+    let opened = ActivityEvent::field_opened(FieldOpenedStory {
+        board_id: Uuid::nil(),
+        number: 8,
+        daily_opens: 5,
+        reward_opens: 6,
+        reward_chips: 1_000,
+    });
+    assert!(lounge_includes(&opened));
+    assert_eq!(opened.user_id, None, "the opening is the house's");
+    assert_eq!(opened.username, "minefield");
+    assert_eq!(opened.action, "board 8 is open in the Arcade");
+    assert_eq!(
+        lounge_headline(&opened),
+        Some((
+            Headline::FieldOpened,
+            "\u{1F6A9} Minefield board 8 is open.\n\
+             The whole house clears it together, 5 opens a day each. Everyone with 6 or \
+             more opens on it gets 1,000 chips when it is cleared. Press 2 for the Arcade \
+             to join."
+                .to_string()
+        ))
+    );
+    // Feed bodies never carry an @.
+    assert!(!opened.action.contains('@'));
 }
 
 /// Going live headlines too: a real #lounge row with the streamer as an

@@ -122,9 +122,12 @@ fn current_stop(app: &App) -> Option<GameWorkspace> {
 
 /// Whether the frame title names the hop: this screen answers backtick and
 /// says nothing of it yet. A live roguelike or Zork says `` ` step out `` in
-/// its own title; their landing pages keep the byte for themselves.
+/// its own title; their landing pages keep the byte for themselves. Home
+/// answers the key and leaves it out: the top of the page is the room's
+/// name and its pinned headline, and the `now` tile's stop rows wear the key.
 pub(crate) fn title_offers_hop(app: &App) -> bool {
     match app.screen {
+        Screen::Dashboard => false,
         Screen::Nethack | Screen::Dcss | Screen::Brogue | Screen::Zork => false,
         _ => current_stop(app).is_some(),
     }
@@ -200,10 +203,7 @@ fn stop_words(app: &App, stop: GameWorkspace) -> (&'static str, String) {
         // The mark is the board's own mine. "moves", not "opens": the row
         // is read on Home, away from the board that gives the word sense.
         GameWorkspace::Field => {
-            let waiting = app
-                .field
-                .opens_waiting(chrono::Utc::now().date_naive())
-                .unwrap_or(0);
+            let waiting = app.field.opens_waiting(chrono::Utc::now()).unwrap_or(0);
             let moves = match waiting {
                 1 => "1 move".to_string(),
                 waiting => format!("{waiting} moves"),
@@ -237,9 +237,7 @@ fn stops(app: &App) -> Vec<GameWorkspace> {
         .collect();
     stop_list(
         &my_turn_ids,
-        app.field
-            .opens_waiting(chrono::Utc::now().date_naive())
-            .is_some(),
+        app.field.opens_waiting(chrono::Utc::now()).is_some(),
         &app.house.my_seated_tables(),
         &unfinished_daily_stops(app),
         &crate::app::door::hub::state::live_doors(app),

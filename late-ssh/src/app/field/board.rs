@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 
 use anyhow::{Result, bail};
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Days, NaiveDate, NaiveTime, Utc};
 use late_core::models::field::{
     FieldBoard, FieldBoardParams, FieldCell, FieldDayUse, FieldHand, FieldLogRow, FieldMark,
     FieldMarkKind, FieldOutcome, FieldUserDay,
@@ -39,14 +39,19 @@ pub struct FieldRules {
     pub reward_chips: i64,
     /// Opens on a board, mines hit among them, that earn a share in it.
     pub reward_opens: u32,
+    /// The UTC time of day a board raised by a clear opens, the day after
+    /// the clear (`FieldRules::next_opening`).
+    pub opens_time: NaiveTime,
 }
 
 impl FieldRules {
     /// The house's board: 60 by 24 with 300 mines, expert Minesweeper's
     /// density on three times its area, sized to take 20 people on five
     /// opens a day about a week (`CONTEXT.md` section 3). Ten marks a day,
-    /// three days away before it stops waiting, and 1,000 chips to every hand
-    /// with more than five opens on a board when it falls.
+    /// three days away before it stops waiting, 1,000 chips to every hand
+    /// with more than five opens on a board when it falls, and the next
+    /// board opening at 20:00 UTC the day after, evening in Europe and
+    /// the middle of the day in the Americas.
     pub const HOUSE: FieldRules = FieldRules {
         rows: 24,
         cols: 60,
@@ -56,6 +61,10 @@ impl FieldRules {
         lapse_days: 3,
         reward_chips: 1_000,
         reward_opens: 6,
+        opens_time: match NaiveTime::from_hms_opt(20, 0, 0) {
+            Some(time) => time,
+            None => unreachable!(),
+        },
     };
 
     /// The next board to raise, under `seed`.
@@ -66,6 +75,15 @@ impl FieldRules {
             mines: self.mines as i32,
             seed: seed as i64,
         }
+    }
+
+    /// When the board raised by a clear at `cleared` opens: the house hour
+    /// on the next UTC day, so a board falling any time today opens at the
+    /// same hour tomorrow, and #lounge can name the time a day ahead.
+    pub fn next_opening(self, cleared: DateTime<Utc>) -> DateTime<Utc> {
+        (cleared.date_naive() + Days::new(1))
+            .and_time(self.opens_time)
+            .and_utc()
     }
 }
 
@@ -263,7 +281,8 @@ pub struct BoardView {
     pub number: i64,
     pub size: Size,
     pub mines: u32,
-    pub raised_at: DateTime<Utc>,
+    /// When it opens: nothing opens or marks on it before then.
+    pub opens_at: DateTime<Utc>,
     /// `Some` on a cleared board.
     pub cleared_at: Option<DateTime<Utc>>,
     cells: Vec<CellView>,
@@ -314,7 +333,7 @@ impl BoardView {
             number: board.number,
             size: spec.size,
             mines: spec.mines,
-            raised_at: board.created,
+            opens_at: board.opens_at,
             cleared_at: board.cleared_at,
             cells: view_cells,
             marks: marks
@@ -358,6 +377,12 @@ impl BoardView {
                 })
                 .collect::<Result<_>>()?,
         })
+    }
+
+    /// Whether the board takes opens and marks at `now`. A board raised
+    /// by a clear stands locked until its `opens_at`.
+    pub fn is_open(&self, now: DateTime<Utc>) -> bool {
+        now >= self.opens_at
     }
 
     pub fn cell(&self, cell: u32) -> CellView {

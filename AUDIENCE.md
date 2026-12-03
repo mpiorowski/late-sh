@@ -808,7 +808,7 @@ Live, in order of evidence behind them:
   unmeasured: one Minesweeper board the whole house clears together, 5
   opens per person per day, the first card of the Arcade. Somebody who
   has opened a cell gets the board in small on Home's `now` tile each day
-  while opens are left, for a week after their last. A Home tile of the board was
+  while opens are left, for three days after their last. A Home tile of the board was
   tried first and made the page too busy.
   The async, shared shape between the solo dailies and the live tables,
   and a way to take part that is not talking. A board is sized for a
@@ -823,7 +823,10 @@ Live, in order of evidence behind them:
   two-day return against the board winners' 25%; and how many of a
   week's openers open again the week after, which is what the `now` card
   is for. Nothing points a first-day account at the card, so the
-  first-day measure stays near zero until a tour stop does.
+  first-day measure stays near zero until a tour stop does. A board
+  opens at 20:00 UTC the day after the last one fell, and #lounge gets a
+  headline inviting the house onto it then; read whether it moves
+  anything by the distinct openers in the day after it.
 - **The pet grows** (`late-ssh/src/app/pet/CONTEXT.md`), built and
   unmeasured: an egg for every account, the animal its owner picks at
   the hatch and a look they pick at each stage after, drawn life stages

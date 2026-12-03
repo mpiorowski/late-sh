@@ -72,6 +72,15 @@ pub(crate) fn card_status(view: &FieldView<'_>) -> Vec<Span<'static>> {
     let Some(board) = view.state.snapshot().board.as_ref() else {
         return vec![Span::styled("The board is being raised", dim)];
     };
+    if !board.is_open(view.now) {
+        return vec![
+            Span::styled(format!("board {} · ", board.number), dim),
+            Span::styled(
+                format!("opens in {}", took(view.now, board.opens_at)),
+                Style::default().fg(theme::AMBER()),
+            ),
+        ];
+    }
     let ration = view.state.ration(view.today);
     let today = match (ration.crater, ration.opens_left) {
         (true, _) => Span::styled("a mine ended your day", dim),
@@ -260,19 +269,34 @@ pub(crate) fn draw_board(
         );
     }
 
-    if let Some(cleared_at) = board.cleared_at {
-        draw_game_overlay_anchored(
+    match board.cleared_at {
+        Some(cleared_at) => draw_game_overlay_anchored(
             frame,
             board_area,
             &format!("BOARD {} CLEARED", board.number),
             &format!(
                 "in {} by {} · ] the next board",
-                took(board.raised_at, cleared_at),
+                took(board.opens_at, cleared_at),
                 plural(board.hands.len() as u32, "hand", "hands"),
             ),
             theme::SUCCESS(),
             OverlayAnchor::Top,
-        );
+        ),
+        // A board raised by a clear stands locked until the house hour:
+        // drawn whole, every cell hidden, under the time it opens.
+        None if !board.is_open(view.now) => draw_game_overlay_anchored(
+            frame,
+            board_area,
+            &format!(
+                "BOARD {} OPENS AT {}",
+                board.number,
+                board.opens_at.format("%H:%M UTC")
+            ),
+            &format!("in {} · [ the last board", took(view.now, board.opens_at)),
+            theme::AMBER(),
+            OverlayAnchor::Top,
+        ),
+        None => {}
     }
 }
 
@@ -455,7 +479,7 @@ pub struct NowCard {
 
 /// The card, while the board waits on the viewer (`opens_waiting`).
 pub(crate) fn now_card(view: &FieldView<'_>) -> Option<NowCard> {
-    let moves = view.state.opens_waiting(view.today)?;
+    let moves = view.state.opens_waiting(view.now)?;
     let board = view.state.snapshot().board.as_ref()?;
     Some(NowCard {
         picture: picture_lines(board),
@@ -580,8 +604,11 @@ fn picture_span(hidden: u32, total: u32, crater: bool) -> Span<'static> {
 pub(crate) fn rules_lines(rules: FieldRules) -> Vec<Line<'static>> {
     [
         format!(
-            "One Minesweeper board for the whole house, {} by {} with {} mines. Everyone opens cells on the same board until every safe one is open, and then the next board is raised.",
-            rules.cols, rules.rows, rules.mines
+            "One Minesweeper board for the whole house, {} by {} with {} mines. Everyone opens cells on the same board until every safe one is open. The next board opens the day after, at {} UTC, and #lounge hears when it does.",
+            rules.cols,
+            rules.rows,
+            rules.mines,
+            rules.opens_time.format("%H:%M")
         ),
         String::new(),
         format!(

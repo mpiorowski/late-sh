@@ -4,7 +4,7 @@
 //! Each test raises its own board under a fixed seed, so the mines are
 //! where they were the last time it ran.
 
-use chrono::{DateTime, Days, Utc};
+use chrono::{DateTime, Days, TimeZone, Utc};
 use late_core::db::Db;
 use late_core::models::chips::{ChipMove, UserChips};
 use late_core::models::field::{FieldBoard, FieldCell, FieldMark, FieldMarkKind, FieldMove};
@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use super::board::{CellView, FieldRules, Ration, took};
 use super::svc::{FieldError, FieldRefusal, FieldService, MarkIntent, Opened, OpenedWhat};
-use crate::app::activity::event::FieldClearedStory;
+use crate::app::activity::event::{FieldClearedStory, FieldOpenedStory};
 use crate::app::games::mines;
 use crate::test_helpers::{new_test_db, wait_until};
 
@@ -28,6 +28,7 @@ const RULES: FieldRules = FieldRules {
     lapse_days: 7,
     reward_chips: 1_000,
     reward_opens: 2,
+    opens_time: FieldRules::HOUSE.opens_time,
 };
 
 /// Where every test opens first: the middle, so the mines move off it.
@@ -37,7 +38,7 @@ const FIRST: u32 = 27;
 async fn raised(db: &Db) -> (FieldService, FieldBoard) {
     let mut client = db.get().await.expect("db client");
     let tx = client.transaction().await.expect("tx");
-    let board = FieldBoard::raise_in_tx(&tx, RULES.board_params(42))
+    let board = FieldBoard::raise_in_tx(&tx, RULES.board_params(42), chrono::DateTime::UNIX_EPOCH)
         .await
         .expect("raise a board");
     tx.commit().await.expect("commit");
@@ -362,7 +363,7 @@ async fn the_last_safe_cell_clears_the_board_pays_its_hands_and_raises_the_next(
         Some(FieldClearedStory {
             board_id: board.id,
             number: 1,
-            took: took(board.created, cleared_at),
+            took: took(board.opens_at, cleared_at),
             hands: 3,
             cells: 36,
             craters: 1,
@@ -370,6 +371,7 @@ async fn the_last_safe_cell_clears_the_board_pays_its_hands_and_raises_the_next(
             paid: 2,
             reward_opens: 2,
             reward_chips: 1_000,
+            next_opens_at: RULES.next_opening(cleared_at),
         })
     );
     // Two opens on the board is a share in it, the mine mo hit among them:
@@ -390,6 +392,14 @@ async fn the_last_safe_cell_clears_the_board_pays_its_hands_and_raises_the_next(
         .expect("a board always stands");
     assert_eq!((next.number, next.safe_cell), (2, None));
     assert_ne!(next.id, board.id);
+    // The next board stands at once, and opens at the house hour the day
+    // after the clear.
+    let opens_at = RULES.next_opening(cleared_at);
+    assert_eq!(next.opens_at, opens_at);
+    assert_eq!(
+        opens_at.date_naive(),
+        cleared_at.date_naive() + Days::new(1)
+    );
 
     // A session still looking at the old board is told, not charged.
     assert_eq!(
@@ -533,4 +543,71 @@ async fn a_refresh_that_started_first_does_not_land_over_a_later_one() {
         None,
         "the published board is the later read, the flag gone"
     );
+}
+
+/// A board raised by a clear stands locked until the house hour the day
+/// after: nothing opens or marks on it before then, its opening is claimed
+/// for #lounge once it comes, by one claim, and then it plays.
+#[tokio::test]
+async fn the_next_board_opens_at_the_house_hour_and_is_told_once() {
+    let test_db = new_test_db().await;
+    let db = &test_db.db;
+    let kira = create_test_user(db, "kira").await;
+    let svc = FieldService::new(db.clone(), RULES);
+    let cleared = Utc.with_ymd_and_hms(2026, 12, 3, 14, 30, 0).unwrap();
+    let opens_at = Utc.with_ymd_and_hms(2026, 12, 4, 20, 0, 0).unwrap();
+    assert_eq!(RULES.next_opening(cleared), opens_at);
+    let board = {
+        let mut client = db.get().await.expect("db client");
+        let tx = client.transaction().await.expect("tx");
+        let board = FieldBoard::raise_in_tx(&tx, RULES.board_params(42), opens_at)
+            .await
+            .expect("raise a board");
+        tx.commit().await.expect("commit");
+        board
+    };
+    let before = opens_at - chrono::Duration::minutes(1);
+
+    assert_eq!(
+        refused(svc.open_at(kira.id, board.id, FIRST, before).await),
+        FieldRefusal::NotOpenYet { opens_at }
+    );
+    match svc
+        .mark_at(
+            kira.id,
+            board.id,
+            FIRST,
+            MarkIntent::Set(FieldMarkKind::Flag),
+            before,
+        )
+        .await
+    {
+        Err(FieldError::Refused(FieldRefusal::NotOpenYet { .. })) => {}
+        other => panic!("expected the board to be closed, got {other:?}"),
+    }
+    assert_eq!(moves_on(db, kira.id, before).await, 0, "nothing was spent");
+    assert_eq!(svc.claim_opening(before).await.expect("claim"), None);
+
+    let story = FieldOpenedStory {
+        board_id: board.id,
+        number: board.number,
+        daily_opens: u32::from(RULES.daily_opens),
+        reward_opens: RULES.reward_opens,
+        reward_chips: RULES.reward_chips,
+    };
+    assert_eq!(
+        svc.claim_opening(opens_at).await.expect("claim"),
+        Some(story)
+    );
+    assert_eq!(
+        svc.claim_opening(opens_at + chrono::Duration::minutes(1))
+            .await
+            .expect("claim"),
+        None,
+        "a board's opening is told once"
+    );
+
+    svc.open_at(kira.id, board.id, FIRST, opens_at)
+        .await
+        .expect("the board plays from the house hour");
 }

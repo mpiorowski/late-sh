@@ -6,7 +6,8 @@ use late_core::models::field::{
 use uuid::Uuid;
 
 use super::board::{
-    BoardView, CellView, FieldSnapshot, GONE_NAME, LogWhat, Ration, Resolved, Size, Spec, resolve,
+    BoardView, CellView, FieldRules, FieldSnapshot, GONE_NAME, LogWhat, Ration, Resolved, Size,
+    Spec, resolve,
 };
 
 fn board(rows: i16, cols: i16, mines: i32, safe_cell: Option<i32>) -> FieldBoard {
@@ -20,6 +21,8 @@ fn board(rows: i16, cols: i16, mines: i32, safe_cell: Option<i32>) -> FieldBoard
         safe_cell,
         status: FieldStatus::Standing,
         created: Utc.with_ymd_and_hms(2026, 12, 1, 9, 0, 0).unwrap(),
+        opens_at: Utc.with_ymd_and_hms(2026, 12, 1, 9, 0, 0).unwrap(),
+        announced_at: None,
         cleared_at: None,
     }
 }
@@ -239,4 +242,29 @@ fn a_board_reads_as_who_opened_what_with_no_mine_in_it() {
     assert_eq!(view.hand_of(Uuid::now_v7()), None);
     assert_eq!(view.mark(12).map(|mark| mark.name.as_str()), Some("mo"));
     assert_eq!(view.log[0].what, LogWhat::Crater);
+}
+
+/// A board cleared any time on a UTC day opens at the house hour the next
+/// day, whether it fell just after midnight or just before the next one.
+#[test]
+fn the_next_board_opens_at_the_house_hour_the_day_after_the_clear() {
+    let rules = FieldRules::HOUSE;
+    let opens = Utc.with_ymd_and_hms(2026, 12, 4, 20, 0, 0).unwrap();
+    for cleared in [
+        Utc.with_ymd_and_hms(2026, 12, 3, 0, 5, 0).unwrap(),
+        Utc.with_ymd_and_hms(2026, 12, 3, 20, 0, 0).unwrap(),
+        Utc.with_ymd_and_hms(2026, 12, 3, 23, 59, 0).unwrap(),
+    ] {
+        assert_eq!(rules.next_opening(cleared), opens, "{cleared}");
+    }
+}
+
+/// A board takes opens from its `opens_at` on, not a moment before.
+#[test]
+fn a_board_is_open_from_its_opening_on() {
+    let mut row = board(4, 6, 5, None);
+    row.opens_at = Utc.with_ymd_and_hms(2026, 12, 4, 20, 0, 0).unwrap();
+    let view = BoardView::build(&row, &[], vec![], vec![], vec![]).expect("view");
+    assert!(!view.is_open(row.opens_at - chrono::Duration::seconds(1)));
+    assert!(view.is_open(row.opens_at));
 }

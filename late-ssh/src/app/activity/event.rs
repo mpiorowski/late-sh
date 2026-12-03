@@ -37,6 +37,23 @@ pub struct FieldClearedStory {
     pub paid: u32,
     pub reward_opens: u32,
     pub reward_chips: i64,
+    /// When the board raised by the clear opens.
+    pub next_opens_at: DateTime<Utc>,
+}
+
+/// A minefield board opening, as #lounge is told it: the board is in play,
+/// and these are the rules a newcomer needs to join it. Claimed once the
+/// house hour comes (`app/field/svc.rs::claim_opening`).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FieldOpenedStory {
+    /// Keys the #lounge repeat throttle.
+    pub board_id: Uuid,
+    pub number: i64,
+    /// Opens each person gets a UTC day.
+    pub daily_opens: u32,
+    /// The opens on a board that take a share when it falls, and the share.
+    pub reward_opens: u32,
+    pub reward_chips: i64,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -162,6 +179,11 @@ pub enum ActivityKind {
     /// how many mines were hit on the way. Once per board, by the write
     /// that cleared it. `board_id` keys the #lounge repeat throttle.
     FieldCleared(FieldClearedStory),
+    /// A house field board opened (`app/field`): the invitation to the
+    /// whole house. Nobody did anything, so there is no user. Once per
+    /// board, by the replica that claimed it. `board_id` keys the #lounge
+    /// repeat throttle.
+    FieldOpened(FieldOpenedStory),
     /// Someone this user invited became a regular, and both of them were
     /// paid for it. The event belongs to the inviter; `invitee` is the
     /// friend they brought. Once per invitee forever (the referral row is
@@ -976,6 +998,14 @@ impl ActivityEvent {
             ActivityKind::FieldCleared(story),
             action,
         )
+    }
+
+    /// A house field board opened. Attributed to nobody, like a realm
+    /// rising: the invitation is the house's, and the ticker line names
+    /// the board itself, "minefield board 8 is open in the Arcade".
+    pub fn field_opened(story: FieldOpenedStory) -> Self {
+        let action = format!("board {} is open in the Arcade", story.number);
+        Self::new(None, "minefield", ActivityKind::FieldOpened(story), action)
     }
 
     /// A finished daily match with a winner. The line names only the winner and
