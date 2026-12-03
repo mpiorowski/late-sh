@@ -176,7 +176,7 @@ impl FieldState {
             return;
         };
         let (id, size) = (board.id, board.size);
-        if self.cursor_board != Some(id) || self.cursor >= size.len() {
+        if self.cursor_board != Some(id) || self.cursor >= size.area() {
             self.cursor = size.cell(size.rows / 2, size.cols / 2);
             self.cursor_board = Some(id);
             self.armed = None;

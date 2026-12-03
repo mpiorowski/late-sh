@@ -31,8 +31,8 @@ fn day(d: u32) -> NaiveDate {
 #[test]
 fn the_first_open_of_a_board_is_never_a_mine_wherever_it_lands() {
     let spec = Spec::from_board(&board(6, 8, 12, None)).expect("spec");
-    let hidden = vec![false; spec.size.len() as usize];
-    for cell in 0..spec.size.len() {
+    let hidden = vec![false; spec.size.area() as usize];
+    for cell in 0..spec.size.area() {
         let Resolved::Opened(opened) = resolve(&spec, &hidden, cell) else {
             panic!("the first open at {cell} was a mine");
         };
@@ -47,9 +47,9 @@ fn the_first_open_of_a_board_is_never_a_mine_wherever_it_lands() {
 #[test]
 fn opening_every_cell_in_turn_uncovers_each_safe_cell_once_and_finds_every_mine() {
     let spec = Spec::from_board(&board(6, 8, 12, Some(20))).expect("spec");
-    let mut uncovered = vec![false; spec.size.len() as usize];
+    let mut uncovered = vec![false; spec.size.area() as usize];
     let mut craters = 0;
-    for cell in 0..spec.size.len() {
+    for cell in 0..spec.size.area() {
         if uncovered[cell as usize] {
             continue;
         }
@@ -79,7 +79,7 @@ fn a_cell_is_named_as_the_grid_labels_it_by_its_row_letter_and_its_column_from_o
     let size = Size { rows: 16, cols: 16 };
     assert_eq!(size.name(size.cell(2, 6)), "C7");
     assert_eq!(size.name(0), "A1");
-    assert_eq!(size.name(size.len() - 1), "P16");
+    assert_eq!(size.name(size.area() - 1), "P16");
     assert_eq!(size.row_col(size.cell(15, 3)), (15, 3));
 }
 

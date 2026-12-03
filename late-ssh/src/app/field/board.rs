@@ -88,7 +88,7 @@ pub struct Size {
 }
 
 impl Size {
-    pub fn len(self) -> u32 {
+    pub fn area(self) -> u32 {
         u32::from(self.rows) * u32::from(self.cols)
     }
 
@@ -133,7 +133,7 @@ impl Spec {
         }
         // The first open and its neighbours are kept clear, so the mines
         // need somewhere else to go.
-        if mines + 9 > size.len() {
+        if mines + 9 > size.area() {
             bail!(
                 "field board {} has no room to keep a first open safe",
                 board.number
@@ -150,7 +150,7 @@ impl Spec {
     /// How many cells hold no mine: the board is cleared when all of them
     /// are open.
     pub fn safe_total(self) -> u32 {
-        self.size.len() - self.mines
+        self.size.area() - self.mines
     }
 }
 
@@ -289,7 +289,7 @@ impl BoardView {
             .enumerate()
             .map(|(index, hand)| (hand.user_id, index))
             .collect();
-        let mut view_cells = vec![CellView::Hidden; spec.size.len() as usize];
+        let mut view_cells = vec![CellView::Hidden; spec.size.area() as usize];
         for cell in cells {
             let index = usize::try_from(cell.cell)?;
             let Some(slot) = view_cells.get_mut(index) else {
@@ -374,7 +374,7 @@ impl BoardView {
 
     /// Cells that hold no mine.
     pub fn safe_total(&self) -> u32 {
-        self.size.len() - self.mines
+        self.size.area() - self.mines
     }
 
     /// Safe cells already open.

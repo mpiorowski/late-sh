@@ -424,17 +424,17 @@ impl FieldService {
         now: DateTime<Utc>,
     ) -> Result<Opened, FieldError> {
         let today = now.date_naive();
-        let mut client = self.db.get().await.map_err(anyhow::Error::from)?;
+        let mut client = self.db.get().await?;
         let tx = client.transaction().await?;
         let board = lock_board(&tx, board_id).await?;
         let spec = Spec::from_board(&board)?;
-        if cell >= spec.size.len() {
+        if cell >= spec.size.area() {
             return Err(anyhow::anyhow!("cell {cell} is off field board {}", board.number).into());
         }
         let cell_id = cell as i32;
 
         let uncovered_cells = FieldCell::list(&*tx, board.id).await?;
-        let mut uncovered = vec![false; spec.size.len() as usize];
+        let mut uncovered = vec![false; spec.size.area() as usize];
         for open in &uncovered_cells {
             uncovered[open.cell as usize] = true;
         }
@@ -612,11 +612,11 @@ impl FieldService {
         intent: MarkIntent,
         now: DateTime<Utc>,
     ) -> Result<(), FieldError> {
-        let mut client = self.db.get().await.map_err(anyhow::Error::from)?;
+        let mut client = self.db.get().await?;
         let tx = client.transaction().await?;
         let board = lock_board(&tx, board_id).await?;
         let spec = Spec::from_board(&board)?;
-        if cell >= spec.size.len() {
+        if cell >= spec.size.area() {
             return Err(anyhow::anyhow!("cell {cell} is off field board {}", board.number).into());
         }
         let cell_id = cell as i32;
