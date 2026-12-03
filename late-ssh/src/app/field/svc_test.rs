@@ -491,8 +491,13 @@ async fn a_refresh_that_started_first_does_not_land_over_a_later_one() {
     let kira = create_test_user(db, "kira").await;
     let (svc, board) = raised(db).await;
 
+    let flag = MarkIntent::Set(FieldMarkKind::Flag);
+    svc.mark_at(kira.id, board.id, FIRST, flag, Utc::now())
+        .await
+        .expect("flag");
+
     // Hold the first refresh in the middle of its read: it has taken its
-    // view of the board and waits for the moves.
+    // view of the board, flag and all, and waits for the moves.
     let mut blocker = db.get().await.expect("db client");
     let held = blocker.transaction().await.expect("tx");
     held.batch_execute("LOCK TABLE field_moves IN ACCESS EXCLUSIVE MODE")
@@ -508,16 +513,11 @@ async fn a_refresh_that_started_first_does_not_land_over_a_later_one() {
     )
     .await;
 
-    // A write the first read cannot see, then the refresh that follows it.
-    svc.mark_at(
-        kira.id,
-        board.id,
-        FIRST,
-        MarkIntent::Set(FieldMarkKind::Flag),
-        Utc::now(),
-    )
-    .await
-    .expect("flag");
+    // A write the first read cannot see (clearing a mark reads no move),
+    // then the refresh that follows it.
+    svc.mark_at(kira.id, board.id, FIRST, MarkIntent::Clear, Utc::now())
+        .await
+        .expect("clear the flag");
     let second = tokio::spawn({
         let svc = svc.clone();
         async move { svc.refresh().await }
@@ -528,8 +528,9 @@ async fn a_refresh_that_started_first_does_not_land_over_a_later_one() {
 
     let snapshot = svc.subscribe_snapshot().borrow().clone();
     let view = snapshot.board.as_ref().expect("a standing board");
-    assert!(
-        view.mark(FIRST).is_some(),
-        "the published board is the later read, flag and all"
+    assert_eq!(
+        view.mark(FIRST),
+        None,
+        "the published board is the later read, the flag gone"
     );
 }
