@@ -10,7 +10,7 @@
 
 ## 0. The rules at a glance
 
-One queue and one overlay. Every clock is a database stamp or the wall clock, so every session on every replica sees the same thing in the same order (the aim is one exception, §8; the viewer's own stream and game the other, below).
+One queue. Every clock is a database stamp or the wall clock, so every session on every replica sees the same thing in the same order (streams are one exception, §8; the viewer's own stream and game the other, below).
 
 **Never yourself to watch.** A source's candidates never depend on the viewer, but the strip and the live rows leave out the viewer's own stream and own door game (`pick::Viewer::owns`, one exhaustive match over `LiveSource`): opening either would watch yourself, which shows nothing you are not already doing, and your own running game is already a backtick stop. A stream is yours by its user id; a door game by the late.sh username the roster names (`LiveRow::username`), so a game whose player the roster could not look up is offered like anyone's. Your own match, its result and your own booth track stay: opening those gives you your board and the booth. So while you stream or play, the house's tiles headline it and yours shows the next thing. The Games hub rail's `live` rows stay unfiltered (`LiveGamesService::live_rows`: every roster entry whose name is a handle, which is what a late.sh player's always is), a list of everyone. Otherwise a candidate drops out only because the thing itself is not live (a pending stream, a match result past its horizon).
 
@@ -20,11 +20,9 @@ One queue and one overlay. Every clock is a database stamp or the wall clock, so
 3. After its minimum it hands over as soon as anything is waiting. With **nothing waiting it stays up to `LIVE_MAX_UP` (5 min)** from when it went up, then the strip comes down.
 4. Anything that waited in the queue longer than **`LIVE_MAX_WAIT` (10 min)** is dropped, so a busy evening never builds a backlog.
 
-**The overlay** (`aim_overlay`): while a pool shooter moves the cue (an aim inside `LIVE_AIM_WINDOW`, 8s), that table is drawn over whatever the queue has up, or over an empty strip. It does not touch the queue: the clock of what it covers keeps running, and the queue carries on when the cue is still.
-
 | Source | Joins the queue | Minimum | Glows | Its row's `s` digit / click |
 |---|---|---|---|---|
-| `DailyMatch` | the claim, and again on every move (`updated`) | `LIVE_MATCH_MIN` (1 min) | while aimed | the board |
+| `DailyMatch` | the claim, and again on every move (`updated`) | `LIVE_MATCH_MIN` (1 min) | no | the board |
 | `DailyResult` | the finish (`finished_at`) | `LIVE_MATCH_MIN` (1 min) | yes | nothing (the board left the lobby) |
 | `BoothTrack` | when it was queued, not when it starts playing | `LIVE_TRACK_MIN` (2 min) | while it is the one playing | tune in to YouTube, or the booth if already there |
 | `Stream` | when its media first flowed (`went_live_at`), never at `/golive` | `LIVE_STREAM_MIN` (2 min) | yes | the streamer's room on Home |
@@ -38,7 +36,7 @@ The cases, in words:
 - **A stream goes live.** It joins the queue once, at the `Pending -> Live` edge, and takes at least two minutes like a track. A refresh through grace keeps its stamp, so it does not join again; it is a candidate until the stream ends, so with nothing waiting it stays its five minutes.
 - **A match ends.** Its move leaves with the active row and its result joins the queue, showing the final board and the result line.
 - **Something disappears** (a track skipped, a stream ended): if it was up, the strip moves on at once; if it was waiting, it leaves the queue.
-- **Fresh.** What just went up is fresh for its minimum, and a table whose cue is moving is fresh while it moves (`LiveState::fresh`): the `now` tile draws its picture then, and its one row after. The flip is a `changed` tick.
+- **Fresh.** What just went up is fresh for its minimum (`LiveState::fresh`): the `now` tile draws its picture then, and its one row after. A pool shot is a move like any other, so the table and its picture come up when the shot lands, not while the cue moves. The flip is a `changed` tick.
 
 ## 1. What it is
 
@@ -53,8 +51,8 @@ A News share is not on the strip: it posts its card into #lounge, which is how t
 | File | Role |
 |---|---|
 | `mod.rs` | Declarations only. |
-| `pick.rs` | Pure rules: `LiveSource` (the closed enum of what the strip can show), `Viewer` (who is looking, and `owns`: their own stream and door game, left out of the strip and the live rows), `min_for`, `LiveCandidate`, `Featured`, `pick_queued` over `replay`, `aim_overlay`, and the clocks `LIVE_AIM_WINDOW` (8s), `LIVE_MATCH_MIN` (1 min), `LIVE_TRACK_MIN` (2 min), `LIVE_STREAM_MIN` (2 min), `LIVE_DOOR_GAME_MIN` (2 min), `LIVE_MAX_UP` (5 min), `LIVE_MAX_WAIT` (10 min), `LIVE_STAMP_HORIZON` (the two added: the oldest stamp the strip can still show). |
-| `state.rs` | Per-session `LiveState`: what the queue has up (`queued`), what the strip shows (`shown`: the overlay, else the queue), whether it is `fresh` (§0). `refresh` is the pure rule over candidates and clocks; `tick` and `view` are the glue that reads `DailyState`, `AudioState`, the session's copy of the stream registry (`chat.live_streams`), the watchable doors' live games (`LiveGamesService::live_rows`) and the realm snapshot (`RealmState`); `tick` drops what the `Viewer` owns before the queue sees it. `tick` also keeps the featured booth track's thumbnail rendered for this session's terminal (`TrackPicture`), so the frame never renders an image. `LiveStripView` is what gets painted, one variant per kind of body. |
+| `pick.rs` | Pure rules: `LiveSource` (the closed enum of what the strip can show), `Viewer` (who is looking, and `owns`: their own stream and door game, left out of the strip and the live rows), `min_for`, `LiveCandidate`, `Featured`, `pick_queued` over `replay`, and the clocks `LIVE_MATCH_MIN` (1 min), `LIVE_TRACK_MIN` (2 min), `LIVE_STREAM_MIN` (2 min), `LIVE_DOOR_GAME_MIN` (2 min), `LIVE_MAX_UP` (5 min), `LIVE_MAX_WAIT` (10 min), `LIVE_STAMP_HORIZON` (the two added: the oldest stamp the strip can still show). |
+| `state.rs` | Per-session `LiveState`: what the queue has up (`queued`, which is what the strip shows), whether it is `fresh` (§0). `refresh` is the pure rule over candidates and clocks; `tick` and `view` are the glue that reads `DailyState`, `AudioState`, the session's copy of the stream registry (`chat.live_streams`), the watchable doors' live games (`LiveGamesService::live_rows`) and the realm snapshot (`RealmState`); `tick` drops what the `Viewer` owns before the queue sees it. `tick` also keeps the featured booth track's thumbnail rendered for this session's terminal (`TrackPicture`), so the frame never renders an image. `LiveStripView` is what gets painted, one variant per kind of body. |
 | `ui.rs` | What the `now` tile draws of the strip: `headline_line` (the row, wearing the key the tile hands it), `picture_lines` over `PictureForm` (`Wide`, `Tall`), `wide_lines`, `glows` (whether the source asks the tile's rule to light), `PICTURE_ROWS` (8), `PICTURE_COLS` (21), `MIN_FULL_WIDTH` (56), `EVENT_MARK` (the `•` the headline row and the live rows lead with), `StripBody` (what a source hands the frame: picture and words), `key_hint_spans` over `HintPart` (a key hint in words: keys in amber, words faint; Home's board-day row uses it), `status_text` (the one-row form laid out for the status line's one title cap, `statusline::data::TITLE_COLS`, 20, for its Live segment). |
 | `input.rs` | `open_from_status_line` (the status line's Live click), `open_source` (what a source opens, the `now` tile's headline row by its digit or click), `open_panel_target` (a live row's key or click): exhaustive matches on `LiveSource` that say what each key does to each source, and on `panel::PanelTarget` for a live row (a stream or a game opens as the strip opens it, a News share opens the reader). Which row is where is the `now` tile's (`../zen/now.rs`). |
 | `panel.rs` | The live rows: `LivePanelRow` (the closed enum of what a row lists: a stream, a door game, a News share) and `PanelTarget` (what each row opens, one per kind), `rows` from the stream registry's copy, the doors' live games and their open-watch counts, and the News snapshot under `NEWS_LIFETIME`, through the floor rule `arrange`, the headline's own left out; `panel_lines`, the rows in the slots the tile gives them with their keys counted on from the tile's. |
@@ -63,7 +61,7 @@ A News share is not on the strip: it posts its card into #lounge, which is how t
 
 | `LiveSource` | Candidates | Body |
 |---|---|---|
-| `DailyMatch(match id)` | `DailyState::live_candidates`: every active match, the viewer's own included, plus the shooter's aim while fresh | `lobby/daily/live_strip.rs` over `live_board.rs`: the board, the players, where the match stands, what just happened |
+| `DailyMatch(match id)` | `DailyState::live_candidates`: every active match, the viewer's own included | `lobby/daily/live_strip.rs` over `live_board.rs`: the board, the players, where the match stands, what just happened |
 | `DailyResult(match id)` | `DailyState::live_candidates`: every match that ended inside `LIVE_STAMP_HORIZON` (`note_results`) | the same body with the final board and the result line (`live_result_view`) |
 | `BoothTrack(queue item id)` | `AudioState::live_candidates`: every track playing or queued in the YouTube booth | `audio/booth/live.rs`: the thumbnail, the title, channel and length, who queued it and where it stands |
 | `Stream(streamer's user id)` | `stream/live.rs::candidates`: every stream in `ChatState::live_streams` that has gone live (`went_live_at`); a pending one is never offered, and the viewer's own is left out by the strip (`Viewer::owns`) | `stream/live.rs`: the `⦿ LIVE` mark, the title, how many are watching, who went live |
@@ -92,15 +90,13 @@ Sources are state, not events: a candidate exists while the thing is still going
 
 The replay reads only each candidate's latest stamp, so a match that moves again rewrites the history. `pick_queued` is the replay plus one session rule: what this session has up keeps it for its minimum from when this session put it up, as long as it is still a candidate. A session with nothing up takes the replay's pick as it stands, so one that connects mid-queue sees what the room sees.
 
-`aim_overlay` is separate on purpose: it reads the aims and what the queue has up, and nothing else reads it back.
-
 ## 5. What the strip shows (`state.rs::refresh`)
 
-Run each tick after the chat, daily and audio ticks (`app/tick.rs`): `pick_queued`, then `aim_overlay` over its result, then whether it is fresh (§0, `pick::within_minimum`). A change of what the strip shows or of its freshness is a `changed` tick; the aim animation rides the half-tick (`LiveState::aiming`).
+Run each tick after the chat, daily and audio ticks (`app/tick.rs`): `pick_queued`, then whether what it has up is fresh (§0, `pick::within_minimum`). A change of what the strip shows or of its freshness is a `changed` tick.
 
 ## 6. The headline row and the picture (`ui.rs`)
 
-The `now` tile (`../zen/now_ui.rs`) always draws the headline row (`headline_line`): the event mark (`EVENT_MARK`, `•`, lit), the source's one-row form, and the key the tile hands it at the right edge, the next `s` digit down the tile (`• 8ball eggy v weslin s1`, `• booth mat · Naima s2`), blank for a result, which opens nothing. The live rows lead with the same mark (`PANEL.md`), so every event on the tile starts on one column, as the tables' markers do.
+The `now` tile (`../zen/now_ui.rs`) always draws the headline row (`headline_line`): the event mark (`EVENT_MARK`, `•`, lit), the source's one-row form, and the key the tile hands it at the right edge, the next `s` digit down the tile (`• 8ball eggy v weslin s1`, `• Naima · booth mat s2`), blank for a result, which opens nothing. The live rows lead with the same mark (`PANEL.md`), so every event on the tile starts on one column, as the tables' markers do.
 
 While the strip is fresh the picture stands over the row, in the form the tile's width picks (`PictureForm`), never by what is shown:
 - `Wide`, on a tile at least `MIN_FULL_WIDTH` (56) wide: the picture in a `PICTURE_COLS` column, centred in `PICTURE_ROWS`, with the words to its right. The frame cuts every picture row to its column (`frame_lines`), so nothing a source draws can run into the words.
@@ -115,7 +111,7 @@ The tile's rule glows when the source says so (`glows`, §0). Which rows the til
 ## 7. Wiring outside this directory
 
 - `app/state.rs`: `App::live`; `App::home_shows_now` gates everything Home reads for the tile.
-- `app/tick.rs`: `self.live.tick(&self.daily, &self.audio, &self.chat.live_streams, &self.live_games.live_rows(), &self.realm, picture_settings)` on every tick whatever the page, after `tick_stream` has copied the stream registry, the settings being the session's `inline_image_render_settings`; `App::home_shows_now` gates the aim's half-tick repaint and the wake hint's half tier.
+- `app/tick.rs`: `self.live.tick(&self.daily, &self.audio, &self.chat.live_streams, &self.live_games.live_rows(), &self.realm, picture_settings)` on every tick whatever the page, after `tick_stream` has copied the stream registry, the settings being the session's `inline_image_render_settings`.
 - `app/render.rs`: builds the view and the live rows (`panel::rows`, from `chat.live_streams`, the hub's live rows, `chat.news.all_articles()` and `LiveGamesService::open_watches`, the strip's `showing` left out, at one `Utc::now()` the draw ages the rows by) only while a page shows the `now` tile, into `zen::now_ui::NowView`. It also builds the view on any page while the status line carries the Live segment, for `status_text`.
 - `app/input.rs`: the `s` prefix is Home's own (`handle_byte_event`, spent ahead of the slash composer and the page keys) and hands its digit to the `now` tile (`zen::input::open_now_key`); the click on a `now` row (`zen::input::open_now_click`) under `chat_scroll_clicks_blocked`, taken before a click focuses a Home tile.
 - `app/statusline`: the Live segment (`StatusComponent::Live`, `now` on the bar) reads `status_text` and its click is `open_from_status_line`, so the strip's reading and its opening reach every page (`../statusline/CONTEXT.md`).
@@ -124,7 +120,7 @@ The tile's rule glows when the source says so (`glows`, §0). Which rows the til
 ## 8. Across replicas
 
 The pick reads only stamps that live in the database, so it is as shared as the snapshot that carries them.
-- Daily matches and results: every write fires `daily_match_changed` and every replica re-reads (`../lobby/daily/CONTEXT.md`). The aim stays on the writer's replica by choice.
+- Daily matches and results: every write fires `daily_match_changed` and every replica re-reads (`../lobby/daily/CONTEXT.md`).
 - News articles (the panel only): every `articles` write fires `articles_changed` and every replica re-reads its snapshot (`../chat/news/CONTEXT.md`), so a share reaches every panel.
 - Door games: the rosters come from the door hosts, which every replica follows (`LiveGamesService`), and the stamp is the host's start time, so a game reaches every strip.
 - Streams: the registry is in-process by design (`../stream/CONTEXT.md`), so a stream and its `went_live_at` exist only on the replica that hosts it.
@@ -133,8 +129,8 @@ The pick reads only stamps that live in the database, so it is as shared as the 
 
 ## 9. Tests
 
-- `pick_test.rs`: the queue handing over at each minimum, oldest first, and the strip coming down at the max; a stream queuing behind a track and keeping its two minutes; a burst of booth tracks with one dropped past `LIVE_MAX_WAIT`; a session keeping its minimum when a match moves again, and not when its source is gone; the aim drawn over whatever is up and an empty strip, and not past its window.
-- `state_test.rs`: a track holding its two minutes, a move, the match's result joining in its place and opening nothing, and the strip coming down, asserted as the whole of what the strip shows, opens and whether it is fresh at each step; a shot being aimed fresh until the cue is still.
+- `pick_test.rs`: the queue handing over at each minimum, oldest first, and the strip coming down at the max; a stream queuing behind a track and keeping its two minutes; a burst of booth tracks with one dropped past `LIVE_MAX_WAIT`; a session keeping its minimum when a match moves again, and not when its source is gone.
+- `state_test.rs`: a track holding its two minutes, a move, the match's result joining in its place and opening nothing, and the strip coming down, asserted as the whole of what the strip shows, opens and whether it is fresh at each step.
 - `ui_test.rs`: a picture wider than its column cut clear of the words; the tall picture fitting the tile and the headline row wearing the key it is handed, blank without one; every key in a hint lit, one faint run once it no longer fits.
 - Bodies are tested with their source: `../lobby/daily/live_strip_test.rs`, `../audio/booth/live_test.rs`, `../stream/live_test.rs` (only a stream that went live offered, its words), `../door/spectate/live_test.rs` (every game offered at its start, its words and one-row form, the time in until the host read a status); results in `../lobby/daily/state_test.rs` (offered on a replica that wrote nothing, outliving their row once both players saw them).
 - The `now` tile: its rows, keys and targets in `../zen/now_ui_test.rs`, `s1` opening a shared article from it on Home's `zen` layout in `../input_flow_test.rs`.

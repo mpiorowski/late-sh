@@ -88,10 +88,20 @@ pub(crate) enum Headline {
     Picture(usize),
 }
 
+/// A stop that would draw a picture in its row's place: where it is among
+/// the stops, and the rows the picture takes past the row it replaces.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct StopPicture {
+    pub stop: usize,
+    pub extra: usize,
+}
+
 /// What each section of the tile has to list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct NowWants {
     pub stops: usize,
+    /// The minefield's card, while it holds moves for the viewer.
+    pub stop_picture: Option<StopPicture>,
     /// The attention rows, the care row counted once.
     pub attention: usize,
     pub headline: Headline,
@@ -103,6 +113,9 @@ pub(crate) struct NowWants {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct NowPlan {
     pub stops: usize,
+    /// The stop that asked for a picture draws it, on rows of its own
+    /// past `stops`.
+    pub stop_picture: bool,
     pub attention: usize,
     /// The headline's rows, its picture's included: 0 while it is down, 1
     /// for its row alone.
@@ -115,9 +128,10 @@ pub(crate) struct NowPlan {
 
 /// Share `height` rows: the counts row first, then a row for every
 /// section with something to say, then what waits on you (the stops, the
-/// attention rows), then the fresh headline's picture, whole or not at
-/// all, then the live rows and the tables. A quiet board's one note takes
-/// a row only when one is left over.
+/// attention rows), then a stop's picture, whole or not at all and only
+/// when its own row is listed, then the fresh headline's picture, whole
+/// or not at all, then the live rows and the tables. A quiet board's one
+/// note takes a row only when one is left over.
 pub(crate) fn plan(height: usize, wants: NowWants) -> NowPlan {
     let mut plan = NowPlan::default();
     let mut budget = height;
@@ -137,6 +151,13 @@ pub(crate) fn plan(height: usize, wants: NowWants) -> NowPlan {
     plan.tables = take(wants.tables.min(1), &mut budget);
     plan.stops += take(wants.stops - plan.stops, &mut budget);
     plan.attention += take(wants.attention - plan.attention, &mut budget);
+    if let Some(picture) = wants.stop_picture {
+        let (shown, _) = cut(wants.stops, plan.stops);
+        if picture.stop < shown && picture.extra <= budget {
+            budget -= picture.extra;
+            plan.stop_picture = true;
+        }
+    }
     match wants.headline {
         Headline::Picture(rows) if plan.headline == 1 && rows <= budget => {
             plan.headline += take(rows, &mut budget);

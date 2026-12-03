@@ -24,7 +24,7 @@ use uuid::Uuid;
 
 /// Every headline the house posts: the one list to read to know them all.
 /// No payload: the body is the sender's, and each variant names where its
-/// words are built. The first seven ride the activity feed and are worded
+/// words are built. The first eight ride the activity feed and are worded
 /// in `activity/filter.rs::lounge_headline`; the last three are posted by
 /// their own service once it has claimed them in the database.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,6 +45,8 @@ pub enum Headline {
     RealmSeasonOpened,
     /// A Realm world fell (`ActivityKind::RealmSeasonEnded`).
     RealmSeasonEnded,
+    /// The house cleared a Minefield board (`ActivityKind::FieldCleared`).
+    FieldCleared,
     /// The herald's project of the week (`herald/state.rs::lounge_text`,
     /// posted by `herald/svc.rs::tell_lounge`).
     FeaturedProject,
@@ -74,6 +76,7 @@ impl Headline {
             Headline::EventStarting => "event_starting",
             Headline::RealmSeasonOpened => "realm_season_opened",
             Headline::RealmSeasonEnded => "realm_season_ended",
+            Headline::FieldCleared => "field_cleared",
             Headline::FeaturedProject => "featured_project",
             Headline::AwardRoll => "award_roll",
             Headline::VoteCall => "vote_call",

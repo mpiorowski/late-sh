@@ -29,6 +29,7 @@ use late_core::models::{
     deadchannel_name_hit::DEADCHANNEL_NAME_HIT_CHANNEL,
     deadchannel_runner::DEADCHANNEL_RUNNER_CHANGED_CHANNEL,
     deadchannel_spawn::DEADCHANNEL_SPAWN_CHANNEL,
+    field::FIELD_CHANGED_CHANNEL,
     marketplace::{SHOP_CATALOG_CHANGED_CHANNEL, SHOP_USER_CHANGED_CHANNEL},
     pet::PET_CHANGED_CHANNEL,
     pot::POT_CHANGED_CHANNEL,
@@ -61,6 +62,7 @@ pub enum Refresh {
     CalendarNotices,
     RealmGames,
     GalleryCards,
+    Field,
 }
 
 impl Refresh {
@@ -78,6 +80,7 @@ impl Refresh {
             Refresh::CalendarNotices => "calendar server notices",
             Refresh::RealmGames => "realm games",
             Refresh::GalleryCards => "gallery cards",
+            Refresh::Field => "field",
         }
     }
 }
@@ -127,6 +130,7 @@ pub enum Channel {
     DeadchannelRunnerChanged,
     DeadchannelSpawn,
     DeadchannelBout,
+    FieldChanged,
     PetChanged,
     PotChanged,
     Presence,
@@ -139,7 +143,7 @@ pub enum Channel {
 }
 
 impl Channel {
-    pub const ALL: [Channel; 19] = [
+    pub const ALL: [Channel; 20] = [
         Channel::CalendarChanged,
         Channel::ArticlesChanged,
         Channel::BonsaiChanged,
@@ -150,6 +154,7 @@ impl Channel {
         Channel::DeadchannelRunnerChanged,
         Channel::DeadchannelSpawn,
         Channel::DeadchannelBout,
+        Channel::FieldChanged,
         Channel::PetChanged,
         Channel::PotChanged,
         Channel::Presence,
@@ -173,6 +178,7 @@ impl Channel {
             Channel::DeadchannelRunnerChanged => DEADCHANNEL_RUNNER_CHANGED_CHANNEL,
             Channel::DeadchannelSpawn => DEADCHANNEL_SPAWN_CHANNEL,
             Channel::DeadchannelBout => DEADCHANNEL_BOUT_CHANNEL,
+            Channel::FieldChanged => FIELD_CHANGED_CHANNEL,
             Channel::PetChanged => PET_CHANGED_CHANNEL,
             Channel::PotChanged => POT_CHANGED_CHANNEL,
             Channel::Presence => PRESENCE_CHANNEL,

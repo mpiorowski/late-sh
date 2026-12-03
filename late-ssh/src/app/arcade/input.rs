@@ -2,26 +2,27 @@ use late_core::models::leaderboard::{ArcadeGame, DailyPuzzle, ScoreGame};
 use ratatui::layout::Rect;
 
 use crate::app::arcade::share::{self, ShareCard, ShareCardKind, ShareFormat};
+use crate::app::arcade::state::LobbyCard;
 use crate::app::common::primitives::{Banner, Screen};
 use crate::app::state::App;
 
-/// Where `selection` sits in `order`, the lobby order. Every game is in it:
-/// `ArcadeGame::all()` is generated from the rosters.
-fn lobby_position(order: &[ArcadeGame], selection: ArcadeGame) -> usize {
+/// Where `selection` sits in `order`, the lobby order. Every card is in it:
+/// `LobbyCard::all()` is the shared board and the rosters.
+fn lobby_position(order: &[LobbyCard], selection: LobbyCard) -> usize {
     order
         .iter()
-        .position(|game| *game == selection)
-        .expect("every arcade game is in the lobby")
+        .position(|card| *card == selection)
+        .expect("every card is in the lobby")
 }
 
-fn next_lobby_selection(selection: ArcadeGame) -> ArcadeGame {
-    let order: Vec<ArcadeGame> = ArcadeGame::all().collect();
+fn next_lobby_selection(selection: LobbyCard) -> LobbyCard {
+    let order: Vec<LobbyCard> = LobbyCard::all().collect();
     let position = lobby_position(&order, selection);
     order[(position + 1) % order.len()]
 }
 
-fn prev_lobby_selection(selection: ArcadeGame) -> ArcadeGame {
-    let order: Vec<ArcadeGame> = ArcadeGame::all().collect();
+fn prev_lobby_selection(selection: LobbyCard) -> LobbyCard {
+    let order: Vec<LobbyCard> = LobbyCard::all().collect();
     let position = lobby_position(&order, selection);
     order[(position + order.len() - 1) % order.len()]
 }
@@ -67,8 +68,9 @@ pub fn handle_key(app: &mut App, byte: u8) -> bool {
             return true;
         }
         return match app.arcade.game_selection {
-            ArcadeGame::Puzzle(puzzle) => handle_puzzle_key(app, puzzle, byte),
-            ArcadeGame::Score(game) => handle_score_key(app, game, byte),
+            LobbyCard::Field => handle_field_key(app, byte),
+            LobbyCard::Game(ArcadeGame::Puzzle(puzzle)) => handle_puzzle_key(app, puzzle, byte),
+            LobbyCard::Game(ArcadeGame::Score(game)) => handle_score_key(app, game, byte),
         };
     }
 
@@ -112,6 +114,20 @@ pub fn handle_key(app: &mut App, byte: u8) -> bool {
         }
         _ => false,
     }
+}
+
+/// Keys on the minefield. Backtick always hops: the board is a stop while
+/// it waits on the player, and from it the key walks on like from any
+/// other.
+fn handle_field_key(app: &mut App, byte: u8) -> bool {
+    if closes_board(byte) {
+        app.arcade.is_playing_game = false;
+        return true;
+    }
+    if byte == b'`' {
+        return crate::app::workspace::cycle::cycle_game_workspace(app);
+    }
+    crate::app::field::input::handle_key(&mut app.field, byte)
 }
 
 /// Keys on an open daily board.
@@ -256,25 +272,39 @@ fn handle_score_key(app: &mut App, game: ScoreGame, byte: u8) -> bool {
 /// Enter on a lobby card opens its board, unless it is a daily that cannot
 /// be played today.
 fn launch_selected(app: &mut App) {
-    if let ArcadeGame::Puzzle(puzzle) = app.arcade.game_selection {
-        if !super::ui::daily_available(puzzle, &app.nonogram_state) {
-            return;
+    match app.arcade.game_selection {
+        LobbyCard::Field => open_field(app),
+        LobbyCard::Game(ArcadeGame::Puzzle(puzzle)) => {
+            if !super::ui::daily_available(puzzle, &app.nonogram_state) {
+                return;
+            }
+            match puzzle {
+                // Sudoku generates its boards off-thread on first open.
+                DailyPuzzle::Sudoku => app.sudoku_state.ensure_loaded(),
+                DailyPuzzle::LeWord
+                | DailyPuzzle::RubiksCube
+                | DailyPuzzle::SlidingPuzzle
+                | DailyPuzzle::Nonogram
+                | DailyPuzzle::Minesweeper
+                | DailyPuzzle::Solitaire
+                | DailyPuzzle::Netwalk
+                | DailyPuzzle::ChessPuzzle
+                | DailyPuzzle::WordWheel
+                | DailyPuzzle::Quartets => {}
+            }
+            app.arcade.is_playing_game = true;
         }
-        match puzzle {
-            // Sudoku generates its boards off-thread on first open.
-            DailyPuzzle::Sudoku => app.sudoku_state.ensure_loaded(),
-            DailyPuzzle::LeWord
-            | DailyPuzzle::RubiksCube
-            | DailyPuzzle::SlidingPuzzle
-            | DailyPuzzle::Nonogram
-            | DailyPuzzle::Minesweeper
-            | DailyPuzzle::Solitaire
-            | DailyPuzzle::Netwalk
-            | DailyPuzzle::ChessPuzzle
-            | DailyPuzzle::WordWheel
-            | DailyPuzzle::Quartets => {}
-        }
+        LobbyCard::Game(ArcadeGame::Score(_)) => app.arcade.is_playing_game = true,
     }
+}
+
+/// The minefield as the open Arcade board, the way Enter on its card opens
+/// it. The backtick cycle's stop opens it through here too; the caller
+/// switches the screen.
+pub(crate) fn open_field(app: &mut App) {
+    app.field.enter();
+    app.arcade.game_selection = LobbyCard::Field;
+    app.arcade.solvers_open = false;
     app.arcade.is_playing_game = true;
 }
 
@@ -288,7 +318,7 @@ fn launch_selected(app: &mut App) {
 pub(crate) fn open_lent_board(app: &mut App) {
     app.netwalk_state.ensure_current_daily();
     app.netwalk_state.open_lent_daily();
-    app.arcade.game_selection = ArcadeGame::Puzzle(DailyPuzzle::Netwalk);
+    app.arcade.game_selection = LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::Netwalk));
     app.arcade.solvers_open = false;
     app.arcade.is_playing_game = true;
 }
@@ -313,8 +343,10 @@ pub(crate) fn lent_board_arrow(app: &mut App, key: u8) -> bool {
 /// roster to show.
 fn selected_daily_is_available(app: &App) -> bool {
     match app.arcade.game_selection {
-        ArcadeGame::Puzzle(puzzle) => super::ui::daily_available(puzzle, &app.nonogram_state),
-        ArcadeGame::Score(_) => false,
+        LobbyCard::Game(ArcadeGame::Puzzle(puzzle)) => {
+            super::ui::daily_available(puzzle, &app.nonogram_state)
+        }
+        LobbyCard::Field | LobbyCard::Game(ArcadeGame::Score(_)) => false,
     }
 }
 
@@ -335,10 +367,10 @@ pub(crate) fn claims_escape(app: &App) -> bool {
 /// The share card of the daily on screen, once it is finished.
 fn active_daily_card(app: &App) -> Option<(ShareCardKind, ShareCard)> {
     match app.arcade.game_selection {
-        ArcadeGame::Puzzle(puzzle) => {
+        LobbyCard::Game(ArcadeGame::Puzzle(puzzle)) => {
             daily_share(app, puzzle).map(|card| (ShareCardKind::Daily(puzzle), card))
         }
-        ArcadeGame::Score(_) => None,
+        LobbyCard::Field | LobbyCard::Game(ArcadeGame::Score(_)) => None,
     }
 }
 
@@ -398,8 +430,9 @@ pub fn handle_arrow(app: &mut App, key: u8) -> bool {
     }
     if app.arcade.is_playing_game {
         return match app.arcade.game_selection {
-            ArcadeGame::Puzzle(puzzle) => handle_puzzle_arrow(app, puzzle, key),
-            ArcadeGame::Score(game) => handle_score_arrow(app, game, key),
+            LobbyCard::Field => crate::app::field::input::handle_arrow(&mut app.field, key),
+            LobbyCard::Game(ArcadeGame::Puzzle(puzzle)) => handle_puzzle_arrow(app, puzzle, key),
+            LobbyCard::Game(ArcadeGame::Score(game)) => handle_score_arrow(app, game, key),
         };
     }
 
@@ -468,7 +501,12 @@ pub(crate) fn handle_event(app: &mut App, event: &crate::app::input::ParsedInput
     }
 
     let area = arcade_content_area(app);
-    match app.arcade.game_selection {
+    let game = match app.arcade.game_selection {
+        // The minefield finds a click by where it last drew the board.
+        LobbyCard::Field => return crate::app::field::input::handle_mouse(&mut app.field, *mouse),
+        LobbyCard::Game(game) => game,
+    };
+    match game {
         ArcadeGame::Puzzle(DailyPuzzle::SlidingPuzzle) => {
             super::sliding_puzzle::input::handle_mouse(&mut app.sliding_puzzle_state, area, *mouse)
         }

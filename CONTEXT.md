@@ -88,8 +88,8 @@ behind sticky sessions:
   `start_notify_worker` over the queue. The worker gets `Signal::Resync` once
   the LISTEN is live (re-read there: it is the seed and the reconnect
   catch-up) and `Signal::Notify` per notify, and re-reads into a
-  process-shared `watch`. Never open a domain-owned LISTEN connection. Copy news
-  and daily matches (re-read only), the pot (payload applied in order),
+  process-shared `watch`. Never open a domain-owned LISTEN connection. Copy news,
+  daily matches and the field (re-read only), the pot (payload applied in order),
   shop (several channels). Payloads carry ids, never state.
 - **Background work dedupes through the DB**: claim a row first, or be
   idempotent and cheap enough to run on every replica.
@@ -217,6 +217,7 @@ otherwise.
 | `lobby/house` | House tables: poker, blackjack, Asterion, Tron, Super Snake |
 | `workspace` | The backtick cycle across live games |
 | `pot` | The weekly pot |
+| `field` | The minefield: one Minesweeper board the whole house clears together, a few opens a day each; the first card of the Arcade, and a backtick stop while it holds opens for a player |
 | `referral` | Invites and their payouts |
 | `calendar` | The events board |
 | `clubhouse` | The tavern: crowd, seating, bubbles, the tour, the floor plan |
@@ -257,8 +258,8 @@ small modals.
   contributors.
 - `devdocs/`: research and design notes (door candidates, the parked feed
   budget, the IRC design, the parked audio leader, the CLI YouTube backend
-  plan, the rest of the Artboard hot-worker plan, the proposed house field
-  and browser terminal, what is left of pet growth).
+  plan, the rest of the Artboard hot-worker plan, the proposed browser
+  terminal, what is left of pet growth).
 
 ## 7. Telemetry
 

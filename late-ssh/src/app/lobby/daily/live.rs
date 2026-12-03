@@ -31,18 +31,16 @@ use super::{
     cribbage::DailyCribbageState,
     games::DailyGame,
     gin::{DailyGinState, GinMove, HandEnd},
-    pool::{DailyPoolState, PoolAimShare},
+    pool::DailyPoolState,
     reversi::{self, DailyReversiState},
     std_deck,
     svc::{DailyChessState, DailyFinishedItem, DailyMatchItem, DailyWinPayout},
 };
 
-/// The featured match as the strip paints it: its board, and the
-/// shooter's aim while one is fresh.
+/// The featured match as the strip paints it: its board.
 pub struct LiveView<'a> {
     pub item: &'a DailyMatchItem,
     pub board: &'a LiveBoard,
-    pub aim: Option<&'a PoolAimShare>,
 }
 
 /// A match as the live strip paints it: one in play, or the final board of

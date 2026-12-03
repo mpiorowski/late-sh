@@ -15,6 +15,30 @@ pub struct RealmWinner {
     pub took_it: &'static str,
 }
 
+/// A cleared minefield board, as #lounge is told it: the numbers the
+/// headline lists, read by the open that cleared it in that open's
+/// transaction (`app/field/svc.rs`).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FieldClearedStory {
+    /// Keys the #lounge repeat throttle.
+    pub board_id: Uuid,
+    pub number: i64,
+    /// How long it stood, `6d 4h`.
+    pub took: String,
+    pub hands: u32,
+    /// Safe cells opened: all of them.
+    pub cells: u32,
+    /// Mines hit on the way.
+    pub craters: u32,
+    /// The named hands that opened the most cells, most first, three at
+    /// most, each with its cells.
+    pub top: Vec<(String, u32)>,
+    /// The hands paid, the opens that took, and what each got.
+    pub paid: u32,
+    pub reward_opens: u32,
+    pub reward_chips: i64,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ActivityKind {
     UserJoined,
@@ -133,6 +157,11 @@ pub enum ActivityKind {
         ticket_price: i64,
         draws_in_secs: i64,
     },
+    /// The house field was cleared (`app/field`): whoever opened the last
+    /// cell is the line's author, with how many hands the board took and
+    /// how many mines were hit on the way. Once per board, by the write
+    /// that cleared it. `board_id` keys the #lounge repeat throttle.
+    FieldCleared(FieldClearedStory),
     /// Someone this user invited became a regular, and both of them were
     /// paid for it. The event belongs to the inviter; `invitee` is the
     /// friend they brought. Once per invitee forever (the referral row is
@@ -926,6 +955,25 @@ impl ActivityEvent {
                 ticket_price,
                 draws_in_secs,
             },
+            action,
+        )
+    }
+
+    /// The house field was cleared, told from the side of whoever opened
+    /// the last cell.
+    pub fn field_cleared(
+        last_hand_id: Uuid,
+        last_hand: impl Into<String>,
+        story: FieldClearedStory,
+    ) -> Self {
+        let action = format!(
+            "opened the last cell of minefield board {}, cleared by {} hands",
+            story.number, story.hands
+        );
+        Self::new(
+            Some(last_hand_id),
+            last_hand,
+            ActivityKind::FieldCleared(story),
             action,
         )
     }

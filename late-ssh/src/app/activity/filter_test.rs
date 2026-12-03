@@ -1,6 +1,6 @@
 use uuid::Uuid;
 
-use crate::app::activity::event::ActivityEvent;
+use crate::app::activity::event::{ActivityEvent, FieldClearedStory};
 use crate::app::activity::filter::*;
 use crate::app::chat::headline::Headline;
 
@@ -107,6 +107,71 @@ fn lounge_includes_the_pots_draw_line() {
 
     // Feed bodies never carry an @.
     assert!(!drawn.action.contains('@'));
+}
+
+/// A cleared field board is the one field line #lounge gets, a real row
+/// naming whoever opened the last cell.
+#[test]
+fn lounge_includes_the_fields_cleared_board_line() {
+    let story = FieldClearedStory {
+        board_id: Uuid::nil(),
+        number: 7,
+        took: "6d 4h".to_string(),
+        hands: 31,
+        cells: 1140,
+        craters: 12,
+        top: vec![
+            ("kira".to_string(), 212),
+            ("mo".to_string(), 140),
+            ("eggy".to_string(), 96),
+        ],
+        paid: 18,
+        reward_opens: 6,
+        reward_chips: 1_000,
+    };
+    let cleared = ActivityEvent::field_cleared(Uuid::nil(), "mira", story.clone());
+    assert!(lounge_includes(&cleared));
+    assert_eq!(
+        cleared.action,
+        "opened the last cell of minefield board 7, cleared by 31 hands"
+    );
+    assert_eq!(
+        lounge_headline(&cleared),
+        Some((
+            Headline::FieldCleared,
+            "\u{1F6A9} Minefield board 7 is cleared in 6d 4h: 31 hands opened 1,140 cells \
+             and hit 12 mines.\n\
+             Most cells: @kira 212, @mo 140, @eggy 96. @mira opened the last cell.\n\
+             The 18 hands with 6 or more opens on it get 1,000 chips each. Board 8 is up \
+             in the Arcade."
+                .to_string()
+        ))
+    );
+    assert!(!cleared.action.contains('@'));
+
+    // A board one hand finished alone, short of a share.
+    let alone = ActivityEvent::field_cleared(
+        Uuid::nil(),
+        "mira",
+        FieldClearedStory {
+            hands: 1,
+            craters: 1,
+            top: vec![("mira".to_string(), 1140)],
+            paid: 0,
+            ..story
+        },
+    );
+    assert_eq!(
+        lounge_headline(&alone),
+        Some((
+            Headline::FieldCleared,
+            "\u{1F6A9} Minefield board 7 is cleared in 6d 4h: 1 hand opened 1,140 cells and \
+             hit 1 mine.\n\
+             Most cells: @mira 1,140. @mira opened the last cell.\n\
+             Nobody reached 6 opens on it, so it paid no chips. Board 8 is up in the Arcade."
+                .to_string()
+        ))
+    );
 }
 
 /// Going live headlines too: a real #lounge row with the streamer as an

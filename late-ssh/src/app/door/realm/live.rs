@@ -45,7 +45,6 @@ pub(crate) fn candidates(snapshot: &RealmSnapshot) -> Vec<LiveCandidate> {
             item.news.as_ref().map(|news| LiveCandidate {
                 source: LiveSource::Realm(item.id),
                 updated: news.at,
-                aimed_at: None,
             })
         })
         .collect()

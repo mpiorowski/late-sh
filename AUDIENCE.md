@@ -17,11 +17,12 @@ Measured 2026-10-15 to 2026-10-22 (logs) and 2026-09-27 to 2026-10-22
 
 | | |
 |---|---|
-| Concurrent sessions, weekly average | 24, 23, 24, 25, 24 over the five weeks ending 2026-11-06 (15, 21, 20, 23, 22 over the five ending 2026-10-22; the line is flat) |
-| Concurrent sessions, 90-day peak | 43; 42 in the 60 days to 2026-11-06 |
-| Distinct people connecting per day | 85 to 135 |
-| Distinct people connecting per week | 371 (logs, week ending 2026-10-22); 295 seen in the 7 days and 1,069 in the 30 days to 2026-11-06 (`users.last_seen`) |
-| Accounts | 18,726 on 2026-11-06; 291 with 8 h or more of lifetime, 172 with 24 h or more |
+| Concurrent sessions, weekly average | 22.5, 22.4, 23.2, 26.4, 23.3 over the five weeks ending 2026-12-02 (24, 23, 24, 25, 24 over the five ending 2026-11-06; the line is flat) |
+| Concurrent sessions, peak | 43 in the 90 days to 2026-10-22; 42 in the 30 days to 2026-12-02, weekly peaks 37 to 42 |
+| Distinct people connecting per day | 69 to 94 in the week to 2026-12-02 (85 to 135 in October) |
+| Distinct people connecting per week | 278 (logs, week ending 2026-12-02; 371 in the week ending 2026-10-22); 263 seen in the 7 days and 801 in the 30 days to 2026-12-02 (`users.last_seen`; 295 and 1,069 to 2026-11-06) |
+| Accounts | 19,111 on 2026-12-02 (18,726 on 2026-11-06); 336 with 8 h or more of lifetime (291), 206 with 24 h or more (172; 156 on 2026-10-25), 93 with 100 h or more; 86 of the 206 seen in the last 7 days |
+| New accounts per week | 143 to 181 in the four weeks from 2026-10-05; 103 to 113 in the four from 2026-11-02 |
 | Sessions per day | about 290, of which about 18 (6%) are a first session |
 | Sessions per person per week | 170 people once, 89 two or three times, 59 four to seven, 34 eight to twenty, 19 more than twenty |
 | Share of sessions from the 20 most frequent people | 49% |
@@ -30,7 +31,7 @@ Measured 2026-10-15 to 2026-10-22 (logs) and 2026-09-27 to 2026-10-22
 | Session length, spread | 52% under 10 min, 14% between 1 h and 3 h, 9% over 3 h |
 | Client split | 43% of sessions through the CLI, but they run five times longer, so about 58% of connected time |
 | CLI platforms (pairs in 25 days) | Linux 3,579, macOS 2,192, Windows 313, Android 14 |
-| Chat messages per day | 900 to 1,170 (weekly averages) |
+| Chat messages per day | 900 to 1,170 (weekly averages, every author, system rows included); human messages in section 3 |
 
 The hour profile is flat: 19 to 20 sessions at any hour of the night
 (UTC), rising to 28 between 18:00 and 19:00 UTC. Weekdays average 21 to
@@ -122,6 +123,18 @@ Share cards per daily win, 14 days to 2026-11-06: Le Word 20%, Word Wheel
 Artboard's active hours jumped from 1 to 3 a day to 21 and 31 on
 2026-10-21 and 2026-10-22, the two days after PRINTS opened for runners.
 
+**The 14 days to 2026-12-02.** Zen is no longer its own screen; its
+hours sit inside Home. 8,270 session-hours, 17% active (1,410 h; 7,620
+and 1,397 in the 14 days before). Home 5,714 h, the Arcade 1,386 h, the
+Games hub 293 h, the Clubhouse 202 h, Leaderboards 126 h, the Artboard
+99 h. By active hours **the Arcade leads Home, 526 to 490**, then
+dopewars 71 h (from 10 people), Lateania 61 h,
+NetHack 54 h. Inside Home: #lounge 3,736 h, public topic rooms 1,067 h,
+News 399 h, private rooms 267 h, #deadchannel 169 h. Doors by distinct
+people (`door_openings`): Lateania 21, the Realm 19, Brogue and A Dark
+Room 16, the night city and DCSS 12, Green Dragon and dopewars 10,
+NetHack 7.
+
 ## 3. What people do
 
 Per day, 2026-09-27 to 2026-10-22 unless stated.
@@ -164,12 +177,32 @@ Per person, 2026-10-23 to 2026-11-06 (14 days, database unless stated):
 | Streak bonus paid, before the bonus was removed | 33 to 36 people and about 46,000 chips a week |
 | People who completed a daily quest | 64 in 7 days, 106 in 28, 524 ever |
 | Doors, distinct people (openings) | the Realm 24 (254), Lateania 22 (148), A Dark Room 14 (132), night city 11 (110), NetHack 10 (68), Brogue 7 (53), DCSS 6 (72) |
-| Lateania fights won | 63,000, 24,000 of them on 2026-10-30, from two level-100 characters at 212 M and 104 M xp: scripted, and it inflates the Games row, the paper's YESTERDAY line and the herald's Sunday card |
+| Lateania fights won | 63,000, 24,000 of them on 2026-10-30, from two level-100 characters at 212 M and 104 M xp: scripted, and it inflates the Games row, the paper's YESTERDAY line and the herald's Sunday card. Still running: 15,506 wins (`late_ssh_game_wins_total{game="mud"}`) in the 7 days to 2026-12-02 |
 | Shop | the 181 purchases in the week of 2026-11-02 are the free aquarium claim, not chips spent |
 | Chips | median balance 1,000 (the stipend), 90th percentile 1,100, top 353,000 |
 | Referrals | 10 in 30 days |
 | Radio, the roll call (`radio_listens`, from 2026-10-26) | 50 to 90 people a day on a station, 185 of 240 on chillsynth; rows written before the roll call was limited to paired, unmuted clients count the station picked, chillsynth is the default, and 148 of those 185 never touched the picker. Read the paper's top-stations line from the day that change shipped |
 | Radio, the people who can hear it (78 CLI users with 10 min or more in the week to 2026-11-06) | 64 picked a station, 42 pinned slots; chillsynth 34, the other nightride.fm channels 22, the rest of the catalogue 22 (classical 6, chill 5, rock 3, coderadio 2, plaza 2, five others 1 each) |
+
+**Chat is cooling while the core grows.** Human messages (every room,
+the `system`, `bartender`, `bot` and `graybeard` authors left out), by
+week:
+
+| Week of | Human messages | Authors | #lounge, human | #lounge, `system` |
+|---|---|---|---|---|
+| 2026-10-19 | 4,872 | 126 | 3,119 | 3,443 |
+| 2026-10-26 | 4,679 | 121 | 2,972 | 3,777 |
+| 2026-11-02 | 3,872 | 102 | 1,915 | 3,807 |
+| 2026-11-09 | 3,887 | 94 | 2,107 | 3,544 |
+| 2026-11-16 | 2,633 | 91 | 1,493 | 3,438 |
+| 2026-11-23 | 2,390 | 81 | 1,270 | 3,180 |
+
+The October top authors still connect daily and write a fraction of
+what they did; #deadchannel grew (364 to 507 a week) while #lounge
+halved. Over the same weeks the accounts with 24 h or more of lifetime
+went from 172 to 206 (section 1). The `system` rows are the activity
+feed, about 1,200 joins and 1,800 to 2,200 game results a week; the TUI
+draws them as the ticker above the composer, never as chat rows.
 
 **The newcomer funnel**, from the referral clock (section 6): the 628
 accounts created 2026-10-02 to 2026-10-29, about 22 a day, followed for
@@ -237,45 +270,60 @@ reached on it, 14 days to 2026-11-06:
 Arcade page, on sessions that are 84% plain ssh with nothing to hear.
 40% of day-one sessions end with the Clubhouse on screen
 (`late_ssh_session_ends_total{tenure="day_one"}`). The route in force
-is the `Board` one (`TOUR_ROUTE`, one line to go back), deployed
-2026-11-08 at about 17:00 UTC as five stops: welcome, chat, one shot of
-pool, today's board, the week of rungs ahead, the board played for real
-and won, or skipped after a confirmation, before the week. The code now
-walks four, the pool break dropped on the interim read below; it ships
-after the 2026-11-23 read, so the cohort is read on the five stops it
-walked, and the four-stop version's first full cohort is read the same
-way two weeks after it ships. Its full read
-against the targets in section 5 is the 2026-11-09 to 2026-11-15 cohort
-through its first week, due 2026-11-23. The interim read, 2026-11-18:
-accounts created from 2026-11-09 (155) against the `House` cohorts from
-2026-10-02 (769).
+is the `Board` one (`TOUR_ROUTE`, one line to go back): four stops,
+welcome, chat, today's board, the week of rungs ahead, the board played
+for real and won, or skipped after a confirmation, before the week. It
+was deployed 2026-11-08 at about 17:00 UTC with a pool break between the
+chat and the board, and walked four from about 2026-11-24. Read by the
+route a newcomer's account was created under, 2026-12-02 (returns count
+only accounts old enough to have the whole window):
 
-| | House | Board |
-|---|---|---|
-| Won a daily on day one | 7.2% | 36.8% |
-| 5 or more active minutes on day one | 53% | 61% |
-| 20 or more | 15% | 23% |
-| Typed again the next day (joined by 2026-11-16) | 10.0% | 14.8% of 128 |
-| Typed again within 3 days (joined by 2026-11-14) | 12.9% | 18.8% of 101 |
-| Tour finished, per account, in any session (`clubhouse_tutorial_done`) | 72% (joined from 2026-10-25) | 72% |
-| Tour finished, per tour start (`welcome` against `done`) | 46% | 37% |
+| | House (from 2026-10-02) | Board, five stops (to 2026-11-24) | Board, four stops (since) |
+|---|---|---|---|
+| Accounts | 776 | 248 | 114 |
+| Won a daily on day one | 7.3% | 38.3% | 36.8% |
+| 5 or more active minutes on day one | 53% | 57% | 48% |
+| 20 or more | 15% | 20% | 14% |
+| Typed again the next day | 10.1% | 13.3% | 14.0% of 100 |
+| Typed again within 3 days | 12.9% | 17.3% | 14.5% of 69 |
+| Typed again on days 2 to 8 | 15.1% | 19.4% | too young |
+| On two or more of days 2 to 8 | 5.8% | 9.7% | too young |
+| Tour finished, per account (`clubhouse_tutorial_done`) | 72% (joined from 2026-10-25) | 67% | 61% |
+| Tour finished, per tour start (`welcome` against `done`) | 46% | 35% | 31% |
 
-Both returns move the right way at z about 1.7: suggestive, not settled.
-Stops on the `Board` route, 2026-11-08 22:00 to 2026-11-18 (the counter
-counts tour starts, and a newcomer who drops before the end walks it
-again next session): welcome 422, chat 375, table 365, board 216, week
-157, done 157, with 84 boards skipped. The pool break is the leak: 41%
-of those who reach it never reach the board, against 15% on `House`, and
-day-one sessions ending on the table's screen went from 16 to 41 in the
-nine days either side of the switch. On `House` the table was the sixth
-stop and 42% were gone before it; here 49% are gone by the fourth, so
-the break may only be where the attention runs out. Of the 216 who reach
-the board, 27% leave there, 39% skip it and 34% walk on solved (or on a
-terminal it does not fit). The ladder beside it: 117 distinct daily
-winners in the week of 2026-11-09 against 82 to 93 in the four before,
-the whole rise from newcomers (older accounts 77, flat); 63 live streaks
-on 2026-11-18 against 35; 5 newcomers have starred a rung after their
-first day.
+The five-stop cohort against `House`: two-day return 9.7% against 5.8%,
+z about 2.1, the first read past noise; next-day return z about 1.4. By
+weekly cohort, two days or more in the first week: 11-09 9.9%, 11-16
+7.8%, 11-23 8.5% before its week was out. Three days of 20 active
+minutes did not move (0 to 3.5% every week). Two of the three targets
+in section 5 are met (a daily won on day one, two-day return); tour
+completion went down, not up.
+
+Stops (the counter counts tour starts, and a newcomer who drops before
+the end walks it again next session). Five stops, 2026-11-09 to
+2026-11-24: welcome 621, chat 539, table 495, board 318, week 219, done
+219, 105 boards skipped. The pool break lost 36% of those who reached
+it. Of the 318 at the board, 31% left there, 33% skipped and 36% walked
+on solved. Four stops, 2026-11-24 to 2026-12-02: welcome 339, chat 303,
+board 299, week 105, done 104, 52 skipped. Without the break nearly
+every tour reaches the board, and about the same 100 a week get past it:
+of the 299, 65% leave there, 17% skip and 18% walk on solved. The break
+was where the attention ran out, not what spent it; a daily won on day
+one held at 37%. The four-stop cohort's first full read is the
+2026-11-24 to 2026-11-30 accounts through their first week, due
+2026-12-08.
+
+The ladder beside it: distinct daily winners 117, 121 and 107 in the
+weeks of 2026-11-09, 11-16 and 11-23 against 77 to 93 in the five
+before, the whole rise from newcomers (older accounts 77, 76, 68: flat
+to down). Live streaks 52 on 2026-12-02 (35 on 2026-11-06, 63 on
+2026-11-18): 33 at 1 or 2 days, 7 at 3 to 6, 2 at 7 to 13, 4 at 14 to
+29, 6 at 30 or more, so the rise is new streaks that do not last. Rung
+stars 7 to 28 a day in the 14 days to 2026-12-02, about half of a day's
+starrers starring again the next. Daily quests 225 to 262 a week by 48
+to 67 people, flat. The comeback boxes, 14 days: `big_games` taken 15
+of 25 shown, `hear_it` 6 of 22, `people` 4 of 13; radio nudges 24
+(`booth` 11, `keys` 11, `stations` 2).
 
 **deadchannel**, switched on 2026-10-21, read 16 days later (2026-11-06):
 16 runners, 13 of them touched the game that day and 15 in the week,
@@ -312,22 +360,27 @@ which the room sees after the public flip.
   until that changes; a launch post today pours 100 people into a 95%
   leak, which is what July's Hacker News spike measured. The lever is
   the first hour: what a newcomer sees, is handed, and has a reason to
-  return to tomorrow.
-- **The first hour is a museum walk, and the exhibit that predicts a
-  return is the one it does not let them touch.** The tour is 18 stops
-  over every page with a pool break and a dungeon fight played by
-  obligation; 46% reach the end and 43% of all signups are gone inside
-  five active minutes. The daily board is a glance on the way past, yet
-  the 7% who won one on day one came back on two days at five times the
-  rate of everyone else, and the 3% who completed a daily quest at seven
-  times. Depth says the same: an hour on day one and half come back
-  twice, under five minutes and none do. The first session should get a
-  newcomer to one finished daily and name tomorrow, and nothing else.
+  return to tomorrow. The `Board` route narrowed it (section 3): two-day
+  return 5.8% to 9.7% on its first 248 accounts, the first move past
+  noise. Narrower, not closed: nine in ten still do not come back twice,
+  and three good days in the first week stay at 0 to 3.5%.
+- **The first hour should hand over a finished daily, and now it does.**
+  The `House` tour was 18 stops over every page with a pool break and a
+  dungeon fight played by obligation, the daily board a glance on the way
+  past, yet the 7% who won one on day one came back on two days at five
+  times the rate of everyone else, and the 3% who completed a daily
+  quest at seven times. Depth says the same: an hour on day one and half
+  come back twice, under five minutes and none do. The `Board` route
+  gets 37% of newcomers to a won daily and moved the return with it. Its
+  cost is the tour's end: fewer finish it (31% of starts against 46%),
+  because the board is now where the tour stops for anyone who will not
+  play it; the board is the one stop worth that.
 - **The Arcade's audience is fixed; a new daily deepens it.** Four new
   dailies doubled the boards finished a day and left the week's distinct
   daily players at 85, with wins per player up from 13 to 22. More boards
   is real hours-left-open value and the best day-one hook the site has,
-  and it is not growth.
+  and it is not growth. The tour moved the week's winners to 107 to 121,
+  all of it newcomers; older accounts stayed at 68 to 77.
 - **The station catalogue landed with the people who can hear it.** Among
   CLI users this week, four in five picked a station and half pinned
   slots; chillsynth holds under half of them, and the non-synth
@@ -339,9 +392,9 @@ which the room sees after the public flip.
   direct), so the pick is the best read there is.
 - **The quest strip is a progression system nobody is shown.** Two daily
   quests, a weekly and a streak (now kept by any daily board win, with
-  no chips) already run at the top of the Arcade lobby: 52 to 64 people
-  a week complete a quest, flat since September, and 35 streaks are
-  alive, six of them past 30 days. The quests pay chips into a deflated
+  no chips) already run at the top of the Arcade lobby: 48 to 67 people
+  a week complete a quest, flat since September, and 52 streaks are
+  alive, 33 of them a day or two old and six past 30 days. The quests pay chips into a deflated
   economy. The streak is the strongest "tomorrow" the site owns; the
   ladder (section 5) now puts it beside the
   name in chat as a moon that fills, on the profile modal with the stars,
@@ -359,9 +412,10 @@ which the room sees after the public flip.
   regulars times hours left open. The lever on a steady 50 is hours left
   open and daily return, not more arrivals: arrivals already run at 18
   first sessions a day and show up as a flat concurrency line.
-- **Chat is the center and the Arcade is the second room.** The Arcade
-  takes 32% of active time, nearly as much as all of chat, with 225
-  boards a day and 94% of them the shared daily. It is the strongest
+- **Chat is the center by hours and the Arcade by keystrokes.** In the
+  14 days to 2026-12-02 the Arcade's active hours passed Home's, 526 to
+  490 (32% against 39% in October), with 94% of its finishes the shared
+  daily. It is the strongest
   daily ritual the site has, and it is single-player, zero-coordination,
   interruptible, with a shared object (today's board) to talk about. Any
   new ritual should copy that shape.
@@ -370,10 +424,22 @@ which the room sees after the public flip.
   is A Dark Room at 65 minutes a visit, the save-that-grows shape
   (`devdocs/DOOR-CANDIDATES.md`, the incremental shelf). A door you
   travel to competes with chat for attention and loses; the number moves
-  when the game happens in the room people already sit in.
+  when the game happens in the room people already sit in. dopewars is the
+  second exception, 71 active hours from 10 people in the 14 days to
+  2026-12-02, more than Lateania.
 - **Zen is the leave-it-open surface.** 1,800 hours at 45 minutes a
-  visit, 90% idle. People park a terminal on it; the screensaver fires 77
+  visit, 90% idle, while it was its own screen (its tile tree is Home
+  now). People park a terminal on it; the screensaver fires 77
   times a day. Anything that rewards being connected can ride it.
+- **Chat is cooling, and the people who stay are growing.** Human
+  messages halved in five weeks (4,679 to 2,390 a week) and their
+  authors fell from 121 to 81, while the regulars kept connecting and
+  the accounts with 24 h or more of lifetime grew from 172 to 206
+  (section 3). The read, not a measurement: the novelty wearing off for
+  the October crowd and their hours going to games (the Arcade,
+  dopewars, the Vintage Story server) more than people leaving; the talk
+  comes back with new voices, which is the first hour's job and the
+  launch post's after it.
 - **Anything needing synchronous coordination starves.** House tables: 9
   hours in 25 days, poker 6 minutes. Rounds 13, gilds 8. About three
   people want a live game at any moment, spread across every game type:
@@ -400,12 +466,15 @@ which the room sees after the public flip.
   are the ones who do not know to run it. The Late Edition owns the
   connect side of the moment (shown 98 times a day); the keypress side is
   unowned.
-- **#lounge's system feed has no room-level limit.** Every approved event
-  posts, guarded only by a per-person 30-minute repeat window; ten people
-  doing ten things in an hour is ten lines, all compliant. It holds
-  because events are rare, and rare is what makes a line a story: one of
-  five things that happened today lands, one of eighty is log output the
-  room learns to skim. Any feature that multiplies event volume needs the
+- **#lounge's system feed has no room-level limit, and the TUI keeps it
+  out of the conversation.** Every approved event posts, guarded only by
+  a per-person 30-minute repeat window: about 450 rows a day in the week
+  of 2026-11-23 (1,200 joins and 1,800 game results against 1,270 human
+  messages). The TUI draws them as the one-row ticker above the composer,
+  never as chat rows, so volume does not crowd out talk there; IRC
+  history replays them as lines. What volume costs is the ticker's worth:
+  one of five things that happened today lands, one of eighty scrolls past
+  as joins. Any feature that multiplies headline-worthy events needs the
   valve in `devdocs/FEED-BUDGET.md` first.
 - **Reading surfaces are glanced at, not sought.** The paper is shown 98
   times a day and opened on purpose 7 times. The News reader opens 3
@@ -438,15 +507,17 @@ Live, in order of evidence behind them:
   to hear; the solved board's header naming tomorrow (a new board at
   00:00 UTC with the hours left), the week stop as the send-off, and the
   chat as where the tour lands. Built with the ladder below and
-  deployed 2026-11-08; the interim read is in section 3. Targets: newcomers who win a daily on day one
-  from 7% to 25% or more, two-day return from 5% to 9%, tour completion
-  from 46% to 80%. The read: deploy, wait seven days for a full weekly
-  cohort and seven more for its first week, then run the funnel queries
-  in section 6 and the tour stops (`welcome`, `chat`, `board`, `week`,
-  `done`; `board` against `week` is the board's cost). If the
-  cohort says the board loses more than it holds, the revert is the one
-  `TOUR_ROUTE` line and the `House` route's numbers are in section 3 to
-  compare against. The design reasoning, every decision and the ones
+  deployed 2026-11-08, four stops from about 2026-11-24. Targets:
+  newcomers who win a daily on day one from 7% to 25% or more, two-day
+  return from 5% to 9%, tour completion from 46% to 80%. The read
+  (section 3): the first two met (38% and 9.7% on the five-stop
+  cohort), completion missed and down (35%, then 31% per start); the
+  board holds more than it loses, so it stays. The four-stop cohort's
+  read is due 2026-12-08, the same way: a full weekly cohort through
+  its first week, the funnel queries in section 6 and the tour stops
+  (`welcome`, `chat`, `board`, `week`, `done`; `board` against `week`
+  is the board's cost). The revert is still the one `TOUR_ROUTE` line,
+  with the `House` route's numbers in section 3 to compare against. The design reasoning, every decision and the ones
   turned down, is in Claude Code session
   `2fc40c39-0365-400e-b8c0-dd75cbf98223` (`claude --resume` in this
   repo).
@@ -496,7 +567,9 @@ Live, in order of evidence behind them:
     any board keeping the day and the rung a bonus on top there is
     nothing to reroll. The ladder has worked if live streaks and weekly
     distinct daily players (85) both move, not if wins per player moves
-    alone.
+    alone. Both moved (52 streaks, 107 to 121 winners a week), and both
+    through newcomers: the older winners stayed flat and most new
+    streaks die inside two days (section 3).
 - **Daily boards are the proven ritual.** The Arcade's daily is the floor
   deadchannel's ration loop is built to copy. More of that shape (one
   shared object a day, finished in minutes, talked about in #lounge) beats
@@ -716,7 +789,9 @@ Live, in order of evidence behind them:
   design, wait on the flip. Gating the posts on it as well gates them on
   a loop. Post once the next cohort's two-day return has moved: 9% or
   more on one cohort, or two cohorts at 8%; the flip comes when the game
-  is ready, at its own pace. Capacity is `SCALE.md`, about 225 sessions
+  is ready, at its own pace. The letter of that gate is met (the
+  2026-11-09 cohort at 9.9%; 11-16 at 7.8%, 11-23 at 8.5% or more with
+  its week not out), and no post is scheduled. Capacity is `SCALE.md`, about 225 sessions
   on the node as shared against the July peak of 100; check replicas and
   the screensaver byte share the day before. Where: Show HN with
   `ssh late.sh`, the paper at `/paper` as the landing for anyone who
@@ -729,11 +804,26 @@ Live, in order of evidence behind them:
 - **Progress Quest** is the cheap next door on the incremental shelf, the
   only door shape that holds people (`devdocs/DOOR-CANDIDATES.md`); as a
   Home tile it would sit where people already are.
-- **The house field** (`devdocs/HOUSE-FIELD.md`), proposed and unbuilt:
-  one Minesweeper board the whole house clears together, a few opens per
-  person per day, on a tile beside #lounge. The async, shared shape
-  between the solo dailies and the live tables, and a way to take part
-  that is not talking.
+- **The minefield** (`late-ssh/src/app/field/CONTEXT.md`), built and
+  unmeasured: one Minesweeper board the whole house clears together, 5
+  opens per person per day, the first card of the Arcade. Somebody who
+  has opened a cell gets the board in small on Home's `now` tile each day
+  while opens are left, for a week after their last. A Home tile of the board was
+  tried first and made the page too busy.
+  The async, shared shape between the solo dailies and the live tables,
+  and a way to take part that is not talking. A board is sized for a
+  week of the house (60 by 24) and pays 1,000 chips to every hand with 6
+  or more opens on it when it falls: a faucet a little over a weekly quest's 750,
+  taken knowingly against the deflated economy above, because a week's
+  shared work with nothing at the end read as unfinished. What would
+  say it worked, read from `field_moves`: distinct people who open a cell
+  in a week against the week's distinct daily winners (more opens from
+  the same people is not the win); the share of those people outside the
+  20 busiest chat authors; first-day accounts that open a cell, and their
+  two-day return against the board winners' 25%; and how many of a
+  week's openers open again the week after, which is what the `now` card
+  is for. Nothing points a first-day account at the card, so the
+  first-day measure stays near zero until a tour stop does.
 - **The pet grows** (`late-ssh/src/app/pet/CONTEXT.md`), built and
   unmeasured: an egg for every account, the animal its owner picks at
   the hatch and a look they pick at each stage after, drawn life stages
@@ -880,6 +970,23 @@ SELECT CASE WHEN m1 = 0 THEN '0' WHEN m1 < 5 THEN '1-4' WHEN m1 < 20 THEN '5-19'
 FROM d1 JOIN ret USING (id)
 GROUP BY 1 ORDER BY min(m1);
 ```
+
+Human chat by week (section 3's table), the feed and the bots left out
+by author:
+
+```sql
+SELECT date_trunc('week', m.created)::date AS week, count(*) AS msgs,
+       count(DISTINCT m.user_id) AS authors
+FROM chat_messages m JOIN users u ON u.id = m.user_id
+WHERE u.username NOT IN ('system', 'bartender', 'bot', 'graybeard')
+  AND m.created >= now() - interval '42 days'
+GROUP BY 1 ORDER BY 1;
+```
+
+The tour's routes side by side: split the cohort by `created` at the
+route switches (2026-11-08 17:00 UTC, about 2026-11-24) and read each
+against the day-one and return columns of section 3, with
+`users.settings->>'clubhouse_tutorial_done'` for completion per account.
 
 The quest strip: completions and people per week, and the streaks alive:
 

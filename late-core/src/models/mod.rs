@@ -94,6 +94,9 @@ mod drink_round_test;
 pub mod drinks;
 #[cfg(test)]
 mod drinks_test;
+pub mod field;
+#[cfg(test)]
+mod field_test;
 pub mod game_payout;
 #[cfg(test)]
 mod game_payout_test;
