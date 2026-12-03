@@ -1,6 +1,6 @@
 use uuid::Uuid;
 
-use crate::app::activity::event::{ActivityEvent, FieldClearedStory};
+use crate::app::activity::event::{ActivityEvent, FieldClearedStory, FieldOpenedStory};
 use crate::app::activity::filter::*;
 use crate::app::chat::headline::Headline;
 
@@ -172,6 +172,38 @@ fn lounge_includes_the_fields_cleared_board_line() {
                 .to_string()
         ))
     );
+}
+
+/// A new field board's first open is the call to join it: a real row
+/// naming the first hand, with the rules and the pay a newcomer needs.
+#[test]
+fn lounge_includes_the_fields_first_open_as_an_invitation() {
+    let opened = ActivityEvent::field_opened(
+        Uuid::nil(),
+        "kira",
+        FieldOpenedStory {
+            board_id: Uuid::nil(),
+            number: 8,
+            daily_opens: 5,
+            reward_opens: 6,
+            reward_chips: 1_000,
+        },
+    );
+    assert!(lounge_includes(&opened));
+    assert_eq!(opened.action, "opened the first cell of minefield board 8");
+    assert_eq!(
+        lounge_headline(&opened),
+        Some((
+            Headline::FieldOpened,
+            "\u{1F6A9} Minefield board 8 is on: @kira opened the first cell.\n\
+             The whole house clears it together, 5 opens a day each. Everyone with 6 or \
+             more opens on it gets 1,000 chips when it is cleared. Press 2 for the Arcade \
+             to join."
+                .to_string()
+        ))
+    );
+    // Feed bodies never carry an @.
+    assert!(!opened.action.contains('@'));
 }
 
 /// Going live headlines too: a real #lounge row with the streamer as an

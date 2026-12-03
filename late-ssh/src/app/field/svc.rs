@@ -33,7 +33,10 @@ use tracing::{Instrument, info_span};
 use uuid::Uuid;
 
 use crate::{
-    app::activity::{event::FieldClearedStory, publisher::ActivityPublisher},
+    app::activity::{
+        event::{FieldClearedStory, FieldOpenedStory},
+        publisher::ActivityPublisher,
+    },
     metrics,
     pg_listener::{Channel, Refresh, Signal, read_until_ok},
 };
@@ -131,6 +134,10 @@ pub struct Opened {
     /// `Some` when this open uncovered the board's last safe cell: how the
     /// board went and who was paid, as #lounge is told it.
     pub cleared: Option<FieldClearedStory>,
+    /// `Some` when this open was the board's first: the board is in play,
+    /// as #lounge is told it. `None` on an open that also cleared the
+    /// board, whose headline already says the next one is up.
+    pub started: Option<FieldOpenedStory>,
 }
 
 impl Opened {
@@ -380,6 +387,9 @@ impl FieldService {
                             metrics::record_field_rewards_paid(cleared.paid);
                             service.announce_cleared(user_id, cleared.clone());
                         }
+                        if let Some(started) = &opened.started {
+                            service.announce_opened(user_id, started.clone());
+                        }
                         // The opener's replica reads the board now, so
                         // the answer and what it changed land together;
                         // the notify does the same for every other one.
@@ -480,7 +490,10 @@ impl FieldService {
                 false => FieldRefusal::RationSpent,
             }));
         };
-        if board.safe_cell.is_none() {
+        // The first open of a board sets its safe cell, under the board's
+        // lock, so exactly one open is the first.
+        let first = board.safe_cell.is_none();
+        if first {
             FieldBoard::set_safe_cell_in_tx(&tx, board.id, cell_id).await?;
         }
         FieldCell::insert_in_tx(
@@ -549,6 +562,16 @@ impl FieldService {
                 })
             }
         };
+        let started = match (first, &cleared) {
+            (true, None) => Some(FieldOpenedStory {
+                board_id: board.id,
+                number: board.number,
+                daily_opens: u32::from(self.rules.daily_opens),
+                reward_opens: self.rules.reward_opens,
+                reward_chips: self.rules.reward_chips,
+            }),
+            (true, Some(_)) | (false, _) => None,
+        };
         let used = FieldMove::day_use_by_user(&*tx, user_id, today).await?;
         tx.commit().await?;
 
@@ -559,6 +582,7 @@ impl FieldService {
             },
             ration: Ration::after(used, self.rules.daily_opens),
             cleared,
+            started,
         })
     }
 
@@ -701,6 +725,16 @@ impl FieldService {
     fn announce_cleared(&self, last_hand: Uuid, cleared: FieldClearedStory) {
         if let Some(activity) = &self.activity {
             activity.field_cleared_task(last_hand, cleared);
+        }
+    }
+
+    /// Tell #lounge a new board is in play and invite the house onto it.
+    /// Called once, by the replica whose open was the board's first: that
+    /// open set the safe cell under the board's lock, so no other write
+    /// can announce the same board.
+    fn announce_opened(&self, first_hand: Uuid, started: FieldOpenedStory) {
+        if let Some(activity) = &self.activity {
+            activity.field_opened_task(first_hand, started);
         }
     }
 }

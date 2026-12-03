@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use super::board::{CellView, FieldRules, Ration, took};
 use super::svc::{FieldError, FieldRefusal, FieldService, MarkIntent, Opened, OpenedWhat};
-use crate::app::activity::event::FieldClearedStory;
+use crate::app::activity::event::{FieldClearedStory, FieldOpenedStory};
 use crate::app::games::mines;
 use crate::test_helpers::{new_test_db, wait_until};
 
@@ -124,6 +124,18 @@ async fn the_first_open_is_safe_and_a_flood_spends_one_open() {
         }
     );
     assert_eq!(opened.cleared, None);
+    // The board's first open puts it in play: #lounge is told once, with
+    // the rules a newcomer needs, read from the service's.
+    assert_eq!(
+        opened.started,
+        Some(FieldOpenedStory {
+            board_id: board.id,
+            number: board.number,
+            daily_opens: u32::from(RULES.daily_opens),
+            reward_opens: RULES.reward_opens,
+            reward_chips: RULES.reward_chips,
+        })
+    );
 
     svc.refresh().await.expect("refresh");
     let snapshot = svc.subscribe_snapshot().borrow().clone();
@@ -323,9 +335,12 @@ async fn the_last_safe_cell_clears_the_board_pays_its_hands_and_raises_the_next(
     let zed = create_test_user(db, "zed").await;
     let (svc, board) = raised(db).await;
     let now = Utc::now();
-    svc.open_at(mo.id, board.id, FIRST, now).await.expect("1");
+    let first = svc.open_at(mo.id, board.id, FIRST, now).await.expect("1");
+    assert!(first.started.is_some());
     let mine = hidden(db, &board).await.1[0];
-    svc.open_at(mo.id, board.id, mine, now).await.expect("mine");
+    let crater = svc.open_at(mo.id, board.id, mine, now).await.expect("mine");
+    // Only a board's first open starts it, a crater included.
+    assert_eq!(crater.started, None);
 
     // zed opens one cell, a share short; kira the rest, one open a day,
     // so the ration never comes into it.
@@ -339,6 +354,7 @@ async fn the_last_safe_cell_clears_the_board_pays_its_hands_and_raises_the_next(
         };
         let at = now + Days::new(day);
         let opened = svc.open_at(hand, board.id, *cell, at).await.expect("open");
+        assert_eq!(opened.started, None);
         assert_eq!(
             opened.cleared.is_some(),
             safe.len() as u32 == opened_cells(&opened)

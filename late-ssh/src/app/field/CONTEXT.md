@@ -3,7 +3,7 @@
 ## Metadata
 - Domain: the minefield (`field` in the code, `Minefield` on screen), one Minesweeper board the whole house clears together
 - Scope: `late-ssh/src/app/field/`, `late-core/src/models/field.rs`, migration 295, the Arcade's `LobbyCard::Field`, the backtick cycle's `GameWorkspace::Field`
-- Read this before: changing the ration, the board's size, what a mine costs, the marks, who the board waits on, the #lounge line, or anything that reads `field_*`
+- Read this before: changing the ration, the board's size, what a mine costs, the marks, who the board waits on, the #lounge lines, or anything that reads `field_*`
 - Related: root `CONTEXT.md` (the multi-replica rule), `late-ssh/src/app/arcade/CONTEXT.md` (the page that hosts it), `late-ssh/src/app/workspace/CONTEXT.md` (the backtick stop), `late-ssh/src/app/games/CONTEXT.md` (the `mines` kernel and the `mines_grid` drawing), root `AUDIENCE.md` (why it exists and what would say it worked)
 
 ## 1. Summary
@@ -115,7 +115,8 @@ Every open is one transaction (`FieldService::open_at`):
    last and its refusal says nothing about the cell, so somebody out of
    opens learns nothing by trying.
 5. Write the cells (the primary key is the second guard against a cell
-   uncovered twice), clear their marks, set `safe_cell` on a first open.
+   uncovered twice), clear their marks, set `safe_cell` on a first open
+   (which is what makes it the board's one #lounge invitation, §6).
 6. When that was the last safe cell: `clear_in_tx`, pay every hand with
    `reward_opens` opens on the board (`ChipMove::FieldCleared`, the board's
    id as its `source_ref`), then `raise_in_tx` the next board. The payout
@@ -216,12 +217,27 @@ somebody hit a mine in is a `*`. The card is drawn whole or not at all
 for the words (under 21 columns), keeps the stop's one row
 (`* mines 5 moves`).
 
-**#lounge** hears of a cleared board once, from the write that cleared it
-(`ActivityKind::FieldCleared`, a `FieldClearedStory`): the ticker's line,
-and a headline, which is a message from `system` that stays in history and
-search, notifies the people it names, and is pinned to #lounge's title for
-two hours by its first line (`activity::filter::lounge_headline`,
-`Headline::FieldCleared`, `../chat/CONTEXT.md` §9f):
+**#lounge** hears of each board twice: when it is put in play and when it
+falls. Each is the ticker's line and a headline, which is a message from
+`system` that stays in history and search, notifies the people it names,
+and is pinned to #lounge's title for two hours by its first line
+(`activity::filter::lounge_headline`, `../chat/CONTEXT.md` §9f).
+
+The first open of a board is the invitation (`ActivityKind::FieldOpened`, a
+`FieldOpenedStory`, `Headline::FieldOpened`). It is told once, by the open
+that set the board's `safe_cell` under the board's lock, so no other open
+can be the first; every number in it is read from the service's
+`FieldRules`. An open that is both the first and the last (only a test
+board is that small) tells the clear alone.
+
+```
+🚩 Minefield board 8 is on: @kira opened the first cell.
+The whole house clears it together, 5 opens a day each. Everyone with 6 or more opens on it gets 1,000 chips when it is cleared. Press 2 for the Arcade to join.
+```
+
+The clear is told once, from the write that cleared it
+(`ActivityKind::FieldCleared`, a `FieldClearedStory`,
+`Headline::FieldCleared`):
 
 ```
 🚩 Minefield board 7 is cleared in 6d 4h: 31 hands opened 1,140 cells and hit 12 mines.

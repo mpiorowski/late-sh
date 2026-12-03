@@ -39,6 +39,21 @@ pub struct FieldClearedStory {
     pub reward_chips: i64,
 }
 
+/// A minefield board's first open, as #lounge is told it: the board is in
+/// play, and these are the rules a newcomer needs to join it. Read by the
+/// open that started it, in that open's transaction (`app/field/svc.rs`).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FieldOpenedStory {
+    /// Keys the #lounge repeat throttle.
+    pub board_id: Uuid,
+    pub number: i64,
+    /// Opens each person gets a UTC day.
+    pub daily_opens: u32,
+    /// The opens on a board that take a share when it falls, and the share.
+    pub reward_opens: u32,
+    pub reward_chips: i64,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ActivityKind {
     UserJoined,
@@ -162,6 +177,11 @@ pub enum ActivityKind {
     /// how many mines were hit on the way. Once per board, by the write
     /// that cleared it. `board_id` keys the #lounge repeat throttle.
     FieldCleared(FieldClearedStory),
+    /// A new house field board took its first open (`app/field`): whoever
+    /// opened it is the line's author, and the line is the invitation to
+    /// everyone else. Once per board, by the write that set its safe cell.
+    /// `board_id` keys the #lounge repeat throttle.
+    FieldOpened(FieldOpenedStory),
     /// Someone this user invited became a regular, and both of them were
     /// paid for it. The event belongs to the inviter; `invitee` is the
     /// friend they brought. Once per invitee forever (the referral row is
@@ -974,6 +994,22 @@ impl ActivityEvent {
             Some(last_hand_id),
             last_hand,
             ActivityKind::FieldCleared(story),
+            action,
+        )
+    }
+
+    /// A house field board took its first open, told from the side of
+    /// whoever opened it.
+    pub fn field_opened(
+        first_hand_id: Uuid,
+        first_hand: impl Into<String>,
+        story: FieldOpenedStory,
+    ) -> Self {
+        let action = format!("opened the first cell of minefield board {}", story.number);
+        Self::new(
+            Some(first_hand_id),
+            first_hand,
+            ActivityKind::FieldOpened(story),
             action,
         )
     }

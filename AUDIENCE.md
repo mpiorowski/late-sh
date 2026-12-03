@@ -823,7 +823,9 @@ Live, in order of evidence behind them:
   two-day return against the board winners' 25%; and how many of a
   week's openers open again the week after, which is what the `now` card
   is for. Nothing points a first-day account at the card, so the
-  first-day measure stays near zero until a tour stop does.
+  first-day measure stays near zero until a tour stop does. A board's
+  first open posts one #lounge headline inviting the house onto it; read
+  whether it moves anything by the distinct openers in the day after it.
 - **The pet grows** (`late-ssh/src/app/pet/CONTEXT.md`), built and
   unmeasured: an egg for every account, the animal its owner picks at
   the hatch and a look they pick at each stage after, drawn life stages

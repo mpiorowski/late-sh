@@ -5,7 +5,7 @@ use crate::usernames::UsernameDirectory;
 
 use super::{
     channel::ActivitySender,
-    event::{ActivityEvent, ActivityGame, FieldClearedStory},
+    event::{ActivityEvent, ActivityGame, FieldClearedStory, FieldOpenedStory},
 };
 
 #[derive(Clone)]
@@ -295,6 +295,18 @@ impl ActivityPublisher {
             let _ = publisher
                 .tx
                 .send(ActivityEvent::field_cleared(last_hand_id, username, story));
+        });
+    }
+
+    /// A house field board took its first open. The first hand is resolved
+    /// to a username here like every other line.
+    pub fn field_opened_task(&self, first_hand_id: Uuid, story: FieldOpenedStory) {
+        let publisher = self.clone();
+        tokio::spawn(async move {
+            let username = publisher.username_for(first_hand_id).await;
+            let _ = publisher
+                .tx
+                .send(ActivityEvent::field_opened(first_hand_id, username, story));
         });
     }
 
