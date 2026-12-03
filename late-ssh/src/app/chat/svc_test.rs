@@ -5833,17 +5833,22 @@ async fn a_headline_is_pinned_notifies_who_it_names_and_rides_the_room_load() {
     assert_eq!(announced.id, posted.id);
     assert_eq!(announced.pinned_until, Some(until));
 
-    let mut notified = 0;
-    for _ in 0..50 {
-        notified = Notification::unread_count(&client, winner.id)
+    crate::test_helpers::wait_until(
+        || async {
+            Notification::unread_count(&client, winner.id)
+                .await
+                .expect("unread notifications")
+                > 0
+        },
+        "the winner the headline names is told",
+    )
+    .await;
+    assert_eq!(
+        Notification::unread_count(&client, winner.id)
             .await
-            .expect("unread notifications");
-        if notified > 0 {
-            break;
-        }
-        sleep(Duration::from_millis(20)).await;
-    }
-    assert_eq!(notified, 1, "the winner the headline names is told");
+            .expect("unread notifications"),
+        1
+    );
 
     let (_room_tx, room_rx) = tokio::sync::watch::channel(None);
     let (_snapshot_rx, mut events, _refresh_tx, refresh_task) =

@@ -1,10 +1,10 @@
 use std::collections::HashSet;
 
-use chrono::{DateTime, Duration, TimeZone, Utc};
+use chrono::{DateTime, TimeZone, Utc};
 use late_core::models::chat_message::ChatMessage;
 use uuid::Uuid;
 
-use super::{Headline, PIN_HOURS, Pin, Pins, pinned_until};
+use super::{Headline, Pin, Pins};
 
 const LOUNGE: Uuid = Uuid::from_u128(1);
 const DEV: Uuid = Uuid::from_u128(2);
@@ -40,12 +40,6 @@ fn pin(id: u128, room: Uuid, posted: u32, until: u32, line: &str) -> Pin {
         until: at(until),
         line: line.to_string(),
     }
-}
-
-#[test]
-fn every_headline_is_pinned_for_the_same_two_hours() {
-    assert_eq!(PIN_HOURS, 2);
-    assert_eq!(pinned_until(at(0)), at(0) + Duration::hours(2));
 }
 
 /// The label is a metric's: two headlines sharing one would be counted as
@@ -124,8 +118,8 @@ fn a_room_shows_its_newest_pin_and_the_older_one_comes_back() {
 }
 
 /// What can change a pin after it landed: an edit rewrites its line, a
-/// delete takes it down, an ignored author's pins go with their messages,
-/// and a room load replaces what was known of that room and nothing else.
+/// delete takes it down, a room load adds the pins this session had not
+/// heard of, and an ignored author's pins go with their messages.
 #[test]
 fn a_pin_follows_its_message() {
     let mut pins = Pins::default();
@@ -143,19 +137,43 @@ fn a_pin_follows_its_message() {
     assert_eq!(pins.pins, after_edit_and_delete);
 
     // The load read the same pin back: nothing moves.
-    pins.reload_room(LOUNGE, &[message(1, LOUNGE, 0, Some(50), "edited words")]);
+    pins.merge_load(&[message(1, LOUNGE, 0, Some(50), "edited words")]);
     assert_eq!(pins.pins, after_edit_and_delete);
-    // The load found a pin this session never heard of, and no longer the
-    // one it knew (deleted while it was not listening).
-    pins.reload_room(LOUNGE, &[message(5, LOUNGE, 30, Some(55), "from the load")]);
-    let after_reload = [
+    // The load found a pin this session never heard of.
+    pins.merge_load(&[message(5, LOUNGE, 30, Some(55), "from the load")]);
+    let after_load = [
         pin(5, LOUNGE, 30, 55, "from the load"),
         pin(3, DEV, 20, 50, "dev's own"),
+        pin(1, LOUNGE, 0, 50, "edited words"),
     ];
-    assert_eq!(pins.pins, after_reload);
+    assert_eq!(pins.pins, after_load);
 
     pins.drop_authors(&HashSet::from([Uuid::from_u128(99)]));
-    assert_eq!(pins.pins, after_reload);
+    assert_eq!(pins.pins, after_load);
     pins.drop_authors(&HashSet::from([SYSTEM]));
     assert_eq!(pins.pins, []);
+}
+
+/// A room load reads its pins a moment before it is delivered. A headline
+/// posted in between has reached the session as a live event by then, and
+/// the load, which never saw it, must not take it off the title.
+#[test]
+fn a_room_load_that_read_before_a_live_headline_keeps_it() {
+    let mut pins = Pins::default();
+    pins.note(&message(1, LOUNGE, 0, Some(50), "the older headline"));
+    pins.note(&message(2, LOUNGE, 10, Some(55), "posted during the load"));
+
+    pins.merge_load(&[message(1, LOUNGE, 0, Some(50), "the older headline")]);
+
+    assert_eq!(
+        pins.pins,
+        [
+            pin(2, LOUNGE, 10, 55, "posted during the load"),
+            pin(1, LOUNGE, 0, 50, "the older headline"),
+        ]
+    );
+    assert_eq!(
+        pins.current(LOUNGE).map(|pin| pin.message_id),
+        Some(Uuid::from_u128(2))
+    );
 }

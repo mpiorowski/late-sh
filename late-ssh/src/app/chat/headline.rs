@@ -148,13 +148,15 @@ impl Pins {
         }
     }
 
-    /// A room load read `room_id`'s pins again (`pinned`, every one of them
-    /// that room's): they replace what was known of that room, so a pin
-    /// deleted while this session was not listening goes too.
-    pub(crate) fn reload_room(&mut self, room_id: Uuid, pinned: &[ChatMessage]) {
-        self.pins.retain(|pin| pin.room_id != room_id);
-        self.pins.extend(pinned.iter().filter_map(Pin::of));
-        self.sort();
+    /// A room load read the room's live pins (`pinned`). They are merged
+    /// with what is known, never put in its place: the load can have read
+    /// before a headline this session already took in as a live event, and
+    /// a pin that read missed has to stay up. The tail's messages merge
+    /// the same way.
+    pub(crate) fn merge_load(&mut self, pinned: &[ChatMessage]) {
+        for message in pinned {
+            self.note(message);
+        }
     }
 
     /// The message is gone, and its pin with it.

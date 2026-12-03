@@ -6705,7 +6705,7 @@ impl ChatState {
                         .into_iter()
                         .filter(|message| !self.message_is_ignored(message))
                         .collect();
-                    self.pins.reload_room(room_id, &pinned);
+                    self.pins.merge_load(&pinned);
                     let mut reactions_changed = false;
                     for (message_id, reactions) in message_reactions {
                         match self.message_reactions.get(&message_id) {
