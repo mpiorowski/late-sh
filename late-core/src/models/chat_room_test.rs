@@ -452,8 +452,7 @@ async fn room_state_excludes_system_activity_lines_from_unread() {
         .await
         .expect("join reader");
 
-    // An ambient activity line, and a headline from the same author that
-    // even starts the way feed lines do.
+    // An ambient activity line, and a headline from the same author.
     ChatMessage::create_activity_line(
         &client,
         ChatMessageParams {
@@ -469,7 +468,7 @@ async fn room_state_excludes_system_activity_lines_from_unread() {
         ChatMessageParams {
             room_id: room.id,
             user_id: system.id,
-            body: "· the November awards are in".to_string(),
+            body: "the November awards are in".to_string(),
         },
     )
     .await

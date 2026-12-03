@@ -4,13 +4,6 @@ use crate::app::activity::event::ActivityEvent;
 use crate::app::activity::filter::*;
 
 #[test]
-fn dashboard_filter_includes_public_activity() {
-    let event = ActivityEvent::joined(Uuid::nil(), "user");
-
-    assert!(ActivityFilter::dashboard().includes(&event));
-}
-
-#[test]
 fn lounge_includes_rented_badges_and_titles() {
     use late_core::models::rental::{RENTAL_DAY_SECS, RENTAL_MONTH_SECS};
 

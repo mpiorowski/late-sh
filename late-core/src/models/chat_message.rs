@@ -15,7 +15,10 @@ crate::model! {
         // A #lounge activity-feed line (a join, a solve), written only by
         // `ChatMessage::create_activity_line`. It belongs to the ticker:
         // every reader of conversation leaves it out, and no chat row draws
-        // it. Whatever else the `system` user writes is a message.
+        // it. Whatever else the `system` user writes is a message. One
+        // exception while it lasts: migration 296's insert trigger marks a
+        // `system` line whose body starts with `· `, for the pods of the
+        // release before this column that are still draining.
         pub is_activity: bool;
         @data
         pub room_id: Uuid,

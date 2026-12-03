@@ -1,25 +1,4 @@
-use super::event::{ActivityCategory, ActivityEvent, ActivityGame, ActivityKind};
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ActivityFilter {
-    categories: &'static [ActivityCategory],
-}
-
-impl ActivityFilter {
-    pub const fn dashboard() -> Self {
-        Self {
-            categories: &[
-                ActivityCategory::Session,
-                ActivityCategory::Game,
-                ActivityCategory::Bonsai,
-            ],
-        }
-    }
-
-    pub fn includes(&self, event: &ActivityEvent) -> bool {
-        self.categories.contains(&event.category())
-    }
-}
+use super::event::{ActivityEvent, ActivityGame, ActivityKind};
 
 /// THE routing decision for #lounge system lines: invitations and stories in,
 /// grind out. Every kind and every game is matched explicitly — when a new

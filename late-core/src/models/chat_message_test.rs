@@ -1062,3 +1062,69 @@ async fn system_headlines_read_like_messages_everywhere() {
         [headline.id]
     );
 }
+
+/// A pod of the release before `is_activity` writes its feed lines through
+/// the plain insert for as long as it drains. The database marks those
+/// itself (migration 296's trigger), by that release's rule: the `system`
+/// user and a body starting with `· `. Nobody else's line is marked,
+/// whatever it starts with, and neither is the rest of what `system` writes.
+#[tokio::test]
+async fn an_unmarked_feed_line_from_an_older_pod_is_stored_marked() {
+    let test_db = test_db().await;
+    let client = test_db.db.get().await.expect("db client");
+    let room = ChatRoom::ensure_lounge(&client)
+        .await
+        .expect("ensure lounge");
+    let person = create_test_user(&test_db.db, "prefix-typist").await;
+    let system = User::create(
+        &client,
+        UserParams {
+            fingerprint: "legacy-feed-system".to_string(),
+            username: "legacy-feed-system".to_string(),
+            settings: serde_json::json!({ "bot": true, "system": true }),
+        },
+    )
+    .await
+    .expect("create system user");
+
+    let legacy_line = ChatMessage::create(
+        &client,
+        ChatMessageParams {
+            room_id: room.id,
+            user_id: system.id,
+            body: "· mira sat down at poker".to_string(),
+        },
+    )
+    .await
+    .expect("create legacy feed line");
+    let headline = ChatMessage::create(
+        &client,
+        ChatMessageParams {
+            room_id: room.id,
+            user_id: system.id,
+            body: "The November awards are in!".to_string(),
+        },
+    )
+    .await
+    .expect("create headline");
+    let typed = ChatMessage::create(
+        &client,
+        ChatMessageParams {
+            room_id: room.id,
+            user_id: person.id,
+            body: "· not a feed line".to_string(),
+        },
+    )
+    .await
+    .expect("create typed line");
+
+    assert!(
+        legacy_line.is_activity,
+        "an older pod's feed line is an activity line"
+    );
+    assert!(!headline.is_activity, "a headline is a message");
+    assert!(
+        !typed.is_activity,
+        "a person's line is a message, whatever it starts with"
+    );
+}
