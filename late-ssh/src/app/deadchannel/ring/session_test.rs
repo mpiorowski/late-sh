@@ -4,17 +4,19 @@ use std::sync::Arc;
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use late_core::models::deadchannel_bout::{Bout, Side};
 use late_core::models::presence::{ClubhouseStand, PresenceRecord, Spot};
+use late_core::test_utils::create_test_user;
 use rand::SeedableRng;
 use rand::rngs::StdRng;
 use uuid::Uuid;
 
 use super::{Phase, phase, roster, seen_by};
 use crate::app::deadchannel::fight::cards::DECK;
-use crate::app::deadchannel::ring::data::{AFTERMATH_SECS, BELL_SECS, ROUND_SECS};
+use crate::app::deadchannel::ring::data::{AFTERMATH_SECS, BELL_SECS, ROUND_SECS, set_banner};
 use crate::app::deadchannel::ring::state::Duel;
 use crate::app::deadchannel::ring::svc::{Board, LiveBout};
 use crate::app::deadchannel::runner::state::Look;
 use crate::app::deadchannel::runner::svc::RunnerEntry;
+use crate::test_helpers::{make_app, new_test_db};
 
 fn at() -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2101, 3, 9, 22, 0, 0).unwrap()
@@ -45,6 +47,7 @@ pub(crate) fn bout(mira: Uuid, tom: Uuid) -> Bout {
         outcome: None,
         caller_settled_at: None,
         called_settled_at: None,
+        called_absent: false,
     }
 }
 
@@ -84,7 +87,7 @@ fn entry(marks: i32) -> RunnerEntry {
 }
 
 #[test]
-fn the_roster_is_every_other_marked_runner_on_the_wire_once_by_name() {
+fn the_roster_is_every_other_marked_runner_on_the_wire_and_awake_once_by_name() {
     let [me, tom, ash, wren, gone] = [(); 5].map(|()| Uuid::now_v7());
     let looks = Arc::new(HashMap::from([
         (me, entry(2)),
@@ -103,11 +106,76 @@ fn the_roster_is_every_other_marked_runner_on_the_wire_once_by_name() {
         // A second session of the same runner.
         record(tom, "tom"),
     ];
-    let names: Vec<(String, i32)> = roster(&records, &looks, me)
-        .into_iter()
-        .map(|contender| (contender.username, contender.marks))
-        .collect();
-    assert_eq!(names, [("ash".to_string(), 3), ("tom".to_string(), 1)]);
+    let names = |away: &[Uuid]| -> Vec<(String, i32)> {
+        roster(&records, &looks, &away.iter().copied().collect(), me)
+            .into_iter()
+            .map(|contender| (contender.username, contender.marks))
+            .collect()
+    };
+    assert_eq!(names(&[]), [("ash".to_string(), 3), ("tom".to_string(), 1)]);
+    // A runner who is away cannot step in: they are not there to call.
+    assert_eq!(names(&[ash]), [("tom".to_string(), 1)]);
+}
+
+#[test]
+fn a_bout_set_is_told_to_the_fighter_who_did_not_just_take_it() {
+    let mut bout = bout(Uuid::now_v7(), Uuid::now_v7());
+    let told = |bout: &Bout, side: Side| set_banner(bout, side);
+    // Taken: the caller may be anywhere, the runner called is at the ropes.
+    assert_eq!(
+        told(&bout, Side::Caller).as_deref(),
+        Some("tom took your call. The bell in 1 minute: press r down in the city.")
+    );
+    assert_eq!(told(&bout, Side::Called), None);
+    // Unanswered: both hear whose deck fights and that nobody is in it.
+    bout.called_absent = true;
+    assert_eq!(
+        told(&bout, Side::Caller).as_deref(),
+        Some(
+            "tom did not step in. You fight their deck, the bell in 1 minute: press r down in the city."
+        )
+    );
+    assert_eq!(
+        told(&bout, Side::Called).as_deref(),
+        Some(
+            "You did not step in: your deck fights mira without you. Press r down in the city to watch."
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_bout_is_announced_as_set_once_and_only_until_the_bell() {
+    let test_db = new_test_db().await;
+    let user = create_test_user(&test_db.db, "ring-set-banner-it").await;
+    // This runner's call was taken at [`at`]: the bell a minute out.
+    let board = Arc::new(Board {
+        calls: Vec::new(),
+        live: Some(live(user.id, Uuid::now_v7())),
+        records: HashMap::new(),
+    });
+    let bell = at() + Duration::seconds(BELL_SECS);
+
+    // A session there while the bout is set hears it, once.
+    let mut app = make_app(test_db.db.clone(), user.id, "ring-set-banner-token");
+    app.ring.board = board.clone();
+    let told = app.ring.tick(at() + Duration::seconds(10), false).banner;
+    assert_eq!(
+        told.as_deref(),
+        Some("tom took your call. The bell in 1 minute: press r down in the city.")
+    );
+    assert_eq!(
+        app.ring.tick(at() + Duration::seconds(11), false).banner,
+        None
+    );
+
+    // A session that opens with the bout under way is not told the bell
+    // is a minute out.
+    let mut late = make_app(test_db.db.clone(), user.id, "ring-set-banner-late-token");
+    late.ring.board = board;
+    assert_eq!(
+        late.ring.tick(bell + Duration::seconds(5), false).banner,
+        None
+    );
 }
 
 #[test]

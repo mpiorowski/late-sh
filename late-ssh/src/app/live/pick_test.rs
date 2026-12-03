@@ -27,8 +27,8 @@ fn up(source: LiveSource, secs: i64) -> Option<Featured> {
 
 /// One busy stretch from the stamps alone, as a session that just connected
 /// sees it at each moment: each source goes up in the order it happened,
-/// keeps its minimum, and the last one up comes down `LIVE_MAX_UP` after it
-/// went up.
+/// keeps its minimum (a track's is the whole five minutes), and the last
+/// one up comes down `LIVE_MAX_UP` after it went up.
 #[test]
 fn the_queue_hands_over_at_each_minimum_oldest_first() {
     let track = LiveSource::BoothTrack(Uuid::from_u128(1));
@@ -43,18 +43,51 @@ fn the_queue_hands_over_at_each_minimum_oldest_first() {
 
     assert_eq!(pick(-1), None, "nothing has happened yet");
     assert_eq!(pick(0), up(track, 0));
-    assert_eq!(pick(119), up(track, 0), "the track keeps its two minutes");
-    assert_eq!(pick(120), up(chess, 120), "then the move, oldest first");
-    assert_eq!(pick(179), up(chess, 120), "which keeps its minute");
-    assert_eq!(pick(180), up(pool, 180));
-    assert_eq!(pick(479), up(pool, 180), "nothing waiting: it stays");
-    assert_eq!(pick(480), None, "five minutes up, and the strip comes down");
+    assert_eq!(
+        pick(299),
+        up(track, 0),
+        "the track keeps its five minutes though two moves wait"
+    );
+    assert_eq!(pick(300), up(chess, 300), "then the move, oldest first");
+    assert_eq!(pick(359), up(chess, 300), "which keeps its minute");
+    assert_eq!(pick(360), up(pool, 360));
+    assert_eq!(pick(659), up(pool, 360), "nothing waiting: it stays");
+    assert_eq!(pick(660), None, "five minutes up, and the strip comes down");
 }
 
-/// A stream that goes live waits its turn in the queue like a booth
-/// track, then keeps its own two minutes before handing over.
+/// Booth tracks wait in their own lane, and the strip takes from it first:
+/// a track queued after a move and a stream goes up ahead of both, without
+/// cutting short what is up, and the rest carry on in order once the track
+/// has had its five minutes.
 #[test]
-fn a_stream_going_live_queues_like_a_track_and_keeps_two_minutes() {
+fn a_booth_track_goes_up_ahead_of_everything_else_waiting() {
+    let chess = LiveSource::DailyMatch(Uuid::from_u128(1));
+    let pool = LiveSource::DailyMatch(Uuid::from_u128(2));
+    let stream = LiveSource::Stream(Uuid::from_u128(3));
+    let track = LiveSource::BoothTrack(Uuid::from_u128(4));
+    let candidates = [
+        candidate(chess, 0),
+        candidate(pool, 10),
+        candidate(stream, 20),
+        candidate(track, 30),
+    ];
+    let pick = |secs| pick_queued(None, &candidates, at(secs));
+
+    assert_eq!(pick(59), up(chess, 0), "what is up keeps its minute");
+    assert_eq!(
+        pick(60),
+        up(track, 60),
+        "the track goes ahead of the move and the stream that waited longer"
+    );
+    assert_eq!(pick(359), up(track, 60), "and keeps its five minutes");
+    assert_eq!(pick(360), up(pool, 360), "then the rest, oldest first");
+    assert_eq!(pick(420), up(stream, 420));
+}
+
+/// A stream that goes live waits its turn in its lane behind the booth
+/// track that is up, then keeps its own two minutes before handing over.
+#[test]
+fn a_stream_going_live_waits_its_turn_and_keeps_two_minutes() {
     let track = LiveSource::BoothTrack(Uuid::from_u128(1));
     let stream = LiveSource::Stream(Uuid::from_u128(2));
     let chess = LiveSource::DailyMatch(Uuid::from_u128(3));
@@ -65,32 +98,37 @@ fn a_stream_going_live_queues_like_a_track_and_keeps_two_minutes() {
     ];
     let pick = |secs| pick_queued(None, &candidates, at(secs));
 
-    assert_eq!(pick(119), up(track, 0), "the track keeps its two minutes");
-    assert_eq!(pick(120), up(stream, 120), "the stream went live first");
-    assert_eq!(pick(239), up(stream, 120), "and keeps its two minutes");
-    assert_eq!(pick(240), up(chess, 240));
+    assert_eq!(pick(299), up(track, 0), "the track keeps its five minutes");
+    assert_eq!(pick(300), up(stream, 300), "the stream went live first");
+    assert_eq!(pick(419), up(stream, 300), "and keeps its two minutes");
+    assert_eq!(pick(420), up(chess, 420));
 }
 
-/// A burst of booth tracks: each gets its two minutes in turn, and one that
-/// would have waited past `LIVE_MAX_WAIT` is dropped rather than shown late.
+/// A burst of booth tracks: each gets its five minutes in turn, and the ones
+/// that would have waited past `LIVE_MAX_WAIT` are dropped rather than shown
+/// late.
 #[test]
 fn an_entry_that_waited_too_long_is_dropped() {
     let track = |n: i64| LiveSource::BoothTrack(Uuid::from_u128(n as u128));
     let candidates: Vec<LiveCandidate> = (0..7).map(|n| candidate(track(n), n * 10)).collect();
     let pick = |secs| pick_queued(None, &candidates, at(secs));
 
-    assert_eq!(pick(120), up(track(1), 120));
+    assert_eq!(pick(300), up(track(1), 300));
     assert_eq!(
         pick(600),
-        up(track(5), 600),
-        "waited 550s, under ten minutes"
+        up(track(2), 600),
+        "waited 580s, under ten minutes"
     );
     assert_eq!(
-        pick(720),
-        up(track(5), 600),
-        "the seventh waited past ten minutes: dropped, so nothing takes over"
+        pick(899),
+        up(track(2), 600),
+        "and it keeps its five minutes"
     );
-    assert_eq!(pick(900), None);
+    assert_eq!(
+        pick(900),
+        None,
+        "the other four waited past ten minutes: dropped, so nothing takes over"
+    );
 }
 
 /// The replay reads only each candidate's latest stamp, so a match that

@@ -1855,6 +1855,7 @@ impl App {
                             &self.ring,
                             &self.presence.records,
                             &self.runner_looks,
+                            &self.away_user_ids,
                             self.user_id,
                             self.fight.sheet.as_ref(),
                         ),

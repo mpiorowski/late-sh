@@ -41,6 +41,7 @@ fn bout(caller: Uuid, called: Uuid) -> Bout {
         outcome: None,
         caller_settled_at: None,
         called_settled_at: None,
+        called_absent: false,
     }
 }
 

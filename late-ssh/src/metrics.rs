@@ -443,7 +443,8 @@ pub enum LoungeBeat {
 }
 
 /// One beat of the ring (`deadchannel/ring`): a call made, turned down by
-/// the row, accepted, declined, lapsed; a bet taken or turned down; a
+/// the row, accepted, declined, lapsed, or left unanswered and started as
+/// a bout against the called runner's deck; a bet taken or turned down; a
 /// round locked, a round the clock forced, a round resolved, a bout
 /// ended; a fighter's end settled on their sheet, a bet paid, one whose
 /// runner had left, a settle or a pay that erred; a deck set; a row that
@@ -456,6 +457,7 @@ pub enum RingBeat {
     AcceptRefused,
     Declined,
     Expired,
+    NoShow,
     Bet,
     BetRefused,
     Locked,
@@ -2636,6 +2638,7 @@ mod inner {
             RingBeat::AcceptRefused => "accept_refused",
             RingBeat::Declined => "declined",
             RingBeat::Expired => "expired",
+            RingBeat::NoShow => "no_show",
             RingBeat::Bet => "bet",
             RingBeat::BetRefused => "bet_refused",
             RingBeat::Locked => "locked",

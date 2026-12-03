@@ -492,7 +492,7 @@ pub const SECTIONS: &[Section] = &[
         neon: Neon::Magenta,
         blocks: &[
             Block::Rule(
-                "*the ring* is the lit sign beside the blade shop. two runners who put the Old Signal down fight each other card against card, live, and the street bets bits on it. only a runner with a *mark* can call or be called; anyone standing can watch and bet, there and nowhere else.",
+                "*the ring* is the lit sign beside the blade shop. two runners who put the Old Signal down fight each other card against card, live, and the street bets bits on it. only a runner with a *mark* can call or be called; anyone standing can watch and bet, there and nowhere else. a call nobody takes is fought anyway: you against *their deck*.",
             ),
             Block::Keys(&[
                 Key {
@@ -501,7 +501,7 @@ pub const SECTIONS: &[Section] = &[
                 },
                 Key {
                     key: "↑↓",
-                    does: "{pick} a marked runner on the wire",
+                    does: "{pick} a marked runner on the wire who is not away",
                 },
                 Key {
                     key: "c",
@@ -537,7 +537,10 @@ pub const SECTIONS: &[Section] = &[
                 },
             ]),
             Block::Rule(
-                "a call waits *ten minutes*. afterglow sends them a DM and mentions them on the wire, so it finds them wherever they are, and the wire mentions you when they take it. one call out at a time, none while the ring is taken, the same runner not rung again until ten minutes have passed, and the same two runners fight *once a day*.",
+                "a call gives them *five minutes* to step in. afterglow sends them a DM and mentions them on the wire, so it finds them wherever they are, and the wire mentions you when they take it. one call out at a time, none while the ring is taken, the same runner not rung again until five minutes have passed, and the same two runners fight *once a day*. a runner who is away is not on the list.",
+            ),
+            Block::Rule(
+                "nobody steps in by then and the bout is set all the same: you fight *their deck*, and the ring lays its rounds, the obvious one every time. the panel and the wire say they are *not here*. the bell, the book, the purse, and the gate are a bout's like any other; it stays off both records, and they cannot step in late.",
             ),
             Block::Rule(
                 "a call to you, your own call out, a bout set or on: the street says so in a box at its bottom left, with the `r` that takes you there. nothing walks you to the ring.",
@@ -546,7 +549,7 @@ pub const SECTIONS: &[Section] = &[
                 "your deck at the ring is the ten, *four picks* of your own (one card of every draft, whatever your level), and the other card of every draft you inked. your level, your gear, your mark bonus, and the day's glass stay outside: both corners hit the same, block the same, and start at *45* signal.",
             ),
             Block::Rule(
-                "taking a call locks both decks in and sets *the bell* five minutes out. until it rings the book is open, and the two in the ropes can lay round one.",
+                "a call taken, or run out, locks both decks in and sets *the bell* a minute out. until it rings the book is open, and whoever is in the ropes can lay round one.",
             ),
             Block::Rule(
                 "*four rounds* at most. every round both hands are open to everyone: five cards and *three energy* each, laid into *four slots* in the order they come out. nobody sees your slots until the round comes out.",
@@ -562,20 +565,20 @@ pub const SECTIONS: &[Section] = &[
             ),
             Block::Figures(&[
                 Figure {
-                    value: "10m",
-                    means: "for a call to be answered",
-                },
-                Figure {
                     value: "5m",
-                    means: "from the accept to the bell: the book is open",
+                    means: "to step in on a call, then their deck fights",
                 },
                 Figure {
-                    value: "30s",
+                    value: "1m",
+                    means: "from the bout set to the bell: the book is open",
+                },
+                Figure {
+                    value: "45s",
                     means: "to lay a round, plus six to watch the last one come out",
                 },
             ]),
             Block::Rule(
-                "when the clock runs out, what you laid is locked. lay nothing and the ring plays the obvious round for you. both locked once the bell has rung, the round comes out at once.",
+                "when the clock runs out, what you laid is locked. lay nothing and the ring plays the obvious round for you. both locked once the bell has rung, the round comes out at once; against a deck, as soon as you lock.",
             ),
             Block::Rule(
                 "a press of `b` is *a cache's worth* of bits at your level, *three presses* at most, all on one corner. in the ropes you can only back yourself. not with a glyph waiting on you. while a bet or a bout of yours is out, the ledge will not have you.",
@@ -926,7 +929,7 @@ pub const SECTIONS: &[Section] = &[
         neon: Neon::Green,
         blocks: &[
             Block::Rule(
-                "*#deadchannel* is the game's own log. what happens to runners posts there as news: a signal dropped, a level gained, the Old Signal put down, a step off the ledge, a first kill, a lounge glyph put down, a crossing and what it moved, a call to the ring, a bout set, and how it ended. the wire rings you only when something happens to you: crossed in your sleep, called to the ring, or your call taken.",
+                "*#deadchannel* is the game's own log. what happens to runners posts there as news: a signal dropped, a level gained, the Old Signal put down, a step off the ledge, a first kill, a lounge glyph put down, a crossing and what it moved, a call to the ring, a bout set, and how it ended. the wire rings you only when something happens to you: crossed in your sleep, called to the ring, or your call taken or run out.",
             ),
             Block::Rule(
                 "your name there wears your mark and your level in the newest tint it opened: grey to 3, phosphor to 6, cyan to 9, magenta to 12, red to 14, white at 15. marks ride behind the Signal's glyph: ▚3╬2.",

@@ -148,6 +148,20 @@ async fn ledge(svc: &RingService, runner: &Runner) -> Applied {
     outcome.applied
 }
 
+/// Every line on the wire, as the room holds it.
+async fn wire(test_db: &TestDb) -> Vec<String> {
+    let client = test_db.db.get().await.expect("db client");
+    let room = ChatRoom::get_or_create_deadchannel_room(&client)
+        .await
+        .expect("the wire's room");
+    ChatMessage::list_recent(&client, room.id, 20)
+        .await
+        .expect("list the wire")
+        .into_iter()
+        .map(|message| message.body)
+        .collect()
+}
+
 /// The board as the rows have it right now.
 async fn board(svc: &RingService) -> super::RingBoard {
     svc.refresh().await.expect("refresh");
@@ -287,36 +301,24 @@ async fn the_wire_mentions_the_runner_called_and_then_the_caller() {
     };
     set(&svc, mira, tom, Utc::now()).await;
 
-    // The voice's lines on the wire, each with who it mentions: the same
+    // The wire's line that mentions `name` and nobody else, by the same
     // parser the notifications use.
-    let wire = || async {
-        let client = test_db.db.get().await.expect("db client");
-        let room = ChatRoom::get_or_create_deadchannel_room(&client)
-            .await
-            .expect("the wire's room");
-        ChatMessage::list_recent(&client, room.id, 10)
-            .await
-            .expect("list the wire")
-            .into_iter()
-            .map(|message| (extract_mentions(&message.body), message.body))
-            .collect::<Vec<_>>()
-    };
-    let mentioning = |name: &str, lines: &[(Vec<String>, String)]| {
+    let mentioning = |name: &str, lines: &[String]| {
         lines
             .iter()
-            .find(|(mentions, _)| mentions == &[name.to_string()])
-            .map(|(_, body)| body.clone())
+            .find(|body| extract_mentions(body) == [name.to_string()])
+            .cloned()
     };
     wait_until(
         || async {
-            let lines = wire().await;
+            let lines = wire(&test_db).await;
             mentioning(&tom.username, &lines).is_some()
                 && mentioning(&mira.username, &lines).is_some()
         },
         "the call and the accept on the wire",
     )
     .await;
-    let lines = wire().await;
+    let lines = wire(&test_db).await;
     // The call rings the runner called; the accept rings the caller,
     // who may be anywhere by then.
     assert!(
@@ -335,7 +337,7 @@ async fn the_wire_mentions_the_runner_called_and_then_the_caller() {
 }
 
 #[tokio::test]
-async fn a_call_reaches_the_runner_as_a_dm_and_lapses_unanswered() {
+async fn a_call_reaches_the_runner_as_a_dm_and_unanswered_becomes_a_bout_against_their_deck() {
     let (test_db, runners, svc) = ring_with(&["mira", "tom"], &[]).await;
     let [mira, tom] = &runners[..] else {
         panic!("two runners");
@@ -372,18 +374,142 @@ async fn a_call_reaches_the_runner_as_a_dm_and_lapses_unanswered() {
             .starts_with(&format!("{} calls you to the ring.", mira.username))
     );
 
-    // A second short of its time, the call stands.
+    // A second short of its time, the call stands: still tom's to take.
     svc.sweep(at + Duration::seconds(CALL_SECS - 1), false)
         .await;
-    assert_eq!(board(&svc).await.calls.len(), 1);
+    let waiting = board(&svc).await;
+    assert_eq!((waiting.calls.len(), waiting.live.is_some()), (1, false));
+
+    // At its time nobody took it, and the bout is set all the same: mira
+    // against tom's deck, with nobody in his corner.
+    let lapsed = at + Duration::seconds(CALL_SECS);
+    svc.sweep(lapsed, false).await;
+    let set = board(&svc).await;
+    assert_eq!(set.calls, vec![]);
+    let set = set.live.clone().expect("the bout against the deck");
+    assert_eq!((set.bout.id, set.bout.called_absent), (call, true));
+    wait_until(
+        || async {
+            wire(&test_db).await.iter().any(|line| {
+                line.starts_with(&format!(
+                    "{} did not step in: @{} fights their deck.",
+                    tom.username, mira.username
+                ))
+            })
+        },
+        "the wire says tom did not step in",
+    )
+    .await;
+
+    // Tom is too late to take it, and the corner is not his to play.
+    assert_eq!(
+        svc.accept(tom.user_id, call, lapsed).await.expect("accept"),
+        Reply::AnswerRefused(AnswerRefusal::Gone)
+    );
+    assert_eq!(
+        svc.act(tom.user_id, call, 1, Act::Lock, lapsed)
+            .await
+            .expect("a late key"),
+        Reply::ActRefused(ActRefusal::Absent)
+    );
+
+    // Mira locks round 1, holding. At the bell it comes out without
+    // waiting out the clock on a corner nobody stands in, and the ring
+    // has laid tom's deck a round.
+    assert_eq!(
+        svc.act(mira.user_id, call, 1, Act::Lock, lapsed)
+            .await
+            .expect("lock"),
+        Reply::Locked
+    );
+    let bell = lapsed + Duration::seconds(BELL_SECS);
+    let _ = board(&svc).await;
+    svc.sweep(bell - Duration::seconds(1), false).await;
+    assert_eq!(live(&svc).await.duel.tape.len(), 0);
+    svc.sweep(bell, false).await;
+    let after_one = live(&svc).await;
+    assert_eq!(after_one.duel.tape.len(), 1);
+    assert!(
+        after_one.duel.tape[0]
+            .iter()
+            .all(|beat| beat[0].mv == Move::Empty)
+    );
+    assert!(
+        after_one.duel.tape[0]
+            .iter()
+            .any(|beat| matches!(beat[1].mv, Move::Played(_))),
+        "the clock played tom's deck"
+    );
+
+    // Fought out, it is a bout like any other on the sheets: both roads
+    // are open. The wire names the deck, not the runner who was away.
+    assert_eq!(sheet_of(&test_db, tom).await.ring_gate(), Some(LEVEL));
+    fight_out(&svc, lapsed).await;
+    assert_eq!(
+        (
+            sheet_of(&test_db, mira).await.ring_gate(),
+            sheet_of(&test_db, tom).await.ring_gate()
+        ),
+        (None, None)
+    );
+    wait_until(
+        || async {
+            wire(&test_db)
+                .await
+                .iter()
+                .any(|line| line.contains(&format!("{}'s deck", tom.username)))
+        },
+        "the result names tom's deck",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_call_that_runs_out_while_the_ring_is_taken_lapses_with_no_bout() {
+    let (test_db, runners, svc) = ring_with(&["mira", "tom", "ash", "dax"], &[]).await;
+    let [mira, tom, ash, dax] = &runners[..] else {
+        panic!("four runners");
+    };
+    let at = Utc::now();
+    assert_eq!(
+        svc.call(mira.user_id, &mira.username, tom.user_id, at)
+            .await
+            .expect("call"),
+        Reply::Called
+    );
+    let unanswered = board(&svc).await.calls[0].id;
+    // Ash and dax take the ring a moment before mira's call runs out.
+    let late = at + Duration::seconds(CALL_SECS - 5);
+    assert_eq!(
+        svc.call(ash.user_id, &ash.username, dax.user_id, late)
+            .await
+            .expect("call"),
+        Reply::Called
+    );
+    let taken = board(&svc)
+        .await
+        .calls
+        .iter()
+        .find(|call| call.caller_user_id == ash.user_id)
+        .expect("ash's call")
+        .id;
+    assert_eq!(
+        svc.accept(dax.user_id, taken, late).await.expect("accept"),
+        Reply::Accepted
+    );
 
     svc.sweep(at + Duration::seconds(CALL_SECS), false).await;
-    assert_eq!(board(&svc).await.calls, vec![]);
+    let after = board(&svc).await;
+    assert_eq!(after.calls, vec![]);
+    assert_eq!(after.live.as_ref().map(|live| live.bout.id), Some(taken));
+    let client = test_db.db.get().await.expect("db client");
+    let lapsed = Bout::get(&**client, unanswered)
+        .await
+        .expect("read")
+        .expect("the call");
     assert_eq!(
-        svc.accept(tom.user_id, call, at + Duration::seconds(CALL_SECS))
-            .await
-            .expect("accept"),
-        Reply::AnswerRefused(AnswerRefusal::Gone)
+        (lapsed.outcome, lapsed.is_accepted()),
+        (Some(BoutOutcome::Expired), false)
     );
 }
 
