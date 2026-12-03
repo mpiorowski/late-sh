@@ -9063,12 +9063,12 @@ async fn leaving_a_synced_background_forgets_it_before_drawing() {
     );
 }
 
-/// A headline is pinned to its room's title: #lounge's rule shows the first
+/// A headline is pinned to Home's frame title: the top row shows the first
 /// line of it with the key, `o` puts the cursor on the message, and when
 /// the message is further back than the loaded tail `o` opens the history
 /// modal on it instead, as a search hit does.
 #[tokio::test]
-async fn a_headline_is_pinned_to_the_lounge_title_and_o_goes_to_its_message() {
+async fn a_headline_is_pinned_to_homes_frame_title_and_o_goes_to_its_message() {
     const FIRST_LINE: &str = "The November awards are in!";
 
     let test_db = new_test_db().await;
@@ -9099,10 +9099,15 @@ async fn a_headline_is_pinned_to_the_lounge_title_and_o_goes_to_its_message() {
     // itself goes on to its second line.
     wait_for_render_contains(&mut app, &format!("{FIRST_LINE} o open")).await;
     let frame = render_plain(&mut app);
+    let top: String = frame.chars().take(200).collect();
+    assert!(
+        top.contains(&format!("Home \u{b7} lounge \u{b7} {FIRST_LINE} o open")),
+        "the frame's top row carries it, after the page and the room: {top:?}"
+    );
     assert_eq!(
         frame.matches(FIRST_LINE).count(),
         2,
-        "once on the title, once in the message: {frame:?}"
+        "once on the frame title, once in the message: {frame:?}"
     );
     assert_eq!(
         frame.matches("Congrats!").count(),
@@ -9127,5 +9132,103 @@ async fn a_headline_is_pinned_to_the_lounge_title_and_o_goes_to_its_message() {
     assert!(
         app.chat.history_modal.is_open(),
         "a pin further back than the tail opens in the history modal"
+    );
+}
+
+/// The house's headline and a second room, for a page that is not on
+/// #lounge: the viewer, in both rooms, and the second room.
+async fn headline_beside_a_second_room(
+    test_db: &late_core::test_utils::TestDb,
+    name: &str,
+) -> (Uuid, Uuid) {
+    let viewer = create_test_user(&test_db.db, name).await;
+    let house = create_test_user(&test_db.db, &format!("{name}-house")).await;
+    let client = test_db.db.get().await.expect("db client");
+    let lounge = ChatRoom::ensure_lounge(&client)
+        .await
+        .expect("ensure lounge room");
+    ChatRoomMember::join(&client, lounge.id, viewer.id)
+        .await
+        .expect("join lounge room");
+    let quiet = ChatRoom::get_or_create_public_room(&client, &format!("{name}-quiet"))
+        .await
+        .expect("second room");
+    ChatRoomMember::join(&client, quiet.id, viewer.id)
+        .await
+        .expect("join second room");
+    ChatMessage::create_headline(
+        &client,
+        ChatMessageParams {
+            room_id: lounge.id,
+            user_id: house.id,
+            body: "Minefield board 8 is open.\nPress 2 for the Arcade to join.".to_string(),
+        },
+        chrono::Utc::now() + chrono::Duration::hours(2),
+    )
+    .await
+    .expect("create headline");
+    (viewer.id, quiet.id)
+}
+
+/// The frame title carries #lounge's headline on a page that never showed
+/// #lounge, and `o` there leaves the page on its room: the message reads
+/// in the history modal.
+#[tokio::test]
+async fn o_on_another_room_reads_the_headline_in_history() {
+    let test_db = new_test_db().await;
+    let (viewer, quiet) = headline_beside_a_second_room(&test_db, "pin-away-it").await;
+
+    let mut app = make_app(test_db.db.clone(), viewer, "pin-away-it");
+    // A session that opens on the second room, as one moved from another
+    // pod does: #lounge is never the page's room.
+    app.chat.resume_room(quiet);
+    app.resize(200, 50).expect("resize test terminal");
+    wait_for_render_contains(&mut app, "Minefield board 8 is open. o open").await;
+    assert_eq!(app.chat.selected_room_id, Some(quiet));
+    let top: String = render_plain(&mut app).chars().take(200).collect();
+    assert!(
+        top.contains("Minefield board 8 is open. o open"),
+        "the headline is on the frame's top row: {top:?}"
+    );
+
+    app.handle_input(b"o");
+    assert!(
+        app.chat.history_modal.is_open(),
+        "off #lounge the headline opens in the history modal"
+    );
+    assert_eq!(
+        app.chat.selected_room_id,
+        Some(quiet),
+        "the page stays on its room"
+    );
+}
+
+/// A page with no chat tile still shows the headline on the frame title,
+/// and `o` has no tile to land in: the message reads in the history modal.
+#[tokio::test]
+async fn o_on_a_page_with_no_chat_tile_reads_the_headline_in_history() {
+    use crate::app::zen::state::{Dir, Look, Node, RiceLayout, TileKind, ZenState};
+
+    let test_db = new_test_db().await;
+    let (viewer, _quiet) = headline_beside_a_second_room(&test_db, "pin-notile-it").await;
+
+    let mut app = make_app(test_db.db.clone(), viewer, "pin-notile-it");
+    let arranged = RiceLayout {
+        root: Node::split_first(
+            Dir::Row,
+            23,
+            Node::leaf(TileKind::Rooms),
+            Node::leaf(TileKind::Pet),
+        ),
+        look: Look::default(),
+    };
+    app.home = ZenState::new(arranged.clone(), Some(arranged));
+    app.resize(200, 50).expect("resize test terminal");
+    wait_for_render_contains(&mut app, "Minefield board 8 is open. o open").await;
+
+    app.handle_input(b"o");
+    assert!(
+        app.chat.history_modal.is_open(),
+        "with no chat tile the headline opens in the history modal"
     );
 }

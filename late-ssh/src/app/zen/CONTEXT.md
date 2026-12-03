@@ -137,14 +137,11 @@ tile's title names its room, and a stream room's also
 carries the rail's watcher count, `chat · #mat-live [3]` (`[…]` while
 pending, `chat::ui::stream_count_badge`): the tile draws no stream header,
 so this is the page's only count. On a narrow tile the room label shortens,
-never the count (`chat_tile_title`, `ui_test.rs`). A room with a pinned
-headline carries its first line on the same row, after the title and over
-the rule: `── chat · #lounge ── The November awards are in! o open ──`
-(`draw_title_pin`, placed here; how the line reads and how short a row
-drops it is chat's, `chat::ui::PinTitle`, `../chat/CONTEXT.md` §9f). The
-`o open` shows on the page's chat only, where the key works. It needs a
-row that names the tile: a title set to a bare rule or hidden shows no
-pin, and neither does arrange mode, whose row is the mode's.
+never the count (`chat_tile_title`, `ui_test.rs`). The house's pinned
+headline is not on this row: Home's frame title carries it, whatever the
+page's tiles and their titles (`../chat/CONTEXT.md` §9f), and `o` goes to
+it through `input::open_headline_pin`: the cursor on the message when the
+page's chat shows #lounge, the history modal on it from anywhere else.
 
 ### Home
 

@@ -188,7 +188,7 @@ pub fn lounge_includes(event: &ActivityEvent) -> bool {
 /// rare, public, everyone-cares moments. It is posted unmarked
 /// (`Wording::Headline`, never `Wording::Activity`), which is exactly what
 /// keeps it out of the ticker diversion and in the message list, history and
-/// search, and it is pinned to the room's title for a couple of hours
+/// search, and it is pinned to Home's frame title for a couple of hours
 /// (`chat/headline.rs`, where every headline the house posts is one
 /// variant). Every name in a headline is written as
 /// an `@mention` so the people it is about get a notification: the winner is

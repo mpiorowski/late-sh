@@ -123,8 +123,9 @@ fn current_stop(app: &App) -> Option<GameWorkspace> {
 /// Whether the frame title names the hop: this screen answers backtick and
 /// says nothing of it yet. A live roguelike or Zork says `` ` step out `` in
 /// its own title; their landing pages keep the byte for themselves. Home
-/// answers the key and leaves it out: the top of the page is the room's
-/// name and its pinned headline, and the `now` tile's stop rows wear the key.
+/// answers the key and leaves it out: its title carries the room's name
+/// and the house's pinned headline, and the `now` tile's stop rows wear the
+/// key.
 pub(crate) fn title_offers_hop(app: &App) -> bool {
     match app.screen {
         Screen::Dashboard => false,

@@ -100,6 +100,9 @@ struct DrawContext<'a> {
     arcade: crate::app::arcade::state::ArcadeState,
     /// This screen answers backtick (`workspace::cycle::title_offers_hop`).
     title_offers_hop: bool,
+    /// The house's pinned headline, on Home only, where the frame title
+    /// carries it (`chat/headline.rs`).
+    headline_pin: Option<chat::ui::PinTitle<'a>>,
     door_delete_confirm: bool,
     usernames: &'a crate::usernames::UsernameLookup<'a>,
     /// Embedded match chat for the daily board; `None` while spectating,
@@ -662,6 +665,16 @@ impl App {
             self.show_quit_confirm && crate::app::handoff::svc::can_request_move(self);
         let banner = self.active_banner().cloned();
         let title_offers_hop = crate::app::workspace::cycle::title_offers_hop(self);
+        // The house's pinned headline rides Home's frame title, whatever
+        // room the page is on. `o` goes to it from a room of the page's
+        // chat; a rail view and arrange mode keep their own keys.
+        let headline_pin = match screen {
+            Screen::Dashboard => self.chat.headline_pin().map(|pin| chat::ui::PinTitle {
+                line: pin.line.as_str(),
+                keyed: !self.home.arrange && !self.chat.synthetic_entry_selected(),
+            }),
+            _ => None,
+        };
         // First contact, stage 1 (`app/deadchannel/haunt`): a live glitch
         // burst swaps a clock character or two for the glyph alphabet.
         let clock = crate::app::deadchannel::haunt::ui::apply_clock_glitch(
@@ -1537,24 +1550,8 @@ impl App {
                         }))
                     }
                 };
-                // The headline pinned to the room the tile shows. The
-                // active tile shows the rail's selection (as its label
-                // does), and it is the one tile `o` works on.
-                let pin_room = match active {
-                    true => match self.chat.synthetic_entry_selected() {
-                        true => None,
-                        false => self.chat.selected_room_id,
-                    },
-                    false => source.and_then(ChatTileSource::room_id),
-                };
                 crate::app::zen::ui::ZenChatTile {
                     label: label.clone(),
-                    pin: pin_room
-                        .and_then(|room_id| self.chat.pin_in_room(room_id))
-                        .map(|pin| chat::ui::PinTitle {
-                            line: pin.line.as_str(),
-                            keyed: active,
-                        }),
                     stream_badge: source
                         .and_then(ChatTileSource::room_id)
                         .and_then(|room_id| {
@@ -1738,6 +1735,7 @@ impl App {
                         chat_view,
                         arcade: self.arcade,
                         title_offers_hop,
+                        headline_pin,
                         door_delete_confirm: self.door_delete_confirm,
                         usernames: chat_usernames,
                         daily_chat_view,
@@ -2238,10 +2236,9 @@ impl App {
         }
 
         let inner = {
-            let title = app_frame_title(screen, &ctx);
+            let mut title = app_frame_title(screen, &ctx);
             let title_width = line_width(&title) as u16;
             let mut block = Block::default()
-                .title(title)
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(theme::BORDER_ACTIVE()));
             // Bottom first: the top bar skips whatever the bottom one painted.
@@ -2257,12 +2254,24 @@ impl App {
             if let Some(sponsor_title) = sponsor_title {
                 block = block.title_bottom(sponsor_title);
             }
-            if let Some(bar) = crate::app::statusline::bar::build_top_status_bar(
+            let top_bar = crate::app::statusline::bar::build_top_status_bar(
                 &ctx.status_data,
                 area,
                 title_width,
                 &painted_on_bottom,
-            ) {
+            );
+            // The pinned headline takes what the title row has left: after
+            // the title, short of the top bar, which keeps the room it was
+            // fitted to, with two cells of border between them.
+            if let Some(pin) = ctx.headline_pin {
+                let top_bar_width = top_bar.as_ref().map_or(0, |bar| line_width(&bar.line));
+                let taken = 2 + title_width as usize + top_bar_width + 2;
+                if let Some(spans) = pin.fitted((area.width as usize).saturating_sub(taken)) {
+                    title.spans.extend(spans);
+                }
+            }
+            block = block.title(title);
+            if let Some(bar) = top_bar {
                 status_hits.extend(bar.hits);
                 block = block.title_top(bar.line);
             }

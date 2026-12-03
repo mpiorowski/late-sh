@@ -250,7 +250,7 @@ and `permanent` is also accepted for `perma` slow-mode duration.
 | `c` | Copy selected message body |
 | `t` | Translate selected message; press again to collapse, again to reopen. A message already in your target language banners instead of spending a call. |
 | `g` | Open the gild tier picker on the selected message (your own message, a DM, a private room, or a game/stream chat banners the refusal instead of opening). In the picker: `j`/`k` or `1`-`3` pick a tier, `Enter` buys, `Esc` cancels. |
-| `o` | Go to the headline pinned to the room, the one its title shows: the cursor lands on the message, or the history modal opens on it when it is further back than the loaded tail (`CONTEXT.md` §9f). Nothing pinned, nothing happens |
+| `o` | Home only: go to the house's pinned headline, the one the frame title shows. In `#lounge` the cursor lands on the message; from another room, or when it is further back than the loaded tail, the history modal opens on it (`CONTEXT.md` §9f). Nothing pinned, nothing happens |
 | `f` | Favorite/unfavorite the selected real room or live stream row (`/fav` does the same from inside a game's chat) |
 | `[` / `]` | Move the selected favorite up/down in the room rail |
 | `f` then `1..9` | Quick-react to selected message |
@@ -296,7 +296,7 @@ modals and the icon picker). Username profile-opens are debounced via
 | `i` | Compose in `#lounge` |
 | `j` / `k` / arrows | Move message selection |
 | `r` / `e` / `d` / `p` / `c` / `f` | Same selected-message actions as Home chat center |
-| `o` | Go to the headline pinned to `#lounge` (`CONTEXT.md` §9f) |
+| `o` | Go to the house's pinned headline, in `#lounge` or in the history modal from another room (`CONTEXT.md` §9f) |
 | `Enter` | Reveal the selected message's `||spoilers||`; jump selected reply target when loaded |
 
 ### Synthetic Entries

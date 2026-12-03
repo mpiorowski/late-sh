@@ -605,6 +605,31 @@ fn act_on_attention(app: &mut App, item: AttentionItem) {
     }
 }
 
+/// `o` on a room of Home's chat: go to the house's pinned headline, the
+/// one the frame title shows. With #lounge in the page's chat the cursor
+/// lands on the message. Anywhere else (another room, a page with no chat
+/// tile), and when the message sits further back than the loaded tail, it
+/// reads in the history modal, and the page stays where it is. False when
+/// nothing is pinned.
+pub(crate) fn open_headline_pin(app: &mut App) -> bool {
+    let Some((room_id, message_id)) = app
+        .chat
+        .headline_pin()
+        .map(|pin| (pin.room_id, pin.message_id))
+    else {
+        return false;
+    };
+    let on_lounge = app.home.first_tile_of(TileKind::Chat).is_some()
+        && app.chat.visible_room_id() == Some(room_id);
+    match on_lounge && app.chat.message_is_loaded_in_room(room_id, message_id) {
+        true => {
+            app.chat.select_message_by_id_in_room(room_id, message_id);
+        }
+        false => app.chat.open_history_at_message(room_id, message_id),
+    }
+    true
+}
+
 /// Land in `room_id` in the page's first chat tile, on `message_id` when
 /// there is one, the way a `Ctrl+/` message jump does. A mention in a
 /// room the account never joined, or on a page with no chat tile, has no

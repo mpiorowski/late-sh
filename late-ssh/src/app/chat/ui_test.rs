@@ -1032,7 +1032,7 @@ fn replies_to_user_resolves_the_target_author() {
 }
 
 #[test]
-fn mentions_and_replies_paint_a_background_wash() {
+fn mentions_replies_and_headlines_paint_a_background_wash() {
     theme::set_current_by_id("late");
 
     let room_id = Uuid::from_u128(1);
@@ -1062,8 +1062,25 @@ fn mentions_and_replies_paint_a_background_wash() {
         Some(our_message_id),
     );
     let ours = make_message(our_message_id, current_user_id, "who can help?", None);
+    // The house's headlines, both with their pin run out: one names nobody
+    // here, one names us.
+    let headline = ChatMessage {
+        pinned_until: Some(created),
+        ..make_message(Uuid::from_u128(14), other_user_id, "The pot is won!", None)
+    };
+    let headline_naming_us = ChatMessage {
+        pinned_until: Some(created),
+        ..make_message(Uuid::from_u128(15), other_user_id, "@alice won it", None)
+    };
     // `ensure_chat_rows_cache` walks the slice newest-first.
-    let messages = vec![&reply, &plain, &mention, &ours];
+    let messages = vec![
+        &headline_naming_us,
+        &headline,
+        &reply,
+        &plain,
+        &mention,
+        &ours,
+    ];
 
     let usernames = HashMap::from([
         (current_user_id, "alice".to_string()),
@@ -1119,18 +1136,27 @@ fn mentions_and_replies_paint_a_background_wash() {
     let mut cache = ChatRowsCache::default();
     ensure_chat_rows_cache(&mut cache, messages, width, ctx);
 
-    let background_of = |message_id: Uuid| {
+    let bar_of = |message_id: Uuid| {
         let row = cache
             .row_message
             .iter()
             .position(|owner| *owner == Some(message_id))
             .expect("message should own at least one row");
         let visible = visible_chat_rows(&cache, None, None, cache.all_rows.len(), None);
-        visible.lines[row].spans[0].style.bg
+        visible.lines[row].spans[0].style
     };
+    let background_of = |message_id: Uuid| bar_of(message_id).bg;
 
     assert_eq!(background_of(mention.id), Some(theme::CHAT_MENTION_BG()));
     assert_eq!(background_of(reply.id), Some(theme::CHAT_REPLY_BG()));
+    // A headline has a wash and a bar of its own, and keeps them after its
+    // pin; one that names us is our mention first.
+    assert_eq!(background_of(headline.id), Some(theme::CHAT_HEADLINE_BG()));
+    assert_eq!(bar_of(headline.id).fg, Some(theme::SUCCESS()));
+    assert_eq!(
+        background_of(headline_naming_us.id),
+        Some(theme::CHAT_MENTION_BG())
+    );
     assert_eq!(background_of(plain.id), None);
     // Our own message never washes, even though it is the reply target.
     assert_eq!(background_of(ours.id), None);
@@ -4208,4 +4234,29 @@ fn video_preview_puts_the_title_above_the_picture() {
             "▶ YouTube · Enter to watch".to_string(),
         ]
     );
+}
+
+/// The house's pinned headline as Home's frame title takes it: the dot
+/// that parts the title's pieces, the line, then the key where the key
+/// works; cut with an ellipsis on a short row, the key kept; and left off
+/// a row with no room for a readable piece.
+#[test]
+fn the_pinned_headline_fits_the_title_row_it_is_given() {
+    const LINE: &str = "The November awards are in!";
+    let text = |keyed: bool, width: usize| {
+        PinTitle { line: LINE, keyed }.fitted(width).map(|spans| {
+            spans
+                .iter()
+                .map(|span| span.content.as_ref())
+                .collect::<String>()
+        })
+    };
+
+    assert_eq!(text(true, 60), Some(format!("· {LINE} o open ")));
+    assert_eq!(text(false, 60), Some(format!("· {LINE} ")));
+    assert_eq!(
+        text(true, 30),
+        Some("· The November awards… o open ".to_string())
+    );
+    assert_eq!(text(true, 21), None);
 }

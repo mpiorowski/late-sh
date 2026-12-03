@@ -698,7 +698,7 @@ impl HeraldService {
 
     /// Post a project's line (`state::lounge_text`) to #lounge as the `system`
     /// user, the author the lounge feed ensures at startup: a headline, so
-    /// the room's title pins it (`chat/headline.rs`). Logs nothing: the one
+    /// Home's frame title pins it (`chat/headline.rs`). Logs nothing: the one
     /// caller, `work_day`, does.
     async fn tell_lounge(&self, project: &ProjectCandidate) -> anyhow::Result<()> {
         let system_user_id = {

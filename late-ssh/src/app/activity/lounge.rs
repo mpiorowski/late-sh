@@ -10,7 +10,7 @@
 //!
 //! A headline (`filter::lounge_headline`) is the other kind of line: a
 //! plain message from `system`, unmarked, so it reads, pages, searches and
-//! counts like any message, and pinned to the room's title for a while
+//! counts like any message, and pinned to Home's frame title for a while
 //! (`chat/headline.rs`).
 
 use std::collections::HashMap;
@@ -103,7 +103,7 @@ pub fn start_lounge_feed_task(
             });
             // A headline is a real message from `system`, not a ticker
             // line: it renders as a chat row, stays in history and search,
-            // its `@name` notifies, and the room's title pins it. Same
+            // its `@name` notifies, and Home's frame title pins it. Same
             // repeat gate as the line above.
             if let Some((headline, body)) = lounge_headline(&event) {
                 chat.send_lounge_message_task(SendLoungeMessageTask {

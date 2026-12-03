@@ -28,7 +28,7 @@ use crate::app::{
     bonsai::state::BonsaiState,
     chat::state::ActivityTickerEntry,
     chat::ui::{
-        ChatRenderInput, DashboardChatView, EmbeddedRoomChatView, PinTitle, draw_chat_center,
+        ChatRenderInput, DashboardChatView, EmbeddedRoomChatView, draw_chat_center,
         draw_dashboard_chat_card, draw_embedded_room_chat, draw_room_list_rail,
     },
     common::{
@@ -44,14 +44,12 @@ use crate::app::{
 
 /// A chat tile's frame: its room's label, the watcher count badge when the
 /// room has a registered stream (`chat::ui::stream_count_badge`, the same
-/// `[3]` the rail shows), the headline pinned to the room when one is
-/// (`chat/headline.rs`), and its view (`None` when the account has no room
+/// `[3]` the rail shows), and its view (`None` when the account has no room
 /// at all). The active tile's view carries the composer and the selection;
 /// the others only watch (`render.rs`).
 pub(crate) struct ZenChatTile<'a> {
     pub label: String,
     pub stream_badge: Option<String>,
-    pub pin: Option<PinTitle<'a>>,
     pub view: Option<ChatTileView<'a>>,
 }
 
@@ -229,13 +227,6 @@ pub(crate) fn draw_rice(
         // The `now` tile's rule glows while an open challenge is unseen or
         // its headline asks to be lit.
         let glow = *kind == TileKind::Now && view.now.as_ref().is_some_and(NowView::glows);
-        // The room's pinned headline rides the title row. Not while
-        // arranging: the row is the mode's there, the tile's keys and what
-        // it keeps to.
-        let pin = match zen.arrange {
-            true => None,
-            false => chat_tile.as_ref().and_then(|tile| tile.pin),
-        };
         let inner = draw_tile_chrome(
             frame,
             *rect,
@@ -243,7 +234,6 @@ pub(crate) fn draw_rice(
             is_page_chat,
             title_override,
             &title,
-            pin,
             &keys,
             focused,
             glow,
@@ -564,8 +554,7 @@ fn hints_shown(
 
 /// Border, title, keys, and focus ring per the look; returns the tile's
 /// inner area. A title row is the title on the left and the tile's keys
-/// on the right when there is room for them, and between the two a chat
-/// tile's pinned headline (`pin`), on a row that names the tile.
+/// on the right when there is room for them.
 #[allow(clippy::too_many_arguments)]
 fn draw_tile_chrome(
     frame: &mut Frame,
@@ -574,7 +563,6 @@ fn draw_tile_chrome(
     page_chat: bool,
     title_override: TileTitle,
     title: &str,
-    pin: Option<PinTitle<'_>>,
     keys: &[(&str, &str)],
     focused: bool,
     glow: bool,
@@ -607,7 +595,6 @@ fn draw_tile_chrome(
                 right.spans.push(Span::raw(" "));
                 frame.render_widget(Paragraph::new(right).right_aligned(), row);
             }
-            draw_title_pin(frame, row, used, pin);
             return inner;
         }
     };
@@ -642,32 +629,7 @@ fn draw_tile_chrome(
         }
     }
     frame.render_widget(block, rect);
-    if chrome.wears(title_override) == TileTitle::Named {
-        // The corner, then the title between its two spaces.
-        let used = 1 + text_layout::width(title) + 2;
-        draw_title_pin(frame, Rect::new(rect.x, rect.y, rect.width, 1), used, pin);
-    }
     layout::tile_inner(rect, chrome, kind, page_chat, title_override)
-}
-
-/// A chat tile's pinned headline on its title row, over the rule that
-/// follows the title: two cells of rule after the title, the pin, and
-/// two cells of rule kept at the row's end. `used` is how many cells the
-/// title has taken from the row's left. Arrange mode passes no pin, so
-/// the row's right end holds no keys when this draws.
-fn draw_title_pin(frame: &mut Frame, row: Rect, used: usize, pin: Option<PinTitle<'_>>) {
-    let Some(pin) = pin else {
-        return;
-    };
-    let start = used + 2;
-    let Some(room) = (row.width as usize).checked_sub(start + 2) else {
-        return;
-    };
-    let Some(line) = pin.fitted(room) else {
-        return;
-    };
-    let area = Rect::new(row.x + start as u16, row.y, line.width() as u16, 1);
-    frame.render_widget(Paragraph::new(line), area);
 }
 
 /// `hint_line` with as many leading hints as fit in `width` cells.
