@@ -81,15 +81,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Linux glibc ships two builds per architecture. A binary needs
-          # the glibc and libstdc++ it was linked against, so the build
-          # image decides the oldest distro that can run it.
+          # Linux glibc ships two builds per architecture, each with the
+          # late-webview helper (late itself must not link WebKitGTK, so a
+          # host without the webview libraries can still run the CLI). A
+          # binary needs the glibc and libstdc++ it was linked against, so
+          # the build image decides the oldest distro that can run it.
           #
-          # Default: the newest Debian, with the late-webview helper (late
-          # itself must not link WebKitGTK, so a host without the webview
-          # libraries can still run the CLI). check_glibc_floor only warns
-          # here: past its floor Ubuntu 24.04 stops running the default
-          # build, and install.sh moves those users to compat (no YouTube).
+          # Default: the newest Debian. check_glibc_floor only warns here:
+          # past its floor Ubuntu 24.04 stops running the default build, and
+          # install.sh moves those users to compat.
           - runner: ubuntu-24.04
             container: rust:1-trixie
             target: x86_64-unknown-linux-gnu
@@ -104,26 +104,29 @@ jobs:
             webview_helper: true
             glibc_floor: "2.39"
             glibcxx_floor: "3.4.30"
-          # Compat: an old Debian, `late` only (bullseye has no WebKitGTK
-          # 4.1), published as <triple>-compat. install.sh falls back to it
-          # when the default build cannot start, or takes it on --compat.
-          # Its floor is strict: this build exists to start on old distros.
+          # Compat: the Debian before that, published as <triple>-compat.
+          # install.sh falls back to it when the default build cannot start,
+          # or takes it on --compat. Its floor is strict, and one below
+          # Debian 12's own glibc (2.36): the build has to keep starting on
+          # Ubuntu 22.04 as well.
           - runner: ubuntu-24.04
-            container: rust:1-bullseye
+            container: rust:1-bookworm
             target: x86_64-unknown-linux-gnu
             dist_name: x86_64-unknown-linux-gnu-compat
             binary_name: late
+            webview_helper: true
             compat: true
-            glibc_floor: "2.31"
-            glibcxx_floor: "3.4.28"
+            glibc_floor: "2.35"
+            glibcxx_floor: "3.4.30"
           - runner: ubuntu-24.04-arm
-            container: rust:1-bullseye
+            container: rust:1-bookworm
             target: aarch64-unknown-linux-gnu
             dist_name: aarch64-unknown-linux-gnu-compat
             binary_name: late
+            webview_helper: true
             compat: true
-            glibc_floor: "2.31"
-            glibcxx_floor: "3.4.28"
+            glibc_floor: "2.35"
+            glibcxx_floor: "3.4.30"
           - runner: ubuntu-latest
             target: x86_64-linux-android
             binary_name: late
@@ -170,36 +173,18 @@ jobs:
       # Runs as root in the Debian container, so no sudo.
       - name: install_linux_build_dependencies
         if: matrix.container
-        shell: bash
         run: |
-          if ! apt-get update; then
-            # bullseye (compat) leaves the Debian mirrors some time after its
-            # LTS ended; its packages stay on archive.debian.org.
-            sed -i -e 's#deb.debian.org#archive.debian.org#g' -e '/-updates/d' /etc/apt/sources.list
-            apt-get update
-          fi
-          packages=(libasound2-dev libglib2.0-dev pkg-config binutils)
-          if [[ "${{ matrix.webview_helper }}" == "true" ]]; then
-            packages+=(libwebkit2gtk-4.1-dev mold)
-          fi
-          apt-get install -y --no-install-recommends "${packages[@]}"
+          apt-get update
+          apt-get install -y --no-install-recommends libasound2-dev libglib2.0-dev libwebkit2gtk-4.1-dev pkg-config binutils mold
 
-      # The rust:1-* images carry the toolchain of their last rebuild
-      # (bullseye's stopped moving), so every container build uses current
-      # stable, like the runners do.
+      # The rust:1-* images carry the toolchain of their last rebuild, and
+      # an older Debian's image stops being rebuilt at some point, so every
+      # container build uses current stable, like the runners do.
       - name: install_rust_toolchain
         if: matrix.container
         run: |
           rustup toolchain install stable --profile minimal --no-self-update
           rustup default stable
-
-      # .cargo/config.toml links x86_64 Linux with mold, which bullseye does
-      # not package. RUSTFLAGS replaces the config's target rustflags (an
-      # env CARGO_TARGET_*_RUSTFLAGS would only append to them), so the
-      # compat build links with rustc's default linker instead.
-      - name: configure_compat_linker
-        if: matrix.compat == true
-        run: echo "RUSTFLAGS=-C debuginfo=0" >> "$GITHUB_ENV"
 
       - name: set_up_android_sdk
         if: matrix.android == true
@@ -303,9 +288,7 @@ jobs:
               echo "::warning::${DIST_NAME}/${bin} needs ${prefix} ${needed}, past the ${floor} floor; systems older than that now get the compat build"
             fi
           }
-          bins=(late)
-          [[ "${{ matrix.webview_helper }}" == "true" ]] && bins+=(late-webview)
-          for bin in "${bins[@]}"; do
+          for bin in late late-webview; do
             check "$bin" GLIBC "$GLIBC_FLOOR"
             check "$bin" GLIBCXX "$GLIBCXX_FLOOR"
           done

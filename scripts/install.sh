@@ -194,10 +194,10 @@ system_glibc_version() {
   printf '%s\n' "${version:-unknown}"
 }
 
-# Linux glibc releases come in two builds of `late`:
-#   <triple>/          built on the newest Debian; carries late-webview too
-#   <triple>-compat/   built on an old Debian, so it starts on old distros;
-#                      `late` only, no YouTube helper
+# Linux glibc releases come in two builds, each `late` plus late-webview:
+#   <triple>/          built on the newest Debian
+#   <triple>-compat/   built on the Debian before it, so it starts on
+#                      older distros
 # The default build only starts on a glibc at least as new as the one it was
 # linked against (the floors live in deploy_cli.yml). Every glibc install
 # runs the downloaded binary once before it replaces anything, and falls back
@@ -310,8 +310,9 @@ install_webview_helper() {
   local base_url="$1"
   local prefix="$2"
   local target="$3"
-  local tmp_dir="$4"
-  local target_dir="$5"
+  local build_dir="$4"
+  local tmp_dir="$5"
+  local target_dir="$6"
   local helper_name="late-webview"
   local helper_url dest_path
 
@@ -320,14 +321,14 @@ install_webview_helper() {
     *) return ;;
   esac
 
-  helper_url="${base_url%/}/${prefix}/${target}/${helper_name}"
+  helper_url="${base_url%/}/${prefix}/${build_dir}/${helper_name}"
   log_verbose "helper_url=${helper_url}"
   if ! curl -fsSL "$helper_url" -o "${tmp_dir}/${helper_name}"; then
     log "warning: ${helper_name} unavailable at ${helper_url}; embedded YouTube playback stays disabled"
     return
   fi
   chmod 755 "${tmp_dir}/${helper_name}"
-  verify_checksum "${tmp_dir}/sha256sums.txt" "$target" "${tmp_dir}/${helper_name}" "$helper_name"
+  verify_checksum "${tmp_dir}/sha256sums.txt" "$build_dir" "${tmp_dir}/${helper_name}" "$helper_name"
 
   # The helper is a GTK program, so it is only checked with ldd, never run.
   # Missing WebKitGTK libraries are fine (installable later); a glibc that is
@@ -464,9 +465,9 @@ late installer
 
 Options:
   -v, --verbose   Print resolved target, URLs, and install paths
-      --compat    Linux: install the build for older distros (old glibc),
-                  without the YouTube helper. Chosen on its own when the
-                  default build cannot start on this system.
+      --compat    Linux: install the build for older distros (older
+                  glibc). Chosen on its own when the default build cannot
+                  start on this system.
   -h, --help      Show this help
 
   Options go after `bash -s --` when piping:
@@ -578,11 +579,7 @@ main() {
   dest_path="$(install_binary "${tmp_dir}/${binary_name}" "$target_dir" "$binary_name")"
   log "installed ${binary_name} to ${dest_path}"
 
-  if [[ "$build_dir" == "$target" ]]; then
-    install_webview_helper "$base_url" "$prefix" "$target" "$tmp_dir" "$target_dir"
-  else
-    log "the compat build has no YouTube helper; embedded YouTube playback stays disabled"
-  fi
+  install_webview_helper "$base_url" "$prefix" "$target" "$build_dir" "$tmp_dir" "$target_dir"
 
   case ":${PATH}:" in
     *":${target_dir}:"*)
