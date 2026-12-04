@@ -13,6 +13,7 @@ readonly LATE_DEFAULT_BASE_URL="https://cli.late.sh"
 # each binary (<binary>.sigstore.json); see late-cli/README.md to verify it.
 readonly LATE_DEFAULT_CHECKSUM_BASE_URL="https://github.com/mpiorowski/late-sh/releases/download"
 VERBOSE=0
+PROBE_OUTPUT=""
 
 log() {
   printf 'late installer: %s\n' "$*"
@@ -193,56 +194,111 @@ system_glibc_version() {
   printf '%s\n' "${version:-unknown}"
 }
 
-# The glibc build only starts on a glibc at least as new as the one it was
-# linked against (see the glibc floor in deploy_cli.yml). Run the downloaded
-# binary once before it replaces anything, so an older distro gets a clear
-# reason and a way forward instead of a working install swapped for one that
-# dies with "GLIBC_2.xx not found". `--version` exits before any network,
-# terminal or audio setup. NixOS is skipped: it has its own warning below and
-# the binary there only runs under nix-ld.
-probe_linux_binary() {
-  local target="$1"
-  local binary_path="$2"
-  local output
+# Linux glibc releases come in two builds of `late`:
+#   <triple>/          built on the newest Debian; carries late-webview too
+#   <triple>-compat/   built on an old Debian, so it starts on old distros;
+#                      `late` only, no YouTube helper
+# The default build only starts on a glibc at least as new as the one it was
+# linked against (the floors live in deploy_cli.yml). Every glibc install
+# runs the downloaded binary once before it replaces anything, and falls back
+# to the compat build when the loader rejects it, so nobody has to know which
+# one their distro needs. --compat / LATE_INSTALL_COMPAT=1 skips straight to
+# it. `--version` exits before any network, terminal or audio setup.
+readonly LATE_COMPAT_SUFFIX="-compat"
 
-  case "$target" in
-    *-unknown-linux-gnu) ;;
-    *) return 0 ;;
-  esac
-  if is_nixos; then
-    return 0
-  fi
+wants_compat() {
+  [[ "${LATE_INSTALL_COMPAT:-}" == "1" ]]
+}
+
+has_compat_build() {
+  local checksum_file="$1"
+  local target="$2"
+  local binary_name="$3"
+
+  [[ "$target" == *-unknown-linux-gnu ]] || return 1
+  awk -v path="${target}${LATE_COMPAT_SUFFIX}/${binary_name}" '$2 == path { found = 1 } END { exit !found }' "$checksum_file"
+}
+
+# Loader output from running the binary, plus `ldd` when the run failed: a
+# missing library (usually libasound) stops ld.so before it checks symbol
+# versions, and ldd reports both.
+probe_output() {
+  local binary_path="$1"
+  local output
 
   if output="$("$binary_path" --version 2>&1)"; then
     log_verbose "probe: ${output}"
     return 0
   fi
+  if command -v ldd >/dev/null 2>&1; then
+    output+=$'\n'"$(ldd "$binary_path" 2>&1 || true)"
+  fi
+  printf '%s\n' "$output"
+  return 1
+}
 
-  # ld.so: "version `GLIBC_2.39' not found" (libc) or "`GLIBCXX_3.4.32'"
-  # (libstdc++, same cause: a distro older than the build image).
-  if grep -Eq "GLIBC(XX)?_[0-9.]+' not found" <<<"$output"; then
-    log "this system has glibc $(system_glibc_version), older than this build of late needs:"
-    grep -Eo "GLIBC(XX)?_[0-9.]+' not found" <<<"$output" | tr -d "'" | sort -uV | sed 's/ not found$//; s/^/  needs /' >&2
-    log "nothing was installed. To run late on this system:"
-    log "  - build it from source (needs rustup, a C/C++ compiler, pkg-config, ALSA headers):"
-    log "      cargo install --locked --git https://github.com/mpiorowski/late-sh late-cli"
-    log "  - or use Nix: nix run github:mpiorowski/late-sh#late"
-    log "  - or just connect over SSH, no install needed: ssh late.sh"
-    exit 1
+# ld.so: "version `GLIBC_2.39' not found" (libc) or "`GLIBCXX_3.4.32'"
+# (libstdc++, same cause: a distro older than the build image).
+glibc_too_old() {
+  grep -Eq "GLIBC(XX)?_[0-9.]+' not found" <<<"$1"
+}
+
+# Only the newest version per library: that is what the system would need.
+print_missing_glibc() {
+  local lib
+  for lib in GLIBC GLIBCXX; do
+    # No match for one library is normal; keep pipefail from ending the run.
+    { grep -Eo "${lib}_[0-9.]+' not found" <<<"$1" || true; } | sed "s/' not found\$//" | sort -V | tail -n 1 | sed 's/^/  needs /' >&2
+  done
+}
+
+# 0: runs, or nothing conclusive (a noexec temp dir, an emulator quirk; let
+# the user see the real error on first run). 1: glibc too old. Missing
+# shared libraries only warn: the user can install them afterwards.
+probe_linux_binary() {
+  local target="$1"
+  local binary_path="$2"
+  local output
+
+  [[ "$target" == *-unknown-linux-gnu ]] || return 0
+  # NixOS has its own warning below; the binary there only runs under nix-ld.
+  if is_nixos; then
+    return 0
   fi
 
-  if grep -q 'error while loading shared libraries' <<<"$output"; then
-    log "warning: late may not start on this system yet:"
-    printf '  %s\n' "$(grep 'error while loading shared libraries' <<<"$output" | head -n 1)" >&2
+  if output="$(probe_output "$binary_path")"; then
+    return 0
+  fi
+
+  if glibc_too_old "$output"; then
+    PROBE_OUTPUT="$output"
+    return 1
+  fi
+
+  if grep -q '=> not found\|error while loading shared libraries' <<<"$output"; then
+    log "warning: late may not start on this system yet, a shared library is missing:"
+    grep -o '[^[:space:]/]*\.so[.0-9]* => not found\|error while loading shared libraries: [^:]*' <<<"$output" | sort -u | head -n 3 | sed 's/^/  /' >&2
     case "$output" in
       *libasound*) log "warning: install your distro's ALSA library (alsa-lib / libasound2)" ;;
     esac
     return 0
   fi
 
-  # Anything else (a noexec temp dir, an emulator quirk) is not a verdict on
-  # the binary; install it and let the user see the real error on first run.
   log_verbose "probe could not run the downloaded binary: ${output}"
+  return 0
+}
+
+fail_glibc_too_old() {
+  local build="$1"
+
+  log "this system has glibc $(system_glibc_version), older than the ${build} build of late needs:"
+  print_missing_glibc "$PROBE_OUTPUT"
+  log "nothing was installed. To run late on this system:"
+  log "  - build it from source (needs rustup, a C/C++ compiler, pkg-config, ALSA headers):"
+  log "      cargo install --locked --git https://github.com/mpiorowski/late-sh late-cli"
+  log "  - or use Nix: nix run github:mpiorowski/late-sh#late"
+  log "  - or just connect over SSH, no install needed: ssh late.sh"
+  exit 1
 }
 
 # Desktop Linux ships a second binary: the late-webview YouTube helper.
@@ -272,6 +328,14 @@ install_webview_helper() {
   fi
   chmod 755 "${tmp_dir}/${helper_name}"
   verify_checksum "${tmp_dir}/sha256sums.txt" "$target" "${tmp_dir}/${helper_name}" "$helper_name"
+
+  # The helper is a GTK program, so it is only checked with ldd, never run.
+  # Missing WebKitGTK libraries are fine (installable later); a glibc that is
+  # too old is not, and the CLI copes with no helper at all.
+  if command -v ldd >/dev/null 2>&1 && glibc_too_old "$(ldd "${tmp_dir}/${helper_name}" 2>&1 || true)"; then
+    log "warning: ${helper_name} needs a newer glibc than $(system_glibc_version); embedded YouTube playback stays disabled"
+    return
+  fi
 
   dest_path="$(install_binary "${tmp_dir}/${helper_name}" "$target_dir" "$helper_name")"
   log "installed ${helper_name} to ${dest_path}"
@@ -391,13 +455,22 @@ parse_args() {
       --verbose|-v)
         VERBOSE=1
         ;;
+      --compat)
+        LATE_INSTALL_COMPAT=1
+        ;;
       --help|-h)
         cat <<'EOF'
 late installer
 
 Options:
   -v, --verbose   Print resolved target, URLs, and install paths
+      --compat    Linux: install the build for older distros (old glibc),
+                  without the YouTube helper. Chosen on its own when the
+                  default build cannot start on this system.
   -h, --help      Show this help
+
+  Options go after `bash -s --` when piping:
+    curl -fsSL https://cli.late.sh/install.sh | bash -s -- --compat
 
 Environment:
   LATE_INSTALL_BASE_URL            Override distribution host
@@ -407,6 +480,7 @@ Environment:
   LATE_INSTALL_DIR                 Override the install directory
   LATE_INSTALL_NO_MODIFY_PATH      Set to 1 to leave shell startup files alone
                                    when the install directory is not on PATH
+  LATE_INSTALL_COMPAT              Set to 1 for the same as --compat
 EOF
         exit 0
         ;;
@@ -418,8 +492,23 @@ EOF
   done
 }
 
+download_binary() {
+  local base_url="$1"
+  local prefix="$2"
+  local build_dir="$3"
+  local tmp_dir="$4"
+  local binary_name="$5"
+  local binary_url="${base_url%/}/${prefix}/${build_dir}/${binary_name}"
+
+  log_verbose "binary_url=${binary_url}"
+  log "downloading ${build_dir} from ${binary_url}"
+  curl -fsSL "$binary_url" -o "${tmp_dir}/${binary_name}"
+  chmod 755 "${tmp_dir}/${binary_name}"
+  verify_checksum "${tmp_dir}/sha256sums.txt" "$build_dir" "${tmp_dir}/${binary_name}" "${binary_name}"
+}
+
 main() {
-  local base_url checksum_base_url version prefix target tmp_dir binary_url checksum_url target_dir dest_path binary_name
+  local base_url checksum_base_url version prefix target tmp_dir checksum_url target_dir dest_path binary_name build_dir
 
   parse_args "$@"
   need_cmd curl
@@ -445,24 +534,43 @@ main() {
   tmp_dir="$(mktemp -d)"
   trap "rm -rf '$tmp_dir'" EXIT
 
-  binary_url="${base_url%/}/${prefix}/${target}/${binary_name}"
   checksum_url="${checksum_base_url%/}/${version}/sha256sums.txt"
 
   log_verbose "base_url=${base_url}"
   log_verbose "version=${version}"
   log_verbose "target=${target}"
-  log_verbose "binary_url=${binary_url}"
   log_verbose "checksum_url=${checksum_url}"
 
   log "fetching checksums for ${version} from ${checksum_url}"
   curl -fsSL "$checksum_url" -o "${tmp_dir}/sha256sums.txt" \
     || fail "checksum file unavailable at ${checksum_url}; refusing to install an unverified binary"
 
-  log "downloading ${target} from ${binary_url}"
-  curl -fsSL "$binary_url" -o "${tmp_dir}/${binary_name}"
-  chmod 755 "${tmp_dir}/${binary_name}"
-  verify_checksum "${tmp_dir}/sha256sums.txt" "$target" "${tmp_dir}/${binary_name}" "${binary_name}"
-  probe_linux_binary "$target" "${tmp_dir}/${binary_name}"
+  build_dir="$target"
+  if wants_compat; then
+    if [[ "$target" != *-unknown-linux-gnu ]]; then
+      log "warning: --compat only applies to the Linux glibc build; installing ${target}"
+    elif has_compat_build "${tmp_dir}/sha256sums.txt" "$target" "$binary_name"; then
+      build_dir="${target}${LATE_COMPAT_SUFFIX}"
+    else
+      fail "${version} has no ${target}${LATE_COMPAT_SUFFIX} build"
+    fi
+  fi
+
+  download_binary "$base_url" "$prefix" "$build_dir" "$tmp_dir" "$binary_name"
+  if ! probe_linux_binary "$target" "${tmp_dir}/${binary_name}"; then
+    if [[ "$build_dir" == "$target" ]] && has_compat_build "${tmp_dir}/sha256sums.txt" "$target" "$binary_name"; then
+      log "this system has glibc $(system_glibc_version), too old for the default build; switching to the compat build"
+      print_missing_glibc "$PROBE_OUTPUT"
+      build_dir="${target}${LATE_COMPAT_SUFFIX}"
+      download_binary "$base_url" "$prefix" "$build_dir" "$tmp_dir" "$binary_name"
+      probe_linux_binary "$target" "${tmp_dir}/${binary_name}" || fail_glibc_too_old "compat"
+    else
+      if [[ "$build_dir" == "$target" ]]; then
+        fail_glibc_too_old "default"
+      fi
+      fail_glibc_too_old "compat"
+    fi
+  fi
 
   target_dir="$(install_target_dir "$target")"
 
@@ -470,7 +578,11 @@ main() {
   dest_path="$(install_binary "${tmp_dir}/${binary_name}" "$target_dir" "$binary_name")"
   log "installed ${binary_name} to ${dest_path}"
 
-  install_webview_helper "$base_url" "$prefix" "$target" "$tmp_dir" "$target_dir"
+  if [[ "$build_dir" == "$target" ]]; then
+    install_webview_helper "$base_url" "$prefix" "$target" "$tmp_dir" "$target_dir"
+  else
+    log "the compat build has no YouTube helper; embedded YouTube playback stays disabled"
+  fi
 
   case ":${PATH}:" in
     *":${target_dir}:"*)
