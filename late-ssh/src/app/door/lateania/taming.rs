@@ -21,7 +21,7 @@
 
 use super::pets::{PetSource, PetSpecies};
 use super::skills::skill_level_for_xp;
-use super::world::{BROCELIANDE_BASE, BROCELIANDE_ZONE_COUNT, BROCELIANDE_ZONE_STRIDE, RoomId};
+use super::world::RoomId;
 
 /// The tameable beasts of Broceliande, ordered smallest to largest. The
 /// `tame_level` climbs from 1 to 54 across the classic fifty, so early beasts
@@ -647,12 +647,11 @@ pub struct WildBeast {
     pub species: usize,
 }
 
-/// Every place a tameable beast roams: the classic fifty at a Broceliande
-/// forest gate, plus the five Aelunor companions at an Aelunor wood-gate
-/// (`world::aelunor_entrances` - never offset 0, since every Aelunor zone is
-/// cavern-carved and offset 0 is always solid rock there; Broceliande's own
-/// maze zones are the one place offset 0 genuinely is the entrance, since
-/// `carve_maze`'s DFS always starts at cell 0). Built once and cached: each
+/// Every place a tameable beast roams: the classic beasts at a Broceliande
+/// forest gate (`world::broceliande_entrances`), plus the five Aelunor
+/// companions at an Aelunor wood-gate (`world::aelunor_entrances`). Never
+/// offset 0: a cavern-carved zone's cell 0 is always solid rock, so both
+/// regions resolve each zone's real entrance cell. Built once and cached: each
 /// beast is placed in the zone whose depth suits its taming difficulty, at
 /// that zone's entrance, which is always real and safe. Several beasts can
 /// share a gate, reading as a menagerie at each woodward-holt.
@@ -661,17 +660,16 @@ pub fn wild_beasts() -> &'static [WildBeast] {
     static BEASTS: OnceLock<Vec<WildBeast>> = OnceLock::new();
     BEASTS
         .get_or_init(|| {
-            // Map each beast onto a zone by its rank (0..50 -> zone 0..N), and
-            // home it at that zone's entrance gate (offset 0, always real for
-            // Broceliande's maze-carved DFS - see the fn doc comment).
-            let zones = BROCELIANDE_ZONE_COUNT.max(1);
+            // Map each beast onto a zone by its rank (0..N beasts -> zone
+            // 0..zones), and home it at that zone's real entrance gate.
+            let gates = super::world::broceliande_entrances();
+            let zones = gates.len().max(1);
             let mut beasts: Vec<WildBeast> = TAMEABLE
                 .iter()
                 .enumerate()
-                .map(|(i, _)| {
+                .filter_map(|(i, _)| {
                     let zone = (i * zones / TAMEABLE_COUNT).min(zones - 1);
-                    let home = BROCELIANDE_BASE + zone as u32 * BROCELIANDE_ZONE_STRIDE;
-                    WildBeast { home, species: i }
+                    gates.get(zone).map(|&home| WildBeast { home, species: i })
                 })
                 .collect();
 

@@ -637,6 +637,7 @@ fn biome_style(biome: super::world::Biome) -> (char, Color) {
         Biome::Ash => ('%', Color::Rgb(165, 85, 70)),
         Biome::Cavern => ('\u{00b7}', Color::Rgb(125, 115, 135)), // ·
         Biome::Badlands => (':', Color::Rgb(165, 125, 80)),
+        Biome::Snow => ('*', Color::Rgb(215, 230, 240)),
     }
 }
 
@@ -720,6 +721,14 @@ fn field_ground(biome: super::world::Biome, hx: i32, hy: i32) -> (char, Color) {
             3..=5 => (',', Color::Rgb(150, 115, 74)),
             _ => ('.', Color::Rgb(135, 104, 68)),
         },
+        // Frostfjords: drifted snow, pressure-ice and the odd black pool.
+        Biome::Snow => match b {
+            0 => ('\u{2744}', Color::Rgb(225, 240, 250)), // ❄
+            1 => ('\u{2248}', Color::Rgb(60, 80, 110)),   // ≈ black water
+            2..=3 => ('*', Color::Rgb(200, 215, 230)),
+            4..=6 => ('\'', Color::Rgb(180, 195, 212)),
+            _ => ('.', Color::Rgb(165, 180, 198)),
+        },
     }
 }
 
@@ -740,6 +749,9 @@ fn is_service_room(id: u32) -> bool {
                     | FeatureKind::Housing
                     | FeatureKind::Portal
                     | FeatureKind::CraftStation(_)
+                    | FeatureKind::Smith
+                    | FeatureKind::Alms
+                    | FeatureKind::QuestGiver
             )
         })
 }
@@ -1243,6 +1255,12 @@ const PLACES: &[Place] = &[
         row: 12,
         at: At::Centered(39),
     },
+    // North out of the same chamber as Kaelmyr, so drawn off the Reaches.
+    Place {
+        region: "Kaldervik, the Frostfjords",
+        row: 9,
+        at: At::Starts(54),
+    },
 ];
 
 const ROADS: &[Road] = &[
@@ -1335,6 +1353,12 @@ const ROADS: &[Road] = &[
         b: "Kaelmyr, the Ashen Reach",
         from: (10, 39),
         legs: &[Leg::Down(1)],
+    },
+    Road {
+        a: "The Sundered Reaches",
+        b: "Kaldervik, the Frostfjords",
+        from: (9, 51),
+        legs: &[Leg::Right(2)],
     },
     Road {
         a: "Embergate & the King's Road",
@@ -2203,7 +2227,7 @@ fn draw_world_map(frame: &mut Frame, area: Rect, state: &State, view: &PlayerVie
         }
     }
     // Fixed order so the key doesn't reshuffle as you pan.
-    const BIOME_ORDER: [(Biome, &str); 9] = [
+    const BIOME_ORDER: [(Biome, &str); 10] = [
         (Biome::Heartland, "heartland"),
         (Biome::Plains, "plains"),
         (Biome::Urban, "town"),
@@ -2213,6 +2237,7 @@ fn draw_world_map(frame: &mut Frame, area: Rect, state: &State, view: &PlayerVie
         (Biome::Ash, "ash"),
         (Biome::Cavern, "caves"),
         (Biome::Badlands, "badlands"),
+        (Biome::Snow, "snow"),
     ];
     let mut key: Vec<Span> = vec![Span::styled(
         "terrain  ",
@@ -2963,6 +2988,7 @@ fn draw_side(
         Panel::Map => (atlas_panel(view), None),
         Panel::Leaderboard => (leaderboard_panel(view, usernames), None),
         Panel::Board => board_panel(view, state.cursor()),
+        Panel::Services => services_panel(view, state.cursor()),
     };
     let off = scroll_offset(
         state.list_scroll(),
@@ -4420,7 +4446,7 @@ fn draw_board_screen(frame: &mut Frame, area: Rect, state: &State, view: &Player
     frame.render_widget(
         Paragraph::new(vec![
             Line::from(Span::styled(
-                "Quest Board",
+                board.title.clone(),
                 Style::default()
                     .fg(theme::AMBER_GLOW())
                     .add_modifier(Modifier::BOLD),
@@ -6531,7 +6557,7 @@ fn board_panel(view: &PlayerView, cursor: usize) -> (Vec<Line<'static>>, Option<
     };
     let mut sel_line = None;
     let mut lines = vec![Line::from(Span::styled(
-        "Quest Board",
+        board.title.clone(),
         Style::default()
             .fg(theme::AMBER_GLOW())
             .add_modifier(Modifier::BOLD),
@@ -7049,6 +7075,87 @@ fn housing_panel(view: &PlayerView, cursor: usize) -> (Vec<Line<'static>>, Optio
     lines.push(Line::raw(""));
     lines.push(hint("w/s", "select  Enter buy"));
     lines.push(hint("n", "close ledger"));
+    (lines, sel_line)
+}
+
+/// The gold-service ledger: the master smith's tempering (one row per gear
+/// slot) or the temple's patronage roll (one row per title).
+fn services_panel(view: &PlayerView, cursor: usize) -> (Vec<Line<'static>>, Option<usize>) {
+    let Some(services) = &view.services else {
+        return (
+            vec![Line::from(Span::styled(
+                "No one here takes gold for that.",
+                Style::default().fg(theme::TEXT_DIM()),
+            ))],
+            None,
+        );
+    };
+    let mut sel_line = None;
+    let mut lines = vec![
+        Line::from(Span::styled(
+            services.title.clone(),
+            Style::default()
+                .fg(theme::AMBER_GLOW())
+                .add_modifier(Modifier::BOLD),
+        )),
+        Line::from(Span::styled(
+            format!(
+                "your gold: {}",
+                crate::app::common::primitives::thousands(view.gold)
+            ),
+            Style::default().fg(theme::TEXT_DIM()),
+        )),
+        Line::from(Span::styled(
+            text_layout::ellipsize(&services.intro, 60),
+            Style::default().fg(theme::TEXT_DIM()),
+        )),
+        Line::raw(""),
+    ];
+    for (i, e) in services.entries.iter().enumerate() {
+        let selected = i == cursor;
+        if selected {
+            sel_line = Some(lines.len());
+        }
+        let marker = if selected { ">" } else { " " };
+        let name_style = if selected {
+            Style::default()
+                .fg(theme::TEXT_BRIGHT())
+                .patch(theme::selection_style())
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(theme::TEXT_BRIGHT())
+        };
+        let (price, price_color) = match e.price {
+            _ if e.done => ("  done".to_string(), theme::SUCCESS()),
+            Some(p) => (
+                format!("  {}g", crate::app::common::primitives::thousands(p)),
+                if e.ready {
+                    theme::BADGE_GOLD()
+                } else {
+                    theme::ERROR()
+                },
+            ),
+            None => (String::new(), theme::TEXT_DIM()),
+        };
+        lines.push(Line::from(vec![
+            Span::styled(format!("{marker} {}", e.name), name_style),
+            Span::styled(
+                format!("  {}", e.status),
+                Style::default().fg(theme::TEXT_DIM()),
+            ),
+            Span::styled(price, Style::default().fg(price_color)),
+        ]));
+        lines.push(Line::from(Span::styled(
+            format!("    {}", text_layout::ellipsize(&e.detail, 46)),
+            Style::default().fg(theme::TEXT_DIM()),
+        )));
+    }
+    lines.push(Line::raw(""));
+    let action = match services.kind {
+        super::svc::ServiceKind::Temper => "select  Enter temper",
+        super::svc::ServiceKind::Patronage => "select  Enter give",
+    };
+    lines.push(hint("w/s", action));
     (lines, sel_line)
 }
 
@@ -8105,7 +8212,7 @@ fn rarity_color(rarity: &str) -> Color {
 fn interactable_color(kind: &str) -> ratatui::style::Color {
     match kind {
         "fountain" => theme::SUCCESS(),
-        "bank" | "board" | "stable" | "clerk" => theme::AMBER_GLOW(),
+        "bank" | "board" | "stable" | "clerk" | "smith" | "alms" | "quest" => theme::AMBER_GLOW(),
         // Villagers (Genesys) get their own colour so they stand out at a
         // glance from every other lookable thing in the room.
         "villager" => theme::BOT(),
@@ -8128,7 +8235,15 @@ fn is_craft_station(kind: &str) -> bool {
 fn is_actionable_feature(kind: &str) -> bool {
     matches!(
         kind,
-        "fountain" | "bank" | "board" | "stable" | "clerk" | "villager"
+        "fountain"
+            | "bank"
+            | "board"
+            | "stable"
+            | "clerk"
+            | "villager"
+            | "smith"
+            | "alms"
+            | "quest"
     ) || is_craft_station(kind)
 }
 
