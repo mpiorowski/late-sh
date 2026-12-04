@@ -356,7 +356,7 @@ fn attention_rows(items: &[Item]) -> Vec<AttentionRow> {
     rows
 }
 
-/// `∘ tank a  tree w  pet p`: each chore still due by its word and its
+/// `∘ tree w  pet p  tank a`: each chore still due by its word and its
 /// Home key, and the columns each takes for the click. Tight, one space
 /// between chores; tighter still, the keys alone.
 fn care_line(

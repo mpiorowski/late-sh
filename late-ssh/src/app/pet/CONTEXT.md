@@ -268,8 +268,9 @@ hands the order to `input::handle_order`.
   commands that change it. A restless pet's play row says why and how
   many fetches are left. A row too long for the box flows on under
   its own value column (`modal_ui::flow`), so nothing is cut at the
-  border, and the box is as tall as its rows. Keys: `space` or Enter
-  pet it (what a click on it does), `f` give, `1` `2` `3` hatch a ready egg as a cat,
+  border, and the box is as tall as its rows. Keys: `w` pet it
+  (what a click on it does, and the care key every companion's box
+  shares: the bonsai's water, the reef's meal), `f` give, `1` `2` `3` hatch a ready egg as a cat,
   a dog or a bird, `1` `2` grow into the first or second drawing, `b`
   ball, `m` toy mouse, `t` next trick, `p` practise,
   `r` perform, `?` guide, `q`/Esc close.
@@ -361,7 +362,7 @@ hands the order to `input::handle_order`.
   the eight elders a species; the eight columns; what the care box
   offers; guests in the box and beside a portrait; poses and the frame
   gate.
-- `input_test.rs`: the care box through a rendered app, space as a pat, the hatch pick,
+- `input_test.rs`: the care box through a rendered app, `w` as a pat, the hatch pick,
   the grow pick, a guest in the care box and on the tile, the `/pet`
   and `/petname` words and what each order does.
 - `late-core/src/models/pet_test.rs`: the rows and their claims.

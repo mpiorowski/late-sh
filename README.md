@@ -102,6 +102,12 @@ curl -fsSL https://cli.late.sh/install.sh | bash
 
 On Termux, the installer fetches the Android CLI build instead of the GNU/Linux one.
 
+On older Linux distros (glibc below 2.39), the installer switches to a compat build on its own. It runs on Debian 12 and Ubuntu 22.04 (glibc 2.35) and newer. To ask for it directly:
+
+```bash
+curl -fsSL https://cli.late.sh/install.sh | bash -s -- --compat
+```
+
 Windows PowerShell (x64):
 
 ```powershell

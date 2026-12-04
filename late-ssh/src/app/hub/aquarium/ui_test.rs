@@ -210,7 +210,7 @@ fn the_full_view_draws_the_reef_over_its_footer() {
         "the bar on the surface:\n{plain}"
     );
     assert!(
-        rows[24].contains("not fed today · f feed · s more fish · q close"),
+        rows[24].contains("not fed today · w feed · s more fish · q close"),
         "the footer under the water:\n{plain}"
     );
     assert!(rows[25].starts_with('└'), "{plain}");

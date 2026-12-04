@@ -106,7 +106,9 @@ pub(crate) fn handle_modal_input(app: &mut App, event: ParsedInput) {
                 .open(crate::app::help_modal::data::HelpTopic::Bonsai);
             app.show_help = true;
         }
-        ParsedInput::Byte(b' ' | b'\r') | ParsedInput::Char(' ') => pet_it(app),
+        // `w`, the one care key every companion's box shares: the
+        // bonsai's water, the reef's meal, the pet's pat.
+        ParsedInput::Byte(b'w' | b'W') | ParsedInput::Char('w' | 'W') => pet_it(app),
         ParsedInput::Byte(b'f' | b'F') | ParsedInput::Char('f' | 'F') => {
             app.pet_state.give();
         }
@@ -142,7 +144,7 @@ pub(crate) fn handle_modal_input(app: &mut App, event: ParsedInput) {
     }
 }
 
-/// `space` or Enter in the care box: what a click on the pet does (the
+/// `w` in the care box: what a click on the pet does (the
 /// day's pat, a waiting treat, a purr and a trick).
 fn pet_it(app: &mut App) {
     let clicked = app.pet_state.click(

@@ -3417,7 +3417,7 @@ pub(crate) fn open_shop_modal_globally(app: &mut App) {
 }
 
 /// The tank's free daily meal, from any surface that shows it (a click on
-/// its tile, `f` or a click in the reef full screen, `/aquarium feed`): the
+/// its tile, `w` or a click in the reef full screen, `/aquarium feed`): the
 /// flakes are the immediate feedback, the chips banner follows when the
 /// service's event comes back.
 pub(crate) fn feed_aquarium_globally(app: &mut App) {

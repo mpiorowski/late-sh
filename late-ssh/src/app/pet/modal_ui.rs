@@ -412,7 +412,7 @@ fn grow_lines(species: PetSpecies, offers: [Form; 2]) -> Vec<Line<'static>> {
 
 fn footer_line() -> Line<'static> {
     Line::from(vec![
-        key("space"),
+        key("w"),
         text(" pet it"),
         dot(),
         key("?"),

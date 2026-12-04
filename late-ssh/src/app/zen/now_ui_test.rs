@@ -77,7 +77,7 @@ fn every_row_wears_its_key_and_opens_what_it_names() {
         peer: "ana".to_string(),
         unread: 3,
     };
-    let mut view = view(vec![dm.clone(), Item::FeedTank, Item::PetPet]);
+    let mut view = view(vec![dm.clone(), Item::PetPet, Item::FeedTank]);
     view.strip = Some(stream_strip());
 
     let rows = now_lines(22, 13, &view);
@@ -102,10 +102,10 @@ fn every_row_wears_its_key_and_opens_what_it_names() {
                 row(Some(1), NowTarget::Attention(dm)),
             ),
             (
-                "∘ tank a  pet p".to_string(),
+                "∘ pet p  tank a".to_string(),
                 NowClick::Chores(vec![
-                    (2..8, NowTarget::Attention(Item::FeedTank)),
-                    (10..15, NowTarget::Attention(Item::PetPet)),
+                    (2..7, NowTarget::Attention(Item::PetPet)),
+                    (9..15, NowTarget::Attention(Item::FeedTank)),
                 ]),
             ),
             (
@@ -141,23 +141,23 @@ fn every_row_wears_its_key_and_opens_what_it_names() {
 #[test]
 fn the_care_row_narrows_to_its_keys() {
     let chores = [
-        (Item::FeedTank, HouseKey::Reef),
         (Item::WaterTree, HouseKey::Tend),
         (Item::PetPet, HouseKey::Care),
+        (Item::FeedTank, HouseKey::Reef),
     ];
     let drawn = |width: usize| text(&care_line(width, &chores).0);
 
-    assert_eq!(drawn(23), "∘ tank a  tree w  pet p");
-    assert_eq!(drawn(21), "∘ tank a tree w pet p");
-    assert_eq!(drawn(12), "∘ a w p");
+    assert_eq!(drawn(23), "∘ tree w  pet p  tank a");
+    assert_eq!(drawn(21), "∘ tree w pet p tank a");
+    assert_eq!(drawn(12), "∘ w p a");
 
     let (_, hits) = care_line(21, &chores);
     assert_eq!(
         hits,
         vec![
-            (2..8, NowTarget::Attention(Item::FeedTank)),
-            (9..15, NowTarget::Attention(Item::WaterTree)),
-            (16..21, NowTarget::Attention(Item::PetPet)),
+            (2..8, NowTarget::Attention(Item::WaterTree)),
+            (9..14, NowTarget::Attention(Item::PetPet)),
+            (15..21, NowTarget::Attention(Item::FeedTank)),
         ]
     );
 }
@@ -167,17 +167,17 @@ fn the_care_row_narrows_to_its_keys() {
 #[test]
 fn a_chore_cut_off_by_the_tiles_edge_answers_no_click() {
     let chores = [
-        (Item::FeedTank, HouseKey::Reef),
         (Item::WaterTree, HouseKey::Tend),
         (Item::PetPet, HouseKey::Care),
+        (Item::FeedTank, HouseKey::Reef),
     ];
 
     let (_, hits) = care_line(5, &chores);
     assert_eq!(
         hits,
         vec![
-            (2..3, NowTarget::Attention(Item::FeedTank)),
-            (4..5, NowTarget::Attention(Item::WaterTree)),
+            (2..3, NowTarget::Attention(Item::WaterTree)),
+            (4..5, NowTarget::Attention(Item::PetPet)),
         ]
     );
 }

@@ -6490,12 +6490,12 @@ async fn the_keepsake_keys_open_their_boxes_on_home_only() {
     wait_for_render_contains(&mut app, "p care").await;
     app.handle_input(b"a");
     assert!(app.show_aquarium_modal);
-    wait_for_render_contains(&mut app, "not fed today · f feed · s more fish · q close").await;
-    app.handle_input(b"f");
+    wait_for_render_contains(&mut app, "not fed today · w feed · s more fish · q close").await;
+    app.handle_input(b"w");
     assert!(
         app.aquarium_care
             .fed_on_day(chrono::Utc::now().date_naive()),
-        "f feeds the tank from the full view"
+        "w feeds the tank from the full view"
     );
     wait_for_render_contains(&mut app, "fed today · next fry in").await;
     app.handle_input(b"q");

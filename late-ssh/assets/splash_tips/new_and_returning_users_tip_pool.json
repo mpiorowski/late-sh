@@ -41,7 +41,7 @@
   "A new Minefield board opens at 20:00 UTC the day after the last one is cleared, and #lounge says so when it does",
   "A mine on the Minefield costs no chips, only the rest of your day there. Flag what you are sure of with f so nobody else finds out the hard way",
   "Stuck on the Minefield? Press f twice to mark the cell ? and name it in chat (C7 is row C, column 7): somebody with opens left can take the guess",
-  "Press a on Home to see your reef full screen, and f to feed it",
+  "Press a on Home to see your reef full screen, and w to feed it",
   "Open someone's profile and press p to pet their pet, or v to send yours over",
   "A pet you send over stays in their pet's box for an hour, with your name under it",
   "Try a different color theme in ctrl+o settings",
