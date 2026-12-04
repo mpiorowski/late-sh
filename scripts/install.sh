@@ -182,6 +182,69 @@ resolve_version() {
   printf '%s\n' "$version"
 }
 
+system_glibc_version() {
+  local version=""
+  if command -v getconf >/dev/null 2>&1; then
+    version="$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{ print $2 }')"
+  fi
+  if [[ -z "$version" ]] && command -v ldd >/dev/null 2>&1; then
+    version="$(ldd --version 2>&1 | head -n 1 | grep -Eo '[0-9]+\.[0-9]+$' || true)"
+  fi
+  printf '%s\n' "${version:-unknown}"
+}
+
+# The glibc build only starts on a glibc at least as new as the one it was
+# linked against (see the glibc floor in deploy_cli.yml). Run the downloaded
+# binary once before it replaces anything, so an older distro gets a clear
+# reason and a way forward instead of a working install swapped for one that
+# dies with "GLIBC_2.xx not found". `--version` exits before any network,
+# terminal or audio setup. NixOS is skipped: it has its own warning below and
+# the binary there only runs under nix-ld.
+probe_linux_binary() {
+  local target="$1"
+  local binary_path="$2"
+  local output
+
+  case "$target" in
+    *-unknown-linux-gnu) ;;
+    *) return 0 ;;
+  esac
+  if is_nixos; then
+    return 0
+  fi
+
+  if output="$("$binary_path" --version 2>&1)"; then
+    log_verbose "probe: ${output}"
+    return 0
+  fi
+
+  # ld.so: "version `GLIBC_2.39' not found" (libc) or "`GLIBCXX_3.4.32'"
+  # (libstdc++, same cause: a distro older than the build image).
+  if grep -Eq "GLIBC(XX)?_[0-9.]+' not found" <<<"$output"; then
+    log "this system has glibc $(system_glibc_version), older than this build of late needs:"
+    grep -Eo "GLIBC(XX)?_[0-9.]+' not found" <<<"$output" | tr -d "'" | sort -uV | sed 's/ not found$//; s/^/  needs /' >&2
+    log "nothing was installed. To run late on this system:"
+    log "  - build it from source (needs rustup, a C/C++ compiler, pkg-config, ALSA headers):"
+    log "      cargo install --locked --git https://github.com/mpiorowski/late-sh late-cli"
+    log "  - or use Nix: nix run github:mpiorowski/late-sh#late"
+    log "  - or just connect over SSH, no install needed: ssh late.sh"
+    exit 1
+  fi
+
+  if grep -q 'error while loading shared libraries' <<<"$output"; then
+    log "warning: late may not start on this system yet:"
+    printf '  %s\n' "$(grep 'error while loading shared libraries' <<<"$output" | head -n 1)" >&2
+    case "$output" in
+      *libasound*) log "warning: install your distro's ALSA library (alsa-lib / libasound2)" ;;
+    esac
+    return 0
+  fi
+
+  # Anything else (a noexec temp dir, an emulator quirk) is not a verdict on
+  # the binary; install it and let the user see the real error on first run.
+  log_verbose "probe could not run the downloaded binary: ${output}"
+}
+
 # Desktop Linux ships a second binary: the late-webview YouTube helper.
 # `late` itself does not link WebKitGTK, so the CLI runs without the webview
 # libraries; the helper only needs them when embedded YouTube playback is
@@ -399,6 +462,7 @@ main() {
   curl -fsSL "$binary_url" -o "${tmp_dir}/${binary_name}"
   chmod 755 "${tmp_dir}/${binary_name}"
   verify_checksum "${tmp_dir}/sha256sums.txt" "$target" "${tmp_dir}/${binary_name}" "${binary_name}"
+  probe_linux_binary "$target" "${tmp_dir}/${binary_name}"
 
   target_dir="$(install_target_dir "$target")"
 

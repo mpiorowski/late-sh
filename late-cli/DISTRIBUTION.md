@@ -22,6 +22,7 @@ Installer defaults:
 - PowerShell installer uses environment-based architecture detection instead of `RuntimeInformation.OSArchitecture` so older Windows PowerShell/.NET hosts can run it
 - PowerShell installer passes `-UseBasicParsing` on download requests for Windows PowerShell 5.1 compatibility.
 - Checksum verification is mandatory and fails closed (see Supply chain below)
+- On `*-unknown-linux-gnu` (not NixOS) `install.sh` runs the downloaded `late --version` once before installing (`probe_linux_binary`). A loader `GLIBC_x' not found` / `GLIBCXX_x' not found` error aborts with nothing installed, so an existing working install is never swapped for one that cannot start, and prints the system glibc plus the ways forward: `cargo install --locked --git https://github.com/mpiorowski/late-sh late-cli`, the Nix flake, or plain `ssh late.sh`. A missing shared library (usually `libasound.so.2`) only warns, and any other probe failure (a `noexec` temp dir) is ignored
 
 #### Supply chain
 
@@ -38,7 +39,7 @@ Release workflow:
 - `.github/workflows/deploy_cli.yml` builds `late-cli` release artifacts
 - `deploy_cli.yml` triggers on published `*-cli` GitHub Releases and also supports manual `workflow_dispatch` with `release_tag` and `environment` inputs. Manual dispatch is the recovery path when GitHub misses a release event; it must be dispatched on the tag itself (`gh workflow run deploy_cli.yml --ref <tag> -f release_tag=<tag>`), see "Supply chain".
 - Linux CI/release jobs install `libwebkit2gtk-4.1-dev` to build the `late-webview` helper crate. `late-cli` itself does not need WebKitGTK dev packages on Linux (`cargo build -p late-cli` works without them).
-- Linux glibc builds run on pinned Ubuntu 24.04 runners (`ubuntu-24.04`, `ubuntu-24.04-arm`), never `ubuntu-latest`: a binary needs the glibc it was linked against, so the runner image is the oldest distro the release supports. `check_glibc_floor` fails the build when `late` or `late-webview` asks for a glibc symbol newer than 2.39.
+- Linux glibc builds run on pinned Ubuntu 22.04 runners (`ubuntu-22.04`, `ubuntu-22.04-arm`), never `ubuntu-latest`: a binary needs the glibc and libstdc++ it was linked against, so the runner image is the oldest distro the release supports (glibc 2.35: Ubuntu 22.04, Debian 12, RHEL 10 and newer). `check_glibc_floor` fails the build when `late` or `late-webview` asks for a symbol newer than `GLIBC_2.35` or `GLIBCXX_3.4.30`. Releases built on 24.04 needed `GLIBC_2.39` and `GLIBCXX_3.4.32` and refused to start on anything older.
 - Linux glibc release artifacts are two binaries per target: `late` plus the `late-webview` helper, uploaded and checksummed together; `install.sh` installs both into the same directory (helper download is warning-only so older releases still install). Android/Termux, macOS, and Windows remain single-binary.
 - Desktop release artifacts include native LiveKit voice media on Linux, macOS, and Windows. Keep Windows MSVC release builds on the static CRT (`crt-static`/`/MT`) because LiveKit's bundled WebRTC objects are built that way. macOS release builds depend on the two `build.rs` darwin link args (see "macOS voice link requirements" below).
 - Publishes versioned releases plus `latest`

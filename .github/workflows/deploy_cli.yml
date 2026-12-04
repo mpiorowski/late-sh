@@ -77,14 +77,16 @@ jobs:
           # Linux desktop targets also ship the standalone late-webview
           # helper: late itself must not link WebKitGTK, so a host without
           # the webview libraries can still run the CLI. Both glibc targets
-          # stay on a pinned 24.04 image: the binaries need the runner's
-          # glibc, and `ubuntu-latest` moving on locks out every older distro
-          # (check_glibc_floor below fails the build if one slips through).
-          - runner: ubuntu-24.04
+          # stay on a pinned 22.04 image: the binaries need the runner's
+          # glibc (2.35) and libstdc++, and a newer image locks out every
+          # older distro, Debian 12 and Ubuntu 22.04 included (24.04 did,
+          # with GLIBC_2.38/2.39 and GLIBCXX_3.4.32). check_glibc_floor
+          # below fails the build if one slips through.
+          - runner: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             binary_name: late
             webview_helper: true
-          - runner: ubuntu-24.04-arm
+          - runner: ubuntu-22.04-arm
             target: aarch64-unknown-linux-gnu
             binary_name: late
             webview_helper: true
@@ -211,24 +213,32 @@ jobs:
         if: matrix.webview_helper == true
         run: cargo build --locked --release -p late-webview --bin late-webview --target ${{ matrix.target }}
 
-      # Ubuntu 24.04's glibc is the floor the Linux release supports. A
-      # binary that asks for a newer symbol version would refuse to start
-      # there ("GLIBC_2.xx not found"), so it never ships.
+      # Ubuntu 22.04's glibc and libstdc++ are the floor the Linux release
+      # supports. A binary that asks for a newer symbol version would refuse
+      # to start there ("GLIBC_2.xx not found", "GLIBCXX_3.4.xx not found"),
+      # so it never ships. scripts/install.sh probes the downloaded binary
+      # and explains this to users below the floor.
       - name: check_glibc_floor
         if: matrix.webview_helper == true
         shell: bash
         env:
-          GLIBC_FLOOR: "2.39"
+          GLIBC_FLOOR: "2.35"
+          GLIBCXX_FLOOR: "3.4.30"
         run: |
-          for bin in late late-webview; do
-            path="target/${{ matrix.target }}/release/${bin}"
-            needed="$(objdump -T "$path" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -1)"
-            highest="$(printf '%s\n%s\n' "$needed" "$GLIBC_FLOOR" | sort -V | tail -1)"
-            echo "${bin} needs glibc ${needed} (floor ${GLIBC_FLOOR})"
-            if [[ "$highest" != "$GLIBC_FLOOR" ]]; then
-              echo "${bin} needs glibc ${needed}, newer than the ${GLIBC_FLOOR} floor; pin the runner image back" >&2
-              exit 1
+          check() {
+            local bin="$1" prefix="$2" floor="$3" needed highest
+            needed="$(objdump -T "target/${{ matrix.target }}/release/${bin}" | grep -o "${prefix}_[0-9.]*" | sed "s/${prefix}_//" | sort -uV | tail -1 || true)"
+            [[ -n "$needed" ]] || return 0
+            highest="$(printf '%s\n%s\n' "$needed" "$floor" | sort -V | tail -1)"
+            echo "${bin} needs ${prefix} ${needed} (floor ${floor})"
+            if [[ "$highest" != "$floor" ]]; then
+              echo "${bin} needs ${prefix} ${needed}, newer than the ${floor} floor; pin the runner image back" >&2
+              return 1
             fi
+          }
+          for bin in late late-webview; do
+            check "$bin" GLIBC "$GLIBC_FLOOR"
+            check "$bin" GLIBCXX "$GLIBCXX_FLOOR"
           done
 
       - name: stage_cli_artifact
