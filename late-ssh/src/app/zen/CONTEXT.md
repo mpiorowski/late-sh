@@ -254,10 +254,10 @@ edge, top to bottom:
   them in this order;
 - what waits on you (`attention.rs`, the table below), the companions'
   chores folded into one care row naming each chore's Home key,
-  `∘ tank a  tree w  pet p` (one space between them when tight, the keys
+  `∘ tree w  pet p  tank a` (one space between them when tight, the keys
   alone tighter still); the key, or a click on the chore's words, opens
-  that companion's modal (`HouseKey::Reef`, `Tend`, `Care`: the reef, the
-  bonsai, the pet's care box), where the chore is done;
+  that companion's modal (`HouseKey::Tend`, `Care`, `Reef`: the bonsai,
+  the pet's care box, the reef), where the chore is done with `w`;
 - the headline: what the live strip shows (`../live/CONTEXT.md`), its
   picture over its one row while it is fresh (`LiveState::fresh`: inside
   its minimum), with the words beside the picture on a
@@ -372,9 +372,9 @@ Every row is a fact the session already holds, and every row clears on the act t
 | `■ result: game vs name` | a finished daily match you have not looked at (`DailyState::my_finished`) | opening the board |
 | `✉ @peer · n new` | a DM room with unread messages (`ChatState::unread_dms`) | reading it |
 | `@ @actor in #room` | an unread mention (the same rows, read ones left out) | its row's key or click, its message rendering in its room, or opening Mentions: each stamps `read_at`, the one read signal |
-| `∘ tank a  tree w  pet p` | one word and key per chore still due: `AquariumCare` has no meal today, `last_watered` is not today, the pet is out (`App::pet_out`) and not petted today | the meal, the water, the pat, each done in the modal its key or click opens |
+| `∘ tree w  pet p  tank a` | one word and key per chore still due: `AquariumCare` has no meal today, `last_watered` is not today, the pet is out (`App::pet_out`) and not petted today | the meal, the water, the pat, each done in the modal its key or click opens |
 
-Order: results, DMs, mentions, then the care row (`attention::items`, folded by `now_ui.rs`). The care chores are keyed on the UTC day, so they come back each morning; ownership is gated by the glue (`App::care_today`, a `Care` of three `Chore`s), a put-away pet is never due; everyone has a pet, a tank and a tree. A row's key or click does its act through the page's global functions (`open_daily_modal_globally`, `open_message_target`, and for a chore the modal its Home key opens: `open_aquarium_modal_globally`, `open_bonsai_modal_globally`, `pet::input::open_care_from_key`); a DM or mention opens in the first chat tile and moves the focus there: a DM binds the tile to its room; a mention binds it to the mention's room and selects the message the way a `Ctrl+/` message jump does. A mention in a room the account never joined, or on a page with no chat tile, opens the history modal instead, and a DM with no chat tile says so in a banner. The list never switches a layout on its own.
+Order: results, DMs, mentions, then the care row, its chores tree, pet, tank (`attention::items`, folded by `now_ui.rs`). The care chores are keyed on the UTC day, so they come back each morning; ownership is gated by the glue (`App::care_today`, a `Care` of three `Chore`s), a put-away pet is never due; everyone has a pet, a tank and a tree. A row's key or click does its act through the page's global functions (`open_daily_modal_globally`, `open_message_target`, and for a chore the modal its Home key opens: `open_aquarium_modal_globally`, `open_bonsai_modal_globally`, `pet::input::open_care_from_key`); a DM or mention opens in the first chat tile and moves the focus there: a DM binds the tile to its room; a mention binds it to the mention's room and selects the message the way a `Ctrl+/` message jump does. A mention in a room the account never joined, or on a page with no chat tile, opens the history modal instead, and a DM with no chat tile says so in a banner. The list never switches a layout on its own.
 
 ### Not built
 
@@ -458,7 +458,7 @@ the care box's), the pet's `p care` at the end of its status row, and the
 reef and tank's `a reef` after the care bar on the surface (dropped on a
 tile too narrow for both). Those three draw the letter in amber and the
 word dim. Every row of the `now` tile wears its own key at its right edge
-(`` ` ``, `s1`..`s9`, `^G`), but the care row, which names `a`, `w` and `p`
+(`` ` ``, `s1`..`s9`, `^G`), but the care row, which names `w`, `p` and `a`
 after its chores.
 
 Outside arrange mode Home's keys are Home's (`input::handle_home_key`): the

@@ -108,7 +108,8 @@ pub struct Inputs {
 }
 
 /// The list, in the order a glance wants: what finished, then people
-/// (DMs, mentions), then the companions. Empty when nothing waits.
+/// (DMs, mentions), then the companions: the tree, the pet, the tank.
+/// Empty when nothing waits.
 pub fn items(inputs: Inputs) -> Vec<Item> {
     let mut rows: Vec<Item> = Vec::new();
     rows.extend(inputs.results.into_iter().map(|m| Item::Result {
@@ -116,14 +117,14 @@ pub fn items(inputs: Inputs) -> Vec<Item> {
         opponent: m.opponent,
     }));
     rows.extend(inputs.unread);
-    if inputs.tank_due {
-        rows.push(Item::FeedTank);
-    }
     if inputs.tree_due {
         rows.push(Item::WaterTree);
     }
     if inputs.pet_due {
         rows.push(Item::PetPet);
+    }
+    if inputs.tank_due {
+        rows.push(Item::FeedTank);
     }
     rows
 }
