@@ -70,7 +70,7 @@ fn plural(count: u32, one: &str, many: &str) -> String {
 pub(crate) fn card_status(view: &FieldView<'_>) -> Vec<Span<'static>> {
     let dim = Style::default().fg(theme::TEXT_DIM());
     let Some(board) = view.state.snapshot().board.as_ref() else {
-        return vec![Span::styled("The board is being raised", dim)];
+        return vec![Span::styled("Setting up the board", dim)];
     };
     if !board.is_open(view.now) {
         return vec![
@@ -83,20 +83,20 @@ pub(crate) fn card_status(view: &FieldView<'_>) -> Vec<Span<'static>> {
     }
     let ration = view.state.ration(view.today);
     let today = match (ration.crater, ration.opens_left) {
-        (true, _) => Span::styled("a mine ended your day", dim),
-        (false, 0) => Span::styled("your opens are spent today", dim),
+        (true, _) => Span::styled("hit a mine, back tomorrow", dim),
+        (false, 0) => Span::styled("no opens left today", dim),
         (false, left) => Span::styled(
-            plural(u32::from(left), "open waits", "opens wait"),
+            plural(u32::from(left), "open left", "opens left"),
             Style::default().fg(theme::SUCCESS()),
         ),
     };
     vec![
         Span::styled(
             format!(
-                "board {} · {} left · {} · ",
+                "board {} · {} cells left · {} · ",
                 board.number,
                 board.left(),
-                plural(board.hands.len() as u32, "hand", "hands"),
+                plural(board.hands.len() as u32, "player", "players"),
             ),
             dim,
         ),
@@ -188,7 +188,7 @@ pub(crate) fn draw_board(
         };
         let board_area = draw_game_frame(frame, area, TITLE, bottom, show_bottom_bar);
         frame.render_widget(
-            Paragraph::new("The board is being raised.")
+            Paragraph::new("Setting up the board.")
                 .alignment(Alignment::Center)
                 .style(Style::default().fg(theme::TEXT_DIM())),
             centered_rect(board_area, board_area.width, 1),

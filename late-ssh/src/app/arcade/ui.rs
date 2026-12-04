@@ -797,7 +797,10 @@ fn draw_game_list(frame: &mut Frame, area: Rect, view: &ArcadeHubView<'_>, rung:
     lines.push(Line::from(vec![
         Span::raw("  "),
         Span::styled(
-            "One board, the whole house on it. A few moves a day each.",
+            format!(
+                "One board for everyone. {} opens a day.",
+                crate::app::field::board::FieldRules::HOUSE.daily_opens
+            ),
             Style::default().fg(theme::TEXT_DIM()),
         ),
     ]));

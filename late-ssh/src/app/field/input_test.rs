@@ -61,7 +61,7 @@ async fn the_arcade_card_opens_the_board_and_an_open_puts_it_among_the_backtick_
     wait_for_render_contains(&mut app, "Shared Games").await;
     wait_for_render_contains(
         &mut app,
-        "board 1 \u{b7} 36 left \u{b7} 0 hands \u{b7} 3 opens wait",
+        "board 1 \u{b7} 36 cells left \u{b7} 0 players \u{b7} 3 opens left",
     )
     .await;
     app.handle_input(b"k\r");
@@ -94,7 +94,7 @@ async fn the_arcade_card_opens_the_board_and_an_open_puts_it_among_the_backtick_
 
     app.handle_input(b"q");
     assert!(!app.arcade.is_playing_game, "q is back to the lobby");
-    wait_for_render_contains(&mut app, "1 hand \u{b7} 2 opens wait").await;
+    wait_for_render_contains(&mut app, "1 player \u{b7} 2 opens left").await;
 }
 
 /// A board raised by a clear and not open yet, as a session meets it: the
