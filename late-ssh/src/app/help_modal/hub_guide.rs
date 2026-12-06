@@ -286,8 +286,9 @@ fn arcade_sections() -> Vec<GuideSection> {
             body: vec![
                 "Everyone gets the same UTC daily scramble.".to_string(),
                 "u/d/l/r/f/b turns a face clockwise.".to_string(),
-                "Uppercase turns the same face inverse.".to_string(),
-                "s or 0 resets today's scramble.".to_string(),
+                "m/e/s turns a middle slice, the way l, d and f turn.".to_string(),
+                "Uppercase turns the same face or slice inverse.".to_string(),
+                "0 resets today's scramble.".to_string(),
                 "v or any arrow rotates the view.".to_string(),
             ],
         },
@@ -409,6 +410,7 @@ fn arcade_sections() -> Vec<GuideSection> {
                 "Space fills or un-fills a cell.".to_string(),
                 "x marks or unmarks.".to_string(),
                 "c, 0, or Backspace clears a cell.".to_string(),
+                "g toggles the plain grid: solid tiles, no lines between cells.".to_string(),
             ],
         },
         GuideSection {

@@ -730,7 +730,7 @@ impl PetState {
     }
 
     /// Perform the next trick it knows, in the order it learned them.
-    pub fn perform_next(&mut self) {
+    fn perform_next(&mut self) {
         let known = &self.growth.tricks;
         if known.is_empty() {
             return;

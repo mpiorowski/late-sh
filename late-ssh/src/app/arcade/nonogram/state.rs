@@ -212,9 +212,6 @@ impl State {
         state
     }
 
-    /// Roll the daily puzzles forward when the UTC date changes under a live
-    /// session; see `minesweeper::state::State::ensure_current_daily` for why
-    /// only a long-lived connection needs this. Returns true when they moved.
     pub fn plain_grid(&self) -> bool {
         self.plain_grid
     }
@@ -223,6 +220,9 @@ impl State {
         self.plain_grid = !self.plain_grid;
     }
 
+    /// Roll the daily puzzles forward when the UTC date changes under a live
+    /// session; see `minesweeper::state::State::ensure_current_daily` for why
+    /// only a long-lived connection needs this. Returns true when they moved.
     pub fn ensure_current_daily(&mut self) -> bool {
         let today = self.svc.today();
         if self.daily_date == today {

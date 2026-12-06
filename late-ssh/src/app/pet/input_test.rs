@@ -157,7 +157,10 @@ async fn the_care_box_hatches_what_its_owner_picks_plays_and_teaches() {
     app.handle_input(b"t");
     assert_eq!(app.pet_state.selected_trick(), Trick::Bow);
     app.handle_input(b"r");
-    assert!(!matches!(app.pet_state.moment(), Some((Moment::Trick(_), _))));
+    assert!(!matches!(
+        app.pet_state.moment(),
+        Some((Moment::Trick(_), _))
+    ));
     app.handle_input(b"p");
     wait_for_render_contains(&mut app, "bow 1/3").await;
     assert_eq!(app.pet_state.growth().learning, Some(Trick::Bow));

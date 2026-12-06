@@ -384,23 +384,14 @@ impl State {
     /// One row down, or false on the floor: landing never locks here, the
     /// lock delay in `tick` and a hard drop do.
     fn step_down(&mut self, manual: bool) -> bool {
-        if self.is_game_over || self.is_paused {
+        if self.is_game_over || self.is_paused || self.is_grounded() {
             return false;
         }
-
-        let candidate = ActivePiece {
-            row: self.current.row + 1,
-            ..self.current
-        };
-
-        if !self.collides(candidate) {
-            self.current = candidate;
-            if manual {
-                self.fall_ticks = 0;
-            }
-            return true;
+        self.current.row += 1;
+        if manual {
+            self.fall_ticks = 0;
         }
-        false
+        true
     }
 
     fn lock_piece(&mut self) {

@@ -189,5 +189,8 @@ async fn the_trick_cursor_selects_any_trick_and_offers_its_key() {
     assert!(text.contains("t next · r perform came by"), "{text}");
     state.next_trick();
     state.perform();
-    assert!(matches!(state.moment(), Some((Moment::Trick(Trick::Bow), _))));
+    assert!(matches!(
+        state.moment(),
+        Some((Moment::Trick(Trick::Bow), _))
+    ));
 }

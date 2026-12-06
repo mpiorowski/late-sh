@@ -2719,14 +2719,9 @@ fn handle_friends_click(app: &mut App, x: u16, y: u16) -> bool {
     if !app.on_home() || chat_scroll_clicks_blocked(app) {
         return false;
     }
-    let Some(inner) = app
-        .home_tile_rects()
-        .into_iter()
-        .find(|(kind, _, inner)| {
-            *kind == crate::app::zen::state::TileKind::Friends && rect_contains(*inner, x, y)
-        })
-        .map(|(_, _, inner)| inner)
-    else {
+    let Some((_, _, inner)) = app.home_tile_rects().into_iter().find(|(kind, _, inner)| {
+        *kind == crate::app::zen::state::TileKind::Friends && rect_contains(*inner, x, y)
+    }) else {
         return false;
     };
     let Some(friend) = app.active_friends.get(usize::from(y - inner.y)) else {
@@ -2800,7 +2795,7 @@ fn handle_mouse_click(app: &mut App, screen: Screen, mouse: MouseEvent) -> bool 
             let Some(rooms_area) = dashboard_room_rail_area(app) else {
                 return false;
             };
-            // Resolve both hits before any mutation so the `app` borrow held
+            // Resolve every hit before any mutation so the `app` borrow held
             // by `room_list_view` is released first.
             let username_directory_snapshot = app
                 .username_directory
