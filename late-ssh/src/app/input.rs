@@ -2688,6 +2688,47 @@ fn handle_tank_click(app: &mut App, x: u16, y: u16) -> bool {
     true
 }
 
+/// A left-click on Home's bonsai tile is `w` then `w`: the care box opens
+/// and a living tree is watered, the box's status row saying how it went
+/// (another session may have watered already). A dead tree only opens the
+/// box, so replanting stays a deliberate key
+/// (`bonsai::modal_input::water_from_tile_click`).
+fn handle_bonsai_click(app: &mut App, x: u16, y: u16) -> bool {
+    if !app.on_home() || chat_scroll_clicks_blocked(app) {
+        return false;
+    }
+    let on_tree = app.home_tile_rects().iter().any(|(kind, rect, _)| {
+        *kind == crate::app::zen::state::TileKind::Bonsai && rect_contains(*rect, x, y)
+    });
+    if !on_tree {
+        return false;
+    }
+    open_bonsai_modal_globally(app);
+    crate::app::bonsai::modal_input::water_from_tile_click(app);
+    true
+}
+
+/// A left-click on a name in Home's friends tile opens that friend's
+/// profile. Which friend a row holds is the tile's to say
+/// (`chat::ui::friends_tile_hit_test`).
+fn handle_friends_click(app: &mut App, x: u16, y: u16) -> bool {
+    if !app.on_home() || chat_scroll_clicks_blocked(app) {
+        return false;
+    }
+    let Some((_, _, inner)) = app.home_tile_rects().into_iter().find(|(kind, _, inner)| {
+        *kind == crate::app::zen::state::TileKind::Friends && rect_contains(*inner, x, y)
+    }) else {
+        return false;
+    };
+    let Some(friend) = crate::app::chat::ui::friends_tile_hit_test(inner, &app.active_friends, y)
+    else {
+        return false;
+    };
+    let (user_id, username) = (friend.user_id, friend.username.clone());
+    app.open_profile_modal(user_id, username);
+    true
+}
+
 fn handle_mouse_click(app: &mut App, screen: Screen, mouse: MouseEvent) -> bool {
     if mouse.kind != MouseEventKind::Down {
         return false;
@@ -2722,6 +2763,12 @@ fn handle_mouse_click(app: &mut App, screen: Screen, mouse: MouseEvent) -> bool 
     if handle_tank_click(app, x, y) {
         return true;
     }
+    if handle_bonsai_click(app, x, y) {
+        return true;
+    }
+    if handle_friends_click(app, x, y) {
+        return true;
+    }
     // A click on a chat tile on Home focuses it (every tile in arrange
     // mode), then falls through so the composer and the messages of that
     // tile still take the click. A modal over the page takes the click
@@ -2745,7 +2792,7 @@ fn handle_mouse_click(app: &mut App, screen: Screen, mouse: MouseEvent) -> bool 
             let Some(rooms_area) = dashboard_room_rail_area(app) else {
                 return false;
             };
-            // Resolve both hits before any mutation so the `app` borrow held
+            // Resolve every hit before any mutation so the `app` borrow held
             // by `room_list_view` is released first.
             let username_directory_snapshot = app
                 .username_directory
@@ -2757,6 +2804,13 @@ fn handle_mouse_click(app: &mut App, screen: Screen, mouse: MouseEvent) -> bool 
             let section =
                 crate::app::chat::ui::room_list_section_hit_test(rooms_area, &room_list_view, x, y);
             let slot = crate::app::chat::ui::room_list_hit_test(rooms_area, &room_list_view, x, y);
+            let bumped =
+                crate::app::chat::ui::room_list_bumped_hit_test(rooms_area, &room_list_view, x, y);
+            if let Some(slug) = bumped {
+                app.pending_chat_profile_open = None;
+                app.banner = Some(app.chat.open_public_room(&slug));
+                return true;
+            }
             if let Some(section) = section {
                 app.pending_chat_profile_open = None;
                 app.chat.toggle_section(section);

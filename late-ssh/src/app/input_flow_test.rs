@@ -3140,6 +3140,14 @@ async fn client_side_chat_commands_render_without_persisting_messages() {
     )
     .await
     .expect("set rules");
+    ChatRoom::set_topic_and_rules(
+        &client,
+        lounge.id,
+        Some("the big room"),
+        Some("mind the gap"),
+    )
+    .await
+    .expect("set lounge rules");
 
     let mut app = make_app(test_db.db.clone(), viewer.id, "client-commands-flow-it");
 
@@ -3170,6 +3178,25 @@ async fn client_side_chat_commands_render_without_persisting_messages() {
     wait_for_render_contains(&mut app, "be kind").await;
     wait_for_render_contains(&mut app, "no spoilers").await;
     wait_for_render_contains(&mut app, "take the bins out").await;
+    app.handle_input(b"q");
+    assert!(!app.chat.has_overlay(), "q should close the rules overlay");
+
+    app.handle_input(b"i/topic\r");
+    wait_for_render_contains(&mut app, "#side topic").await;
+    wait_for_render_contains(&mut app, "cards and tea").await;
+    app.handle_input(b"q");
+
+    // Both answer for the room the composer writes to, which an embedded
+    // chat sets without moving the rail: the rail stays on #side here.
+    app.chat.start_composing_in_room(lounge.id);
+    app.handle_input(b"/topic\r");
+    wait_for_render_contains(&mut app, "#lounge topic").await;
+    wait_for_render_contains(&mut app, "the big room").await;
+    app.handle_input(b"q");
+    app.chat.start_composing_in_room(lounge.id);
+    app.handle_input(b"/rules\r");
+    wait_for_render_contains(&mut app, "#lounge rules").await;
+    wait_for_render_contains(&mut app, "mind the gap").await;
 
     let lounge_messages = ChatMessage::list_recent(&client, lounge.id, 20)
         .await
@@ -3179,7 +3206,7 @@ async fn client_side_chat_commands_render_without_persisting_messages() {
         .expect("list private room messages");
     assert!(
         lounge_messages.is_empty() && private_messages.is_empty(),
-        "expected /binds, /members, and /rules to stay client-side"
+        "expected /binds, /members, /rules and /topic to stay client-side"
     );
 }
 
@@ -9231,4 +9258,105 @@ async fn o_on_a_page_with_no_chat_tile_reads_the_headline_in_history() {
         app.chat.history_modal.is_open(),
         "with no chat tile the headline opens in the history modal"
     );
+}
+
+/// A click on a name in Home's friends tile opens that friend's profile;
+/// a click below the last name opens nothing (user feedback: "when clicking
+/// a name in the friends list I want their profile to open up").
+#[tokio::test]
+async fn a_click_on_a_friend_in_the_friends_tile_opens_their_profile() {
+    use crate::app::chat::state::ActiveFriend;
+    use crate::app::common::primitives::Screen;
+    use crate::app::zen::state::{Node, TileKind};
+    use late_core::models::user::{AudioSource, InteractionMode};
+
+    let test_db = new_test_db().await;
+    let viewer = create_test_user(&test_db.db, "friends-click-viewer").await;
+    let friend = create_test_user(&test_db.db, "friends-click-friend").await;
+    let mut app = make_app(test_db.db.clone(), viewer.id, "friends-click-flow-it");
+    app.resize(120, 40).expect("resize test terminal");
+    app.set_screen(Screen::Dashboard);
+    app.interaction_mode = InteractionMode::Hybrid;
+    app.home.rice.root = Node::leaf(TileKind::Friends);
+    app.home.focus = 0;
+    app.active_friends = vec![ActiveFriend {
+        user_id: friend.id,
+        username: "friends-click-friend".to_string(),
+        audio_source: AudioSource::Radio,
+        online_since: std::time::Instant::now(),
+        away: false,
+    }];
+    let (_, _, inner) = app.home_tile_rects()[0];
+
+    let below = format!("\x1b[<0;{};{}M", inner.x + 3, inner.y + 3);
+    app.handle_input(below.as_bytes());
+    assert!(!app.show_profile_modal, "no friend on that row");
+
+    let on_name = format!("\x1b[<0;{};{}M", inner.x + 3, inner.y + 1);
+    app.handle_input(on_name.as_bytes());
+    assert!(app.show_profile_modal, "the friend's row opens a profile");
+    wait_for_render_contains(&mut app, "profile · friends-click-friend").await;
+}
+
+/// A left-click on Home's bonsai tile is the tree's care in one gesture:
+/// the care box opens and a living tree is watered, its status row saying
+/// how it went. A click off the tile leaves the tree alone.
+#[tokio::test]
+async fn a_click_on_the_bonsai_tile_opens_care_and_waters_the_tree() {
+    use crate::app::common::primitives::Screen;
+    use crate::app::zen::state::{Dir, Node, TileKind};
+    use late_core::models::user::InteractionMode;
+
+    let test_db = new_test_db().await;
+    let viewer = create_test_user(&test_db.db, "bonsai-click-viewer").await;
+    let mut app = make_app(test_db.db.clone(), viewer.id, "bonsai-click-flow-it");
+    app.resize(120, 40).expect("resize test terminal");
+    app.set_screen(Screen::Dashboard);
+    app.interaction_mode = InteractionMode::Hybrid;
+    app.home.rice.root = Node::split(
+        Dir::Row,
+        500,
+        Node::leaf(TileKind::Bonsai),
+        Node::leaf(TileKind::Clock),
+    );
+    app.home.focus = 0;
+    let rects = app.home_tile_rects();
+    let (_, _, bonsai) = rects[0];
+    let (_, _, clock) = rects[1];
+
+    let off_tile = format!("\x1b[<0;{};{}M", clock.x + 2, clock.y + 2);
+    app.handle_input(off_tile.as_bytes());
+    assert!(
+        !app.show_bonsai_modal,
+        "a click elsewhere is not the tree's"
+    );
+
+    let on_tree = format!("\x1b[<0;{};{}M", bonsai.x + 2, bonsai.y + 2);
+    app.handle_input(on_tree.as_bytes());
+    assert!(app.show_bonsai_modal, "the click opens the care box");
+    wait_for_render_contains(&mut app, "Watered (+200 chips)").await;
+}
+
+/// The Pair guide's listen link copies with `c`, so it reaches a laptop
+/// without a phone scanning the QR first. Other topics leave `c` alone.
+#[tokio::test]
+async fn c_on_the_pair_guide_copies_the_listen_link() {
+    use crate::app::help_modal::data::HelpTopic;
+
+    let test_db = new_test_db().await;
+    let viewer = create_test_user(&test_db.db, "pair-copy-viewer").await;
+    let mut app = make_app(test_db.db.clone(), viewer.id, "pair-copy-flow-it");
+    app.show_help = true;
+
+    app.help_modal_state.open(HelpTopic::Chat);
+    app.handle_input(b"c");
+    assert_eq!(app.pending_clipboard, None, "c is the Pair topic's only");
+
+    app.help_modal_state.open(HelpTopic::Pair);
+    app.handle_input(b"c");
+    assert_eq!(
+        app.pending_clipboard,
+        Some(crate::app::state::listen_url(&app.web_url))
+    );
+    assert!(app.show_help, "copying keeps the guide open");
 }

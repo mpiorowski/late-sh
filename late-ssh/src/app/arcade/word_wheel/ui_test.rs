@@ -51,3 +51,18 @@ fn the_wheel_and_its_words_sit_mid_board() {
         "a short board starts at the top and fills it"
     );
 }
+
+/// The rules card names where the words come from and that Gold is in
+/// reach of every wheel (user feedback: the list looked questionable and
+/// Gold looked impossible on some days).
+#[test]
+fn the_rules_name_the_word_list_and_say_gold_is_always_reachable() {
+    let text: String = rules_lines()
+        .iter()
+        .flat_map(|line| line.spans.iter())
+        .map(|span| span.content.as_ref())
+        .collect();
+    assert!(text.contains("SCOWL"), "{text}");
+    assert!(text.contains("no word with an s"), "{text}");
+    assert!(text.contains("every wheel can reach Gold"), "{text}");
+}

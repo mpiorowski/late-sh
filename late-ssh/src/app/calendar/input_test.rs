@@ -205,3 +205,16 @@ async fn duplicate_copies_the_open_details_event_not_the_marked_one() {
 
     assert!(matches!(&s.modal, Some(Modal::Editor(e)) if e.text(0) == "Selected appointment"));
 }
+
+/// `h` and `l` are the side arrows, a day back and a day on in the month
+/// (user feedback asked for vim keys); `j`/`k` stay on the day's events.
+#[tokio::test]
+async fn h_and_l_move_a_day_like_the_side_arrows() {
+    let mut s = state();
+    let day = s.selected;
+    assert!(handle_key(&mut s, &ParsedInput::Byte(b'l')));
+    assert_eq!(s.selected, day + Duration::days(1));
+    assert!(handle_key(&mut s, &ParsedInput::Byte(b'h')));
+    assert!(handle_key(&mut s, &ParsedInput::Byte(b'h')));
+    assert_eq!(s.selected, day - Duration::days(1));
+}

@@ -122,3 +122,47 @@ async fn the_row_rule_leaves_filled_tiles_their_own_colour() {
         "the rule still runs through the row"
     );
 }
+
+/// `g` draws the board plain: filled tiles solid and joined to filled
+/// neighbours, no thin lines between cells, the every-fifth guides kept
+/// for counting (user feedback: the gaps and lines broke up the picture).
+/// The default stays ruled.
+#[tokio::test]
+async fn plain_mode_joins_filled_tiles_and_drops_the_thin_lines() {
+    let library =
+        crate::app::arcade::nonogram::state::load_default_library().expect("embedded packs");
+    let db = late_core::db::Db::new(&late_core::db::DbConfig::default()).expect("lazy db");
+    let mut state = State::new(
+        uuid::Uuid::nil(),
+        super::super::svc::NonogramService::new(db, tokio::sync::broadcast::channel(4).0),
+        library,
+        Vec::new(),
+    );
+    state.toggle_cell();
+    state.move_cursor(0, 1);
+    state.toggle_cell();
+    state.move_cursor(2, 0);
+    let puzzle = state.puzzle().expect("a daily board").clone();
+    assert!(puzzle.width >= 10, "the board has a column guide");
+    let first_row = |state: &State| {
+        let lines = board_lines(state, &puzzle);
+        lines[lines.len() - 1 - puzzle.height as usize]
+            .spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect::<String>()
+    };
+
+    let ruled = first_row(&state);
+    assert!(ruled.contains(" █ │ █ "), "{ruled}");
+
+    state.toggle_plain_grid();
+    let plain = first_row(&state);
+    assert!(plain.contains("███████"), "{plain}");
+    assert_eq!(
+        plain.matches('│').count(),
+        2,
+        "only the outer edges: {plain}"
+    );
+    assert!(plain.contains('┃'), "the guide stays: {plain}");
+}

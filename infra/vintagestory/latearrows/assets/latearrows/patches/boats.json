@@ -1,0 +1,3 @@
+[
+  { "file": "game:entities/nonliving/boat-sailed.json", "op": "replace", "path": "/attributes/speedMultiplier", "value": 2.4 }
+]

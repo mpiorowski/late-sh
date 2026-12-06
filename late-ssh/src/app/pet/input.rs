@@ -127,12 +127,10 @@ pub(crate) fn handle_modal_input(app: &mut App, event: ParsedInput) {
         ParsedInput::Byte(b'b' | b'B') | ParsedInput::Char('b' | 'B') => throw(app, Toy::Ball),
         ParsedInput::Byte(b'm' | b'M') | ParsedInput::Char('m' | 'M') => throw(app, Toy::Mouse),
         ParsedInput::Byte(b't' | b'T') | ParsedInput::Char('t' | 'T') => {
-            app.pet_state.teach_next();
+            app.pet_state.next_trick();
         }
         ParsedInput::Byte(b'p' | b'P') | ParsedInput::Char('p' | 'P') => app.pet_state.practise(),
-        ParsedInput::Byte(b'r' | b'R') | ParsedInput::Char('r' | 'R') => {
-            app.pet_state.perform_next();
-        }
+        ParsedInput::Byte(b'r' | b'R') | ParsedInput::Char('r' | 'R') => app.pet_state.perform(),
         ParsedInput::Mouse(mouse)
             if mouse.kind == MouseEventKind::Down && mouse.button == Some(MouseButton::Left) =>
         {

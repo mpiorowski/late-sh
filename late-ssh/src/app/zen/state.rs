@@ -181,7 +181,10 @@ impl TileKind {
     /// (`input::act`), so a title never names a key nothing answers.
     pub fn hints(self) -> &'static [TileHint] {
         match self {
-            TileKind::Bonsai => &[TileHint::Names(HouseKey::Tend)],
+            TileKind::Bonsai => &[
+                TileHint::Names(HouseKey::Tend),
+                TileHint::Names(HouseKey::WaterClick),
+            ],
             TileKind::Ascii => &[TileHint::Takes(TileKey::PickPiece)],
             TileKind::Aquarium | TileKind::Tank => &[
                 TileHint::Names(HouseKey::Reef),
@@ -290,6 +293,8 @@ pub enum HouseKey {
     PetClick,
     /// A click on the reef or the tank feeds it.
     FeedClick,
+    /// A click on the bonsai opens its care box and waters it.
+    WaterClick,
 }
 
 impl HouseKey {
@@ -305,6 +310,7 @@ impl HouseKey {
             HouseKey::Hop => ("`", "hop"),
             HouseKey::PetClick => ("click", "pet"),
             HouseKey::FeedClick => ("click", "feed"),
+            HouseKey::WaterClick => ("click", "water"),
         }
     }
 
@@ -320,7 +326,7 @@ impl HouseKey {
             HouseKey::OpenRow => TakenBy::Letter(b's'),
             HouseKey::Hop => TakenBy::Letter(b'`'),
             HouseKey::PickRoom | HouseKey::OpenLobby => TakenBy::Chord,
-            HouseKey::PetClick | HouseKey::FeedClick => TakenBy::Click,
+            HouseKey::PetClick | HouseKey::FeedClick | HouseKey::WaterClick => TakenBy::Click,
         }
     }
 }

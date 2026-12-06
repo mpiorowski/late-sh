@@ -9,7 +9,7 @@ use ratatui::{
 use crate::app::{
     bonsai::{
         render::{apply_sway, canvas_lines},
-        state::{BonsaiState, CANVAS_HEIGHT, CANVAS_WIDTH, branch_label},
+        state::{BonsaiState, CANVAS_HEIGHT, CANVAS_WIDTH, MAX_BRANCHES, branch_label},
     },
     common::{primitives::center_lines, theme},
 };
@@ -88,7 +88,19 @@ fn draw_status(frame: &mut Frame, area: Rect, state: &BonsaiState) {
             )
         })
         .unwrap_or_else(|| "no branch selected".to_string());
-    let summary = Line::from(vec![
+    let summary = summary_line(state, health_color, status);
+
+    let detail = detail_line(&selected, state.message.as_deref());
+
+    frame.render_widget(Paragraph::new(vec![summary, detail]), area);
+}
+
+/// The care box's first status row: age, vigor, stress and its word, then
+/// how many branches the tree holds against the cap, so a slowing tree can
+/// be read before it stops. At the cap the count says what to do.
+fn summary_line(state: &BonsaiState, health_color: Color, status: &str) -> Line<'static> {
+    let branches = state.graph.branches.len();
+    let mut spans = vec![
         Span::styled(
             format!("Day {}", state.age_days),
             Style::default().fg(theme::TEXT_DIM()),
@@ -105,22 +117,20 @@ fn draw_status(frame: &mut Frame, area: Rect, state: &BonsaiState) {
         ),
         dot(),
         Span::styled(status.to_string(), Style::default().fg(health_color)),
-    ]);
-    let summary = if state.is_full() {
-        let mut spans = summary.spans;
-        spans.push(dot());
+        dot(),
+    ];
+    if state.is_full() {
         spans.push(Span::styled(
-            "full: cut to make room",
+            format!("{branches}/{MAX_BRANCHES} full: cut to make room"),
             Style::default().fg(theme::AMBER()),
         ));
-        Line::from(spans).centered()
     } else {
-        summary.centered()
-    };
-
-    let detail = detail_line(&selected, state.message.as_deref());
-
-    frame.render_widget(Paragraph::new(vec![summary, detail]), area);
+        spans.push(Span::styled(
+            format!("{branches}/{MAX_BRANCHES} branches"),
+            Style::default().fg(theme::TEXT_DIM()),
+        ));
+    }
+    Line::from(spans).centered()
 }
 
 fn status_label(state: &BonsaiState) -> &'static str {
@@ -237,3 +247,7 @@ fn centered_rect(width: u16, height: u16, area: Rect) -> Rect {
         .split(vertical[0]);
     horizontal[0]
 }
+
+#[cfg(test)]
+#[path = "modal_ui_test.rs"]
+mod modal_ui_test;

@@ -68,7 +68,7 @@ pub fn draw_landing(frame: &mut Frame, area: Rect, scroll: u16) -> u16 {
         ),
         landing::stat(
             "mods",
-            "Carry On, ProspectTogether, Auto Map Markers, QP's Chisel Tools, VS Roofing, BetterRuins, A Wearable Light, BetterEr Prospecting, Pal's Enhanced Locusts, Cartographer, Animal Cages, Purposeful Storage, Food Shelves, Oil Lamps Anywhere, From Golden Combs; the game offers them when you join",
+            "Carry On, ProspectTogether, Auto Map Markers, QP's Chisel Tools, VS Roofing, BetterRuins, A Wearable Light, BetterEr Prospecting, Pal's Enhanced Locusts, Cartographer, Animal Cages, Purposeful Storage, Food Shelves, Oil Lamps Anywhere, From Golden Combs, Gearlock Firearms; the game offers them when you join",
             10,
         ),
         Line::from(""),
@@ -156,6 +156,8 @@ pub fn draw_landing(frame: &mut Frame, area: Rect, scroll: u16) -> u16 {
             "iron, meteoric iron, and steel arrows never break",
             12,
         ),
+        landing::stat("sailboat", "twice the vanilla speed", 12),
+        landing::stat("elk", "25% faster to ride, on land and swimming", 12),
         landing::stat(
             "x-ray",
             "Block Overlay and other x-ray mods are refused",

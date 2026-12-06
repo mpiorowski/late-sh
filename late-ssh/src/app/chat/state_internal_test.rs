@@ -242,7 +242,7 @@ fn rank_mention_matches_orders_here_then_away_then_offline() {
         "dave".to_string(),
         "erin".to_string(),
     ];
-    let ranked = rank_mention_matches(&all, "", || presence(&["dave", "bob"], &["erin"]));
+    let ranked = rank_mention_matches(&all, "", &[], || presence(&["dave", "bob"], &["erin"]));
     assert_eq!(
         names(&ranked),
         vec!["bob", "dave", "erin", "alice", "carol"]
@@ -269,7 +269,7 @@ fn rank_mention_matches_prefix_filter_groups_online_first() {
         "albert".to_string(),
         "bob".to_string(),
     ];
-    let ranked = rank_mention_matches(&all, "a", || presence(&["alice", "alex"], &[]));
+    let ranked = rank_mention_matches(&all, "a", &[], || presence(&["alice", "alex"], &[]));
     assert_eq!(names(&ranked), vec!["alex", "alice", "albert"]);
     assert_eq!(
         presences(&ranked),
@@ -281,24 +281,39 @@ fn rank_mention_matches_prefix_filter_groups_online_first() {
     );
 }
 
+/// Among people equally present, whoever spoke in this room most recently
+/// comes first: `@a` while @aac just talked offers @aac over @aab.
+#[test]
+fn rank_mention_matches_puts_recent_speakers_first_within_presence() {
+    let all = vec![
+        "aab".to_string(),
+        "aac".to_string(),
+        "aad".to_string(),
+        "abe".to_string(),
+    ];
+    let recent = ["abe".to_string(), "aac".to_string()];
+    let ranked = rank_mention_matches(&all, "a", &recent, || presence(&["aab", "aac", "aad"], &[]));
+    assert_eq!(names(&ranked), vec!["aac", "aab", "aad", "abe"]);
+}
+
 #[test]
 fn rank_mention_matches_applies_prefix_filter() {
     let all = vec!["alice".to_string(), "albert".to_string(), "bob".to_string()];
-    let ranked = rank_mention_matches(&all, "al", || presence(&["bob"], &[]));
+    let ranked = rank_mention_matches(&all, "al", &[], || presence(&["bob"], &[]));
     assert_eq!(names(&ranked), vec!["albert", "alice"]);
 }
 
 #[test]
 fn rank_mention_matches_prefix_is_case_insensitive() {
     let all = vec!["Alice".to_string(), "alBert".to_string()];
-    let ranked = rank_mention_matches(&all, "al", HashMap::new);
+    let ranked = rank_mention_matches(&all, "al", &[], HashMap::new);
     assert_eq!(names(&ranked), vec!["alBert", "Alice"]);
 }
 
 #[test]
 fn rank_mention_matches_falls_back_to_alpha_when_no_online_info() {
     let all = vec!["zed".to_string(), "alice".to_string(), "bob".to_string()];
-    let ranked = rank_mention_matches(&all, "", HashMap::new);
+    let ranked = rank_mention_matches(&all, "", &[], HashMap::new);
     assert_eq!(names(&ranked), vec!["alice", "bob", "zed"]);
     assert!(ranked.iter().all(|m| m.presence == MatchPresence::Offline));
 }
@@ -308,7 +323,7 @@ fn rank_mention_matches_skips_online_set_when_prefix_excludes_all() {
     // When the query filters everyone out, the presence supplier must
     // not be invoked: it's the expensive path (locks ActiveUsers).
     let all = vec!["alice".to_string(), "bob".to_string()];
-    let ranked = rank_mention_matches(&all, "zz", || {
+    let ranked = rank_mention_matches(&all, "zz", &[], || {
         panic!("presence map should not be built when prefix filter is empty")
     });
     assert!(ranked.is_empty());
@@ -3011,8 +3026,8 @@ fn parse_pair_command_ignores_unrelated_input() {
 }
 
 /// Submits `command` from the composer of a joined public room and returns
-/// the body the room received, with the state left for away assertions.
-async fn submit_brb_in_room(username: &str, command: &str) -> (ChatState, String) {
+/// the body the room received, with the state left for further assertions.
+async fn submit_command_in_room(username: &str, command: &str) -> (ChatState, String) {
     use late_core::models::chat_room::ChatRoom;
     use late_core::models::chat_room_member::ChatRoomMember;
 
@@ -3042,13 +3057,13 @@ async fn submit_brb_in_room(username: &str, command: &str) -> (ChatState, String
                 ChatEvent::MessageCreated { message, .. } if message.room_id == room.id => {
                     return message.body;
                 }
-                ChatEvent::SendFailed { message, .. } => panic!("brb send failed: {message}"),
+                ChatEvent::SendFailed { message, .. } => panic!("send failed: {message}"),
                 _ => {}
             }
         }
     })
     .await
-    .expect("brb message timeout");
+    .expect("message timeout");
     (state, body)
 }
 
@@ -3206,7 +3221,7 @@ async fn bare_brb_goes_away_without_posting() {
 /// the session away.
 #[tokio::test]
 async fn brb_with_a_reason_posts_it_and_requests_going_away() {
-    let (mut state, body) = submit_brb_in_room("brb_message", "/brb back in 5").await;
+    let (mut state, body) = submit_command_in_room("brb_message", "/brb back in 5").await;
 
     assert_eq!(body, "🌙 brb: back in 5");
     assert!(state.take_requested_brb());
@@ -4688,6 +4703,61 @@ async fn a_ready_summary_dates_its_window_in_the_viewers_timezone() {
     );
 }
 
+/// A summary closed by accident is not lost to the cooldown: asking again
+/// while it runs reopens the one this session already got for that room,
+/// and a room with none still just says to wait.
+#[tokio::test]
+async fn a_cooldown_reopens_the_last_summary_of_that_room() {
+    let test_db = crate::test_helpers::new_test_db().await;
+    let user = late_core::test_utils::create_test_user(&test_db.db, "sum_reopen").await;
+    let mut state = chat_state_with_cyberspace(&test_db, user.id).0;
+    let lounge = Uuid::now_v7();
+    let emit = |state: &mut ChatState, room_id: Uuid, outcome: SummaryOutcome| {
+        let request_id = Uuid::now_v7();
+        state.summary_requests.insert(request_id);
+        state.summary_service.emit_for_test(SummaryEvent {
+            request_id,
+            user_id: user.id,
+            room_id,
+            room_label: "#lounge".to_string(),
+            outcome,
+        });
+        state.tick()
+    };
+    let cooldown = || SummaryOutcome::Cooldown {
+        remaining: Duration::from_secs(5 * 60),
+    };
+
+    emit(
+        &mut state,
+        lounge,
+        SummaryOutcome::Ready {
+            text: "- alice shipped the thing".to_string(),
+            message_count: 3,
+            since: Utc::now() - chrono::Duration::hours(2),
+            basis: SummaryBasis::Explicit,
+            capped: false,
+            truncated: false,
+        },
+    );
+    let delivered = state.overlay.take().expect("summary overlay");
+
+    let reopened = emit(&mut state, lounge, cooldown());
+    let elsewhere = emit(&mut state, Uuid::now_v7(), cooldown());
+
+    assert_eq!(
+        (
+            reopened.banner.map(|banner| banner.message),
+            elsewhere.banner.map(|banner| banner.message),
+        ),
+        (
+            Some("Summary cooling down, showing the last one (new in 5m)".to_string()),
+            Some("Summary cooling down, try again in 5m".to_string()),
+        )
+    );
+    assert_eq!(state.overlay, Some(delivered));
+}
+
 #[test]
 fn selection_scroll_steps_within_measured_overflow_and_reports_edges() {
     let scroll = SelectionScroll::default();
@@ -5479,4 +5549,46 @@ fn composer_clicks_map_whole_graphemes_back_to_character_offsets() {
     assert_eq!(super::char_offset_for_display_col(text, 4), 5);
     assert_eq!(super::char_offset_for_display_col(text, 5), 5);
     assert_eq!(super::char_offset_for_display_col(text, 6), 7);
+}
+
+/// `/slap` is an action line: the classic trout (then the session's next
+/// tool) unless the slapper names one, `with` optional; no target is the
+/// usage, and a longer word that starts with it is not the command.
+#[test]
+fn parse_slap_command_names_the_target_and_the_tool() {
+    assert_eq!(
+        [
+            parse_slap_command("/slap @bob", 0),
+            parse_slap_command("/slap bob", 1),
+            parse_slap_command("/slap bob with a keyboard", 0),
+            parse_slap_command("/slap @bob a keyboard", 0),
+            parse_slap_command("/slap", 0),
+            parse_slap_command("/slap @", 0),
+            parse_slap_command("/slapdash", 0),
+        ],
+        [
+            Some(Some(
+                "slaps @bob around a bit with a large trout".to_string()
+            )),
+            Some(Some("slaps @bob around a bit with a pillow".to_string())),
+            Some(Some("slaps @bob with a keyboard".to_string())),
+            Some(Some("slaps @bob with a keyboard".to_string())),
+            Some(None),
+            Some(None),
+            None,
+        ]
+    );
+}
+
+/// A submitted `/slap` lands in the composer's room as an action line. The
+/// room is read before the submit clears the composer: read after, every
+/// slap ended at "Send /slap from inside a room" and posted nothing.
+#[tokio::test]
+async fn slap_posts_its_action_to_the_composer_room() {
+    let (_state, body) = submit_command_in_room("slap_message", "/slap @bob").await;
+
+    assert_eq!(
+        super::super::action::parse_action_body(&body),
+        Some("slaps @bob around a bit with a large trout")
+    );
 }

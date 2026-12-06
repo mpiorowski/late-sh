@@ -4,7 +4,7 @@ use late_core::models::pet::{
 use late_core::test_utils::{TestDb, create_test_user};
 
 use super::{Naming, Order, handle_order, naming_banner, parse_name_order, parse_order};
-use crate::app::pet::session::Toy;
+use crate::app::pet::session::{Moment, Toy};
 use crate::app::pet::svc::PetCommand;
 use crate::app::state::App;
 use crate::app::zen::state::{Dir, Look, Node, RiceLayout, TileKind, ZenState};
@@ -150,11 +150,17 @@ async fn the_care_box_hatches_what_its_owner_picks_plays_and_teaches() {
         Some(Toy::Mouse)
     );
 
-    // The teach row starts on the first trick; `t` moves it, `p` is a
-    // day's practice of the one it points at.
-    assert_eq!(app.pet_state.teaching(), Some(Trick::Spin));
+    // The trick row starts on the first trick; `t` moves it, `p` is a
+    // day's practice of the one it points at, and `r` performs only a
+    // trick it knows.
+    assert_eq!(app.pet_state.selected_trick(), Trick::Spin);
     app.handle_input(b"t");
-    assert_eq!(app.pet_state.teaching(), Some(Trick::Bow));
+    assert_eq!(app.pet_state.selected_trick(), Trick::Bow);
+    app.handle_input(b"r");
+    assert!(!matches!(
+        app.pet_state.moment(),
+        Some((Moment::Trick(_), _))
+    ));
     app.handle_input(b"p");
     wait_for_render_contains(&mut app, "bow 1/3").await;
     assert_eq!(app.pet_state.growth().learning, Some(Trick::Bow));

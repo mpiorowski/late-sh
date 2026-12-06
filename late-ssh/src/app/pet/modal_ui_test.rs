@@ -3,7 +3,7 @@ use late_core::test_utils::create_test_user;
 use ratatui::{Terminal, backend::TestBackend, layout::Rect};
 
 use super::draw;
-use crate::app::pet::session::PetState;
+use crate::app::pet::session::{Moment, PetState};
 use crate::app::pet::state::RESTLESS_DAYS;
 use crate::app::pet::svc::PetService;
 use crate::app::pet::ui::PetView;
@@ -147,4 +147,50 @@ async fn a_restless_pet_that_knows_every_trick_is_not_offered_a_practice() {
     let text = care_text(&knows_them_all, 76);
     assert!(text.contains("5 more fetches settle it"), "{text}");
     assert!(!text.contains("or a practice"), "{text}");
+}
+
+/// The trick row's cursor walks every trick, known or not, and the key row
+/// offers what the selected one takes: `r` for one it knows, `p` for one it
+/// does not, with what that practice drops when another trick is underway.
+#[tokio::test]
+async fn the_trick_cursor_selects_any_trick_and_offers_its_key() {
+    let test_db = new_test_db().await;
+    let user = create_test_user(&test_db.db, "pet-modal-tricks").await;
+    let svc = PetService::new(
+        test_db.db.clone(),
+        tokio::sync::broadcast::channel::<crate::app::activity::event::ActivityEvent>(16).0,
+    );
+    let pet = svc.bootstrap(user.id).await.expect("bootstrap");
+    let mut pet = pet_grown_to(pet, Form::Baby);
+    pet.row.tricks = vec!["spin".to_string(), "bow".to_string()];
+    pet.row.learning = Some("hop".to_string());
+    pet.row.learning_days = 1;
+    let mut state = PetState::new(user.id, svc, Some(pet));
+
+    // It opens on the trick it is learning.
+    state.open_care();
+    let text = care_text(&state, 76);
+    assert!(
+        text.contains("spin ✓ bow ✓ ›hop 1/3 dance t next · p practise came by"),
+        "{text}"
+    );
+
+    state.next_trick();
+    let text = care_text(&state, 76);
+    assert!(
+        text.contains("›dance t next · p practise (drops hop 1/3) came by"),
+        "{text}"
+    );
+
+    // Past the last it comes round to a known one, which it performs.
+    state.next_trick();
+    let text = care_text(&state, 76);
+    assert!(text.contains("›spin ✓ bow ✓ hop 1/3 dance"), "{text}");
+    assert!(text.contains("t next · r perform came by"), "{text}");
+    state.next_trick();
+    state.perform();
+    assert!(matches!(
+        state.moment(),
+        Some((Moment::Trick(Trick::Bow), _))
+    ));
 }

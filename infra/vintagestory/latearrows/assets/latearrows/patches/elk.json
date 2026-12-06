@@ -1,0 +1,7 @@
+[
+  { "file": "game:entities/animal/mammal/hooved/elk-tamed.json", "op": "replace", "path": "/behaviorConfigs/gait/gaits/0/movespeed", "value": 0.0125 },
+  { "file": "game:entities/animal/mammal/hooved/elk-tamed.json", "op": "replace", "path": "/behaviorConfigs/gait/gaits/3/movespeed", "value": 0.045 },
+  { "file": "game:entities/animal/mammal/hooved/elk-tamed.json", "op": "replace", "path": "/behaviorConfigs/gait/gaits/5/movespeed", "value": 0.1 },
+  { "file": "game:entities/animal/mammal/hooved/elk-tamed.json", "op": "replace", "path": "/behaviorConfigs/gait/gaits/6/movespeed", "value": 0.01875 },
+  { "file": "game:entities/animal/mammal/hooved/elk-tamed.json", "op": "replace", "path": "/behaviorConfigs/gait/gaits/8/movespeed", "value": 0.01 }
+]

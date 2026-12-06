@@ -272,8 +272,12 @@ hands the order to `input::handle_order`.
   (what a click on it does, and the care key every companion's box
   shares: the bonsai's water, the reef's meal), `f` give, `1` `2` `3` hatch a ready egg as a cat,
   a dog or a bird, `1` `2` grow into the first or second drawing, `b`
-  ball, `m` toy mouse, `t` next trick, `p` practise,
-  `r` perform, `?` guide, `q`/Esc close.
+  ball, `m` toy mouse, `t` moves the trick row's cursor over all four
+  tricks, `p` practises the selected one while it is unknown, `r`
+  performs it once known (the key row shows only the one that applies,
+  and names the progress a practice would drop), `?` guide, `q`/Esc
+  close. The cursor opens on the trick being learned, else the first
+  unknown.
   Opening it marks the visitors seen. Also opened by `p` on Home, tile
   or no tile (`input::open_care_from_key`, which `app/input.rs` calls;
   a pet put away gets a banner saying `/pet out` instead).

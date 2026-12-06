@@ -49,8 +49,10 @@ one list, below, The `now` tile), activity
 and a friend's line in the friend color: the same
 `ChatState::activity_ticker` queue the one-row ticker packs, capped at
 40), friends (connected friends, here before away, then newest login:
-name, the away glyph, audio source, time on; both lists are chat's data,
-drawn in `../chat/ui.rs`), pulse (the people online now over the
+name, the away glyph, audio source, time on; a click on a name opens
+that friend's profile, `input.rs::handle_friends_click` through
+`../chat/ui.rs::friends_tile_hit_test`; both lists are
+chat's data, drawn in `../chat/ui.rs`), pulse (the people online now over the
 last day of them as a sparkline, the peak named, a time axis under it; the
 samples are presence's, `../presence/svc.rs`, and so is the drawing,
 `../presence/ui.rs`; a one-row tile is the sparkline alone), presence
@@ -219,7 +221,7 @@ arrange mode its key hint comes up on the right (`TileKind::hints`, one
 table with the handler, `TileHint`): a house key the tile only names
 (`HouseKey`: `w tend`, `p care` on the pet, `a reef` on the reef or
 tank, `m mute`, `ctrl+/ room`, `s1-9 open`, `` ` hop``, `^G lobby`,
-`click pet`, `click feed`) on every tile, as many as fit whole, and a key
+`click pet`, `click feed`, `click water`) on every tile, as many as fit whole, and a key
 the tile takes itself (`TileKey`: `[ ] Enter pick` on an ascii tile,
 `[ ] cycle` on a chat) only on the focused one. The rail names none: it takes
 clicks on its rows. A layout with
@@ -488,8 +490,11 @@ the tile picker and the ascii piece picker. In it:
 - Focus: Tab / Shift+Tab and the arrows walk every tile (the page owns
   Tab; it is not the page switch here); a left click focuses the tile
   under it (not through a modal, the same guard as the pet click). A
-  click on the pet pets it, a click on the reef or the tank feeds it, and
-  both leave the focus where it was.
+  click on the pet pets it, a click on the reef or the tank feeds it, a
+  click on the bonsai opens its care box and waters a living tree (a dead
+  one only opens the box, so a replant stays the `w` key), a click on a
+  name in the friends tile opens that friend's profile, and none of them
+  moves the focus.
 - `space` opens the tile picker over the focused tile
   (`ZenState::kind_picker`: one row per `TileKind`, alphabetical
   (`TileKind::ALL`), scrolled with the selection on a short page, `j` `k`
@@ -561,7 +566,8 @@ cyberspace pane keep their own `p`), `a` the reef full screen
 (`../hub/aquarium/CONTEXT.md`). On the pet a left click is its gesture
 (hatch, pat, a treat), a right click on its tile opens its care box, and
 it reads the rest of the session itself. The tank takes the same click as its meal
-(`handle_tank_click`, before the tile focus like the pet's). The sprout on the tank floor (the fortnightly bud;
+(`handle_tank_click`, before the tile focus like the pet's), and the bonsai
+its watering (`handle_bonsai_click`). The sprout on the tank floor (the fortnightly bud;
 leave it a week and it roots as a plant) is cut on its Shop row (`-`,
 Companions), never a page key: dedicated keys accumulate and collide, and
 the tile draws no caption for it either. The bonsai tile has no keys of its

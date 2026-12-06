@@ -1,4 +1,4 @@
-use super::state::{Face, State, ViewTurn};
+use super::state::{Face, Slice, State, ViewTurn};
 
 pub fn handle_key(state: &mut State, byte: u8) -> bool {
     match byte {
@@ -48,6 +48,19 @@ pub fn handle_key(state: &mut State, byte: u8) -> bool {
         }
         b'B' => {
             state.apply_relative_move(Face::Back, true);
+            true
+        }
+        b'm' | b'M' => {
+            state.apply_relative_slice(Slice::Middle, byte == b'M');
+            true
+        }
+        b'e' | b'E' => {
+            state.apply_relative_slice(Slice::Equator, byte == b'E');
+            true
+        }
+        // A solved cube's `s` is the share card, taken before this.
+        b's' | b'S' => {
+            state.apply_relative_slice(Slice::Standing, byte == b'S');
             true
         }
         b'0' => {

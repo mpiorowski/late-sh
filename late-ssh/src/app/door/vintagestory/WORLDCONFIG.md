@@ -64,9 +64,10 @@ reverts on restart):
 | `PassTimeWhenEmpty` | `false` |
 | `ModIdBlackList` | `["blocksoverlay", "orexrayserver", "golb"]` (x-ray mods; `CONTEXT.md`, Server) |
 
-Arrow breakage is not a world option: iron, meteoric iron, and steel arrows
-never break because our server-side `latearrows` mod patches the arrow item
-(`CONTEXT.md`, Server, Mods).
+Arrow breakage, boat speed, and riding speed are not world options: iron,
+meteoric iron, and steel arrows never break, the sailboat is twice as fast,
+and a ridden elk is 25% faster because our server-side `latearrows` mod
+patches the arrow item and the two entities (`CONTEXT.md`, Server, Mods).
 
 World: `PlayStyle` `surviveandbuild`, `WorldType` `standard`, `Seed`
 `"-1224630403"`, and this block in `WorldConfig.WorldConfiguration`, written

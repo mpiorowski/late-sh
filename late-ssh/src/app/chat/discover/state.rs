@@ -19,7 +19,8 @@ impl SortMode {
         }
     }
 
-    fn next(self) -> Self {
+    /// The order `s` switches to, which the footer names as its action.
+    pub fn next(self) -> Self {
         match self {
             SortMode::Activity => SortMode::Members,
             SortMode::Members => SortMode::Activity,
