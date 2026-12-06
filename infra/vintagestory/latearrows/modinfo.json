@@ -1,9 +1,9 @@
 {
   "type": "content",
   "modid": "latearrows",
-  "name": "late.sh arrows",
-  "version": "1.0.0",
-  "description": "Iron, meteoric iron and steel arrows never break on impact.",
+  "name": "late.sh server tweaks",
+  "version": "1.1.0",
+  "description": "Iron, meteoric iron and steel arrows never break on impact, the sailboat is twice as fast, and a ridden elk is 25% faster.",
   "authors": ["late.sh"],
   "side": "Server",
   "requiredOnClient": false,

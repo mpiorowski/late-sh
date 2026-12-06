@@ -239,7 +239,7 @@ pub enum Clicked {
 /// The care box's own state: what this session is looking at.
 #[derive(Clone, Debug, Default)]
 pub struct Care {
-    /// The trick the teach row points at, an index into `Trick::ALL`.
+    /// The trick the trick row's cursor is on, an index into `Trick::ALL`.
     pub trick: usize,
     /// Who came by, as of the box opening: the list stays while the box is
     /// up even though opening it marks them seen.
@@ -703,33 +703,29 @@ impl PetState {
         });
     }
 
-    /// Move the teach row to the next trick it does not know yet.
-    pub fn teach_next(&mut self) {
-        let count = Trick::ALL.len();
-        for step in 1..=count {
-            let next = (self.care.trick + step) % count;
-            if !self.growth.tricks.contains(&Trick::ALL[next]) {
-                self.care.trick = next;
-                return;
-            }
-        }
+    /// Move the trick row's cursor to the next trick, known or not.
+    pub fn next_trick(&mut self) {
+        self.care.trick = (self.care.trick + 1) % Trick::ALL.len();
     }
 
-    /// The trick the teach row points at, `None` once it knows them all.
-    pub fn teaching(&self) -> Option<Trick> {
-        let trick = Trick::ALL[self.care.trick];
-        match self.growth.tricks.contains(&trick) {
-            true => Trick::ALL
-                .into_iter()
-                .find(|trick| !self.growth.tricks.contains(trick)),
-            false => Some(trick),
-        }
+    /// The trick the trick row's cursor is on.
+    pub fn selected_trick(&self) -> Trick {
+        Trick::ALL[self.care.trick]
     }
 
-    /// A day's practice of the trick the teach row points at.
+    /// A day's practice of the selected trick, while it does not know it.
     pub fn practise(&mut self) {
-        if let Some(trick) = self.teaching() {
+        let trick = self.selected_trick();
+        if !self.growth.tricks.contains(&trick) {
             self.request(PetCommand::Practice(trick));
+        }
+    }
+
+    /// Perform the selected trick, once it knows it.
+    pub fn perform(&mut self) {
+        let trick = self.selected_trick();
+        if self.growth.tricks.contains(&trick) {
+            self.moment = Some((Moment::Trick(trick), self.animation_ticks));
         }
     }
 
@@ -752,14 +748,22 @@ impl PetState {
     }
 
     /// The care box opened: keep who came by on show, and mark them seen.
+    /// The trick row opens on the trick it is learning, else the first it
+    /// does not know, else the first.
     pub fn open_care(&mut self) {
         self.care.came_by = self.visitors.clone();
-        if let Some(trick) = self.teaching() {
-            self.care.trick = Trick::ALL
-                .iter()
-                .position(|known| *known == trick)
-                .expect("every trick is in Trick::ALL");
-        }
+        let unknown = Trick::ALL
+            .into_iter()
+            .find(|trick| !self.growth.tricks.contains(trick));
+        let opens_on = match (self.growth.learning, unknown) {
+            (Some(learning), _) => learning,
+            (None, Some(unknown)) => unknown,
+            (None, None) => Trick::ALL[0],
+        };
+        self.care.trick = Trick::ALL
+            .iter()
+            .position(|trick| *trick == opens_on)
+            .expect("every trick is in Trick::ALL");
         if !self.visitors.is_empty() {
             self.raise(PetCommand::SeenVisits);
         }

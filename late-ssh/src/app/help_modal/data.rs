@@ -1372,6 +1372,10 @@ fn vintagestory_help_lines() -> Vec<String> {
         "                    click the underside without Shift, with air below it",
         "  From Golden Combs beekeeping: skeps, ceramic hives, and Langstroth hives with",
         "                    frames; bees need flowers nearby and pollinate your crops",
+        "  Gearlock Firearms four guns (musket, two-barreled arquebus, petronel, and",
+        "                    four-barreled derringer): buy a schematic from a trader, smith",
+        "                    a Gearlock mechanism, finish it with a temporal gear; they fire",
+        "                    paper cartridges with dry grass, Alt+R reloads, Alt+F holsters",
         "",
         "Land claims (built into the game)",
         "  /land claim new   start a claim, then mark two opposite corners:",
@@ -1391,6 +1395,7 @@ fn vintagestory_help_lines() -> Vec<String> {
         "  Outside claims anything goes. PvP is on. Fire spreads, so keep it off wood.",
         "  The world's clock stops while nobody is online.",
         "  Iron, meteoric iron, and steel arrows never break on impact.",
+        "  The sailboat sails twice as fast as vanilla, and a ridden elk runs 25% faster.",
         "  X-ray mods (Block Overlay and its kind) are refused when you join.",
     ]
     .into_iter()

@@ -247,7 +247,9 @@ fn care_lines(state: &PetState, width: usize) -> Vec<Line<'static>> {
         part(vec![key("m"), text(" toy mouse")]),
     ];
     play.extend(words(dot(), "or click the floor"));
-    let teaching = state.teaching();
+    let left_to_learn = Trick::ALL
+        .into_iter()
+        .any(|trick| !growth.tricks.contains(&trick));
     // Why it is restless, and how far the fetches have got. A practice is
     // offered only while there is a trick left to practise.
     if let Some(days) = growth.unplayed_days() {
@@ -256,16 +258,17 @@ fn care_lines(state: &PetState, width: usize) -> Vec<Line<'static>> {
         play.extend(words(gap(), &format!("no play in {days} days,")));
         play.extend(words(
             gap(),
-            &match (left, teaching) {
-                (1, Some(_)) => "1 more fetch or a practice settles it".to_string(),
-                (left, Some(_)) => format!("{left} more fetches or a practice settle it"),
-                (1, None) => "1 more fetch settles it".to_string(),
-                (left, None) => format!("{left} more fetches settle it"),
+            &match (left, left_to_learn) {
+                (1, true) => "1 more fetch or a practice settles it".to_string(),
+                (left, true) => format!("{left} more fetches or a practice settle it"),
+                (1, false) => "1 more fetch settles it".to_string(),
+                (left, false) => format!("{left} more fetches settle it"),
             },
         ));
     }
     rows.extend(flow("play", play, width));
 
+    let selected = state.selected_trick();
     let tricks = Trick::ALL
         .into_iter()
         .map(|trick| {
@@ -278,7 +281,7 @@ fn care_lines(state: &PetState, width: usize) -> Vec<Line<'static>> {
             let word = format!("{}{progress}", trick.as_str());
             Piece {
                 lead: Span::styled("  ", dim()),
-                spans: vec![match (teaching == Some(trick), known) {
+                spans: vec![match (trick == selected, known) {
                     (true, _) => Span::styled(
                         format!("›{word}"),
                         Style::default()
@@ -292,15 +295,26 @@ fn care_lines(state: &PetState, width: usize) -> Vec<Line<'static>> {
         })
         .collect();
     rows.extend(flow("tricks", tricks, width));
-    rows.extend(flow(
-        "",
-        vec![
-            part(vec![key("t"), text(" next")]),
-            part(vec![key("p"), text(" practise")]),
-            part(vec![key("r"), text(" perform")]),
-        ],
-        width,
-    ));
+    // Only the key that does something to the selected trick: perform one
+    // it knows, practise one it does not, and say so when that practice
+    // drops the days another trick has.
+    let mut trick_keys = vec![part(vec![key("t"), text(" next")])];
+    match (growth.tricks.contains(&selected), growth.learning) {
+        (true, _) => trick_keys.push(part(vec![key("r"), text(" perform")])),
+        (false, Some(learning)) if learning != selected => {
+            trick_keys.push(part(vec![key("p"), text(" practise")]));
+            trick_keys.extend(words(
+                gap(),
+                &format!(
+                    "(drops {} {}/{TRICK_DAYS})",
+                    learning.as_str(),
+                    growth.learning_days
+                ),
+            ));
+        }
+        (false, Some(_) | None) => trick_keys.push(part(vec![key("p"), text(" practise")])),
+    }
+    rows.extend(flow("", trick_keys, width));
 
     let came_by = match state.care.came_by.as_slice() {
         [] => words(dot(), "nobody since you last looked"),
