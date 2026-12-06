@@ -3140,6 +3140,14 @@ async fn client_side_chat_commands_render_without_persisting_messages() {
     )
     .await
     .expect("set rules");
+    ChatRoom::set_topic_and_rules(
+        &client,
+        lounge.id,
+        Some("the big room"),
+        Some("mind the gap"),
+    )
+    .await
+    .expect("set lounge rules");
 
     let mut app = make_app(test_db.db.clone(), viewer.id, "client-commands-flow-it");
 
@@ -3176,6 +3184,19 @@ async fn client_side_chat_commands_render_without_persisting_messages() {
     app.handle_input(b"i/topic\r");
     wait_for_render_contains(&mut app, "#side topic").await;
     wait_for_render_contains(&mut app, "cards and tea").await;
+    app.handle_input(b"q");
+
+    // Both answer for the room the composer writes to, which an embedded
+    // chat sets without moving the rail: the rail stays on #side here.
+    app.chat.start_composing_in_room(lounge.id);
+    app.handle_input(b"/topic\r");
+    wait_for_render_contains(&mut app, "#lounge topic").await;
+    wait_for_render_contains(&mut app, "the big room").await;
+    app.handle_input(b"q");
+    app.chat.start_composing_in_room(lounge.id);
+    app.handle_input(b"/rules\r");
+    wait_for_render_contains(&mut app, "#lounge rules").await;
+    wait_for_render_contains(&mut app, "mind the gap").await;
 
     let lounge_messages = ChatMessage::list_recent(&client, lounge.id, 20)
         .await

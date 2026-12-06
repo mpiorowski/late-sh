@@ -5669,6 +5669,16 @@ pub(crate) fn draw_friends_tile(
     frame.render_widget(Paragraph::new(lines), area);
 }
 
+/// The friend `draw_friends_tile` put on row `y` of `area`: one a row from
+/// the top, so a click on a name finds whose it is.
+pub(crate) fn friends_tile_hit_test(
+    area: Rect,
+    friends: &[super::state::ActiveFriend],
+    y: u16,
+) -> Option<&super::state::ActiveFriend> {
+    friends.get(usize::from(y - area.y))
+}
+
 fn audio_source_word(source: late_core::models::user::AudioSource) -> &'static str {
     match source {
         late_core::models::user::AudioSource::Youtube => "youtube",

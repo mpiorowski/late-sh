@@ -424,13 +424,6 @@ fn next_seed(seed: &mut u64) -> u64 {
 }
 
 impl CubeMove {
-    pub fn inverse(self) -> Self {
-        Self {
-            face: self.face,
-            inverse: !self.inverse,
-        }
-    }
-
     pub fn label(self) -> String {
         let face = match self.face {
             Face::Up => "U",

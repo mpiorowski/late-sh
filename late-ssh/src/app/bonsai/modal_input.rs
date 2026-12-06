@@ -67,6 +67,15 @@ fn steer(app: &mut App, dx: i8, dy: i8) {
         .request(BonsaiAction::Branch(BranchAction::Bend { dx, dy }));
 }
 
+/// A click on Home's bonsai tile, once the care box is open: a living tree
+/// is watered, as `w` would. A dead one is left alone, so a replant stays a
+/// deliberate key.
+pub(crate) fn water_from_tile_click(app: &mut App) {
+    if app.bonsai.tree.is_alive {
+        water(app);
+    }
+}
+
 fn water(app: &mut App) {
     // Waters, or replants a dead tree. The service decides which, and
     // whether today's chips are still unclaimed: another session may

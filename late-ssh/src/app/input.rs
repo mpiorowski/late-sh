@@ -2691,7 +2691,8 @@ fn handle_tank_click(app: &mut App, x: u16, y: u16) -> bool {
 /// A left-click on Home's bonsai tile is `w` then `w`: the care box opens
 /// and a living tree is watered, the box's status row saying how it went
 /// (another session may have watered already). A dead tree only opens the
-/// box, so replanting stays a deliberate key.
+/// box, so replanting stays a deliberate key
+/// (`bonsai::modal_input::water_from_tile_click`).
 fn handle_bonsai_click(app: &mut App, x: u16, y: u16) -> bool {
     if !app.on_home() || chat_scroll_clicks_blocked(app) {
         return false;
@@ -2703,18 +2704,13 @@ fn handle_bonsai_click(app: &mut App, x: u16, y: u16) -> bool {
         return false;
     }
     open_bonsai_modal_globally(app);
-    if app.bonsai.tree.is_alive {
-        let _ = app
-            .bonsai
-            .request(crate::app::bonsai::state::BonsaiAction::Water);
-    }
+    crate::app::bonsai::modal_input::water_from_tile_click(app);
     true
 }
 
 /// A left-click on a name in Home's friends tile opens that friend's
-/// profile. The tile draws `app.active_friends` one per row from the top of
-/// its inner rect (`chat::ui::draw_friends_tile`), so the row under the
-/// click is the friend.
+/// profile. Which friend a row holds is the tile's to say
+/// (`chat::ui::friends_tile_hit_test`).
 fn handle_friends_click(app: &mut App, x: u16, y: u16) -> bool {
     if !app.on_home() || chat_scroll_clicks_blocked(app) {
         return false;
@@ -2724,7 +2720,8 @@ fn handle_friends_click(app: &mut App, x: u16, y: u16) -> bool {
     }) else {
         return false;
     };
-    let Some(friend) = app.active_friends.get(usize::from(y - inner.y)) else {
+    let Some(friend) = crate::app::chat::ui::friends_tile_hit_test(inner, &app.active_friends, y)
+    else {
         return false;
     };
     let (user_id, username) = (friend.user_id, friend.username.clone());

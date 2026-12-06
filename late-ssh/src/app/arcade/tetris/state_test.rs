@@ -203,6 +203,40 @@ async fn moves_on_the_floor_restart_the_delay_up_to_a_cap() {
     assert!(!board_is_empty(&state), "past the cap the delay runs on");
 }
 
+/// Past the reset cap a turn that lifts the piece off the floor and the
+/// next that sets it back buy no fresh delay: only a row gained does. A T
+/// on its side rests on the floor at row 17, floats there once turned flat,
+/// and rests again on the turn after.
+#[tokio::test]
+async fn a_turn_off_the_floor_and_back_does_not_restart_a_spent_delay() {
+    let mut state = test_state();
+    state.current = ActivePiece {
+        kind: PieceKind::T,
+        rotation: 3,
+        row: 17,
+        col: 4,
+    };
+    for reset in 0..MAX_LOCK_RESETS {
+        state.tick();
+        let moved = if reset % 2 == 0 {
+            state.move_left()
+        } else {
+            state.move_right()
+        };
+        assert!(moved, "reset {reset}");
+    }
+    for _ in 1..LOCK_DELAY_TICKS {
+        state.tick();
+    }
+    assert!(board_is_empty(&state), "one tick of the delay is left");
+
+    assert!(state.rotate_cw(), "flat, off the floor");
+    state.tick();
+    assert!(state.rotate_cw(), "on its side, back on the floor");
+    state.tick();
+    assert!(!board_is_empty(&state), "the spent delay ran out");
+}
+
 #[tokio::test]
 async fn a_hard_drop_locks_at_once() {
     let mut state = test_state();

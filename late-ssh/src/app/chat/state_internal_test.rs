@@ -3026,8 +3026,8 @@ fn parse_pair_command_ignores_unrelated_input() {
 }
 
 /// Submits `command` from the composer of a joined public room and returns
-/// the body the room received, with the state left for away assertions.
-async fn submit_brb_in_room(username: &str, command: &str) -> (ChatState, String) {
+/// the body the room received, with the state left for further assertions.
+async fn submit_command_in_room(username: &str, command: &str) -> (ChatState, String) {
     use late_core::models::chat_room::ChatRoom;
     use late_core::models::chat_room_member::ChatRoomMember;
 
@@ -3057,13 +3057,13 @@ async fn submit_brb_in_room(username: &str, command: &str) -> (ChatState, String
                 ChatEvent::MessageCreated { message, .. } if message.room_id == room.id => {
                     return message.body;
                 }
-                ChatEvent::SendFailed { message, .. } => panic!("brb send failed: {message}"),
+                ChatEvent::SendFailed { message, .. } => panic!("send failed: {message}"),
                 _ => {}
             }
         }
     })
     .await
-    .expect("brb message timeout");
+    .expect("message timeout");
     (state, body)
 }
 
@@ -3221,7 +3221,7 @@ async fn bare_brb_goes_away_without_posting() {
 /// the session away.
 #[tokio::test]
 async fn brb_with_a_reason_posts_it_and_requests_going_away() {
-    let (mut state, body) = submit_brb_in_room("brb_message", "/brb back in 5").await;
+    let (mut state, body) = submit_command_in_room("brb_message", "/brb back in 5").await;
 
     assert_eq!(body, "🌙 brb: back in 5");
     assert!(state.take_requested_brb());
@@ -5577,5 +5577,18 @@ fn parse_slap_command_names_the_target_and_the_tool() {
             Some(None),
             None,
         ]
+    );
+}
+
+/// A submitted `/slap` lands in the composer's room as an action line. The
+/// room is read before the submit clears the composer: read after, every
+/// slap ended at "Send /slap from inside a room" and posted nothing.
+#[tokio::test]
+async fn slap_posts_its_action_to_the_composer_room() {
+    let (_state, body) = submit_command_in_room("slap_message", "/slap @bob").await;
+
+    assert_eq!(
+        super::super::action::parse_action_body(&body),
+        Some("slaps @bob around a bit with a large trout")
     );
 }

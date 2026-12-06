@@ -33,7 +33,7 @@ Root context keeps only global Arcade shortcuts. Keep detailed per-game control 
 
 Current per-game basics:
 - 2048: `h/j/k/l` or arrows move, `r` restarts after game over.
-- Lateris: left/right move, down soft-drops, up rotates, `Space` hard-drops, `c` holds the current piece, `p` pauses, `r` restarts. A landed piece locks after the guideline's lock delay (`LOCK_DELAY_TICKS`, about half a second at the Arcade's 15fps), not on contact: a move or turn on the floor restarts it, up to `MAX_LOCK_RESETS` (15) times a piece; soft drop never locks, and a hard drop locks at once.
+- Lateris: left/right move, down soft-drops, up rotates, `Space` hard-drops, `c` holds the current piece, `p` pauses, `r` restarts. A landed piece locks after the guideline's lock delay (`LOCK_DELAY_TICKS`, about half a second at the Arcade's 15fps), not on contact: a move or turn on the floor restarts it, up to `MAX_LOCK_RESETS` (15) times a piece, and only a row gained starts it afresh, so a turn that lifts a piece and sets it back buys nothing past the cap; soft drop never locks, and a hard drop locks at once.
 - Snake: arrows or `h/j/k/l` steer, `p` pauses, `r` restarts.
 - Sudoku: arrows or `h/j/k/l` move (wrapping round every edge), `1-9` fill (a digit placed all nine times fades), `m` pencil mode, `u`/`U` undo (50-move queue, covering candidate mark edits), `0`/Backspace clear, `d/p/n` daily/personal/new, `[`/`]` difficulty.
 - Nonograms: arrows or `h/j/k/l` move, `Space`/`x` toggle, `0`/Backspace/`c` clear, `d/p` daily/personal, `n` new board, `r` reset, `[`/`]` difficulty, `g` the plain grid (filled tiles solid and joined, no thin lines between cells, the every-fifth guides kept; session-only, never saved, and it works on a finished board).

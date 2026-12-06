@@ -50,7 +50,8 @@ and a friend's line in the friend color: the same
 `ChatState::activity_ticker` queue the one-row ticker packs, capped at
 40), friends (connected friends, here before away, then newest login:
 name, the away glyph, audio source, time on; a click on a name opens
-that friend's profile, `input.rs::handle_friends_click`; both lists are
+that friend's profile, `input.rs::handle_friends_click` through
+`../chat/ui.rs::friends_tile_hit_test`; both lists are
 chat's data, drawn in `../chat/ui.rs`), pulse (the people online now over the
 last day of them as a sparkline, the peak named, a time axis under it; the
 samples are presence's, `../presence/svc.rs`, and so is the drawing,
@@ -491,8 +492,9 @@ the tile picker and the ascii piece picker. In it:
   under it (not through a modal, the same guard as the pet click). A
   click on the pet pets it, a click on the reef or the tank feeds it, a
   click on the bonsai opens its care box and waters a living tree (a dead
-  one only opens the box, so a replant stays the `w` key), and none of
-  them moves the focus.
+  one only opens the box, so a replant stays the `w` key), a click on a
+  name in the friends tile opens that friend's profile, and none of them
+  moves the focus.
 - `space` opens the tile picker over the focused tile
   (`ZenState::kind_picker`: one row per `TileKind`, alphabetical
   (`TileKind::ALL`), scrolled with the selection on a short page, `j` `k`

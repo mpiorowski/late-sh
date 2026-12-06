@@ -4885,11 +4885,12 @@ impl ChatState {
         // `/active` uses (scrollable, wraps long lines) rather than a banner,
         // which is one line and would eat the line breaks.
         if body.trim() == "/rules" {
+            // The composer's room, resolved before the clear wipes it: a
+            // game's chat is not the room the rail is on.
+            let target = self.room_membership_command_target();
             self.clear_composer_after_submit();
             let overlay = {
-                let room = self
-                    .selected_room_id
-                    .and_then(|room_id| self.room_by_id(room_id));
+                let room = target.and_then(|room_id| self.room_by_id(room_id));
                 let rules = room
                     .and_then(|room| room.rules.as_deref())
                     .map(str::trim)
@@ -4915,11 +4916,10 @@ impl ChatState {
         // The header cuts a long topic to one row; `/topic` shows all of it
         // in the same overlay `/rules` uses, wrapped (user feedback).
         if body.trim() == "/topic" {
+            let target = self.room_membership_command_target();
             self.clear_composer_after_submit();
             let overlay = {
-                let room = self
-                    .selected_room_id
-                    .and_then(|room_id| self.room_by_id(room_id));
+                let room = target.and_then(|room_id| self.room_by_id(room_id));
                 let topic = room
                     .and_then(|room| room.topic.as_deref())
                     .map(str::trim)
@@ -5134,11 +5134,13 @@ impl ChatState {
         }
 
         if let Some(parsed) = parse_slap_command(&body, self.next_slap_tool) {
+            // The room is read before `clear_composer_after_submit` wipes it.
+            let room_id = self.composer_room_id;
             self.clear_composer_after_submit();
             let Some(action) = parsed else {
                 return Some(Banner::error("Usage: /slap @user [with something]"));
             };
-            let Some(room_id) = self.composer_room_id else {
+            let Some(room_id) = room_id else {
                 return Some(Banner::error("Send /slap from inside a room"));
             };
             self.next_slap_tool = (self.next_slap_tool + 1) % SLAP_TOOLS.len();

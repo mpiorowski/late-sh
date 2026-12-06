@@ -188,7 +188,10 @@ impl State {
             self.lock_piece();
             return true;
         }
-        self.lock_ticks = 0;
+        // Off the floor the delay keeps what it has run; only a row gained
+        // (`step_down`) clears it. A turn that lifts a piece and the next
+        // that sets it back would otherwise buy a fresh delay past
+        // `MAX_LOCK_RESETS`.
 
         self.fall_ticks = self.fall_ticks.saturating_add(1);
         if self.fall_ticks < self.gravity_ticks() {
@@ -388,6 +391,7 @@ impl State {
             return false;
         }
         self.current.row += 1;
+        self.lock_ticks = 0;
         if manual {
             self.fall_ticks = 0;
         }
