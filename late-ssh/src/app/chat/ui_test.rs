@@ -4319,31 +4319,6 @@ fn video_preview_puts_the_title_above_the_picture() {
     );
 }
 
-/// The house's pinned headline as Home's frame title takes it: the dot
-/// that parts the title's pieces, the line, then the key where the key
-/// works; cut with an ellipsis on a short row, the key kept; and left off
-/// a row with no room for a readable piece.
-#[test]
-fn the_pinned_headline_fits_the_title_row_it_is_given() {
-    const LINE: &str = "The November awards are in!";
-    let text = |keyed: bool, width: usize| {
-        PinTitle { line: LINE, keyed }.fitted(width).map(|spans| {
-            spans
-                .iter()
-                .map(|span| span.content.as_ref())
-                .collect::<String>()
-        })
-    };
-
-    assert_eq!(text(true, 60), Some(format!("· {LINE} o open ")));
-    assert_eq!(text(false, 60), Some(format!("· {LINE} ")));
-    assert_eq!(
-        text(true, 30),
-        Some("· The November awards… o open ".to_string())
-    );
-    assert_eq!(text(true, 21), None);
-}
-
 /// Discover's footer names what `s` does, the order it switches to, and the
 /// frame title says how the list is ordered now (user feedback: the footer
 /// used to show the current order, which read as the key's action).

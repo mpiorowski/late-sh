@@ -67,8 +67,8 @@ fn every_headline_has_its_own_metric_label() {
     assert_eq!(labels.len(), all.len());
 }
 
-/// A room's newest pin is the one that shows, by the first line of a body
-/// that can run to several; a message that is not pinned changes nothing; and
+/// A room's title shows its newest pin, by the first line of a body that
+/// can run to several; a message that is not pinned changes nothing; and
 /// the older pin comes back when the newer one runs out.
 #[test]
 fn a_room_shows_its_newest_pin_and_the_older_one_comes_back() {

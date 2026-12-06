@@ -2,8 +2,8 @@
 //! that everyone should get to read (the pot's winner, the monthly award
 //! roll, the week's project). Each is an ordinary message from the `system`
 //! user, so it reads, pages, searches and notifies its `@name`s like one,
-//! and on top of that it is pinned: Home's frame title carries its first
-//! line until the pin runs out, with a key that goes to the message.
+//! and on top of that it is pinned: the room's title carries its first line
+//! until the pin runs out, with a key that goes to the message.
 //!
 //! `Headline` is the whole list. A domain that wants one adds a variant and
 //! the build stops at every decision the house makes per headline (today
@@ -60,10 +60,10 @@ pub enum Headline {
     VoteCall,
 }
 
-/// How long a headline stays pinned: one time for all of them.
+/// How long a headline stays pinned to its room: one time for all of them.
 const PIN_HOURS: i64 = 2;
 
-/// When a headline posted at `now` comes off the title.
+/// When a headline posted at `now` comes off its room's title.
 pub(crate) fn pinned_until(now: DateTime<Utc>) -> DateTime<Utc> {
     now + Duration::hours(PIN_HOURS)
 }
@@ -127,7 +127,7 @@ pub(crate) struct Pins {
 }
 
 impl Pins {
-    /// The pin that shows for `room_id`: its newest. An older pin that is
+    /// The pin `room_id`'s title shows: its newest. An older pin that is
     /// still live comes back when the newer one runs out.
     pub(crate) fn current(&self, room_id: Uuid) -> Option<&Pin> {
         self.pins.iter().find(|pin| pin.room_id == room_id)

@@ -238,7 +238,7 @@ board's own `opens_at`). It is nobody's backtick stop and no `now` card until it
 **#lounge** hears of each board twice: when it opens and when it falls.
 Each is the ticker's line and a headline, which is a message from `system`
 that stays in history and search, notifies the people it names, and is
-pinned to Home's frame title for two hours by its first line
+pinned to #lounge's title for two hours by its first line
 (`activity::filter::lounge_headline`, `../chat/CONTEXT.md` §9f).
 
 The opening is the invitation (`ActivityKind::FieldOpened`, a

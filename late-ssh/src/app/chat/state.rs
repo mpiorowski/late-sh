@@ -872,8 +872,8 @@ pub struct ChatState {
     /// the UI packs these left-to-right into the one-row activity ticker
     /// above the composer. IRC and persistence are unaffected.
     activity_ticker: Vec<ActivityTickerEntry>,
-    /// The headlines pinned in this session's rooms (`headline.rs`). Home's
-    /// frame title draws #lounge's newest, and `o` goes to the message.
+    /// The headlines pinned to this session's rooms (`headline.rs`). Each
+    /// room's title draws its newest, and `o` goes to the message.
     pins: Pins,
     pub(crate) usernames: HashMap<Uuid, String>,
     pub(crate) countries: HashMap<Uuid, String>,
@@ -6252,17 +6252,26 @@ impl ChatState {
         &self.activity_ticker
     }
 
-    /// The house's pinned headline, the one Home's frame title shows:
-    /// #lounge's newest live pin, since #lounge is where every headline is
-    /// posted. `None` with nothing pinned, before #lounge is known, and
-    /// for an account that is not in #lounge (a room ban is the one way
-    /// out of it), which is shown no headline it could not go to.
-    pub(crate) fn headline_pin(&self) -> Option<&Pin> {
-        let lounge_id = self.lounge_room_id()?;
-        match self.rooms.iter().any(|(room, _)| room.id == lounge_id) {
-            true => self.pins.current(lounge_id),
-            false => None,
+    /// The headline pinned to `room_id`, the one its title shows.
+    pub(crate) fn pin_in_room(&self, room_id: Uuid) -> Option<&Pin> {
+        self.pins.current(room_id)
+    }
+
+    /// Go to the headline pinned to `room_id`, as a search hit is gone to:
+    /// the cursor lands on the message when the loaded tail holds it, and
+    /// the history modal opens on it when it sits further back. False when
+    /// nothing is pinned there.
+    pub(crate) fn open_pin_in_room(&mut self, room_id: Uuid) -> bool {
+        let Some(message_id) = self.pins.current(room_id).map(|pin| pin.message_id) else {
+            return false;
+        };
+        match self.message_is_loaded_in_room(room_id, message_id) {
+            true => {
+                self.select_message_by_id_in_room(room_id, message_id);
+            }
+            false => self.open_history_at_message(room_id, message_id),
         }
+        true
     }
 
     pub fn usernames(&self) -> &HashMap<Uuid, String> {
@@ -6563,13 +6572,6 @@ impl ChatState {
         if self.lounge_room_id != snapshot.lounge_room_id {
             self.lounge_room_id = snapshot.lounge_room_id;
             changed = true;
-            // Home's frame title shows #lounge's pinned headline whatever
-            // room the page is on, and a room's live pins are read with
-            // its tail. A session that opens on #lounge asks for the same
-            // tail, and the second ask is dropped while the first loads.
-            if let Some(lounge_id) = self.lounge_room_id {
-                self.request_room_tail(lounge_id);
-            }
         }
         let merged_unread_counts = self.merge_unread_counts(snapshot.unread_counts);
         if self.unread_counts != merged_unread_counts {
@@ -6627,12 +6629,6 @@ impl ChatState {
                         Err(TryRecvError::Lagged(_)) => {
                             if let Some(room_id) = self.visible_room_id {
                                 self.request_room_tail(room_id);
-                            }
-                            // A headline among the dropped events would
-                            // never reach the frame title of a session
-                            // that is not showing #lounge.
-                            if let Some(lounge_id) = self.lounge_room_id {
-                                self.request_room_tail(lounge_id);
                             }
                             continue;
                         }

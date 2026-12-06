@@ -20,8 +20,8 @@ crate::model! {
         // `system` line whose body starts with `· `, for the pods of the
         // release before this column that are still draining.
         pub is_activity: bool,
-        // A headline's pin (`Self::create_headline`): Home's frame title
-        // shows the message's first line until this moment. `None` on
+        // A headline's pin (`Self::create_headline`): the room shows the
+        // message's first line in its title until this moment. `None` on
         // everything that is not a headline.
         pub pinned_until: Option<DateTime<Utc>>;
         @data

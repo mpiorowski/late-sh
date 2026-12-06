@@ -421,8 +421,8 @@ pub enum Wording {
     /// left out of history, search, unread counts, `/summary` and the paper.
     Activity,
     /// A headline the house posts in its own name (`headline.rs`): an
-    /// ordinary message whose `@name`s notify, pinned to Home's frame
-    /// title for `headline::PIN_HOURS`.
+    /// ordinary message whose `@name`s notify, pinned to the room's title
+    /// for `headline::PIN_HOURS`.
     Headline(Headline),
 }
 

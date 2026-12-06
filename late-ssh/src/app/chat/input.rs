@@ -564,6 +564,13 @@ pub fn handle_message_action_in_room(app: &mut App, room_id: Uuid, byte: u8) -> 
             }
             return true;
         }
+        // `o` opens the headline pinned to the room, the one its title
+        // shows: the cursor goes to the message, or the history modal opens
+        // on it when it is further back than the loaded tail. A room with
+        // nothing pinned leaves the key alone.
+        b'o' | b'O' if app.chat.open_pin_in_room(room_id) => {
+            return true;
+        }
         // `G` always jumps to a reply's referenced message. Enter is overloaded
         // (a News card, an image, then a YouTube link, take precedence), so a
         // reply that contains any of them can't be followed with Enter alone;
@@ -893,14 +900,6 @@ pub fn handle_byte(app: &mut App, byte: u8) -> bool {
     }
 
     if handle_message_action(app, byte) {
-        return true;
-    }
-
-    // `o` goes to the house's pinned headline, the one Home's frame title
-    // shows: the cursor lands on it in #lounge, and from any other room it
-    // reads in the history modal. With nothing pinned the key is left
-    // alone.
-    if matches!(byte, b'o' | b'O') && crate::app::zen::input::open_headline_pin(app) {
         return true;
     }
 

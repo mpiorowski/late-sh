@@ -708,40 +708,38 @@ fn draw_lounge_scene(
     frame.render_widget(Paragraph::new(scene.rows.to_vec()), area);
 }
 
-/// The house's pinned headline (`headline.rs`) as Home's frame title draws
-/// it, after the page and the room: the headline's first line, then its
-/// key where the key works. The frame places it on its title row
-/// (`render.rs`); how it reads is decided here.
+/// A room's pinned headline (`headline.rs`) as the room's tile title draws
+/// it: the headline's first line, then its key on the tile where the key
+/// works. The tile tree places it on the title row (`zen/ui.rs`); how it
+/// reads is decided here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct PinTitle<'a> {
     pub line: &'a str,
-    /// Whether `o` goes to the message right now: with a room in the
-    /// page's chat, outside arrange mode. One of the rail's views (News,
-    /// Mentions) and the mode keep their own keys, so the line shows
-    /// there without naming a key nothing answers.
+    /// Whether `o` goes to the message from here: on the page's chat only,
+    /// the one tile whose keys are live. A tile that only watches a room
+    /// shows the line without naming a key nothing answers.
     pub keyed: bool,
 }
 
 /// The fewest cells of a pinned line worth drawing: under it the cut says
-/// nothing and the title is better left as it was.
+/// nothing and the title is better left a plain rule.
 const PIN_TITLE_MIN_COLS: usize = 12;
 
 impl PinTitle<'_> {
-    /// The pin fitted to `width` cells as the title's next piece: the dot
-    /// that parts the title's pieces, the line cut with an ellipsis, the
-    /// key never cut, and the space every piece ends on. `None` when the
-    /// row has no room for a readable piece of it.
-    pub(crate) fn fitted(&self, width: usize) -> Option<Vec<Span<'static>>> {
+    /// The pin fitted to `width` cells, a space of air on each side, the
+    /// line cut with an ellipsis and the key never cut. `None` when the
+    /// title has no room for a readable piece of it.
+    pub(crate) fn fitted(&self, width: usize) -> Option<Line<'static>> {
         let key = match self.keyed {
             true => hint_line(&[("o", "open")]),
             false => Line::default(),
         };
-        let room = width.checked_sub(3 + key.width())?;
+        let room = width.checked_sub(2 + key.width())?;
         if room < PIN_TITLE_MIN_COLS {
             return None;
         }
         let mut spans = vec![
-            Span::styled("· ", Style::default().fg(theme::TEXT_DIM())),
+            Span::raw(" "),
             Span::styled(
                 text_layout::ellipsize(self.line, room),
                 Style::default().fg(theme::TEXT()),
@@ -749,7 +747,7 @@ impl PinTitle<'_> {
         ];
         spans.extend(key.spans);
         spans.push(Span::raw(" "));
-        Some(spans)
+        Some(Line::from(spans))
     }
 }
 

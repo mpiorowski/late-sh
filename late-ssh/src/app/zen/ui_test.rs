@@ -1,6 +1,7 @@
 use crate::app::common::text_layout;
 
 use super::{chat_tile_title, draw_board_day, draw_tile_chrome, hint_line_fitting, hints_shown};
+use crate::app::chat::ui::PinTitle;
 use crate::app::common::primitives::hint_line;
 use crate::app::zen::layout::Chrome;
 use crate::app::zen::state::{TileKind, TileTitle};
@@ -137,6 +138,7 @@ fn now_top_row(title: TileTitle) -> String {
                 false,
                 title,
                 "now",
+                None,
                 &hints_shown(TileKind::Now.hints(), true, false),
                 false,
                 false,
@@ -160,4 +162,85 @@ fn the_three_title_modes_on_a_narrow_now_tile() {
         format!(" {} ", "─".repeat(21))
     );
     assert_eq!(now_top_row(TileTitle::Hidden), " ".repeat(23));
+}
+
+/// The top row of a chat tile `width` wide showing #lounge, as text.
+fn lounge_top_row(width: u16, chrome: Chrome, pin: Option<PinTitle<'_>>) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(width, 4)).expect("terminal");
+    terminal
+        .draw(|frame| {
+            draw_tile_chrome(
+                frame,
+                Rect::new(0, 0, width, 4),
+                TileKind::Chat,
+                true,
+                TileTitle::Named,
+                "chat · #lounge",
+                pin,
+                &[],
+                false,
+                false,
+                &chrome,
+            );
+        })
+        .expect("draw");
+    (0..width)
+        .map(|x| terminal.backend().buffer()[(x, 0)].symbol().to_string())
+        .collect()
+}
+
+/// A room's pinned headline rides its tile's title row, after the title
+/// and inside the rule: whole with its key on the page's chat, without a
+/// key on a tile that only watches, cut with an ellipsis when the row is
+/// short (the key kept), and left off a row with no room for a readable
+/// piece. No pin, the row is the plain rule it always was.
+#[test]
+fn a_chat_tiles_title_row_carries_the_rooms_pinned_headline() {
+    const LINE: &str = "The November awards are in!";
+    let rules = Chrome::Rules { arrange: false };
+    let keyed = Some(PinTitle {
+        line: LINE,
+        keyed: true,
+    });
+
+    assert_eq!(
+        lounge_top_row(60, rules, keyed),
+        format!("── chat · #lounge ── {LINE} o open {}", "─".repeat(60 - 56))
+    );
+    assert_eq!(
+        lounge_top_row(
+            60,
+            rules,
+            Some(PinTitle {
+                line: LINE,
+                keyed: false
+            })
+        ),
+        format!("── chat · #lounge ── {LINE} {}", "─".repeat(60 - 49))
+    );
+    assert_eq!(
+        lounge_top_row(50, rules, keyed),
+        "── chat · #lounge ── The November award… o open ──"
+    );
+    assert_eq!(
+        lounge_top_row(40, rules, keyed),
+        format!("── chat · #lounge {}", "─".repeat(40 - 18))
+    );
+    assert_eq!(
+        lounge_top_row(60, rules, None),
+        format!("── chat · #lounge {}", "─".repeat(60 - 18))
+    );
+
+    // Boxed, the pin sits on the border the same way.
+    let boxed = Chrome::Boxed {
+        border: ratatui::widgets::BorderType::Plain,
+        titles: true,
+    };
+    assert_eq!(
+        lounge_top_row(60, boxed, keyed),
+        format!(
+            "┌ chat · #lounge ── {LINE} o open {}┐",
+            "─".repeat(60 - 55 - 1)
+        )
+    );
 }
