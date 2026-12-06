@@ -77,6 +77,7 @@ pub fn draw_game(frame: &mut Frame, area: Rect, state: &State, show_bottom_bar: 
                 ("Space", "fill"),
                 ("x", "mark"),
                 ("0", "clear"),
+                ("g", "plain grid"),
                 ("d/p/n", "daily/pers/new"),
                 ("[ ]", "diff"),
                 ("r", "reset"),
@@ -227,19 +228,31 @@ fn board_lines(state: &State, puzzle: &late_core::nonogram::NonogramPuzzle) -> V
                 .underline_color(theme::BORDER()),
             false => style,
         };
+        // Plain (`g`): a filled tile is solid and the thin line between two
+        // filled tiles is fill too, so a run reads as one bar; every other
+        // thin line is blank. The guides stay, to count by.
+        let plain = state.plain_grid();
+        let filled = |col: usize| cell_value(state, row, col) == Cell::Filled;
         spans.push(Span::styled("│", dim));
         for col in 0..num_cols {
             let cell = cell_span(state, row, col);
-            let solid = state.cursor == (row, col) || cell_value(state, row, col) == Cell::Filled;
+            let solid = state.cursor == (row, col) || filled(col);
             let style = match solid {
                 true => cell.style,
                 false => underline(cell.style),
             };
-            spans.push(Span::styled(cell.content, style));
-            let separator = match (col + 1 < num_cols, is_guide(col, num_cols)) {
-                (true, true) => Span::styled("┃", underline(guide)),
-                (true, false) => Span::styled("│", underline(dim)),
-                (false, _) => Span::styled("│", dim),
+            let content = match (plain, filled(col) && state.cursor != (row, col)) {
+                (true, true) => "███".into(),
+                _ => cell.content,
+            };
+            spans.push(Span::styled(content, style));
+            let joined = col + 1 < num_cols && filled(col) && filled(col + 1);
+            let separator = match (col + 1 < num_cols, is_guide(col, num_cols), plain, joined) {
+                (true, true, _, _) => Span::styled("┃", underline(guide)),
+                (true, false, true, true) => Span::styled("█", filled_style()),
+                (true, false, true, false) => Span::styled(" ", underline(dim)),
+                (true, false, false, _) => Span::styled("│", underline(dim)),
+                (false, _, _, _) => Span::styled("│", dim),
             };
             spans.push(separator);
         }
@@ -318,14 +331,18 @@ fn cell_value(state: &State, row: usize, col: usize) -> Cell {
         .unwrap_or(Cell::Unknown)
 }
 
+fn filled_style() -> Style {
+    Style::default()
+        .fg(theme::AMBER_GLOW())
+        .add_modifier(Modifier::BOLD)
+}
+
 fn cell_span(state: &State, row: usize, col: usize) -> Span<'static> {
     let is_selected = state.cursor == (row, col);
     let cell = cell_value(state, row, col);
 
     let mut style = match cell {
-        Cell::Filled => Style::default()
-            .fg(theme::AMBER_GLOW())
-            .add_modifier(Modifier::BOLD),
+        Cell::Filled => filled_style(),
         Cell::Empty => Style::default()
             .fg(theme::TEXT_MUTED())
             .add_modifier(Modifier::BOLD),

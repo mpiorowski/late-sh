@@ -894,6 +894,10 @@ pub struct ChatState {
     /// takes the surface in `drain_summary_events` as soon as it frees,
     /// instead of clobbering what the user is reading.
     pending_summary_overlay: Option<Overlay>,
+    /// The last summary this session got per room, so a `/summary` refused
+    /// by the cooldown reopens it instead of leaving an accidental close
+    /// with nothing to read. Session-local, like the cooldown it covers.
+    last_summaries: HashMap<Uuid, Overlay>,
     image_modal: Option<ImageModalState>,
     /// Cells the open image modal can devote to an image, reported back from
     /// the previous frame's draw. Sixel fetches encode to fit this.
@@ -960,6 +964,9 @@ pub struct ChatState {
     /// different ASCII cups within a session. Session-local; never
     /// persisted.
     next_cup_variant: u8,
+    /// Index into `SLAP_TOOLS`, advanced by each `/slap` that names no
+    /// tool, so a run of slaps goes through the shed. Session-local.
+    next_slap_tool: usize,
     /// Last-rendered chat composer area, set by `chat::ui` during draw and
     /// consumed by mouse hit-testing in `app::input`. `Cell` keeps the
     /// interior mutable through the immutable view references used in
@@ -1396,6 +1403,7 @@ impl ChatState {
             username_rx,
             overlay: None,
             pending_summary_overlay: None,
+            last_summaries: HashMap::new(),
             image_modal: None,
             image_modal_capacity: None,
             pending_reaction_owners_message_id: None,
@@ -1419,6 +1427,7 @@ impl ChatState {
             composing: false,
             composer_room_id: None,
             next_cup_variant: 0,
+            next_slap_tool: 0,
             last_composer_rect: Cell::new(None),
             last_stream_room_drawn: Cell::new(None),
             last_composer_viewport_top: Cell::new(None),
@@ -2083,6 +2092,7 @@ impl ChatState {
                     let mut lines = vec![head, String::new()];
                     lines.extend(text.lines().map(str::to_string));
                     let overlay = Overlay::new(format!("{} catch-up", event.room_label), lines);
+                    self.last_summaries.insert(event.room_id, overlay.clone());
                     match self.overlay {
                         // An overlay the user is reading is not clobbered
                         // by an async result; the summary waits its turn.
@@ -2106,9 +2116,19 @@ impl ChatState {
                 }
                 SummaryOutcome::Cooldown { remaining } => {
                     let minutes = remaining.as_secs().div_ceil(60).max(1);
-                    banner = Some(Banner::info(&format!(
-                        "Summary cooling down, try again in {minutes}m"
-                    )));
+                    let last = self.last_summaries.get(&event.room_id).cloned();
+                    banner = Some(Banner::info(&match last {
+                        Some(overlay) => {
+                            match self.overlay {
+                                Some(_) => self.pending_summary_overlay = Some(overlay),
+                                None => self.overlay = Some(overlay),
+                            }
+                            format!(
+                                "Summary cooling down, showing the last one (new in {minutes}m)"
+                            )
+                        }
+                        None => format!("Summary cooling down, try again in {minutes}m"),
+                    }));
                 }
                 SummaryOutcome::CapExhausted => {
                     banner = Some(Banner::error("Summaries hit today's cap, back tomorrow"));
@@ -4800,9 +4820,7 @@ impl ChatState {
                 return Some(user_created_channel_name_length_error());
             }
             self.clear_composer_after_submit();
-            self.service
-                .open_public_room_task(self.user_id, room.to_string());
-            return Some(Banner::success(&format!("Opening public #{room}...")));
+            return Some(self.open_public_room(room));
         }
 
         // A private room is owned by whoever opens it, so it gets the form up
@@ -4889,6 +4907,36 @@ impl ChatState {
             };
             let Some((title, lines)) = overlay else {
                 return Some(Banner::info("No rules set for this room"));
+            };
+            self.open_overlay(&title, lines);
+            return None;
+        }
+
+        // The header cuts a long topic to one row; `/topic` shows all of it
+        // in the same overlay `/rules` uses, wrapped (user feedback).
+        if body.trim() == "/topic" {
+            self.clear_composer_after_submit();
+            let overlay = {
+                let room = self
+                    .selected_room_id
+                    .and_then(|room_id| self.room_by_id(room_id));
+                let topic = room
+                    .and_then(|room| room.topic.as_deref())
+                    .map(str::trim)
+                    .filter(|topic| !topic.is_empty());
+                match topic {
+                    Some(topic) => {
+                        let title = match room.and_then(|room| room.slug.as_deref()) {
+                            Some(slug) => format!("#{slug} topic"),
+                            None => "Topic".to_string(),
+                        };
+                        Some((title, topic.lines().map(str::to_string).collect::<Vec<_>>()))
+                    }
+                    None => None,
+                }
+            };
+            let Some((title, lines)) = overlay else {
+                return Some(Banner::info("No topic set for this room"));
             };
             self.open_overlay(&title, lines);
             return None;
@@ -5082,6 +5130,21 @@ impl ChatState {
                 return Some(Banner::error("Send /shrug from inside a room"));
             };
             self.send_command_message(room_id, SHRUG.to_string());
+            return None;
+        }
+
+        if let Some(parsed) = parse_slap_command(&body, self.next_slap_tool) {
+            self.clear_composer_after_submit();
+            let Some(action) = parsed else {
+                return Some(Banner::error("Usage: /slap @user [with something]"));
+            };
+            let Some(room_id) = self.composer_room_id else {
+                return Some(Banner::error("Send /slap from inside a room"));
+            };
+            self.next_slap_tool = (self.next_slap_tool + 1) % SLAP_TOOLS.len();
+            let action_body =
+                super::action::encode_action_body(&action).expect("a slap always has words");
+            self.send_command_message(room_id, action_body);
             return None;
         }
 
@@ -6040,13 +6103,46 @@ impl ChatState {
 
     pub(crate) fn username_mention_matches(&self, query_lower: &str) -> Vec<MentionMatch> {
         let active_users = self.active_users.as_ref();
-        rank_mention_matches(self.all_usernames.as_ref(), query_lower, || {
+        let recent = self.recent_speakers();
+        rank_mention_matches(self.all_usernames.as_ref(), query_lower, &recent, || {
             username_presence(active_users)
         })
     }
 
+    /// Who spoke last in the room the composer writes to, lowercased, most
+    /// recent first, each once and never this user: the order `@` offers
+    /// names in among people equally present.
+    fn recent_speakers(&self) -> Vec<String> {
+        let Some(room_id) = self.composer_room_id else {
+            return Vec::new();
+        };
+        let mut speakers: Vec<String> = Vec::new();
+        for message in self.messages_for_room(room_id) {
+            if message.is_activity || message.user_id == self.user_id {
+                continue;
+            }
+            let Some(name) = self.usernames.get(&message.user_id) else {
+                continue;
+            };
+            let lower = name.to_ascii_lowercase();
+            if !speakers.contains(&lower) {
+                speakers.push(lower);
+            }
+        }
+        speakers
+    }
+
     pub(crate) fn room_name_matches(&self, query_lower: &str) -> Vec<MentionMatch> {
         rank_room_name_matches(self.rooms.iter().map(|(room, _)| room), query_lower)
+    }
+
+    /// Open (joining if need be) the public room `slug`: `/public`, `/join`
+    /// and a click on the rail's bumped strip. The banner says it is on its
+    /// way; the room list brings it.
+    pub(crate) fn open_public_room(&mut self, slug: &str) -> Banner {
+        self.service
+            .open_public_room_task(self.user_id, slug.to_string());
+        Banner::success(&format!("Opening public #{slug}..."))
     }
 
     pub fn update_autocomplete(&mut self) {
@@ -8577,6 +8673,42 @@ fn parse_pair_command(input: &str) -> Option<Option<PairRequest>> {
     Some(Some(PairRequest::Directed(username.to_string())))
 }
 
+/// What `/slap` hits with when the slapper names nothing, in turn.
+const SLAP_TOOLS: [&str; 5] = [
+    "a large trout",
+    "a pillow",
+    "a wet noodle",
+    "a rubber chicken",
+    "the manual",
+];
+
+/// Parse `/slap @user [with] [something]` into the action's words:
+/// `None` when the body is not the command, `Some(None)` when it names
+/// nobody (the usage). With no tool named, `tool` picks from `SLAP_TOOLS`.
+fn parse_slap_command(input: &str, tool: usize) -> Option<Option<String>> {
+    let rest = input.trim().strip_prefix("/slap")?;
+    if !rest.is_empty() && !rest.starts_with(char::is_whitespace) {
+        return None;
+    }
+    let rest = rest.trim();
+    let (target, named) = match rest.split_once(char::is_whitespace) {
+        Some((target, named)) => (target, named.trim()),
+        None => (rest, ""),
+    };
+    let name = target.trim_start_matches('@');
+    if name.is_empty() {
+        return Some(None);
+    }
+    let named = named.strip_prefix("with ").unwrap_or(named).trim();
+    Some(Some(match named {
+        "" => format!(
+            "slaps @{name} around a bit with {}",
+            SLAP_TOOLS[tool % SLAP_TOOLS.len()]
+        ),
+        named => format!("slaps @{name} with {named}"),
+    }))
+}
+
 fn parse_me_command(input: &str) -> Option<Option<String>> {
     let trimmed = input.trim();
     if trimmed == "/me" {
@@ -8981,6 +9113,7 @@ fn username_presence(active_users: Option<&ActiveUsers>) -> HashMap<String, Matc
 pub(crate) fn rank_mention_matches(
     all_usernames: &[String],
     query_lower: &str,
+    recent_speakers: &[String],
     presence_by_name: impl FnOnce() -> HashMap<String, MatchPresence>,
 ) -> Vec<MentionMatch> {
     // Lowercase each candidate once and keep it paired with the original
@@ -9018,9 +9151,18 @@ pub(crate) fn rank_mention_matches(
             )
         })
         .collect();
+    // Presence first, then whoever spoke in the room most recently, then
+    // the alphabet; a name that has not spoken sorts after every one that has.
+    let recency = |lower: &str| {
+        recent_speakers
+            .iter()
+            .position(|speaker| speaker == lower)
+            .unwrap_or(usize::MAX)
+    };
     matches.sort_by(|(a_lower, a), (b_lower, b)| {
         a.presence
             .cmp(&b.presence)
+            .then_with(|| recency(a_lower).cmp(&recency(b_lower)))
             .then_with(|| a_lower.cmp(b_lower))
     });
     matches.into_iter().map(|(_, m)| m).collect()

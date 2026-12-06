@@ -50,8 +50,19 @@ pub(crate) fn handle_input(app: &mut App, event: ParsedInput) {
         ParsedInput::Char('/') => app.help_modal_state.begin_search(),
         ParsedInput::Char('n') => repeat_search(app, SearchDirection::Forward),
         ParsedInput::Char('N') => repeat_search(app, SearchDirection::Backward),
+        ParsedInput::Char('c' | 'C') | ParsedInput::Byte(b'c' | b'C') => copy_listen_link(app),
         _ => {}
     }
+}
+
+/// The Pair topic's listen link, onto the clipboard, so it reaches another
+/// device without the QR. Other topics have nothing to copy.
+fn copy_listen_link(app: &mut App) {
+    if app.help_modal_state.selected_topic() != super::data::HelpTopic::Pair {
+        return;
+    }
+    app.pending_clipboard = Some(crate::app::state::listen_url(&app.web_url));
+    app.banner = Some(Banner::success("Listen link copied!"));
 }
 
 fn handle_query_input(app: &mut App, event: ParsedInput) {

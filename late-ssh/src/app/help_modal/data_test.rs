@@ -349,3 +349,14 @@ fn global_guide_points_to_hub_for_game_details() {
     assert!(!lobby.contains("Sudoku"));
     assert!(!lateania.contains("Clock presets"));
 }
+
+/// The Lateania topic is Lateania's alone: Rebels in the Sky is told with
+/// the other door games in the overview (user feedback: its keys sat in the
+/// middle of the Lateania panel).
+#[test]
+fn rebels_is_in_the_overview_not_the_lateania_topic() {
+    let lateania = lateania_help_lines().join("\n");
+    let overview = overview_lines().join("\n");
+    assert!(!lateania.contains("Rebels"), "{lateania}");
+    assert!(overview.contains("Rebels in the Sky"), "{overview}");
+}

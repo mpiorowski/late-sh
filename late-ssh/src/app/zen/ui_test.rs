@@ -25,19 +25,17 @@ fn a_key_that_works_only_on_the_focused_tile_shows_only_there() {
 
     // Arranging, every tile names its house key, focused or not; a chat
     // tile adds its room cycling ahead of it only while focused.
-    assert_eq!(
-        hints_shown(TileKind::Bonsai.hints(), true, false),
-        vec![("w", "tend")]
-    );
     let chat = TileKind::Chat.hints();
     assert_eq!(hints_shown(chat, true, false), vec![("ctrl+/", "room")]);
     assert_eq!(
         hints_shown(chat, true, true),
         vec![("[ ]", "cycle"), ("ctrl+/", "room")]
     );
-    // The tank and the pet name their house key and their click on every
-    // tile, focused or not: `a` and `p` work the same off the tile.
+    // The bonsai, the tank and the pet name their house key and their
+    // click on every tile, focused or not: `w`, `a` and `p` work the same
+    // off the tile.
     for (kind, named) in [
+        (TileKind::Bonsai, [("w", "tend"), ("click", "water")]),
         (TileKind::Tank, [("a", "reef"), ("click", "feed")]),
         (TileKind::Aquarium, [("a", "reef"), ("click", "feed")]),
         (TileKind::Pet, [("p", "care"), ("click", "pet")]),

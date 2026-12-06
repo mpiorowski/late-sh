@@ -68,7 +68,7 @@ async fn hold_is_refused_until_a_piece_locks() {
     assert!(state.hold_used);
     assert!(!state.hold_piece());
 
-    while state.step_down(true) {}
+    assert!(state.hard_drop());
 
     assert!(!state.hold_used, "locking a piece hands the hold back");
     assert!(state.hold_piece());
@@ -147,4 +147,69 @@ async fn resting_piece_hides_its_ghost() {
         .filter(|cell| matches!(cell, Cell::Ghost(_)))
         .count();
     assert_eq!(ghosts, 0);
+}
+
+fn board_is_empty(state: &State) -> bool {
+    state.board.iter().flatten().all(Option::is_none)
+}
+
+/// The piece in play, dropped to the floor without locking.
+fn grounded_state() -> State {
+    let mut state = test_state();
+    while state.soft_drop() {}
+    state
+}
+
+/// A piece that reaches the floor waits out the lock delay before it
+/// settles, so it can still slide and turn there (user feedback: pieces
+/// locked the instant they touched down).
+#[tokio::test]
+async fn a_landed_piece_locks_only_after_the_delay() {
+    let mut state = grounded_state();
+    let landed = state.current;
+    assert!(board_is_empty(&state), "soft drop never locks");
+
+    for _ in 1..LOCK_DELAY_TICKS {
+        state.tick();
+    }
+    assert_eq!((state.current, board_is_empty(&state)), (landed, true));
+
+    state.tick();
+    assert!(!board_is_empty(&state), "the delay ran out");
+    assert_ne!(state.current.row, landed.row, "the next piece spawned");
+}
+
+/// A move on the floor restarts the delay, but only so many times a piece,
+/// so sliding back and forth cannot stall the board forever.
+#[tokio::test]
+async fn moves_on_the_floor_restart_the_delay_up_to_a_cap() {
+    let mut state = grounded_state();
+    for reset in 0..MAX_LOCK_RESETS {
+        for _ in 1..LOCK_DELAY_TICKS {
+            state.tick();
+        }
+        let moved = if reset % 2 == 0 {
+            state.move_left()
+        } else {
+            state.move_right()
+        };
+        assert!(moved && board_is_empty(&state), "reset {reset}");
+    }
+    for _ in 1..LOCK_DELAY_TICKS {
+        state.tick();
+    }
+    assert!(state.move_left(), "the move itself still works");
+    state.tick();
+    assert!(!board_is_empty(&state), "past the cap the delay runs on");
+}
+
+#[tokio::test]
+async fn a_hard_drop_locks_at_once() {
+    let mut state = test_state();
+    assert!(state.hard_drop());
+    assert!(!board_is_empty(&state));
+    // Already on the floor, a hard drop still locks.
+    let mut state = grounded_state();
+    assert!(state.hard_drop());
+    assert!(!board_is_empty(&state));
 }

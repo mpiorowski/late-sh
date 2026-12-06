@@ -262,14 +262,15 @@ impl State {
         }
     }
 
-    /// Today's wheel has a word found and no win yet: Bronze, the first paid
-    /// rank, is still ahead. The wheel has no end short of every word, so
-    /// the first win is where it leaves the backtick cycle, like a solved
-    /// daily; Silver and Gold are still there to chase from the Arcade.
+    /// Today's wheel has a word found and Gold, the last paid rank, is still
+    /// ahead. Bronze and Silver are the easy and medium wins and Gold the
+    /// hard one, so a wheel short of Gold is a started board with a win left
+    /// on it, like a started hard Sudoku, and keeps its backtick stop. The
+    /// wheel has no end short of every word, so Gold is where it leaves.
     pub fn has_unfinished_daily(&self) -> bool {
         self.wheel.is_some()
             && !self.found.is_empty()
-            && self.rank() < Rank::Bronze
+            && self.rank() < Rank::Gold
             && self.puzzle_date == self.svc.today()
     }
 

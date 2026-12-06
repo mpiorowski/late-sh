@@ -3869,6 +3869,47 @@ pub(crate) fn room_list_hit_test(
         .find_map(|(_, slot)| *slot)
 }
 
+/// If the click at `(x, y)` landed on a room in the rail's `bumped` strip,
+/// return its slug: the row has no slot (the room is not yet one of the
+/// user's), so the click opens it by name, the way `/join #slug` does.
+pub(crate) fn room_list_bumped_hit_test(
+    rooms_area: Rect,
+    view: &ChatRoomListView<'_>,
+    x: u16,
+    y: u16,
+) -> Option<String> {
+    if view.chat_rooms.is_empty() {
+        return None;
+    }
+
+    let (list_area, _) = room_rail_split(rooms_area);
+    if x < list_area.x || x >= list_area.right() || y < list_area.y || y >= list_area.bottom() {
+        return None;
+    }
+
+    let room_rows = build_cozy_room_rail_rows(view, rooms_area.width.saturating_sub(2));
+    let scroll = room_rail_scroll(
+        &room_rows,
+        list_area.height as usize,
+        view.rail_scroll_nudge,
+    );
+    let row_index = scroll + (y - list_area.y) as usize;
+    if room_rows
+        .hit_slots
+        .get(row_index)
+        .copied()
+        .flatten()
+        .is_some()
+    {
+        return None;
+    }
+    let text = room_rows.lines.get(row_index).map(line_text)?;
+    let slug = text.trim().strip_prefix('#')?;
+    bumped_join_room_slugs(view.active_room_effects)
+        .into_iter()
+        .find(|bumped| bumped == slug)
+}
+
 /// If the click at `(x, y)` landed on a collapsible section header in the
 /// room rail, return that section. Used to toggle collapse on header click.
 /// Checked before `room_list_hit_test` so header clicks toggle rather than
@@ -4098,9 +4139,9 @@ fn build_cozy_room_rail_rows(view: &ChatRoomListView<'_>, width: u16) -> RoomLis
         sticky_unread_dm: view.sticky_unread_dm,
         live_streams: view.live_streams,
     });
-    // Bumped rooms are advertised as read-only text at the top of the rail;
-    // they are not part of `order`, so they take no jump key and never
-    // participate in selection or navigation.
+    // Bumped rooms are advertised at the top of the rail; they are not part
+    // of `order`, so they take no jump key and never participate in
+    // selection or navigation. A click opens one (`room_list_bumped_hit_test`).
     let bumped_slugs = bumped_join_room_slugs(view.active_room_effects);
     let jump_targets: HashMap<RoomSlot, u8> = order
         .iter()
@@ -4617,7 +4658,7 @@ fn stream_rail_label(
 }
 
 /// Slugs of public topic rooms currently carrying a `room_bump` effect,
-/// sorted alphabetically. These are advertised as read-only text at the top
+/// sorted alphabetically. These are advertised as text rows at the top
 /// of the rail (no slot, no selection, no jump key).
 pub(crate) fn bumped_join_room_slugs(
     active_room_effects: &HashMap<Uuid, Vec<ActiveChatRoomEffect>>,
@@ -5454,8 +5495,11 @@ fn draw_selected_content(
             .block(filter_block);
             frame.render_widget(filter_text, composer_area);
         } else {
+            // The title says how the list is ordered now; the footer's `s`
+            // names the order it switches to, so the key reads as an action.
+            let sort = view.discover_view.sort;
             let hint_block = Block::default()
-                .title(" Discover ")
+                .title(format!(" Discover · by {} ", sort.label()))
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(theme::BORDER()));
             let hint_text = Paragraph::new(Line::from(vec![
@@ -5463,10 +5507,7 @@ fn draw_selected_content(
                     " j/k navigate · Enter join room · / filter · s sort by ",
                     Style::default().fg(theme::TEXT_DIM()),
                 ),
-                Span::styled(
-                    view.discover_view.sort.label(),
-                    Style::default().fg(theme::AMBER()),
-                ),
+                Span::styled(sort.next().label(), Style::default().fg(theme::AMBER())),
             ]))
             .block(hint_block);
             frame.render_widget(hint_text, composer_area);

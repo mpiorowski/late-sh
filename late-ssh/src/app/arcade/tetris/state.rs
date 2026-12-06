@@ -65,6 +65,13 @@ pub struct ActivePiece {
     pub col: i32,
 }
 
+/// Ticks a piece rests on the floor before it locks: about half a second
+/// at the Arcade's 15fps, the guideline's lock delay.
+pub const LOCK_DELAY_TICKS: u32 = 8;
+/// Moves on the floor that restart the delay, per piece (the guideline's
+/// move reset), so sliding back and forth cannot stall the board.
+pub const MAX_LOCK_RESETS: u32 = 15;
+
 pub struct State {
     pub user_id: Uuid,
     pub board: Board,
@@ -83,6 +90,11 @@ pub struct State {
     pub is_paused: bool,
     pub svc: LaterisService,
     fall_ticks: u32,
+    /// Ticks the piece has rested on the floor; it locks at
+    /// `LOCK_DELAY_TICKS`.
+    lock_ticks: u32,
+    /// Floor moves this piece has spent restarting the delay.
+    lock_resets: u32,
     rng: OsRng,
     bag: Vec<PieceKind>,
 }
@@ -109,6 +121,8 @@ impl State {
             is_paused: false,
             svc,
             fall_ticks: 0,
+            lock_ticks: 0,
+            lock_resets: 0,
             rng: OsRng,
             bag: Vec::new(),
         };
@@ -147,6 +161,8 @@ impl State {
             is_paused: false,
             svc,
             fall_ticks: 0,
+            lock_ticks: 0,
+            lock_resets: 0,
             rng: OsRng,
             bag: Vec::new(),
         }
@@ -164,6 +180,16 @@ impl State {
             return false;
         }
 
+        if self.is_grounded() {
+            self.lock_ticks = self.lock_ticks.saturating_add(1);
+            if self.lock_ticks < LOCK_DELAY_TICKS {
+                return false;
+            }
+            self.lock_piece();
+            return true;
+        }
+        self.lock_ticks = 0;
+
         self.fall_ticks = self.fall_ticks.saturating_add(1);
         if self.fall_ticks < self.gravity_ticks() {
             return false;
@@ -171,6 +197,22 @@ impl State {
 
         self.fall_ticks = 0;
         self.step_down(false)
+    }
+
+    fn is_grounded(&self) -> bool {
+        self.collides(ActivePiece {
+            row: self.current.row + 1,
+            ..self.current
+        })
+    }
+
+    /// A move or turn that landed restarts a running lock delay, up to
+    /// `MAX_LOCK_RESETS` times a piece.
+    fn restart_lock_delay(&mut self) {
+        if self.lock_ticks > 0 && self.lock_resets < MAX_LOCK_RESETS {
+            self.lock_ticks = 0;
+            self.lock_resets += 1;
+        }
     }
 
     pub fn move_left(&mut self) -> bool {
@@ -206,6 +248,7 @@ impl State {
             };
             if !self.collides(candidate) {
                 self.current = candidate;
+                self.restart_lock_delay();
                 self.persist_progress();
                 return true;
             }
@@ -223,13 +266,10 @@ impl State {
         while self.step_down(true) {
             dropped += 1;
         }
-        if dropped > 0 {
-            self.add_score(dropped * 2);
-            self.submit_score();
-            self.persist_progress();
-            return true;
-        }
-        false
+        self.add_score(dropped * 2);
+        // Locking submits the score and saves the board.
+        self.lock_piece();
+        true
     }
 
     /// Park the piece in play and bring back whatever was parked before (or
@@ -262,6 +302,8 @@ impl State {
         self.current = spawned;
         self.hold_used = true;
         self.fall_ticks = 0;
+        self.lock_ticks = 0;
+        self.lock_resets = 0;
         self.persist_progress();
         true
     }
@@ -334,10 +376,13 @@ impl State {
         }
 
         self.current = candidate;
+        self.restart_lock_delay();
         self.persist_progress();
         true
     }
 
+    /// One row down, or false on the floor: landing never locks here, the
+    /// lock delay in `tick` and a hard drop do.
     fn step_down(&mut self, manual: bool) -> bool {
         if self.is_game_over || self.is_paused {
             return false;
@@ -355,8 +400,6 @@ impl State {
             }
             return true;
         }
-
-        self.lock_piece();
         false
     }
 
@@ -383,6 +426,8 @@ impl State {
         self.current = spawn_piece(self.next);
         self.next = self.draw_from_bag();
         self.fall_ticks = 0;
+        self.lock_ticks = 0;
+        self.lock_resets = 0;
         // A locked piece hands the hold back to the next one.
         self.hold_used = false;
 

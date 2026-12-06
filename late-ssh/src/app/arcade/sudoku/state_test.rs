@@ -329,3 +329,19 @@ fn handle_key_undo_triggers_undo() {
     crate::app::arcade::sudoku::input::handle_key(&mut state, b'U');
     assert_eq!(state.grid[0][0], 0);
 }
+
+#[test]
+fn the_cursor_wraps_around_every_edge() {
+    let mut state = test_state();
+    state.cursor = (0, 0);
+    state.move_cursor(-1, 0);
+    assert_eq!(state.cursor, (8, 0));
+    state.move_cursor(0, -1);
+    assert_eq!(state.cursor, (8, 8));
+    state.move_cursor(1, 0);
+    assert_eq!(state.cursor, (0, 8));
+    state.move_cursor(0, 1);
+    assert_eq!(state.cursor, (0, 0));
+    state.move_cursor(0, 1);
+    assert_eq!(state.cursor, (0, 1));
+}

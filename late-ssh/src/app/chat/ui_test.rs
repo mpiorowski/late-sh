@@ -2756,6 +2756,89 @@ fn room_list_hit_test_maps_public_room_row_to_room_slot() {
     ));
 }
 
+/// A room in the rail's `bumped` section opens on a click, the same as
+/// `/join #slug` (user feedback: the rows only advertised the room). The
+/// rows around it stay what they were.
+#[test]
+fn room_list_bumped_hit_test_names_the_clicked_bumped_room() {
+    let lounge = ChatRoom {
+        id: Uuid::now_v7(),
+        created: Utc::now(),
+        updated: Utc::now(),
+        kind: RoomKind::Lounge,
+        auto_join: true,
+        slug: Some("lounge".to_string()),
+        permanent: true,
+        language_code: None,
+        dm_user_a: None,
+        dm_user_b: None,
+        topic: None,
+        rules: None,
+        created_by: None,
+    };
+    let rooms = vec![(lounge.clone(), Vec::new())];
+    let mut rows_cache = ChatRowsCache::default();
+    let usernames = HashMap::new();
+    let username_lookup = UsernameLookup::new(&usernames, None);
+    let countries = HashMap::new();
+    let message_reactions = HashMap::new();
+    let unread_counts = HashMap::new();
+    let bonsai_glyphs = HashMap::new();
+    let chat_badges = HashMap::new();
+    let composer = TextArea::default();
+    let profile_award_badges = HashMap::new();
+    let news_composer = TextArea::default();
+    let view = chat_view(
+        &mut rows_cache,
+        &rooms,
+        Some(lounge.id),
+        &username_lookup,
+        &countries,
+        &message_reactions,
+        &unread_counts,
+        &bonsai_glyphs,
+        &chat_badges,
+        &profile_award_badges,
+        &composer,
+        &news_composer,
+    );
+    let effects = HashMap::from([(
+        Uuid::now_v7(),
+        vec![ActiveChatRoomEffect {
+            effect_kind: "room_bump".to_string(),
+            source_sku: "chat_room_bump".to_string(),
+            room_kind: RoomKind::Topic(RoomVisibility::Public),
+            room_permanent: false,
+            room_slug: Some("party".to_string()),
+            ends_at: Utc::now() + chrono::Duration::hours(1),
+        }],
+    )]);
+    let room_list_view = ChatRoomListView {
+        active_room_effects: &effects,
+        ..room_list_view_from_render_input(&view)
+    };
+
+    let area = Rect::new(1, 1, 74, 30);
+    let rooms_area = room_list_area(area, chat_selection_mode(&view, area));
+    let (list_area, _) = room_rail_split(rooms_area);
+    let room_rows = build_cozy_room_rail_rows(&room_list_view, rooms_area.width.saturating_sub(2));
+    let row_of = |text: &str| {
+        room_rows
+            .lines
+            .iter()
+            .position(|line| line_text(line).trim() == text)
+            .unwrap_or_else(|| panic!("no rail row {text}")) as u16
+    };
+    let at = |row: u16| {
+        room_list_bumped_hit_test(rooms_area, &room_list_view, list_area.x, list_area.y + row)
+    };
+
+    assert_eq!(
+        (at(row_of("#party")), at(row_of("bumped"))),
+        (Some("party".to_string()), None)
+    );
+}
+
 // ── Mouse hit-test (author header segments) ──────────────────
 
 #[test]
@@ -4259,4 +4342,90 @@ fn the_pinned_headline_fits_the_title_row_it_is_given() {
         Some("· The November awards… o open ".to_string())
     );
     assert_eq!(text(true, 21), None);
+}
+
+/// Discover's footer names what `s` does, the order it switches to, and the
+/// frame title says how the list is ordered now (user feedback: the footer
+/// used to show the current order, which read as the key's action).
+#[test]
+fn discover_footer_offers_the_other_sort_and_the_title_names_the_current_one() {
+    use crate::app::chat::discover::state::SortMode;
+    use crate::app::files::terminal_image::TerminalImageFrame;
+    use ratatui::{Terminal, backend::TestBackend};
+
+    theme::set_current_by_id("late");
+    let room = ChatRoom {
+        id: Uuid::now_v7(),
+        created: Utc::now(),
+        updated: Utc::now(),
+        kind: RoomKind::Topic(RoomVisibility::Public),
+        auto_join: false,
+        slug: Some("lounge".to_string()),
+        permanent: false,
+        language_code: None,
+        dm_user_a: None,
+        dm_user_b: None,
+        topic: None,
+        rules: None,
+        created_by: None,
+    };
+    let rooms = vec![(room, Vec::new())];
+    let usernames = HashMap::new();
+    let username_lookup = UsernameLookup::new(&usernames, None);
+    let countries = HashMap::new();
+    let message_reactions = HashMap::new();
+    let unread_counts = HashMap::new();
+    let bonsai_glyphs = HashMap::new();
+    let chat_badges = HashMap::new();
+    let profile_award_badges = HashMap::new();
+    let composer = TextArea::default();
+    let news_composer = TextArea::default();
+
+    for (sort, title, offer) in [
+        (
+            SortMode::Activity,
+            "Discover · by activity",
+            "s sort by members",
+        ),
+        (
+            SortMode::Members,
+            "Discover · by members",
+            "s sort by activity",
+        ),
+    ] {
+        let mut rows_cache = ChatRowsCache::default();
+        let mut view = chat_view(
+            &mut rows_cache,
+            &rooms,
+            None,
+            &username_lookup,
+            &countries,
+            &message_reactions,
+            &unread_counts,
+            &bonsai_glyphs,
+            &chat_badges,
+            &profile_award_badges,
+            &composer,
+            &news_composer,
+        );
+        view.discover_selected = true;
+        view.discover_view.sort = sort;
+
+        let mut terminal = Terminal::new(TestBackend::new(100, 20)).unwrap();
+        terminal
+            .draw(|frame| {
+                let mut images = TerminalImageFrame::default();
+                draw_chat_center(frame, frame.area(), view, &mut images);
+            })
+            .unwrap();
+        let text: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect();
+        assert!(text.contains(title), "no {title:?} in {text}");
+        assert!(text.contains(offer), "no {offer:?} in {text}");
+    }
 }

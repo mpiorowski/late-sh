@@ -2688,6 +2688,55 @@ fn handle_tank_click(app: &mut App, x: u16, y: u16) -> bool {
     true
 }
 
+/// A left-click on Home's bonsai tile is `w` then `w`: the care box opens
+/// and a living tree is watered, the box's status row saying how it went
+/// (another session may have watered already). A dead tree only opens the
+/// box, so replanting stays a deliberate key.
+fn handle_bonsai_click(app: &mut App, x: u16, y: u16) -> bool {
+    if !app.on_home() || chat_scroll_clicks_blocked(app) {
+        return false;
+    }
+    let on_tree = app.home_tile_rects().iter().any(|(kind, rect, _)| {
+        *kind == crate::app::zen::state::TileKind::Bonsai && rect_contains(*rect, x, y)
+    });
+    if !on_tree {
+        return false;
+    }
+    open_bonsai_modal_globally(app);
+    if app.bonsai.tree.is_alive {
+        let _ = app
+            .bonsai
+            .request(crate::app::bonsai::state::BonsaiAction::Water);
+    }
+    true
+}
+
+/// A left-click on a name in Home's friends tile opens that friend's
+/// profile. The tile draws `app.active_friends` one per row from the top of
+/// its inner rect (`chat::ui::draw_friends_tile`), so the row under the
+/// click is the friend.
+fn handle_friends_click(app: &mut App, x: u16, y: u16) -> bool {
+    if !app.on_home() || chat_scroll_clicks_blocked(app) {
+        return false;
+    }
+    let Some(inner) = app
+        .home_tile_rects()
+        .into_iter()
+        .find(|(kind, _, inner)| {
+            *kind == crate::app::zen::state::TileKind::Friends && rect_contains(*inner, x, y)
+        })
+        .map(|(_, _, inner)| inner)
+    else {
+        return false;
+    };
+    let Some(friend) = app.active_friends.get(usize::from(y - inner.y)) else {
+        return false;
+    };
+    let (user_id, username) = (friend.user_id, friend.username.clone());
+    app.open_profile_modal(user_id, username);
+    true
+}
+
 fn handle_mouse_click(app: &mut App, screen: Screen, mouse: MouseEvent) -> bool {
     if mouse.kind != MouseEventKind::Down {
         return false;
@@ -2720,6 +2769,12 @@ fn handle_mouse_click(app: &mut App, screen: Screen, mouse: MouseEvent) -> bool 
         return true;
     }
     if handle_tank_click(app, x, y) {
+        return true;
+    }
+    if handle_bonsai_click(app, x, y) {
+        return true;
+    }
+    if handle_friends_click(app, x, y) {
         return true;
     }
     // A click on a chat tile on Home focuses it (every tile in arrange
@@ -2757,6 +2812,13 @@ fn handle_mouse_click(app: &mut App, screen: Screen, mouse: MouseEvent) -> bool 
             let section =
                 crate::app::chat::ui::room_list_section_hit_test(rooms_area, &room_list_view, x, y);
             let slot = crate::app::chat::ui::room_list_hit_test(rooms_area, &room_list_view, x, y);
+            let bumped =
+                crate::app::chat::ui::room_list_bumped_hit_test(rooms_area, &room_list_view, x, y);
+            if let Some(slug) = bumped {
+                app.pending_chat_profile_open = None;
+                app.banner = Some(app.chat.open_public_room(&slug));
+                return true;
+            }
             if let Some(section) = section {
                 app.pending_chat_profile_open = None;
                 app.chat.toggle_section(section);

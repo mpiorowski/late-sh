@@ -379,6 +379,12 @@ pub(crate) fn rules_lines() -> Vec<Line<'static>> {
             Difficulty::Medium.chips(),
             Difficulty::Hard.chips()
         )),
+        Line::from(format!(
+            "The words are SCOWL's American English list up to its common size 60, with no word with an s, so plurals never pad a wheel. Every wheel holds {} to {} of them, and the top score counts only those, so every wheel can reach Gold.",
+            late_core::word_wheel::MIN_ANSWERS,
+            late_core::word_wheel::MAX_ANSWERS
+        )),
+        Line::from(""),
         Line::from("One wheel for everyone, new each day."),
     ]
 }

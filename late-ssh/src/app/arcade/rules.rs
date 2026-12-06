@@ -72,6 +72,8 @@ fn daily_rules(puzzle: DailyPuzzle) -> Rules {
         DailyPuzzle::RubiksCube => lines(&[
             "Turn the faces until every side is one colour. Everyone gets the same scramble for the day, and there is no personal cube.",
             "",
+            "Slices turn a middle layer and count as one move: M turns like L, E like D, S like F.",
+            "",
             "The view rotates without touching the cube. Reset returns the day's scramble, and is refused once the cube is solved.",
         ]),
         DailyPuzzle::SlidingPuzzle => lines(&[
@@ -116,6 +118,8 @@ fn score_rules(game: ScoreGame) -> Rules {
         ]),
         ScoreGame::Lateris => lines(&[
             "Fit the falling pieces into full rows. A full row clears and scores; the pieces fall faster as you go.",
+            "",
+            "A piece that lands rests half a second before it locks, time to slide or turn it; a hard drop locks at once.",
             "",
             "A piece can be held back for later, one at a time. The run ends when a new piece has no room.",
         ]),

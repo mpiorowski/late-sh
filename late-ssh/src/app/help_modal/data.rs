@@ -234,7 +234,7 @@ pub(crate) fn bartender_app_context() -> String {
     "APP CONTEXT (basic navigation):\n\
     - Screens: 0 Clubhouse (this room, the Late Lounge tavern), 1 Home (chat + music), 2 The Arcade (single-player games, daily quests at the top), 3 Games hub (Lateania, the Realm, NetHack, DCSS, Brogue, Usurper, Green Dragon, A Dark Room, dopewars, CodeKeep, BashQuest, Rebels, Zork Trilogy, Minecraft, Vintage Story), 4 Artboard (shared ASCII canvas), 5 People (three sections: the map of who is where, the people's projects and open-to-work cards, and the job feed), 6 Leaderboards (every board, monthly and all-time), 7 Calendars (the events board: anyone posts, i says I'm in; your own private events beside it).\n\
     - Tab / Shift+Tab cycles screens; number keys 0-7 jump straight to one.\n\
-    - Home is tiles you arrange yourself: Ctrl+E or /edit enters arrange mode (Esc when done), where Tab and the arrows focus any tile, space opens the tile picker for it, S splits, X closes, < > change width and { } height, F flips, R resets home, t walks a tile's title through named, a bare rule and hidden, and b gives the page a border (boxed tiles). O keeps the focused tile to the room the rail is on: in any other room it goes down and the tiles beside it take its space, and O again brings it back everywhere (the rail and chat tiles always stay). Tiles: the room rail, chat (up to ten, each bound to a room; the focused one is the page's chat and the rail follows it, the others watch; Alt+arrows, Alt+J/K or a click move the focus between them, and Space or Ctrl+/ on a room another tile shows goes to that tile), your bonsai, the reef (everyone has one, a fry and a sprout to start, more fish and plants in the Shop), the pet, music, the visualizer, a clock, the now tile, an ascii piece, the pulse and more; each names its own keys on the right of its title while you arrange. Home keeps up to nine named layouts per device, saved on the SSH key: 1 is home, 2 is street (an ascii piece and the tank over two chats, news and #announcements, with the clock, pulse, friends and activity, boxed), yours to arrange or delete. Ctrl+E then a digit loads one (Alt and the digit too, in one chord, on Home), Ctrl+E L lists them (Enter loads, n saves the page as a new layout, d deletes, R resets home), and /layout, /layout <name>, /layout save <name> do the same from any composer. Nothing switches a layout for you. On Home, w opens the bonsai, p the pet's care box (growing up, toys, tricks) and a the reef full screen; inside each, w does the day's care (water, pet, feed), with or without their tiles on the page. Click the pet to pet it (the first pet of the day pays 100 chips), to hatch its egg, or to give it a treat a win earned, and it reads the rest of your session itself.\n\
+    - Home is tiles you arrange yourself: Ctrl+E or /edit enters arrange mode (Esc when done), where Tab and the arrows focus any tile, space opens the tile picker for it, S splits, X closes, < > change width and { } height, F flips, R resets home, t walks a tile's title through named, a bare rule and hidden, and b gives the page a border (boxed tiles). O keeps the focused tile to the room the rail is on: in any other room it goes down and the tiles beside it take its space, and O again brings it back everywhere (the rail and chat tiles always stay). Tiles: the room rail, chat (up to ten, each bound to a room; the focused one is the page's chat and the rail follows it, the others watch; Alt+arrows, Alt+J/K or a click move the focus between them, and Space or Ctrl+/ on a room another tile shows goes to that tile), your bonsai, the reef (everyone has one, a fry and a sprout to start, more fish and plants in the Shop), the pet, music, the visualizer, a clock, the now tile, an ascii piece, the pulse and more; each names its own keys on the right of its title while you arrange. Home keeps up to nine named layouts per device, saved on the SSH key: 1 is home, 2 is street (an ascii piece and the tank over two chats, news and #announcements, with the clock, pulse, friends and activity, boxed), yours to arrange or delete. Ctrl+E then a digit loads one (Alt and the digit too, in one chord, on Home), Ctrl+E L lists them (Enter loads, n saves the page as a new layout, d deletes, R resets home), and /layout, /layout <name>, /layout save <name> do the same from any composer. Nothing switches a layout for you. On Home, w opens the bonsai, p the pet's care box (growing up, toys, tricks) and a the reef full screen; inside each, w does the day's care (water, pet, feed), with or without their tiles on the page. Click the bonsai to open its care and water it. Click a name in the friends tile to open their profile. Click the pet to pet it (the first pet of the day pays 100 chips), to hatch its egg, or to give it a treat a win earned, and it reads the rest of your session itself.\n\
     - The Minefield is one Minesweeper board the whole house clears together, the first card of The Arcade (2), under Shared Games: Enter opens it. It is a big one, 60 by 24 with 300 mines, sized to take the house about a week, and it scrolls under the cursor. Everyone gets 5 opens per UTC day, a flood counts as one, and the first open of a board is safe. Hitting a mine costs no chips and loses nothing on the board: it ends that person's day there and leaves a crater with their name. hjkl or arrows move, Space or Enter opens, f marks a cell with a flag then a question mark (free, 10 a day, anyone can clear one; a flagged cell will not open until unflagged), g jumps to the latest open, [ and ] page through cleared boards, ! shows the rules. Cells are named like C7 (row C, column 7) so chat can point at one. When a board is cleared the next one is there to look at straight away but opens the following day at 20:00 UTC (its card and the board count down to it; nothing opens or marks before then), and #lounge gets a message inviting everyone onto it when it opens. Once somebody has opened a cell, Home's now tile lists the board each day with the moves they have left and the backtick goes there, until they have been away 3 days. When the last safe cell is opened, everyone with 6 or more opens on that board (mines hit count) gets 1,000 chips, #lounge gets a message naming who opened the most cells, and the board counts on the profile of everyone who opened a cell.\n\
     - Ctrl+O opens Settings from anywhere. Ctrl+G opens the Lobby (daily correspondence games plus the fixed house tables: Poker, Blackjack, Asterion, Tron, Super Snake). Ctrl+S opens the Shop (active games, profile/job editors, and Artboard input keep their local binding); /shop is its typed fallback.\n\
     - The now tile on Home's right column (its `── now ──` rule) is one list of what waits on you and what is happening in the house, top to bottom: the backtick stops (a daily match on your move, the Minefield while you have moves left on it today, drawn as a small picture of the board with the cells left and your moves, a house table you sit at, an unfinished Arcade daily, a door game left running, a watch kept open; each row wears ` and a click goes straight there), what waits on you (a daily result, unread DMs and mentions, and one care row naming the companions still due today with their keys, tank a, tree w and pet p, each opening that companion's box), the headline (one thing that just happened, drawn with its picture while it is new, then as one row), the live things to join (streams on air, door games running, links shared to News in the last hour; never your own stream or game, which the house sees instead), the house's tables, and the counts with ^G for the Lobby. Every row from what waits on you down to the live things wears s1, s2 and on, counted from the top, and s then the number or a click opens it. Headlines take turns in the order they happened, but a track queued in the YouTube booth goes up next, ahead of whatever else is waiting: a track stays exactly five minutes, a daily move or result at least one, and with nothing waiting the last one stays up to five. On a match the headline's row opens it; on a track it tunes you in to YouTube, or opens the booth if you are already there; a result opens nothing.\n\
@@ -316,7 +316,7 @@ fn pair_help_lines(listen_url: &str) -> Vec<String> {
     lines.extend([
         "".to_string(),
         listen_url.to_string(),
-        "scan with your phone or open the link on any device".to_string(),
+        "scan with your phone, open the link on any device, or press c to copy it".to_string(),
         "".to_string(),
         "Trouble?".to_string(),
         "  The terminal-specific tabs below cover copy, links, images, selection, notifications, and CLI YouTube.".to_string(),
@@ -607,6 +607,7 @@ pub(crate) fn chat_help_lines(keep_composer_focused: bool) -> Vec<String> {
         "  /coffee            post a coffee cup",
         "  /tea               post a tea cup",
         "  /shrug             post ¯\\_(ツ)_/¯",
+        "  /slap @name        slap someone around a bit (add `with <thing>` to pick what)",
         "  /ultimate          open owned Ultimate Spells",
         "  /profile [@user]   open your profile, or another user's profile",
         "  /chips [@user]     the same profile, scrolled to the chip ledger",
@@ -616,6 +617,7 @@ pub(crate) fn chat_help_lines(keep_composer_focused: bool) -> Vec<String> {
         "  /private #room     create a private room",
         "  /roominfo          set this room's topic & rules (owner, or a mod)",
         "  /rules             show this room's rules",
+        "  /topic             show this room's whole topic (the header cuts a long one)",
         "  /invite @user      add a user to the current room",
         "  /kick @user        remove a user from your private room (or a mod)",
         "  /ban @user         ban from your stream room; add 7d and a reason",
@@ -1217,13 +1219,7 @@ fn lateania_help_lines() -> Vec<String> {
         "  Esc               leave the active world back to the Games hub",
         "  ?                 open global guide from the hub or active game",
         "",
-        "Rebels in the Sky",
-        "  Pirate basketball across the galaxy, proxied live from frittura.org.",
-        "  3 then Enter      open the Games hub, select Rebels, connect",
-        "  Esc / Ctrl-C      quit the game; you return to the Games hub",
-        "  Disconnecting (or the server closing) also returns to the hub.",
-        "",
-        "Lateania",
+        "Playing",
         "  w/s + Enter       choose your calling (1-9 quick-pick the first nine)",
         "  w/a/s/d or arrows move north/west/south/east",
         "  < / >             move up / down where exits exist",
@@ -1432,7 +1428,7 @@ fn overview_lines() -> Vec<String> {
         "e edit your own, d delete your own (moderators any post), i I'm in or I'm out.",
         "c duplicates any visible event into a personal draft with editable dates/times.",
         "v Month or List, b show or hide the board, [ ] month, t today.",
-        "Arrows move days (a day marks its first event), j/k move along the day's events,",
+        "Arrows or h/l move days (a day marks its first event), j/k move along the day's events,",
         "Enter opens the marked event, or starts a new one on an empty day.",
         "Click selects; double-click opens; right-click offers what you may do.",
         "Editor: Tab fields, Post to picks the board or just me, Ctrl+S saves,",
@@ -1477,6 +1473,9 @@ fn overview_lines() -> Vec<String> {
         "arcade name (claimed once, the first time you play), and anyone can watch.",
         "Watchers suggest a command with a chat line starting > (>open mailbox);",
         "F3 types the newest one at an empty prompt, Enter sends it. F4 opens the chat.",
+        "Rebels in the Sky is pirate basketball across the galaxy, proxied live from",
+        "frittura.org: Esc or Ctrl-C quits it, and a disconnect from either side also",
+        "returns you to the Games hub.",
         "",
         "People has its own guide tab; Artboard keeps page-local editing help.",
         "Artboard may contain NSFW content: V views this visit, A always views",
@@ -2268,7 +2267,7 @@ fn bonsai_help_lines() -> Vec<String> {
         "                    and does a trick it knows. Move the cursor in its tile and it walks after it; click the floor to throw a ball",
         "  care box          p on Home, right-click its tile, or click its status row:",
         "                    w pets it (as a click on it does), f give the treat, 1 2 3 hatch a ready egg,",
-        "                    1 2 pick how it grows, b ball, m toy mouse, t p r pick, practise and perform a trick",
+        "                    1 2 pick how it grows, b ball, m toy mouse, t picks a trick, p practises it, r performs it once known",
         "  tricks            spin, bow, hop, dance: three separate days of practice each, one practice a day; switching trick starts over",
         "  visitors          on someone else's profile, p pets their pet (once a day) and v sends yours over (one call a day).",
         "                    A pet sent over stays an hour: it stands in their pet's box, care box and profile under your name,",
