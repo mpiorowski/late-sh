@@ -280,7 +280,7 @@ pub struct RealmRuleset {
     /// What a coastal holding within `sea_reach_km` counts for on the front,
     /// against a land border's 1.
     pub sea_front: f64,
-    /// How far a take can sail, centre to centre.
+    /// How far a take can sail, shore to shore (`WorldMap::distance_km`).
     pub sea_reach_km: f64,
     /// A take with no land front at all lands from the sea at this fraction
     /// of its force.

@@ -228,6 +228,9 @@ fn a_route_costs_what_it_crosses() {
     // its row.
     state.ownership.insert(0, uid(1));
     state.ownership.insert(11, uid(2));
+    // Testmap's shores run round the whole continent, so sailing along the
+    // coast would go around anything; price the sea out to measure the land.
+    state.ruleset.sea_km_per_cost = 1.0;
 
     let index = ReachIndex::build(&state, &map, uid(1), DAY);
     let cost = |t: u16| index.reach(&map, &state.ruleset, t).cost;
@@ -241,6 +244,7 @@ fn a_route_costs_what_it_crosses() {
     let mut blocked = base_state(&[(1, "a"), (2, "b")]);
     blocked.ownership.insert(0, uid(1));
     blocked.ownership.insert(1, uid(2));
+    blocked.ruleset.sea_km_per_cost = 1.0;
     let blocked_index = ReachIndex::build(&blocked, &map, uid(1), DAY);
     let through_rival = blocked_index.reach(&map, &blocked.ruleset, 2).cost;
     assert!(
@@ -258,6 +262,7 @@ fn a_route_costs_what_it_crosses() {
     let mut owned = base_state(&[(1, "a"), (2, "b")]);
     owned.ownership.insert(0, uid(1));
     owned.ownership.insert(1, uid(1));
+    owned.ruleset.sea_km_per_cost = 1.0;
     let owned_index = ReachIndex::build(&owned, &map, uid(1), DAY);
     assert!((owned_index.reach(&map, &owned.ruleset, 2).cost - 1.0).abs() < 1e-6);
 }
@@ -268,6 +273,9 @@ fn the_odds_follow_the_route_and_never_hit_zero() {
     let mut state = base_state(&[(1, "a"), (2, "b")]);
     state.ownership.insert(0, uid(1));
     state.ownership.insert(11, uid(2));
+    // Testmap's shores run round the whole continent, so sailing along the
+    // coast would go around anything; price the sea out to measure the land.
+    state.ruleset.sea_km_per_cost = 1.0;
     let index = ReachIndex::build(&state, &map, uid(1), DAY);
 
     let odds = |t: u16| {
@@ -719,6 +727,9 @@ fn walls_make_a_place_dearer_to_march_past_and_crumble_with_their_holder() {
     state.ownership.insert(0, uid(1));
     state.ownership.insert(1, uid(2));
     state.ownership.insert(4, uid(2));
+    // Testmap's shores run round the whole continent, so sailing along the
+    // coast would go around anything; price the sea out to measure the land.
+    state.ruleset.sea_km_per_cost = 1.0;
     let cost_to = |state: &RealmGameState, day: i32| {
         ReachIndex::build(state, &map, uid(1), day)
             .reach(&map, &state.ruleset, 2)
@@ -1425,6 +1436,9 @@ fn the_engine_charges_for_walls_as_they_stand_today() {
     state.ownership.insert(0, uid(1));
     state.ownership.insert(1, uid(2));
     state.ownership.insert(4, uid(2));
+    // Testmap's shores run round the whole continent, so sailing along the
+    // coast would go around anything; price the sea out to measure the land.
+    state.ruleset.sea_km_per_cost = 1.0;
     state.forts.insert(1, state.ruleset.fort_max_level);
     let long_quiet = DAY + 60;
     state.player_mut(uid(1)).unwrap().last_action_day = Some(long_quiet - 1);

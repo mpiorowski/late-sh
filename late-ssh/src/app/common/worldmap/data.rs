@@ -88,6 +88,29 @@ pub struct WorldMap {
     /// (majority vote, land beats water on ties so small countries stay
     /// visible). Level 0 is `grid` itself; renderers index via `level()`.
     pub mips: Vec<TerritoryGrid>,
+    /// Kilometres between every pair of territories, shore to shore
+    /// (`compute_shores`).
+    pub shores: Shores,
+}
+
+/// Kilometres between every pair of territories, measured between their
+/// nearest shores: the closest pair of coastal points, or the centre of a
+/// territory with no coast. Centre to centre put Canada over 6000km from
+/// Russia, whose shores face each other across the Arctic about 1300km
+/// apart; a fleet sails from the beach, not from the capital.
+pub struct Shores {
+    count: usize,
+    km: Vec<f32>,
+}
+
+impl Shores {
+    fn km(&self, a: TerritoryId, b: TerritoryId) -> f64 {
+        let (a, b) = (a as usize, b as usize);
+        if a >= self.count || b >= self.count {
+            return f64::INFINITY;
+        }
+        f64::from(self.km[a * self.count + b])
+    }
 }
 
 impl WorldMap {
@@ -110,12 +133,10 @@ impl WorldMap {
         self.mips.len() as u8
     }
 
-    /// Great-circle kilometres between two territories' centers.
+    /// Great-circle kilometres between two territories' nearest shores
+    /// (`Shores`).
     pub fn distance_km(&self, a: TerritoryId, b: TerritoryId) -> f64 {
-        let (Some(ta), Some(tb)) = (self.territory(a), self.territory(b)) else {
-            return f64::INFINITY;
-        };
-        centers_km(&self.grid, ta.center, tb.center)
+        self.shores.km(a, b)
     }
 
     /// Border-hop distance from a set of sources to every land-reachable
@@ -144,35 +165,24 @@ impl WorldMap {
         }
         dist
     }
-
-    /// Kilometres from the nearest of `sources` to `target`.
-    pub fn nearest_distance_km(&self, sources: &[TerritoryId], target: TerritoryId) -> f64 {
-        sources
-            .iter()
-            .map(|s| self.distance_km(*s, target))
-            .fold(f64::INFINITY, f64::min)
-    }
 }
 
-/// Great-circle kilometres between two grid points. The grid is
-/// equirectangular over the whole globe, so a point's latitude and longitude
-/// are a straight linear mapping of its cell.
-fn centers_km(grid: &TerritoryGrid, a: (u16, u16), b: (u16, u16)) -> f64 {
+const EARTH_RADIUS_KM: f64 = 6371.0;
+
+/// A grid cell as a point on the unit sphere. The grid is equirectangular
+/// over the whole globe, so a cell's latitude and longitude are a straight
+/// linear mapping of its position.
+fn cell_on_sphere(grid: &TerritoryGrid, (x, y): (u16, u16)) -> [f64; 3] {
     let w = grid.width.max(1) as f64;
     let h = grid.height.max(1) as f64;
-    let lat_lon = |(x, y): (u16, u16)| {
-        (
-            90.0 - (y as f64 + 0.5) / h * 180.0,
-            (x as f64 + 0.5) / w * 360.0 - 180.0,
-        )
-    };
-    great_circle_km(lat_lon(a), lat_lon(b))
+    let lat = (90.0 - (y as f64 + 0.5) / h * 180.0).to_radians();
+    let lon = ((x as f64 + 0.5) / w * 360.0 - 180.0).to_radians();
+    [lat.cos() * lon.cos(), lat.cos() * lon.sin(), lat.sin()]
 }
 
 /// Great-circle kilometres between two points given in degrees, on Earth's
 /// sphere. Every distance on a map, Earth or drawn, is measured with this.
 pub(crate) fn great_circle_km((lat1, lon1): (f64, f64), (lat2, lon2): (f64, f64)) -> f64 {
-    const EARTH_RADIUS_KM: f64 = 6371.0;
     let (p1, p2) = (lat1.to_radians(), lat2.to_radians());
     let dp = (lat2 - lat1).to_radians();
     let dl = (lon2 - lon1).to_radians();
@@ -180,16 +190,78 @@ pub(crate) fn great_circle_km((lat1, lon1): (f64, f64), (lat2, lon2): (f64, f64)
     2.0 * EARTH_RADIUS_KM * a.sqrt().clamp(0.0, 1.0).asin()
 }
 
+/// How many shore samples a territory keeps across the globe's width: one
+/// coastal cell per tile of `width / SHORE_TILES_ACROSS` cells, about 1.4°
+/// (155km at the equator, less towards the poles) on any grid. Close
+/// enough for a reach counted in thousands of kilometres, and few enough
+/// that every pair on Earth is measured in a blink at map build.
+const SHORE_TILES_ACROSS: u16 = 256;
+
+/// Measure every pair of territories shore to shore. Each coastal territory
+/// keeps one coastal cell per tile as its shore; one with no coast keeps its
+/// centre. A pair's distance is the closest pair of their points, found as
+/// the largest dot product of unit vectors (about 0.2s for Earth in a debug
+/// build). Needs nothing but the grid and each territory's centre.
+pub(crate) fn compute_shores(territories: &[Territory], grid: &TerritoryGrid) -> Shores {
+    let count = territories.len();
+    let tile = (grid.width / SHORE_TILES_ACROSS).max(1);
+    let mut seen: std::collections::HashSet<(u16, u16, u16)> = std::collections::HashSet::new();
+    let mut points: Vec<Vec<[f64; 3]>> = vec![Vec::new(); count];
+    let (width, height) = (grid.width as i32, grid.height as i32);
+    for y in 0..height {
+        for x in 0..width {
+            let cell = grid.cells[(y * width + x) as usize];
+            if cell == WATER {
+                continue;
+            }
+            let shore = [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|(dx, dy)| {
+                let ny = y + dy;
+                ny < 0
+                    || ny >= height
+                    || grid.cells[(ny * width + (x + dx).rem_euclid(width)) as usize] == WATER
+            });
+            if !shore {
+                continue;
+            }
+            let key = (cell, x as u16 / tile, y as u16 / tile);
+            if seen.insert(key) {
+                points[cell as usize].push(cell_on_sphere(grid, (x as u16, y as u16)));
+            }
+        }
+    }
+    for territory in territories {
+        let own = &mut points[territory.id as usize];
+        if own.is_empty() {
+            own.push(cell_on_sphere(grid, territory.center));
+        }
+    }
+    let mut km = vec![0.0f32; count * count];
+    for a in 0..count {
+        for b in a + 1..count {
+            let mut closest = -1.0f64;
+            for p in &points[a] {
+                for q in &points[b] {
+                    closest = closest.max(p[0] * q[0] + p[1] * q[1] + p[2] * q[2]);
+                }
+            }
+            let d = (EARTH_RADIUS_KM * closest.clamp(-1.0, 1.0).acos()) as f32;
+            km[a * count + b] = d;
+            km[b * count + a] = d;
+        }
+    }
+    Shores { count, km }
+}
+
 /// Join every landmass into one world with the shortest crossings that do
 /// it: a minimum spanning tree over the groups of territories that can walk
 /// to each other (`land_links`), each edge the closest pair of coastal
-/// territories between two groups, centre to centre. Kruskal over every
+/// territories between two groups, shore to shore. Kruskal over every
 /// coastal pair, shortest first, so a group already joined by a short
 /// crossing never gets a long one. The tree is a property of the map, not of
 /// any rule: most of its crossings are short enough that sailing reaches
 /// them anyway, and the long few are the ones that keep a remote island in
 /// the game. Needs `land_links` and `coastal` first.
-pub(crate) fn compute_sea_lanes(territories: &mut [Territory], grid: &TerritoryGrid) {
+pub(crate) fn compute_sea_lanes(territories: &mut [Territory], shores: &Shores) {
     fn root(parent: &mut [usize], mut x: usize) -> usize {
         while parent[x] != x {
             parent[x] = parent[parent[x]];
@@ -209,7 +281,7 @@ pub(crate) fn compute_sea_lanes(territories: &mut [Territory], grid: &TerritoryG
     let mut pairs: Vec<(f64, TerritoryId, TerritoryId)> = Vec::new();
     for (index, a) in coastal.iter().enumerate() {
         for b in &coastal[index + 1..] {
-            pairs.push((centers_km(grid, a.center, b.center), a.id, b.id));
+            pairs.push((shores.km(a.id, b.id), a.id, b.id));
         }
     }
     pairs.sort_by(|x, y| {
@@ -517,7 +589,8 @@ fn build_earth() -> WorldMap {
     compute_bboxes(&mut territories, &grid);
     compute_coastal(&mut territories, &grid);
     compute_landmasses(&mut territories, &grid);
-    compute_sea_lanes(&mut territories, &grid);
+    let shores = compute_shores(&territories, &grid);
+    compute_sea_lanes(&mut territories, &shores);
     assert_eq!(
         u16::from_le_bytes([EARTH_GRID_BIN[9], EARTH_GRID_BIN[10]]) as usize,
         territories.len(),
@@ -530,6 +603,7 @@ fn build_earth() -> WorldMap {
         territories,
         grid,
         mips,
+        shores,
     }
 }
 
@@ -652,7 +726,8 @@ fn build_testmap() -> WorldMap {
     compute_bboxes(&mut territories, &grid);
     compute_coastal(&mut territories, &grid);
     compute_landmasses(&mut territories, &grid);
-    compute_sea_lanes(&mut territories, &grid);
+    let shores = compute_shores(&territories, &grid);
+    compute_sea_lanes(&mut territories, &shores);
 
     WorldMap {
         id: "testmap".to_string(),
@@ -660,6 +735,7 @@ fn build_testmap() -> WorldMap {
         territories,
         mips: Vec::new(), // already fits any terminal
         grid,
+        shores,
     }
 }
 
@@ -747,11 +823,27 @@ mod tests {
         assert!(uk.neighbors.contains(&ie.id));
     }
 
+    /// Sailing is measured from the beach: a strait is a strait however big
+    /// the countries on either side of it are. Centre to centre put Canada
+    /// over 6000km from Russia, out of a campaign's 3000km of sailing.
+    #[test]
+    fn distances_run_shore_to_shore() {
+        let map = map_by_id("earth").unwrap();
+        let id = |name: &str| map.territories.iter().find(|t| t.name == name).unwrap().id;
+        let km = |a: &str, b: &str| map.distance_km(id(a), id(b));
+        assert!(km("United States of America", "Russia") < 200.0);
+        assert!(km("United Kingdom", "France") < 200.0);
+        assert!(km("Canada", "Russia") < 2_000.0);
+        assert!(km("Brazil", "Nigeria") > 3_000.0);
+        assert_eq!(km("Canada", "Russia"), km("Russia", "Canada"));
+        assert_eq!(km("Canada", "Canada"), 0.0);
+    }
+
     /// Walking the land and sailing the lanes, with no limit on how far a
     /// lane goes, reaches every territory from any other: no landmass is
-    /// left out of the world. Antarctica is the case Earth needs it for (the
-    /// nearest shore is past a campaign's 3000km of sailing), and the lanes
-    /// are a tree, so it is the fewest crossings that do it.
+    /// left out of the world. Saint Helena and the far Pacific islands are
+    /// the cases Earth needs it for, and the lanes are a tree, so it is the
+    /// fewest crossings that do it.
     #[test]
     fn sea_lanes_join_every_landmass_into_one_world() {
         for map in [map_by_id("earth").unwrap(), map_by_id("testmap").unwrap()] {
