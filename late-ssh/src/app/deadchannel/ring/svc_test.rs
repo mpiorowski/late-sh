@@ -189,17 +189,17 @@ async fn set(svc: &RingService, caller: &Runner, called: &Runner, at: DateTime<U
 }
 
 /// Let the clock play the bout set at `at` to its end: the bout as it
-/// ended.
+/// ended. A bout already over (a knockout in a round the test played
+/// itself) is returned as it is.
 async fn fight_out(svc: &RingService, at: DateTime<Utc>) -> LiveBout {
     let mut now = at + Duration::seconds(BELL_SECS);
     loop {
-        now += Duration::seconds(ROUND_SECS * 2);
-        let _ = board(svc).await;
-        svc.sweep(now, false).await;
         let bout = live(svc).await;
         if bout.bout.ended_at.is_some() {
             return bout;
         }
+        now += Duration::seconds(ROUND_SECS * 2);
+        svc.sweep(now, false).await;
     }
 }
 
@@ -388,6 +388,8 @@ async fn a_call_reaches_the_runner_as_a_dm_and_unanswered_becomes_a_bout_against
     assert_eq!(set.calls, vec![]);
     let set = set.live.clone().expect("the bout against the deck");
     assert_eq!((set.bout.id, set.bout.called_absent), (call, true));
+    // Set but not fought, the bout leaves tom's gate owed.
+    assert_eq!(sheet_of(&test_db, tom).await.ring_gate(), Some(LEVEL));
     wait_until(
         || async {
             wire(&test_db).await.iter().any(|line| {
@@ -441,9 +443,10 @@ async fn a_call_reaches_the_runner_as_a_dm_and_unanswered_becomes_a_bout_against
         "the clock played tom's deck"
     );
 
-    // Fought out, it is a bout like any other on the sheets: both roads
-    // are open. The wire names the deck, not the runner who was away.
-    assert_eq!(sheet_of(&test_db, tom).await.ring_gate(), Some(LEVEL));
+    // Fought out (round 1 can already be the knockout: the clock deals
+    // tom's deck at random against a corner that holds), it is a bout
+    // like any other on the sheets: both roads are open. The wire names
+    // the deck, not the runner who was away.
     fight_out(&svc, lapsed).await;
     assert_eq!(
         (
