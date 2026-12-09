@@ -1429,6 +1429,18 @@ mod inner {
         }
     }
 
+    fn ssnake_chips_withheld_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_ssnake_chips_withheld_total")
+                .with_description(
+                    "Super Snake winnings not banked because the player hit the daily limit",
+                )
+                .build()
+        })
+    }
+
     fn gift_drinks_total() -> &'static Counter<u64> {
         static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
         METRIC.get_or_init(|| {
@@ -4042,6 +4054,11 @@ mod inner {
         gift_drink_chips_burned_total().add(chips.max(0) as u64, &[]);
     }
 
+    /// Super Snake winnings a settlement dropped at the daily limit.
+    pub fn record_ssnake_chips_withheld(chips: i64) {
+        ssnake_chips_withheld_total().add(chips.max(0) as u64, &[]);
+    }
+
     pub fn record_gift_drink_refused(refusal: GiftDrinkRefusal) {
         gift_drinks_refused_total().add(
             1,
@@ -5286,6 +5303,7 @@ mod inner {
     pub fn record_round_bought(_patrons: i64, _chips: i64) {}
     pub fn record_round_refused(_refusal: RoundRefusal) {}
     pub fn record_gift_drink_bought(_chips: i64) {}
+    pub fn record_ssnake_chips_withheld(_chips: i64) {}
     pub fn record_gift_drink_refused(_refusal: GiftDrinkRefusal) {}
     pub fn record_nightcap_order(_result: NightcapOrderResult) {}
     pub fn record_nightcap_house_failure(_failure: NightcapHouseFailure) {}

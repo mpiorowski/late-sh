@@ -24,7 +24,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use late_core::models::chips::ChipMove;
+use late_core::models::chips::{ChipMove, DailyCappedCredit};
 use rand::Rng;
 use tokio::sync::{Mutex, broadcast, watch};
 use uuid::Uuid;
@@ -36,8 +36,8 @@ use crate::app::{
             levels::{LEVELS, SsnakeLevel},
             settings::{
                 SSNAKE_ARENA_FREEZE, SSNAKE_BONUS_FOOD_ODDS, SSNAKE_CLEAR_CHIPS,
-                SSNAKE_CRASH_CHIPS, SSNAKE_DEATH_SHRINK_PER_TICK, SSNAKE_SKIP_COOLDOWN,
-                SSNAKE_SKIP_VOTE_TTL, SsnakeTableSettings, ssnake_food_chips,
+                SSNAKE_CRASH_CHIPS, SSNAKE_DAILY_CHIP_LIMIT, SSNAKE_DEATH_SHRINK_PER_TICK,
+                SSNAKE_SKIP_COOLDOWN, SSNAKE_SKIP_VOTE_TTL, SsnakeTableSettings, ssnake_food_chips,
                 ssnake_respawn_length,
             },
             state::{Direction, MAX_SEATS, Motion, Pos, SsnakeColor, SsnakePhase},
@@ -45,6 +45,7 @@ use crate::app::{
         types::RoomGameEvent,
     },
 };
+use crate::metrics;
 
 const MAX_INPUT_QUEUE: usize = 2;
 
@@ -172,15 +173,32 @@ struct TickLoop {
     generation: u64,
 }
 
+/// Which way a visit came out. A win banks against the daily limit; a
+/// loss is a plain floor-guarded debit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum VisitOutcome {
+    Earned,
+    Lost,
+}
+
+impl VisitOutcome {
+    fn chip_move(self) -> ChipMove {
+        match self {
+            Self::Earned => ChipMove::SsnakeArenaEarned,
+            Self::Lost => ChipMove::SsnakeArenaLost,
+        }
+    }
+}
+
 /// A seat's final figure on its way to the ledger. The sign lives in the
-/// `ChipMove`, so a losing visit and a winning one travel the same path.
+/// outcome, so a losing visit and a winning one carry the same shape.
 /// `visit_id` is the ledger row's `source_ref`: one visit, one row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Settlement {
     user_id: Uuid,
     visit_id: Uuid,
     chips: i64,
-    chip_move: ChipMove,
+    outcome: VisitOutcome,
 }
 
 impl Settlement {
@@ -192,13 +210,13 @@ impl Settlement {
                 user_id,
                 visit_id,
                 chips: net,
-                chip_move: ChipMove::SsnakeArenaEarned,
+                outcome: VisitOutcome::Earned,
             }),
             Ordering::Less => Some(Self {
                 user_id,
                 visit_id,
                 chips: -net,
-                chip_move: ChipMove::SsnakeArenaLost,
+                outcome: VisitOutcome::Lost,
             }),
             Ordering::Equal => None,
         }
@@ -408,37 +426,77 @@ impl SsnakeService {
     /// a seat when a session drops, so for anyone who just closes their
     /// terminal the kick *is* the settle path.
     ///
-    /// A declined debit (a player who has spent down to nothing since they
-    /// sat) is expected rather than an error: the arena is not a creditor.
+    /// A win banks at most what is left of [`SSNAKE_DAILY_CHIP_LIMIT`] today;
+    /// whatever does not fit is never minted, and is counted on
+    /// `record_ssnake_chips_withheld`. A declined debit (a player who has
+    /// spent down to nothing since they sat) is expected rather than an
+    /// error: the arena is not a creditor.
     fn settle(&self, settlement: Option<Settlement>) {
         let Some(settlement) = settlement else {
             return;
         };
         let chip_svc = self.chip_svc.clone();
         tokio::spawn(async move {
-            match chip_svc
-                .apply_move(
-                    settlement.user_id,
-                    settlement.chip_move,
-                    settlement.chips,
-                    &settlement.visit_id.to_string(),
-                )
-                .await
-            {
-                Ok(Some(_)) => {}
-                Ok(None) => tracing::debug!(
-                    user_id = %settlement.user_id,
-                    chips = settlement.chips,
-                    reason = settlement.chip_move.reason(),
-                    "ssnake settlement declined by the balance floor"
-                ),
-                Err(error) => tracing::error!(
-                    ?error,
-                    user_id = %settlement.user_id,
-                    chips = settlement.chips,
-                    reason = settlement.chip_move.reason(),
-                    "failed to settle ssnake seat"
-                ),
+            let user_id = settlement.user_id;
+            let chips = settlement.chips;
+            let reason = settlement.outcome.chip_move().reason();
+            let source_ref = settlement.visit_id.to_string();
+            match settlement.outcome {
+                VisitOutcome::Earned => match chip_svc
+                    .credit_daily_capped(
+                        user_id,
+                        settlement.outcome.chip_move(),
+                        chips,
+                        &source_ref,
+                        SSNAKE_DAILY_CHIP_LIMIT,
+                    )
+                    .await
+                {
+                    Ok(DailyCappedCredit::Full { .. }) => {}
+                    Ok(DailyCappedCredit::Clipped { credited, .. }) => {
+                        metrics::record_ssnake_chips_withheld(chips - credited);
+                        tracing::info!(
+                            user_id = %user_id,
+                            chips,
+                            credited,
+                            "ssnake settlement clipped at the daily limit"
+                        );
+                    }
+                    Ok(DailyCappedCredit::Spent) => {
+                        metrics::record_ssnake_chips_withheld(chips);
+                        tracing::info!(
+                            user_id = %user_id,
+                            chips,
+                            "ssnake settlement withheld, daily limit already reached"
+                        );
+                    }
+                    Err(error) => tracing::error!(
+                        ?error,
+                        user_id = %user_id,
+                        chips,
+                        reason,
+                        "failed to settle ssnake seat"
+                    ),
+                },
+                VisitOutcome::Lost => match chip_svc
+                    .apply_move(user_id, settlement.outcome.chip_move(), chips, &source_ref)
+                    .await
+                {
+                    Ok(Some(_)) => {}
+                    Ok(None) => tracing::debug!(
+                        user_id = %user_id,
+                        chips,
+                        reason,
+                        "ssnake settlement declined by the balance floor"
+                    ),
+                    Err(error) => tracing::error!(
+                        ?error,
+                        user_id = %user_id,
+                        chips,
+                        reason,
+                        "failed to settle ssnake seat"
+                    ),
+                },
             }
         });
     }

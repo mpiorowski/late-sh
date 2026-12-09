@@ -45,6 +45,14 @@ pub fn ssnake_food_chips(wall_edges: i64, bonus_food: bool, moving_snakes: i64) 
     base * moving_snakes.max(1)
 }
 
+/// The most a player banks from the arena in one UTC day, summed over
+/// their `ssnake_arena_earned` ledger rows. A visit that would cross it
+/// banks the remainder and the rest is never minted; losses are not capped.
+/// The moving-snake multiplier makes every extra seat a player fills (alts
+/// included) multiply everyone's rate, so this is the ceiling on what a
+/// table of one person's accounts can print.
+pub const SSNAKE_DAILY_CHIP_LIMIT: i64 = 10_000;
+
 // ── Arena pacing ───────────────────────────────────────────────
 
 /// How long the board holds still after it reshuffles. A steer pressed on the

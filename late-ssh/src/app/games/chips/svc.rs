@@ -1,7 +1,7 @@
 use anyhow::Context;
 use chrono::{DateTime, NaiveDate, Utc};
 use late_core::db::Db;
-use late_core::models::chips::{ChipMove, UserChips};
+use late_core::models::chips::{ChipMove, DailyCappedCredit, UserChips};
 use late_core::models::drink_round::{
     Bar, DrinkCredit, DrinkRound, GIFT_DRINK_PRICE, MAX_OPEN_CREDITS, OpenCredit,
     ROUND_CREDIT_TTL_HOURS,
@@ -461,6 +461,31 @@ impl ChipService {
         let client = self.db.get().await?;
         let chips = UserChips::apply(&**client, user_id, chip_move, amount, source_ref).await?;
         Ok(chips.map(|chips| chips.balance))
+    }
+
+    /// A credit clipped to a per-reason daily allowance; see
+    /// [`UserChips::credit_daily_capped`].
+    pub async fn credit_daily_capped(
+        &self,
+        user_id: Uuid,
+        chip_move: ChipMove,
+        amount: i64,
+        source_ref: &str,
+        daily_limit: i64,
+    ) -> anyhow::Result<DailyCappedCredit> {
+        let mut client = self.db.get().await?;
+        let tx = client.transaction().await?;
+        let credit = UserChips::credit_daily_capped(
+            &tx,
+            user_id,
+            chip_move,
+            amount,
+            source_ref,
+            daily_limit,
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(credit)
     }
 
     /// An admin minting chips for a player with `/grant`. Leaves no ledger
