@@ -38,6 +38,19 @@ impl std::fmt::Display for GiftWeeklyLimitExceeded {
 
 impl std::error::Error for GiftWeeklyLimitExceeded {}
 
+/// What [`UserChips::credit_daily_capped`] managed to bank against a
+/// per-reason allowance for the current UTC day.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DailyCappedCredit {
+    /// The whole amount fit and landed.
+    Full { balance: i64 },
+    /// Only `credited` of the amount fit under the limit; the rest was
+    /// never minted.
+    Clipped { credited: i64, balance: i64 },
+    /// The day's allowance was already spent: nothing was written.
+    Spent,
+}
+
 /// The three daily-puzzle difficulty tiers. One enum owns both reward
 /// scales: the chip bonus a daily win pays (mirrored in seeded
 /// `reward_templates` rows) and the Arcade Wins leaderboard points, so the
@@ -938,6 +951,65 @@ impl UserChips {
             bail!("gift credit returned no row");
         };
         Ok(Some((sender, recipient)))
+    }
+
+    /// Credit `amount` as `mv`, clipped to what is left of `daily_limit` for
+    /// that reason today (UTC day, summed from the user's ledger rows of the
+    /// same reason). Locks the user's `user_chips` row before summing, so two
+    /// credits racing for the same allowance serialize and the second sees
+    /// the first one's ledger row; the caller owns the transaction. Credits
+    /// only: a capped debit means nothing.
+    pub async fn credit_daily_capped(
+        tx: &Transaction<'_>,
+        user_id: Uuid,
+        mv: ChipMove,
+        amount: i64,
+        source_ref: &str,
+        daily_limit: i64,
+    ) -> Result<DailyCappedCredit> {
+        ensure!(amount > 0, "capped credit amount must be positive");
+        ensure!(daily_limit > 0, "daily limit must be positive");
+        match mv.direction() {
+            ChipDirection::Credit => {}
+            ChipDirection::Debit { .. } | ChipDirection::Restore | ChipDirection::Retired => {
+                bail!("daily cap applies to credits only")
+            }
+        }
+
+        Self::ensure_in(tx, user_id).await?;
+        tx.execute(
+            "SELECT 1 FROM user_chips WHERE user_id = $1 FOR UPDATE",
+            &[&user_id],
+        )
+        .await?;
+        let credited_today: i64 = tx
+            .query_one(
+                "SELECT COALESCE(SUM(delta), 0)::bigint
+                 FROM chip_ledger
+                 WHERE user_id = $1
+                   AND reason = $2
+                   AND created_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'",
+                &[&user_id, &mv.reason()],
+            )
+            .await?
+            .get(0);
+        let credit = amount.min((daily_limit - credited_today).max(0));
+        if credit == 0 {
+            return Ok(DailyCappedCredit::Spent);
+        }
+
+        let Some(chips) = Self::apply(tx, user_id, mv, credit, source_ref).await? else {
+            bail!("capped credit returned no row");
+        };
+        match credit == amount {
+            true => Ok(DailyCappedCredit::Full {
+                balance: chips.balance,
+            }),
+            false => Ok(DailyCappedCredit::Clipped {
+                credited: credit,
+                balance: chips.balance,
+            }),
+        }
     }
 
     /// A gild's chip movement: the buyer pays `price` under the floor guard,

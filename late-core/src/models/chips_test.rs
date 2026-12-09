@@ -510,3 +510,89 @@ async fn transfer_gift_enforces_weekly_limit() {
         .expect("sender can afford gift");
     tx.commit().await.expect("gift commit");
 }
+
+/// `credit_daily_capped` banks the whole credit while it fits, clips the one
+/// that crosses the limit to what is left, writes nothing once the day's
+/// allowance is spent, and stops counting rows from before today (UTC).
+#[tokio::test]
+async fn credit_daily_capped_clips_at_the_daily_limit() {
+    let test_db = test_db().await;
+    let user = create_test_user(&test_db.db, "daily-cap-player").await;
+    let mut client = test_db.db.get().await.expect("db client");
+    let start = UserChips::ensure(&client, user.id)
+        .await
+        .expect("player chips")
+        .balance;
+    let mv = ChipMove::SsnakeArenaEarned;
+    let limit = 1_000;
+
+    let tx = client.transaction().await.expect("tx");
+    let full = UserChips::credit_daily_capped(&tx, user.id, mv, 600, "visit-1", limit)
+        .await
+        .expect("credit under the limit");
+    tx.commit().await.expect("commit");
+    assert_eq!(
+        full,
+        DailyCappedCredit::Full {
+            balance: start + 600
+        }
+    );
+
+    let tx = client.transaction().await.expect("tx");
+    let clipped = UserChips::credit_daily_capped(&tx, user.id, mv, 900, "visit-2", limit)
+        .await
+        .expect("credit across the limit");
+    tx.commit().await.expect("commit");
+    assert_eq!(
+        clipped,
+        DailyCappedCredit::Clipped {
+            credited: 400,
+            balance: start + 1_000,
+        }
+    );
+
+    let tx = client.transaction().await.expect("tx");
+    let spent = UserChips::credit_daily_capped(&tx, user.id, mv, 50, "visit-3", limit)
+        .await
+        .expect("credit past the limit");
+    tx.commit().await.expect("commit");
+    assert_eq!(spent, DailyCappedCredit::Spent);
+
+    let rows: Vec<(i64, String)> = client
+        .query(
+            "SELECT delta, source_ref FROM chip_ledger
+             WHERE user_id = $1 AND reason = $2 ORDER BY created_at",
+            &[&user.id, &mv.reason()],
+        )
+        .await
+        .expect("ledger rows")
+        .iter()
+        .map(|row| (row.get(0), row.get(1)))
+        .collect();
+    assert_eq!(
+        rows,
+        vec![(600, "visit-1".to_string()), (400, "visit-2".to_string())],
+        "the clipped visit writes only what fit; the spent one writes nothing"
+    );
+
+    // Yesterday's rows stop counting: the allowance renews at UTC midnight.
+    client
+        .execute(
+            "UPDATE chip_ledger SET created_at = date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' - interval '1 hour'
+             WHERE user_id = $1 AND reason = $2",
+            &[&user.id, &mv.reason()],
+        )
+        .await
+        .expect("age rows");
+    let tx = client.transaction().await.expect("tx");
+    let renewed = UserChips::credit_daily_capped(&tx, user.id, mv, limit, "visit-4", limit)
+        .await
+        .expect("credit on a new day");
+    tx.commit().await.expect("commit");
+    assert_eq!(
+        renewed,
+        DailyCappedCredit::Full {
+            balance: start + 2_000
+        }
+    );
+}

@@ -128,7 +128,7 @@ fn food_pays_the_eater_scaled_by_moving_snakes() {
             user_id: b,
             visit_id,
             chips: SSNAKE_FOOD_CHIPS * 2,
-            chip_move: ChipMove::SsnakeArenaEarned,
+            outcome: VisitOutcome::Earned,
         })
     );
 }
@@ -356,7 +356,7 @@ fn a_seat_that_crashed_more_than_it_ate_banks_a_debit() {
             user_id: a,
             visit_id,
             chips: 30,
-            chip_move: ChipMove::SsnakeArenaLost,
+            outcome: VisitOutcome::Lost,
         })
     );
 }
@@ -407,7 +407,7 @@ fn bailing_out_while_moving_costs_the_crash_penalty() {
             user_id: a,
             visit_id,
             chips: 100 - SSNAKE_CRASH_CHIPS,
-            chip_move: ChipMove::SsnakeArenaEarned,
+            outcome: VisitOutcome::Earned,
         })
     );
     assert!(state.status_message.contains("bailed"));
@@ -450,7 +450,7 @@ fn the_idle_kick_banks_the_seat_without_charging_it() {
             user_id: a,
             visit_id,
             chips: 250,
-            chip_move: ChipMove::SsnakeArenaEarned,
+            outcome: VisitOutcome::Earned,
         }),
         "a dropped connection still banks what it earned, at full value"
     );
