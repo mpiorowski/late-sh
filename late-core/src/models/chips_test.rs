@@ -443,3 +443,70 @@ async fn ensure_survives_a_concurrent_first_insert() {
         "one stipend row, however many first touches"
     );
 }
+
+/// `/gift` is capped at `GIFT_WEEKLY_LIMIT` per sender over a rolling
+/// 7 days: the gift that would cross it is refused whole (nothing moves),
+/// the refusal says what is left, and gifts older than 7 days stop counting.
+#[tokio::test]
+async fn transfer_gift_enforces_weekly_limit() {
+    let test_db = test_db().await;
+    let sender = create_test_user(&test_db.db, "gift-limit-sender").await;
+    let recipient = create_test_user(&test_db.db, "gift-limit-recipient").await;
+    let mut client = test_db.db.get().await.expect("db client");
+    UserChips::ensure(&client, sender.id)
+        .await
+        .expect("sender chips");
+    UserChips::admin_grant(&**client, sender.id, 3 * GIFT_WEEKLY_LIMIT)
+        .await
+        .expect("fund sender");
+
+    let tx = client.transaction().await.expect("gift transaction");
+    UserChips::transfer_gift(&tx, sender.id, recipient.id, GIFT_WEEKLY_LIMIT - 1_000)
+        .await
+        .expect("gift under the limit")
+        .expect("sender can afford gift");
+    tx.commit().await.expect("gift commit");
+
+    let tx = client.transaction().await.expect("gift transaction");
+    let error = UserChips::transfer_gift(&tx, sender.id, recipient.id, 1_001)
+        .await
+        .expect_err("gift past the limit is refused");
+    assert_eq!(
+        error.downcast_ref::<GiftWeeklyLimitExceeded>(),
+        Some(&GiftWeeklyLimitExceeded { remaining: 1_000 })
+    );
+    drop(tx);
+
+    let tx = client.transaction().await.expect("gift transaction");
+    UserChips::transfer_gift(&tx, sender.id, recipient.id, 1_000)
+        .await
+        .expect("gift up to the limit")
+        .expect("sender can afford gift");
+    tx.commit().await.expect("gift commit");
+
+    let tx = client.transaction().await.expect("gift transaction");
+    let error = UserChips::transfer_gift(&tx, sender.id, recipient.id, 1)
+        .await
+        .expect_err("limit is spent");
+    assert_eq!(
+        error.downcast_ref::<GiftWeeklyLimitExceeded>(),
+        Some(&GiftWeeklyLimitExceeded { remaining: 0 })
+    );
+    drop(tx);
+
+    // Age the sender's gifts past the window: the allowance comes back.
+    client
+        .execute(
+            "UPDATE chip_ledger SET created_at = now() - interval '8 days'
+             WHERE user_id = $1 AND reason = $2",
+            &[&sender.id, &ChipMove::GiftSent.reason()],
+        )
+        .await
+        .expect("age gifts");
+    let tx = client.transaction().await.expect("gift transaction");
+    UserChips::transfer_gift(&tx, sender.id, recipient.id, GIFT_WEEKLY_LIMIT)
+        .await
+        .expect("allowance renews after 7 days")
+        .expect("sender can afford gift");
+    tx.commit().await.expect("gift commit");
+}
