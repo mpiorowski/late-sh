@@ -15,6 +15,28 @@ pub const MONTH_TS_FILTER: &str =
     "date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'";
 /// How many ledger rows a profile shows.
 pub const PROFILE_LEDGER_ROWS: i64 = 100;
+/// The most one player can gift to others (`/gift`) in a rolling 7 days,
+/// summed from their `chip_gift_sent` ledger rows.
+pub const GIFT_WEEKLY_LIMIT: i64 = 10_000;
+
+/// A gift refused because it would take the sender past
+/// [`GIFT_WEEKLY_LIMIT`]. `remaining` is what they can still send now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GiftWeeklyLimitExceeded {
+    pub remaining: i64,
+}
+
+impl std::fmt::Display for GiftWeeklyLimitExceeded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "weekly gift limit is {GIFT_WEEKLY_LIMIT} chips; you can send {} more right now",
+            self.remaining
+        )
+    }
+}
+
+impl std::error::Error for GiftWeeklyLimitExceeded {}
 
 /// The three daily-puzzle difficulty tiers. One enum owns both reward
 /// scales: the chip bonus a daily win pays (mirrored in seeded
@@ -850,7 +872,8 @@ impl UserChips {
     /// the other party's id as `source_ref`. The debit and credit are
     /// separate statements, so this takes the transaction that makes them
     /// atomic. Returns `None` when the sender cannot cover the gift and keep
-    /// the floor.
+    /// the floor, and fails with [`GiftWeeklyLimitExceeded`] when the gift
+    /// would take the sender past [`GIFT_WEEKLY_LIMIT`] over the last 7 days.
     pub async fn transfer_gift(
         tx: &Transaction<'_>,
         sender_id: Uuid,
@@ -865,6 +888,32 @@ impl UserChips {
         // spuriously failing.
         Self::ensure_in(tx, sender_id).await?;
         Self::ensure_in(tx, recipient_id).await?;
+
+        // Lock the sender's row before summing, so two gifts racing from
+        // the same sender serialize here and the second one's sum (a fresh
+        // statement under READ COMMITTED) sees the first one's ledger row.
+        tx.execute(
+            "SELECT 1 FROM user_chips WHERE user_id = $1 FOR UPDATE",
+            &[&sender_id],
+        )
+        .await?;
+        let sent_this_week: i64 = tx
+            .query_one(
+                "SELECT COALESCE(SUM(-delta), 0)::bigint
+                 FROM chip_ledger
+                 WHERE user_id = $1
+                   AND reason = $2
+                   AND created_at > now() - interval '7 days'",
+                &[&sender_id, &ChipMove::GiftSent.reason()],
+            )
+            .await?
+            .get(0);
+        if sent_this_week + amount > GIFT_WEEKLY_LIMIT {
+            return Err(GiftWeeklyLimitExceeded {
+                remaining: (GIFT_WEEKLY_LIMIT - sent_this_week).max(0),
+            }
+            .into());
+        }
 
         let Some(sender) = Self::apply(
             tx,
