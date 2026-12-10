@@ -365,10 +365,10 @@ resource "kubernetes_deployment_v1" "otel_collector" {
           }
 
           # Soft Go heap target matching the memory_limiter in
-          # otel-collector-config.yaml, under the 512Mi container limit.
+          # otel-collector-config.yaml, under the 1Gi container limit.
           env {
             name  = "GOMEMLIMIT"
-            value = "400MiB"
+            value = "800MiB"
           }
 
           port {
@@ -389,11 +389,11 @@ resource "kubernetes_deployment_v1" "otel_collector" {
           resources {
             limits = {
               cpu    = "500m"
-              memory = "512Mi"
+              memory = "1Gi"
             }
             requests = {
               cpu    = "50m"
-              memory = "192Mi"
+              memory = "384Mi"
             }
           }
 
@@ -796,11 +796,11 @@ resource "kubernetes_deployment_v1" "victoriametrics" {
           resources {
             limits = {
               cpu    = "500m"
-              memory = "512Mi"
+              memory = "1Gi"
             }
             requests = {
               cpu    = "50m"
-              memory = "128Mi"
+              memory = "512Mi"
             }
           }
 
