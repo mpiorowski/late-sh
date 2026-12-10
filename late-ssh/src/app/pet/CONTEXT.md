@@ -71,8 +71,8 @@ left it, and glad they are back.
   at the day's end. A baby shows the title only (its tail has that cell);
   an egg shows neither. It is looks, never power.
 - **The bond.** The first treat given or toy play (five fetches) of a
-  UTC day is a bond day; a practice is a play but bonds nothing. A
-  count, shown in the care box; nothing reads it yet.
+  UTC day is a bond day; a practice is a play but bonds nothing. Shown in the
+  care box, and at `bond_days >= 5` it unlocks clutch saves in pet spars.
 - **Restless.** A hatched pet `RESTLESS_DAYS` (3) days together past its
   last play reads `restless` (`Growth::unplayed_days`): it paces with
   `o.O` eyes, never sleeps, and its owner's profile shows it to everyone
@@ -106,10 +106,14 @@ left it, and glad they are back.
   (`ChipMove::PetSpar`) and settles restlessness.
 - **Free-roaming across the app** (`roam.rs`): stock Home drops the dedicated
   `TileKind::Pet` box (giving `Aquarium` the full top band in `#lounge`), and
-  an active pet roams freely in the top-right spare corner of chat (with
-  subtle `egg ready! [p]` / `treat waiting! [p]` / `guest here! [p]` nudges)
-  and on `Games`, `Profiles`, `Leaderboard` and `Calendars` without ever
-  overwriting content cells. `TileKind::Pet` stays available in `Ctrl+E`.
+  an active pet strolls along the bottom-right ledge of chat — feet resting on
+  top of the `── Compose ──` rule, eating the right tail of the events ticker
+  row, ducking to a 1-row peek on that row if a full-width message fills the
+  bottom-right, and embedding `egg ready! [p]` / `treat waiting! [p]` /
+  `guest here! [p]` right into the `── Compose ──` rule — plus the top-right
+  spare corner of `Arcade` (menu), `Games`, `Profiles`, `Leaderboard` and
+  `Calendars` without overwriting content cells. `TileKind::Pet` stays
+  available in `Ctrl+E`.
 - **Bigger interactive Care Modal** (`modal_ui.rs`): 88 cols wide with a
   10-row pen supporting up to 3 visiting guests (`GUESTS_SHOWN = 3`) that hop
   excitedly when toys are thrown, `g` to pat guests right inside your pen, and

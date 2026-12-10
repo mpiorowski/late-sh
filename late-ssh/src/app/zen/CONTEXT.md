@@ -169,9 +169,11 @@ fewest it draws in; given fewer it draws nothing). A short page squeezes
 `now`, never the tree: a forty-row column leaves the tile four rows under
 its rule, a sixty-row one twenty-four. Stock Home does not place a dedicated
 `pet` tile: when no `TileKind::Pet` tile is drawn on the page (and arrange mode
-is off), `pet::roam::draw_chat_roamer` lets the active pet wander in the
-top-right spare corner of the active chat tile without overwriting text,
-keeping clicks on the pet itself interactive (`p` opens the care box). `TileKind::Pet`
+is off), `pet::roam::draw_chat_roamer` lets the active pet stroll along the
+bottom-right ledge of the active chat tile — feet perched right on top of the
+`── Compose ──` rule, eating the right tail of the events ticker row and
+ducking to a 1-row peek on that row if a full-width message reaches the far
+right — keeping clicks on the pet itself interactive (`p` opens the care box). `TileKind::Pet`
 stays in the tile enum for custom layouts (`Ctrl+E`), where a pet tile beside a
 tank or bonsai still watches the fish or sniffs the tree. The rail, the reef and
 `presence` take their

@@ -626,7 +626,7 @@ pub fn carried_glyph(kind: TreatKind) -> char {
 }
 
 /// The three rows, `pad` cells in from the left, in the mood's colour.
-fn art_lines(body: Body, art: PetArt, pad: usize) -> Vec<Line<'static>> {
+pub(super) fn art_lines(body: Body, art: PetArt, pad: usize) -> Vec<Line<'static>> {
     let stage = body.form.stage();
     let color = match stage {
         Stage::Egg => theme::AMBER(),

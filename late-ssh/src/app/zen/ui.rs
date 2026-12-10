@@ -353,7 +353,8 @@ pub(crate) fn draw_rice(
         }
     }
     // When Home has no dedicated `TileKind::Pet` box (the stock default),
-    // let the active pet roam freely in the top-right spare corner of chat.
+    // let the active pet stroll along the bottom-right ledge of chat, perched
+    // right on top of the `── Compose ──` rule.
     if !pet_tile_drawn
         && !zen.arrange
         && let (Some(chat_rect), Some(pet_view)) = (page_chat_inner, view.pet.as_ref())
