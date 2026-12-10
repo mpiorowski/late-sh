@@ -636,7 +636,9 @@ async fn a_visitor_pets_once_a_day_and_never_their_own_or_one_put_away() {
         svc.visit(guest, host, VisitKind::Pat, day(0))
             .await
             .expect("pat again"),
-        Visited::AlreadyToday(VisitKind::Pat)
+        Visited::FriendlyPat {
+            pet: "Mochi".to_string()
+        }
     );
     assert_eq!(
         svc.visit(host, host, VisitKind::Pat, day(0))
@@ -748,12 +750,23 @@ async fn a_pet_goes_calling_once_a_day_and_an_egg_stays_home() {
             .guests
             .is_empty()
     );
-    assert_eq!(
-        svc.visit(caller, second_host, VisitKind::Call, day(1))
-            .await
-            .expect("a second call"),
-        Visited::AlreadyToday(VisitKind::Call),
-        "one call a day, whoever it is on"
+    assert!(
+        matches!(
+            svc.visit(caller, second_host, VisitKind::Call, day(1))
+                .await
+                .expect("a second call to another host"),
+            Visited::Called { .. }
+        ),
+        "a pet can visit several different friends in a day"
+    );
+    assert!(
+        matches!(
+            svc.visit(caller, second_host, VisitKind::Call, day(1))
+                .await
+                .expect("a repeat call to the same host"),
+            Visited::FriendlyCall { .. }
+        ),
+        "a repeat call on the same host is a friendly visit"
     );
 
     // The next day both ate a door treat: the call reads what they share.

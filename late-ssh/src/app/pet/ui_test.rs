@@ -970,8 +970,8 @@ async fn a_guest_stands_in_its_hosts_box_over_its_name() {
     assert_eq!(beside(17), beside(8), "no room, no guest");
     assert_eq!(beside(8).len(), 3);
     assert!(
-        beside(40)[2].ends_with("(ovo) ~"),
-        "two at most: {:?}",
+        beside(40)[2].ends_with("(o.o) ~"),
+        "three at most: {:?}",
         beside(40)
     );
 }

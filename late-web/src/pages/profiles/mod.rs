@@ -13,6 +13,8 @@ use chrono::{DateTime, Utc};
 use dartboard_core::Canvas;
 use late_core::models::{
     deadchannel_runner::DeadchannelRunner,
+    pet::{Form, PetCompanion, PetSpecies, Pick, Stage, TreatKind},
+    pet_spar::PetSpar,
     profile::Profile,
     showcase::Showcase,
     work_profile::{WorkProfile, WorkStatus},
@@ -71,6 +73,15 @@ struct Page {
     fetch_langs: Vec<String>,
     show_showcases: bool,
     showcases: Vec<ShowcaseItem>,
+    pet: Option<WebPet>,
+}
+
+struct WebPet {
+    art: String,
+    name: String,
+    subtitle: String,
+    spar_line: Option<String>,
+    guests_line: Option<String>,
 }
 
 #[derive(Template)]
@@ -187,6 +198,7 @@ async fn handler(
         ),
         None => meta::site_image(base),
     };
+    let pet = load_web_pet(&client, work.user_id).await?;
     let page = Page {
         poster_json,
         og_title: format!("@{} on late.sh", user_profile.username),
@@ -226,6 +238,7 @@ async fn handler(
         fetch_langs: user_profile.langs,
         show_showcases,
         showcases,
+        pet,
     };
 
     Ok(Html(page.render()?).into_response())
@@ -407,6 +420,171 @@ fn dash_or(value: Option<&str>) -> String {
         .filter(|v| !v.is_empty())
         .map(ToString::to_string)
         .unwrap_or_else(|| "—".to_string())
+}
+
+async fn load_web_pet(
+    client: &late_core::db::PooledClient,
+    user_id: uuid::Uuid,
+) -> anyhow::Result<Option<WebPet>> {
+    let pg = &***client;
+    let Some(pet) = PetCompanion::find_out(pg, user_id).await? else {
+        return Ok(None);
+    };
+    let today = Utc::now().date_naive();
+    let fed = PetCompanion::last_fed(pg, user_id)
+        .await?
+        .filter(|f| f.on == today)
+        .map(|f| f.kind);
+    let guests =
+        PetCompanion::guests_since(pg, user_id, Utc::now() - chrono::Duration::minutes(60)).await?;
+    let record = PetSpar::record_for_user(client, user_id).await?;
+
+    let base_name = match pet.name.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(n) => n.to_string(),
+        None => match pet.stage() {
+            Stage::Egg => "egg".to_string(),
+            _ => pet.species().as_str().to_string(),
+        },
+    };
+    let title = match (pet.stage(), fed) {
+        (Stage::Egg, _) | (_, None) => None,
+        (_, Some(TreatKind::Puzzle)) => Some("the bookish"),
+        (_, Some(TreatKind::Arcade)) => Some("the quick"),
+        (_, Some(TreatKind::Match)) => Some("the cunning"),
+        (_, Some(TreatKind::Table)) => Some("the lucky"),
+        (_, Some(TreatKind::Door)) => Some("the brave"),
+    };
+    let name = match title {
+        Some(t) => format!("{base_name} {t}"),
+        None => base_name,
+    };
+    let subtitle = match pet.stage() {
+        Stage::Egg => format!("an egg · day {}", pet.days_together),
+        stage => format!(
+            "{} {} · day {} · bond {}",
+            stage.as_str(),
+            pet.species().as_str(),
+            pet.days_together,
+            pet.bond_days
+        ),
+    };
+    let spar_line = if record.wins + record.losses + record.draws > 0 {
+        Some(format!(
+            "spars: {}W · {}L · {}D",
+            record.wins, record.losses, record.draws
+        ))
+    } else {
+        None
+    };
+    let guests_line = if guests.is_empty() {
+        None
+    } else {
+        let names: Vec<String> = guests
+            .iter()
+            .take(3)
+            .map(|g| match g.name.as_deref() {
+                Some(n) => format!("{}'s {n}", g.username),
+                None => format!("{}'s {}", g.username, g.species.as_str()),
+            })
+            .collect();
+        Some(format!("hanging out with {}", names.join(", ")))
+    };
+
+    Ok(Some(WebPet {
+        art: pet_ascii_art(pet.species(), pet.form()),
+        name,
+        subtitle,
+        spar_line,
+        guests_line,
+    }))
+}
+
+fn pet_ascii_art(species: PetSpecies, form: Form) -> String {
+    let [r0, r1, r2] = match form {
+        Form::Egg => [
+            "  .-.  ".to_string(),
+            " (   ) ".to_string(),
+            "  '-'  ".to_string(),
+        ],
+        Form::Baby => match species {
+            PetSpecies::Cat => [
+                "       ".to_string(),
+                "  /\\   ".to_string(),
+                " (o.o) ".to_string(),
+            ],
+            PetSpecies::Dog => [
+                "       ".to_string(),
+                "  ,,   ".to_string(),
+                " (o.o) ".to_string(),
+            ],
+            PetSpecies::Bird => [
+                "       ".to_string(),
+                "  \\|/  ".to_string(),
+                " (ovo) ".to_string(),
+            ],
+        },
+        Form::Young { top } => [
+            web_top(species, top).to_string(),
+            web_small_face(species),
+            match species {
+                PetSpecies::Cat | PetSpecies::Dog => "  \\_/  ".to_string(),
+                PetSpecies::Bird => "  \" \"  ".to_string(),
+            },
+        ],
+        Form::Adult { top, feet } => [
+            web_top(species, top).to_string(),
+            match species {
+                PetSpecies::Cat | PetSpecies::Dog => "( o.o )".to_string(),
+                PetSpecies::Bird => " (ovo) ".to_string(),
+            },
+            web_feet(species, feet),
+        ],
+        Form::Elder { top, feet, face } => [
+            web_top(species, top).to_string(),
+            web_elder_face(species, face),
+            web_feet(species, feet),
+        ],
+    };
+    format!("{r0}\n{r1}\n{r2}")
+}
+
+fn web_small_face(species: PetSpecies) -> String {
+    match species {
+        PetSpecies::Cat | PetSpecies::Dog => " (o.o) ".to_string(),
+        PetSpecies::Bird => " (ovo) ".to_string(),
+    }
+}
+
+fn web_top(species: PetSpecies, top: Pick) -> &'static str {
+    match (species, top) {
+        (PetSpecies::Cat, Pick::One) => " /\\_/\\ ",
+        (PetSpecies::Cat, Pick::Two) => " |\\_/| ",
+        (PetSpecies::Dog, Pick::One) => " \\,_,/ ",
+        (PetSpecies::Dog, Pick::Two) => " /|_|\\ ",
+        (PetSpecies::Bird, Pick::One) => "  \\|/  ",
+        (PetSpecies::Bird, Pick::Two) => " ^   ^ ",
+    }
+}
+
+fn web_feet(species: PetSpecies, feet: Pick) -> String {
+    match (species, feet) {
+        (PetSpecies::Cat, Pick::One) => " > . < ".to_string(),
+        (PetSpecies::Cat, Pick::Two) => " d . b ".to_string(),
+        (PetSpecies::Dog, Pick::One) => " \\_._/ ".to_string(),
+        (PetSpecies::Dog, Pick::Two) => " w_._w ".to_string(),
+        (PetSpecies::Bird, Pick::One) => "  \" \"  ".to_string(),
+        (PetSpecies::Bird, Pick::Two) => "  J L  ".to_string(),
+    }
+}
+
+fn web_elder_face(species: PetSpecies, face: Pick) -> String {
+    match (species, face) {
+        (PetSpecies::Cat | PetSpecies::Dog, Pick::One) => "{ o.o }".to_string(),
+        (PetSpecies::Cat, Pick::Two) => "{=o.o=}".to_string(),
+        (PetSpecies::Dog, Pick::Two) => "{:o.o:}".to_string(),
+        (PetSpecies::Bird, Pick::One) => "/{ovo}\\".to_string(),
+        (PetSpecies::Bird, Pick::Two) => "\\{ovo}/".to_string(),
+    }
 }
 
 #[cfg(test)]

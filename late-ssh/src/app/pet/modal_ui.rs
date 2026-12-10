@@ -8,6 +8,7 @@
 //! and the box is as tall as its rows.
 
 use late_core::models::pet::{Form, PetSpecies, Stage, Trick, VisitKind};
+use late_core::models::pet_spar::SparRecord;
 use ratatui::{
     Frame,
     layout::{Constraint, Flex, Layout, Rect},
@@ -21,8 +22,8 @@ use super::state::{FETCHES_A_PLAY, Need, TRICK_DAYS, hatch_wait, treat_title, tr
 use super::ui::{Neighbours, PetView, draw_pet_box, guest_label, pick_name, still_rows};
 use crate::app::common::{text_layout::clip_spans, theme};
 
-const MODAL_WIDTH: u16 = 76;
-const PEN_ROWS: u16 = 6;
+const MODAL_WIDTH: u16 = 88;
+const PEN_ROWS: u16 = 10;
 /// The border, the pen, a blank, the summary, a blank, then the care rows,
 /// a blank and the key row.
 const CHROME_ROWS: u16 = 2 + PEN_ROWS + 3 + 2;
@@ -35,10 +36,10 @@ const PICK_CELL: usize = 13;
 /// How many visitors and guests a row names before it counts the rest.
 const NAMED: usize = 3;
 
-pub(crate) fn draw(frame: &mut Frame, area: Rect, view: &PetView<'_>) {
+pub(crate) fn draw(frame: &mut Frame, area: Rect, view: &PetView<'_>, spar_record: SparRecord) {
     let state = view.state;
     let width = MODAL_WIDTH.min(area.width);
-    let rows = care_lines(state, usize::from(width.saturating_sub(2)));
+    let rows = care_lines(state, spar_record, usize::from(width.saturating_sub(2)));
     let height = CHROME_ROWS + rows.len() as u16;
     let popup = centered_rect(width, height, area);
     frame.render_widget(Clear, popup);
@@ -73,7 +74,10 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, view: &PetView<'_>) {
     draw_pet_box(frame, layout[0], view, Neighbours::default());
     frame.render_widget(Paragraph::new(summary_line(state).centered()), layout[2]);
     frame.render_widget(Paragraph::new(rows), layout[4]);
-    frame.render_widget(Paragraph::new(footer_line().centered()), layout[6]);
+    frame.render_widget(
+        Paragraph::new(footer_line(!state.guests().is_empty()).centered()),
+        layout[6],
+    );
 }
 
 /// What it is and how far along: `young cat · day 12 · bond 4 · idle`. An
@@ -172,7 +176,7 @@ fn flow(label_text: &str, pieces: Vec<Piece>, width: usize) -> Vec<Line<'static>
 /// what it can become (the three animals an egg hatches into, the two
 /// drawings a hatched pet grows into) in place of the row that says how
 /// far along it is.
-fn care_lines(state: &PetState, width: usize) -> Vec<Line<'static>> {
+fn care_lines(state: &PetState, spar_record: SparRecord, width: usize) -> Vec<Line<'static>> {
     let growth = state.growth();
     let stage = growth.stage();
     let hatched = match stage {
@@ -360,8 +364,28 @@ fn care_lines(state: &PetState, width: usize) -> Vec<Line<'static>> {
                 ));
             }
             pieces.extend(words(dot(), "each stays an hour"));
+            pieces.push(part(vec![key("g"), text(" pat guest")]));
             rows.extend(flow("here now", pieces, width));
         }
+    }
+
+    if hatched {
+        let spar_type = match state.fed_today() {
+            Some(kind) => treat_title(kind).trim_start_matches("the "),
+            None => "plain",
+        };
+        let mut spar_pieces = vec![
+            part(vec![text("type "), glow(spar_type)]),
+            part(vec![text(&format!(
+                "{}W · {}L · {}D",
+                spar_record.wins, spar_record.losses, spar_record.draws
+            ))]),
+            part(vec![faint("/spar @user · /pet @user · /visit @user")]),
+        ];
+        if growth.bond_days >= crate::app::pet::spar::state::CLUTCH_MIN_BOND {
+            spar_pieces.push(part(vec![text("bond clutch active")]));
+        }
+        rows.extend(flow("spar", spar_pieces, width));
     }
 
     // The commands that change what it is, for a pet that is something.
@@ -424,17 +448,20 @@ fn grow_lines(species: PetSpecies, offers: [Form; 2]) -> Vec<Line<'static>> {
         .collect()
 }
 
-fn footer_line() -> Line<'static> {
-    Line::from(vec![
-        key("w"),
-        text(" pet it"),
+fn footer_line(has_guests: bool) -> Line<'static> {
+    let mut spans = vec![key("w"), text(" pet it")];
+    if has_guests {
+        spans.extend([dot(), key("g"), text(" pat guest")]);
+    }
+    spans.extend([
         dot(),
         key("?"),
         text(" guide"),
         dot(),
         key("q"),
         text(" close"),
-    ])
+    ]);
+    Line::from(spans)
 }
 
 fn label(name: &str) -> Span<'static> {

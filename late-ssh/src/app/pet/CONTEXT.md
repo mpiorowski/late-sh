@@ -90,10 +90,30 @@ left it, and glad they are back.
   follows that.
 - **Tricks**: `spin`, `bow`, `hop`, `dance`. Three separate UTC days of
   practice each, one practice a day, and switching trick starts over.
-- **Visits.** Anyone can pet someone else's pet from its owner's profile
-  once per UTC day, and send their own hatched pet to call once per UTC
-  day (one call a day, whoever it is on). A call brings back one line
-  from a closed set picked by what the two pets ate today.
+- **Visits.** Anyone can pet someone else's pet from chat (`/pet @user` or
+  `Shift+P` on a selected message) or from its owner's profile, and send their
+  own hatched pet to call (`/visit @user` or `v` on profile) to several
+  different friends per UTC day. Repeat pats/calls on the same host on the
+  same day return friendly answers without duplicating visit rows. House pets
+  live with `@bartender` (`Stout`), `@bot` (`Byte`) and `@graybeard` (`Ink`).
+- **Pet spars** (`spar/`): `/spar @user` (or `/pet spar @user`) runs a cozy,
+  deterministic Pokémon-style spar and posts one live `LoungeCard` in chat
+  (stepping every 3s across beats, Enter to open the animated replay modal,
+  `c` to cheer, `r` to replay, `s` to challenge the winner). Every hatched pet
+  starts at 10 Spirit (no stage stat wall): today's treat sets its 5-way soft
+  type wheel, known tricks expand its moveset, and `bond_days >= 5` unlocks
+  clutch saves at 1 Spirit. First spar of the UTC day pays 50 chips
+  (`ChipMove::PetSpar`) and settles restlessness.
+- **Free-roaming across the app** (`roam.rs`): stock Home drops the dedicated
+  `TileKind::Pet` box (giving `Aquarium` the full top band in `#lounge`), and
+  an active pet roams freely in the top-right spare corner of chat (with
+  subtle `egg ready! [p]` / `treat waiting! [p]` / `guest here! [p]` nudges)
+  and on `Games`, `Profiles`, `Leaderboard` and `Calendars` without ever
+  overwriting content cells. `TileKind::Pet` stays available in `Ctrl+E`.
+- **Bigger interactive Care Modal** (`modal_ui.rs`): 88 cols wide with a
+  10-row pen supporting up to 3 visiting guests (`GUESTS_SHOWN = 3`) that hop
+  excitedly when toys are thrown, `g` to pat guests right inside your pen, and
+  a `spar` row showing today's type and lifetime record.
 - **A call is a stay.** The caller's pet is its host's guest for
   `STAY_MINUTES` (60) from the call: drawn in the host's box, care box
   and profile as it looks now, named `owner's Name`. It never leaves its

@@ -157,9 +157,8 @@ arrange mode the bottom row is the key footer,
 `App::home_tiles_area` and `App::home_tile_rects`, from the same pure
 functions the renderer uses. The stock
 Home (`RiceLayout::home`) is fixed and the same for every account: the
-room rail (`rooms`, `HOME_RAIL_COLS`), a band across the top of the
-chat (`HOME_AQUARIUM_ROWS`), the reef (`aquarium`) on
-two thirds of it (`HOME_REEF_SHARE`) and the `pet` on the last, both kept to
+room rail (`rooms`, `HOME_RAIL_COLS`), the reef (`aquarium`,
+`HOME_AQUARIUM_ROWS`) across the full width of the chat band and kept to
 #lounge (below, Tiles kept to a room), the chat
 under it (a `chat` bound to no room, so it shows the rail's; a stored
 `center` reads as one), and the stock right column (`HOME_RIGHT_COLS`):
@@ -168,16 +167,19 @@ thirteen), `now` taking the rest of the column, and `bonsai` under it at
 `HOME_BONSAI_ROWS` (fourteen: the narrow tile's tree and its footer, the
 fewest it draws in; given fewer it draws nothing). A short page squeezes
 `now`, never the tree: a forty-row column leaves the tile four rows under
-its rule, a sixty-row one twenty-four. The pet has the glass on its left, so it goes and
-watches the fish, and its box is tall enough for its status row, its pouch
-row and a visiting pet's name; under about ninety columns its third is narrower
-than the pet and only the status row draws. The rail, the reef, the pet and
+its rule, a sixty-row one twenty-four. Stock Home does not place a dedicated
+`pet` tile: when no `TileKind::Pet` tile is drawn on the page (and arrange mode
+is off), `pet::roam::draw_chat_roamer` lets the active pet wander in the
+top-right spare corner of the active chat tile without overwriting text,
+keeping clicks on the pet itself interactive (`p` opens the care box). `TileKind::Pet`
+stays in the tile enum for custom layouts (`Ctrl+E`), where a pet tile beside a
+tank or bonsai still watches the fish or sniffs the tree. The rail, the reef and
 `presence` take their
 title off outside arrange mode (`Node::untitled`, `Node::title_at`): the
 band keeps the row for water and floor, so nothing moves when the mode comes
 up, and `presence` gets both its rows. The stock is what a new device and `R`
 get: a device keeps the `home` it already stored. A pet its owner put away (`/pet away`)
-draws a note in its tile saying `/pet out` brings it back. `R` resets to the stock. Nothing about the terminal's size
+hides from roaming (and draws a note in any custom `pet` tile saying `/pet out` brings it back). `R` resets to the stock. Nothing about the terminal's size
 changes a layout: a page is drawn as arranged at every width, so a phone
 arranges its own Home once and keeps it on its key.
 

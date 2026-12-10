@@ -1,5 +1,6 @@
 use anyhow::{Context, Result};
 use chrono::{DateTime, NaiveDate, Utc};
+use serde::{Deserialize, Serialize};
 use tokio_postgres::{Client, GenericClient};
 use uuid::Uuid;
 
@@ -66,7 +67,7 @@ pub enum PetDay {
 }
 
 /// What the pet is. Closed: the database checks the column against this list.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PetSpecies {
     Cat,
     Dog,
@@ -209,7 +210,7 @@ impl Stage {
 
 /// One of the two drawings offered for a part when a pet grows. What each
 /// draws depends on the animal and the part: `late-ssh/src/app/pet/ui.rs`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Pick {
     One,
     Two,
@@ -234,7 +235,7 @@ impl Pick {
 /// top (ears or crest) on becoming young, the feet on becoming adult, the
 /// face on becoming elder. A stage cannot be held without its picks, and
 /// the database checks the two columns agree.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Form {
     Egg,
     Baby,
@@ -295,7 +296,7 @@ impl Form {
 /// What a treat was earned by: one kind per family of the house's games.
 /// Closed: the database checks `pet_treats.kind` against this list. The
 /// mapping from a game lives in `late-ssh/src/app/pet/state.rs`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum TreatKind {
     /// A won Arcade board, daily or personal.
     Puzzle,
@@ -337,7 +338,7 @@ impl TreatKind {
 
 /// A trick a pet can be taught. Closed: the database checks
 /// `pet_companions.tricks` and `learning` against this list.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Trick {
     Spin,
     Bow,

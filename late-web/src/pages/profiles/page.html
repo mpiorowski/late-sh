@@ -290,6 +290,27 @@
     </div>
     {% endif %}
 
+    <!-- ─── companion pet ─── -->
+    {% if let Some(pet) = pet %}
+    <div class="stagger stagger-5 mb-12">
+        <div class="text-xs text-gray-400 mb-3"><span class="text-gray-500">#</span> companion</div>
+        <div class="border border-gray-600 bg-gray-900/30 p-5 flex items-center gap-6">
+            <pre class="text-amber-300 text-sm leading-tight font-mono shrink-0 m-0 select-none">{{ pet.art }}</pre>
+            <div class="min-w-0 text-xs leading-relaxed space-y-1">
+                <div class="text-sm text-gray-100 font-medium">{{ pet.name }}</div>
+                <div class="text-gray-400">{{ pet.subtitle }}</div>
+                {% if let Some(spar) = pet.spar_line %}
+                <div class="text-amber-200/80">{{ spar }}</div>
+                {% endif %}
+                {% if let Some(guests) = pet.guests_line %}
+                <div class="text-gray-300">{{ guests }}</div>
+                {% endif %}
+                <div class="text-gray-500 pt-1">ssh late.sh · /pet @{{ username }} · /spar @{{ username }}</div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
     <!-- ─── showcases ─── -->
     {% if show_showcases %}
     <div class="stagger stagger-6 mb-12">

@@ -3,8 +3,9 @@
 //! the `/pet` line. Nothing here decides anything about the pet: every
 //! gesture becomes a call on `PetState`, which asks the service.
 
-use late_core::models::pet::{PetSpecies, Pick, normalize_pet_name};
+use late_core::models::pet::{PetSpecies, Pick, VisitKind, normalize_pet_name};
 use ratatui::layout::Position;
+use uuid::Uuid;
 
 use crate::app::{
     common::primitives::Banner,
@@ -131,6 +132,11 @@ pub(crate) fn handle_modal_input(app: &mut App, event: ParsedInput) {
         }
         ParsedInput::Byte(b'p' | b'P') | ParsedInput::Char('p' | 'P') => app.pet_state.practise(),
         ParsedInput::Byte(b'r' | b'R') | ParsedInput::Char('r' | 'R') => app.pet_state.perform(),
+        ParsedInput::Byte(b'g' | b'G') | ParsedInput::Char('g' | 'G') => {
+            if let Some(guest) = app.pet_state.guests().first() {
+                app.pet_state.visit(guest.visitor_id, VisitKind::Pat);
+            }
+        }
         ParsedInput::Mouse(mouse)
             if mouse.kind == MouseEventKind::Down && mouse.button == Some(MouseButton::Left) =>
         {
@@ -177,6 +183,21 @@ pub(crate) enum Order {
     Reset,
     /// `/petname`: what it is called.
     Name(Naming),
+    /// `/pet @user` or `/pet pat @user`: pat another member's pet from chat.
+    PatUser {
+        target: String,
+        room_id: Option<Uuid>,
+    },
+    /// `/visit @user` or `/pet visit @user`: send your pet to stay with theirs.
+    VisitUser {
+        target: String,
+        room_id: Option<Uuid>,
+    },
+    /// `/spar @user` or `/pet spar @user`: cozy Pokémon-style spar in chat.
+    SparUser {
+        target: String,
+        room_id: Option<Uuid>,
+    },
 }
 
 /// What a `/petname` line asks for.
@@ -191,24 +212,97 @@ pub(crate) enum Naming {
 }
 
 pub(crate) const ORDER_USAGE: &str =
-    "Usage: /pet cat, /pet dog, /pet bird, /pet away, /pet out, or /pet reset";
+    "Usage: /pet @user, /pet visit @user, /pet spar @user, /pet cat|dog|bird, away, out, or reset";
+pub(crate) const VISIT_USAGE: &str = "Usage: /visit @user";
+pub(crate) const SPAR_USAGE: &str = "Usage: /spar @user";
 
 /// Parse the words after `/pet`. `None` for anything that is not an order.
+#[cfg(test)]
 pub(crate) fn parse_order(words: &str) -> Option<Order> {
-    let words = words.to_ascii_lowercase();
-    let mut words = words.split_whitespace();
-    let order = match (words.next()?, words.next()) {
-        ("reset", None) => Order::ResetAsk,
-        ("reset", Some("yes")) => Order::Reset,
-        ("away", None) => Order::Away,
-        ("out", None) => Order::Out,
-        (species, None) => Order::Species(PetSpecies::parse(species)?),
-        (_, Some(_)) => return None,
-    };
-    match words.next() {
-        Some(_) => None,
-        None => Some(order),
+    parse_order_in_room(words, None)
+}
+
+/// Parse `/pet ...` with the room it was typed in (for social echoes / spars).
+pub(crate) fn parse_order_in_room(words: &str, room_id: Option<Uuid>) -> Option<Order> {
+    let mut raw = words.split_whitespace();
+    let first = raw.next()?;
+    let second = raw.next();
+    if raw.next().is_some() {
+        return None;
     }
+    let first_lower = first.to_ascii_lowercase();
+    let second_lower = second.map(str::to_ascii_lowercase);
+    let order = match (first_lower.as_str(), second_lower.as_deref(), second) {
+        ("reset", None, _) => Order::ResetAsk,
+        ("reset", Some("yes"), _) => Order::Reset,
+        ("away", None, _) => Order::Away,
+        ("out", None, _) => Order::Out,
+        ("pat", Some(_), Some(target)) => {
+            let name = target.trim_start_matches('@');
+            if name.is_empty() {
+                return None;
+            }
+            Order::PatUser {
+                target: name.to_string(),
+                room_id,
+            }
+        }
+        ("visit", Some(_), Some(target)) => {
+            let name = target.trim_start_matches('@');
+            if name.is_empty() {
+                return None;
+            }
+            Order::VisitUser {
+                target: name.to_string(),
+                room_id,
+            }
+        }
+        ("spar", Some(_), Some(target)) => {
+            let name = target.trim_start_matches('@');
+            if name.is_empty() {
+                return None;
+            }
+            Order::SparUser {
+                target: name.to_string(),
+                room_id,
+            }
+        }
+        (species, None, _) if PetSpecies::parse(species).is_some() => {
+            Order::Species(PetSpecies::parse(species)?)
+        }
+        (_, None, _) if first.starts_with('@') && first.len() > 1 => Order::PatUser {
+            target: first.trim_start_matches('@').to_string(),
+            room_id,
+        },
+        _ => return None,
+    };
+    Some(order)
+}
+
+/// Parse `/visit @user`.
+pub(crate) fn parse_visit_order(words: &str, room_id: Option<Uuid>) -> Option<Order> {
+    let mut parts = words.split_whitespace();
+    let target = parts.next()?.trim_start_matches('@');
+    if target.is_empty() || parts.next().is_some() {
+        return None;
+    }
+    Some(Order::VisitUser {
+        target: target.to_string(),
+        room_id,
+    })
+}
+
+/// Parse `/spar @user`.
+pub(crate) fn parse_spar_order(words: &str, room_id: Option<Uuid>) -> Option<Order> {
+    let mut parts = words.split_whitespace();
+    let target = parts.next()?.trim_start_matches('@');
+    if target.is_empty() || parts.next().is_some() {
+        return None;
+    }
+    Some(Order::SparUser {
+        target: target.to_string(),
+        room_id,
+    })
 }
 
 pub(crate) const NAME_USAGE: &str = "Usage: /petname <name> (up to 24 chars), or /petname clear";
@@ -271,6 +365,41 @@ pub(crate) fn handle_order(app: &mut App, order: Order) -> Option<Banner> {
         )),
         (Order::Reset, true) => {
             app.pet_state.start_over();
+            None
+        }
+        (Order::PatUser { target, room_id }, _) => {
+            app.pet_state
+                .visit_by_username(target, VisitKind::Pat, room_id);
+            None
+        }
+        (Order::VisitUser { target, room_id }, _) => {
+            app.pet_state
+                .visit_by_username(target, VisitKind::Call, room_id);
+            None
+        }
+        (Order::SparUser { target, room_id }, _) => {
+            let Some(room_id) = room_id.or_else(|| app.home_chat_room_id()) else {
+                return Some(Banner::error("Run /spar @user from inside a chat room"));
+            };
+            let my_tipsy = app.drunk_levels.get(&app.user_id).copied().unwrap_or(0) > 0;
+            let target_tipsy = app
+                .username_directory
+                .as_ref()
+                .and_then(|dir| {
+                    crate::usernames::snapshot(dir)
+                        .iter()
+                        .find(|(_, name)| name.eq_ignore_ascii_case(&target))
+                        .and_then(|(id, _)| app.drunk_levels.get(id).copied())
+                })
+                .unwrap_or(0)
+                > 0;
+            app.spar_cards.start_spar(
+                room_id,
+                app.username.clone(),
+                target,
+                my_tipsy,
+                target_tipsy,
+            );
             None
         }
     }

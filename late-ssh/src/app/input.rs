@@ -905,6 +905,11 @@ fn handle_parsed_input_inner(app: &mut App, event: ParsedInput) {
         return;
     }
 
+    if app.spar_cards.modal().is_some() {
+        crate::app::pet::spar::input::handle_input(app, &event);
+        return;
+    }
+
     if app.chat.has_image_modal() {
         handle_image_modal_input(app, &event);
         return;
@@ -2039,6 +2044,10 @@ fn dispatch_escape(app: &mut App) {
         app.gallery_cards.close();
         return;
     }
+    if app.spar_cards.modal().is_some() {
+        app.spar_cards.close();
+        return;
+    }
     if app.chat.has_image_modal() {
         close_image_modal(app);
         return;
@@ -3107,6 +3116,7 @@ fn handle_chat_scroll_click(app: &mut App, screen: Screen, x: u16, y: u16) -> bo
             app.chat.select_message_by_id_in_room(room_id, message_id);
             if !app.chat.open_selected_card_in_room(room_id)
                 && !crate::app::artboard::gallery::card::input::open_selected_card(app, room_id)
+                && !crate::app::pet::spar::input::open_selected_card(app, room_id)
                 && !app.chat.open_selected_image_modal_in_room(room_id)
             {
                 crate::app::chat::input::watch_selected_video(app, room_id);
@@ -4194,6 +4204,7 @@ pub(crate) fn close_icon_picker(app: &mut App) {
 pub(crate) fn close_reader_and_player(app: &mut App) {
     app.chat.close_reader();
     app.gallery_cards.close();
+    app.spar_cards.close();
     crate::app::video::svc::dismiss(app);
 }
 

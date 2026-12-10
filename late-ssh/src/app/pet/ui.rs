@@ -21,7 +21,7 @@ pub const PET_BOX_MIN_ROWS: u16 = PET_HEIGHT as u16;
 
 /// The pets staying with this one that a box or a profile draws at most:
 /// the newest.
-const GUESTS_SHOWN: usize = 2;
+const GUESTS_SHOWN: usize = 3;
 /// The cells a guest takes of a box: its body, and room for its name.
 const GUEST_CELL: usize = 14;
 /// The cells between two bodies standing side by side on a profile.
@@ -176,6 +176,7 @@ pub fn draw_pet_box(
                 guests,
                 state.animation_ticks(),
                 named,
+                state.plaything().is_some(),
             );
             floor
         }
@@ -224,16 +225,34 @@ fn guests_drawn(staying: usize, area: Rect) -> usize {
 
 /// The guests side by side in `strip`. `named`, each stands on the row
 /// over the last, which names it; else on the last row, with no name.
-fn draw_guests(frame: &mut Frame, strip: Rect, guests: &[PetGuest], tick: usize, named: bool) {
+/// When a toy is in play, guests perk up and hop excitedly with your pet!
+fn draw_guests(
+    frame: &mut Frame,
+    strip: Rect,
+    guests: &[PetGuest],
+    tick: usize,
+    named: bool,
+    playing: bool,
+) {
     let names = strip.bottom() - 1;
     let feet = strip.bottom() - u16::from(named);
     for (at, guest) in guests.iter().enumerate() {
         let x = strip.x + (at * GUEST_CELL) as u16;
+        let hop = if playing && ((tick / 6 + at) % 2 == 0) && feet > strip.y + PET_HEIGHT as u16 {
+            1u16
+        } else {
+            0
+        };
+        let mood = if playing {
+            PetMood::Purring
+        } else {
+            PetMood::Idle
+        };
         frame.render_widget(
-            Paragraph::new(guest_lines(guest, tick)),
+            Paragraph::new(guest_lines_with_mood(guest, tick, mood)),
             Rect::new(
                 x + ((GUEST_CELL - PET_WIDTH) / 2) as u16,
-                feet - PET_HEIGHT as u16,
+                feet - PET_HEIGHT as u16 - hop,
                 PET_WIDTH as u16,
                 PET_HEIGHT as u16,
             ),
@@ -264,11 +283,15 @@ pub fn guest_label(guest: &PetGuest) -> String {
 /// A guest as three rows: its own body, standing still on its best
 /// behaviour, blinking on the wall clock.
 fn guest_lines(guest: &PetGuest, tick: usize) -> Vec<Line<'static>> {
+    guest_lines_with_mood(guest, tick, PetMood::Idle)
+}
+
+fn guest_lines_with_mood(guest: &PetGuest, tick: usize, mood: PetMood) -> Vec<Line<'static>> {
     portrait_lines(
         Portrait {
             species: guest.species,
             form: guest.form,
-            mood: PetMood::Idle,
+            mood,
             carries: None,
             tricks: &[],
         },
@@ -468,7 +491,7 @@ fn pouch_row(state: &PetState, width: u16) -> Option<(Line<'static>, Option<(u16
 
 /// The pet's three art rows inside `zone`, standing where the art says.
 /// Returns the pet's on-screen rect (the click target).
-fn draw_pet(frame: &mut Frame, zone: Rect, body: Body, art: PetArt) -> Rect {
+pub(super) fn draw_pet(frame: &mut Frame, zone: Rect, body: Body, art: PetArt) -> Rect {
     let (x, y) = art.position;
     let lines = art_lines(body, art, x);
     let rows = Rect::new(zone.x, zone.y + y as u16, zone.width, PET_HEIGHT as u16);
@@ -825,7 +848,7 @@ pub struct PetArt {
 }
 
 impl PetArt {
-    fn at(body: Body, pose: PetPose, tick: usize, travel: PetTravel) -> Self {
+    pub(super) fn at(body: Body, pose: PetPose, tick: usize, travel: PetTravel) -> Self {
         let mood = body.mood;
         let activity = pet_activity(mood, pose);
         let blink = activity > 0 && tick % 64 < 3;
@@ -993,7 +1016,7 @@ impl PetArt {
 /// a diagonal. A sulking or sleeping pet parks on the floor, mid-box. A
 /// watching pet sits still against the edge the tank is behind, on the
 /// floor when the tank is beside it. A perched pet is where the state says.
-fn pet_position(pose: PetPose, tick: usize, travel: PetTravel) -> (usize, usize) {
+pub(super) fn pet_position(pose: PetPose, tick: usize, travel: PetTravel) -> (usize, usize) {
     match pose {
         PetPose::Sulk | PetPose::Sleep | PetPose::Nest => (travel.x / 2, travel.y),
         PetPose::Stroll => (

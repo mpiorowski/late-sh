@@ -60,12 +60,6 @@ play grows nothing but by door minutes. What counts as a win at each
 table is undecided (a paid
 Blackjack hand, a Poker pot, a round of Tron or Ssnake).
 
-### The bond has no reader
-
-`bond_days` is counted (the first treat given or toy play, five fetches,
-of a UTC day) and shown in the care box. Nothing is unlocked by it. A candidate:
-more call lines, or a trick only a bonded pet learns.
-
 ### Small debts
 
 - The name and the put-away switch reach the owner's other sessions at
@@ -76,8 +70,6 @@ more call lines, or a trick only a bonded pet learns.
   unlock: the model no longer reads it. Dropping it is a migration for
   a later release, since a build still running during the deploy selects
   it.
-- One call a UTC day and an hour's stay: a call just before midnight and
-  one just after put the same pet in two boxes for up to an hour.
 
 ## Decisions taken while building
 
@@ -107,9 +99,9 @@ more call lines, or a trick only a bonded pet learns.
   small at every stage.
 - **A call is a stay.** A pet sent calling shows in its host's box, care
   box and profile for an hour, under its owner's name, and stays in its
-  own box too: sending it never empties the sender's tile. Still one
-  call a UTC day, whoever it is on. At most two guests are drawn; the
-  care box names them all.
+  own box too: sending it never empties the sender's tile. Calls are capped
+  at one per host per UTC day (so a pet can visit multiple friends a day).
+  At most three guests are drawn; the care box names them all.
 - **Pets that existed before.** Reset: every pet starts as an egg, picks
   its animal again, and keeps its name and its last pat.
 - **One treat a day**, from the first win in any game or ten minutes in

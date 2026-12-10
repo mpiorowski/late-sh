@@ -445,10 +445,16 @@ async fn a_visit_is_claimed_once_a_day_and_a_pet_calls_once_a_day() {
     assert!(claim(second.id, VisitKind::Pat).await.expect("another pet"));
     assert!(claim(owner.id, VisitKind::Call).await.expect("call"));
     assert!(
-        !claim(second.id, VisitKind::Call)
+        !claim(owner.id, VisitKind::Call)
             .await
-            .expect("second call"),
-        "one call a day, whoever it is on"
+            .expect("repeat call on same host"),
+        "once per host per day"
+    );
+    assert!(
+        claim(second.id, VisitKind::Call)
+            .await
+            .expect("call on second host"),
+        "a pet can visit several different friends in a day"
     );
 
     let came = PetCompanion::visitors_since(&**client, owner.id, before)

@@ -238,6 +238,58 @@ impl App {
                 "That piece was taken down.",
             ));
         }
+        let spar_tick = self.spar_cards.tick(chrono::Utc::now());
+        changed |= spar_tick.cards_changed || spar_tick.modal_changed;
+        if spar_tick.cards_changed {
+            self.chat.spar_cards_changed();
+        }
+        if anim_half && self.spar_cards.modal().is_some() {
+            changed = true;
+        }
+        if let Some(started) = spar_tick.started {
+            match started {
+                crate::app::pet::spar::svc::SparStartOutcome::Started {
+                    card,
+                    paid_chips,
+                    settled_restless,
+                } => {
+                    let mut note = format!(
+                        "⚔ {} vs {} started!",
+                        card.replay.challenger.name, card.replay.defender.name
+                    );
+                    if paid_chips {
+                        note.push_str(" (+50 chips)");
+                    }
+                    if settled_restless {
+                        note.push_str(" · settled restlessness");
+                    }
+                    self.banner = Some(crate::app::common::primitives::Banner::success(&note));
+                    changed = true;
+                }
+                crate::app::pet::spar::svc::SparStartOutcome::Refused(refusal) => {
+                    self.banner = Some(crate::app::common::primitives::Banner::error(
+                        &refusal.message(),
+                    ));
+                    changed = true;
+                }
+                crate::app::pet::spar::svc::SparStartOutcome::Failed => {
+                    self.banner = Some(crate::app::common::primitives::Banner::error(
+                        "Could not start pet spar right now.",
+                    ));
+                    changed = true;
+                }
+            }
+        }
+        if let Some(target) = self.spar_cards.pending_challenge.take() {
+            let room_id = self.home_chat_room_id();
+            if let Some(b) = crate::app::pet::input::handle_order(
+                self,
+                crate::app::pet::input::Order::SparUser { target, room_id },
+            ) {
+                self.banner = Some(b);
+            }
+            changed = true;
+        }
         if let Some(b) = chat_tick.banner {
             self.banner = Some(b);
             changed = true;
@@ -1231,6 +1283,10 @@ impl App {
             self.banner = Some(banner);
             changed = true;
         }
+        if let Some((room_id, action)) = pet_ticked.chat_action {
+            self.chat.send_room_action(room_id, &action);
+            changed = true;
+        }
         if let Some(inputs) = pet_frame {
             changed |= anim_half
                 && crate::app::pet::ui::frame_changed(
@@ -1566,6 +1622,7 @@ impl App {
             || (self.on_home() && self.home.paints_on_half_edge())
             || self.lively_ascii_visible()
             || self.last_pet_frame.get().is_some()
+            || self.spar_cards.modal().is_some()
             || self.show_bonsai_modal
             || (self.show_profile_modal && self.profile_modal_state.bonsai().is_some())
         {

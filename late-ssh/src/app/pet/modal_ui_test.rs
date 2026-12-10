@@ -23,6 +23,7 @@ fn care_box(state: &PetState, width: u16) -> Vec<String> {
                     pet_rect_slot: None,
                     frame_slot: None,
                 },
+                late_core::models::pet_spar::SparRecord::default(),
             );
         })
         .unwrap();

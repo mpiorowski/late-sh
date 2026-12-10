@@ -467,6 +467,10 @@ pub fn test_app_state(db: Db, config: Config) -> State {
             chat_service.clone(),
             "http://localhost:3000".to_string(),
         ),
+        spar_service: crate::app::pet::spar::svc::SparService::new(
+            db.clone(),
+            chat_service.clone(),
+        ),
         leaderboard_service,
         quest_service,
         shop_service,
@@ -731,6 +735,10 @@ fn make_app_with_chat_service_and_permissions(
                 "http://localhost:3000".to_string(),
             )
         }),
+        spar_service: crate::app::pet::spar::svc::SparService::new(
+            db.clone(),
+            chat_service.clone(),
+        ),
         username: world.username.unwrap_or_else(|| "test-user".to_string()),
         bonsai_service: BonsaiService::new(db.clone(), broadcast::channel::<ActivityEvent>(64).0),
         fight_service: crate::app::deadchannel::fight::svc::FightService::new(
@@ -1049,6 +1057,10 @@ pub fn make_app_with_paired_client(
             db.clone(),
             chat_service.clone(),
             "http://localhost:3000".to_string(),
+        ),
+        spar_service: crate::app::pet::spar::svc::SparService::new(
+            db.clone(),
+            chat_service.clone(),
         ),
         username: "test-user".to_string(),
         bonsai_service: BonsaiService::new(db.clone(), broadcast::channel::<ActivityEvent>(64).0),

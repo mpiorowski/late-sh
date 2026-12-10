@@ -3014,6 +3014,7 @@ mod inner {
             Refresh::CalendarNotices => "calendar_notices",
             Refresh::RealmGames => "realm_games",
             Refresh::GalleryCards => "gallery_cards",
+            Refresh::PetSpars => "pet_spars",
             Refresh::Field => "field",
         }
     }

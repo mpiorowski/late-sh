@@ -224,6 +224,14 @@ pub(crate) enum PetOutcome {
     },
     /// The answer to a visit this session's user paid someone else's pet.
     Visited(Visited),
+    /// The answer to a chat-triggered visit (`/pet @user`, `/visit @user`, or
+    /// `P` on a selected message) with the target's username and optional room
+    /// for a cozy 1-line `/me` echo.
+    ChatVisited {
+        visited: Visited,
+        target_username: String,
+        room_id: Option<Uuid>,
+    },
     /// The put-away switch was written, or its write failed and was logged.
     Switched,
 }
@@ -298,7 +306,18 @@ pub(crate) enum Visited {
         host: String,
         line: &'static str,
     },
-    AlreadyToday(VisitKind),
+    /// Repeat friendly pat on a pet already patted today (no refusal!).
+    FriendlyPat {
+        pet: String,
+    },
+    /// Repeat friendly call on a host already visited today.
+    FriendlyCall {
+        caller: String,
+        host: String,
+        line: &'static str,
+    },
+    /// No member with that username was found.
+    UserNotFound(String),
     /// The host put its pet away, or never signed in to have one.
     NobodyHome,
     /// The caller has no pet out to send, or only an egg.
@@ -672,9 +691,13 @@ impl PetService {
                 let visited = match svc.visit(visitor_id, owner_id, kind, Self::today()).await {
                     Ok(visited) => {
                         let (result, beat) = match &visited {
-                            Visited::Patted { .. } => (PetActionResult::Stored, VisitBeat::Pat),
-                            Visited::Called { .. } => (PetActionResult::Stored, VisitBeat::Call),
-                            Visited::AlreadyToday(_)
+                            Visited::Patted { .. } | Visited::FriendlyPat { .. } => {
+                                (PetActionResult::Stored, VisitBeat::Pat)
+                            }
+                            Visited::Called { .. } | Visited::FriendlyCall { .. } => {
+                                (PetActionResult::Stored, VisitBeat::Call)
+                            }
+                            Visited::UserNotFound(_)
                             | Visited::NobodyHome
                             | Visited::NobodyToSend
                             | Visited::OwnPet
@@ -753,7 +776,13 @@ impl PetService {
         };
         if !PetCompanion::claim_visit(&*tx, owner_id, visitor_id, kind, today).await? {
             tx.commit().await?;
-            return Ok(Visited::AlreadyToday(kind));
+            return Ok(match visited {
+                Visited::Patted { pet } => Visited::FriendlyPat { pet },
+                Visited::Called { caller, host, line } => {
+                    Visited::FriendlyCall { caller, host, line }
+                }
+                other => other,
+            });
         }
         // Every mirror a visit changes orders its snapshots by `revision`:
         // the host's, and for a call the caller's (its tile says where its
@@ -769,6 +798,102 @@ impl PetService {
         }
         tx.commit().await?;
         Ok(visited)
+    }
+
+    /// Resolve `target_username` and pay their pet a visit from chat (`/pet @user`,
+    /// `/visit @user`, or `P` on a selected message). Returns `PetOutcome::ChatVisited`
+    /// so the session can echo a cozy 1-line `/me` action on first visit of the day.
+    pub(crate) fn visit_by_username_task(
+        &self,
+        visitor_id: Uuid,
+        target_username: String,
+        kind: VisitKind,
+        room_id: Option<Uuid>,
+        reply: mpsc::UnboundedSender<PetOutcome>,
+    ) {
+        let svc = self.clone();
+        let action = match kind {
+            VisitKind::Pat => PetAction::VisitPat,
+            VisitKind::Call => PetAction::VisitCall,
+        };
+        let span = info_span!(
+            "pet.visit_by_username_task",
+            visitor_id = %visitor_id,
+            target = %target_username,
+            action = ?action
+        );
+        tokio::spawn(
+            async move {
+                let clean = target_username.trim().trim_start_matches('@').to_string();
+                let outcome = match svc.db.get().await {
+                    Ok(client) => match late_core::models::user::User::find_by_username(
+                        &client, &clean,
+                    )
+                    .await
+                    {
+                        Ok(Some(target)) => {
+                            let uname = target.username.clone();
+                            drop(client);
+                            let visited = match svc
+                                .visit(visitor_id, target.id, kind, Self::today())
+                                .await
+                            {
+                                Ok(v) => v,
+                                Err(e) => {
+                                    tracing::error!(error = ?e, "failed to visit a pet by username");
+                                    Visited::Failed
+                                }
+                            };
+                            let (result, beat) = match &visited {
+                                Visited::Patted { .. } | Visited::FriendlyPat { .. } => {
+                                    (PetActionResult::Stored, VisitBeat::Pat)
+                                }
+                                Visited::Called { .. } | Visited::FriendlyCall { .. } => {
+                                    (PetActionResult::Stored, VisitBeat::Call)
+                                }
+                                Visited::UserNotFound(_)
+                                | Visited::NobodyHome
+                                | Visited::NobodyToSend
+                                | Visited::OwnPet
+                                | Visited::Failed => {
+                                    (PetActionResult::Refused, VisitBeat::Refused)
+                                }
+                            };
+                            crate::metrics::record_pet_action(action, result);
+                            crate::metrics::record_pet_visit(beat);
+                            PetOutcome::ChatVisited {
+                                visited,
+                                target_username: uname,
+                                room_id,
+                            }
+                        }
+                        Ok(None) => PetOutcome::ChatVisited {
+                            visited: Visited::UserNotFound(clean.clone()),
+                            target_username: clean,
+                            room_id: None,
+                        },
+                        Err(e) => {
+                            tracing::error!(error = ?e, "failed to look up pet visit target");
+                            PetOutcome::ChatVisited {
+                                visited: Visited::Failed,
+                                target_username: clean,
+                                room_id: None,
+                            }
+                        }
+                    },
+                    Err(e) => {
+                        tracing::error!(error = ?e, "failed to get db for pet visit");
+                        PetOutcome::ChatVisited {
+                            visited: Visited::Failed,
+                            target_username: clean,
+                            room_id: None,
+                        }
+                    }
+                };
+                let _ = reply.send(outcome);
+            }
+            .instrument(span),
+        );
     }
 
     /// Re-read the stored pet for a session whose mirror went stale.

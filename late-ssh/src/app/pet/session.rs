@@ -155,6 +155,9 @@ pub struct PetTicked {
     pub changed: bool,
     /// What an answer has to say to the owner.
     pub banner: Option<Banner>,
+    /// Optional cozy `/me`-style room action to echo when `/pet @user` or
+    /// `/visit @user` lands from chat.
+    pub chat_action: Option<(Uuid, String)>,
 }
 
 /// Something the pet is in the middle of, for a few seconds. Session-only:
@@ -781,6 +784,27 @@ impl PetState {
             .visit_task(self.user_id, owner_id, kind, self.outcome_tx.clone());
     }
 
+    /// Pay `@username`'s pet a visit from chat (`/pet @user`, `/visit @user`,
+    /// or `P` on a selected message).
+    pub fn visit_by_username(
+        &mut self,
+        target_username: String,
+        kind: VisitKind,
+        room_id: Option<Uuid>,
+    ) {
+        if self.visiting {
+            return;
+        }
+        self.visiting = true;
+        self.svc.visit_by_username_task(
+            self.user_id,
+            target_username,
+            kind,
+            room_id,
+            self.outcome_tx.clone(),
+        );
+    }
+
     /// A win of the owner's in `family`: the pet is proud, and the day's
     /// treat is asked for, of the family's kind.
     pub fn note_win(&mut self, now: Instant, family: GameFamily) {
@@ -892,6 +916,19 @@ impl PetState {
                 }
                 PetOutcome::Visited(visited) => {
                     self.visiting = false;
+                    visited_banner(visited)
+                }
+                PetOutcome::ChatVisited {
+                    visited,
+                    target_username,
+                    room_id,
+                } => {
+                    self.visiting = false;
+                    if let Some(room_id) = room_id
+                        && let Some(action) = chat_visit_action(&visited, &target_username)
+                    {
+                        ticked.chat_action = Some((room_id, action));
+                    }
                     visited_banner(visited)
                 }
                 PetOutcome::Switched => {
@@ -1236,17 +1273,38 @@ fn days_text(days: i64) -> String {
 fn visited_banner(visited: Visited) -> Option<Banner> {
     match visited {
         Visited::Patted { pet } => Some(Banner::success(&format!("You petted {pet}"))),
+        Visited::FriendlyPat { pet } => Some(Banner::success(&format!(
+            "You petted {pet} again — it purred"
+        ))),
         Visited::Called { caller, host, line } => Some(Banner::success(&format!(
             "{caller} went to stay with {host} for an hour: {line}"
         ))),
-        Visited::AlreadyToday(VisitKind::Pat) => Some(Banner::info("You already petted it today")),
-        Visited::AlreadyToday(VisitKind::Call) => {
-            Some(Banner::info("Your pet already went calling today"))
+        Visited::FriendlyCall { caller, host, line } => Some(Banner::success(&format!(
+            "{caller} dropped back in on {host}: {line}"
+        ))),
+        Visited::UserNotFound(name) => {
+            Some(Banner::error(&format!("No member named @{name} found")))
         }
         Visited::NobodyHome => Some(Banner::info("No pet is out here")),
         Visited::NobodyToSend => Some(Banner::info("You have no hatched pet out to send")),
-        Visited::OwnPet => None,
+        Visited::OwnPet => Some(Banner::info("Click your own pet (or press p) to pet it!")),
         Visited::Failed => Some(Banner::error("The pet is unreachable; try again")),
+    }
+}
+
+fn chat_visit_action(visited: &Visited, target_username: &str) -> Option<String> {
+    match visited {
+        Visited::Patted { pet } => Some(format!("patted @{target_username}'s {pet} — it purred")),
+        Visited::Called { caller, host, line } => Some(format!(
+            "sent {caller} to visit @{target_username}'s {host} — {line}"
+        )),
+        Visited::FriendlyPat { .. }
+        | Visited::FriendlyCall { .. }
+        | Visited::UserNotFound(_)
+        | Visited::NobodyHome
+        | Visited::NobodyToSend
+        | Visited::OwnPet
+        | Visited::Failed => None,
     }
 }
 

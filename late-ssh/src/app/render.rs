@@ -310,6 +310,8 @@ struct DrawContext<'a> {
     show_bonsai_modal: bool,
     /// The care box's pen, `Some` while the box is up.
     pet_care: Option<crate::app::pet::ui::PetView<'a>>,
+    pet_spar_record: late_core::models::pet_spar::SparRecord,
+    roam_pet: Option<crate::app::pet::ui::PetView<'a>>,
     /// The reef full screen, `Some` while it is up.
     reef_view: Option<crate::app::hub::aquarium::ui::TankView<'a>>,
     show_lobby_modal: bool,
@@ -385,6 +387,7 @@ struct DrawContext<'a> {
     user_id: uuid::Uuid,
     news_reader: Option<&'a chat::news::reader::state::ReaderModal>,
     piece_modal: Option<&'a crate::app::artboard::gallery::card::state::PieceModal>,
+    spar_modal: Option<&'a crate::app::pet::spar::card::SparModal>,
     video_modal: Option<&'a crate::app::video::state::WatchModal>,
     is_draining: bool,
     icon_picker_open: bool,
@@ -947,6 +950,7 @@ impl App {
             inline_images: &self.chat.inline_image_cache,
             news_cards: self.chat.news.lounge_cards(),
             gallery_cards: self.gallery_cards.cards(),
+            spar_cards: self.spar_cards.cards(),
             artboard_gated,
             keep_composer_focused: self.profile_state.profile().keep_composer_focused,
             composer_rect_slot: Some(&self.chat.last_composer_rect),
@@ -1014,6 +1018,7 @@ impl App {
         let work_unread_count = self.chat.work.unread_count();
         let news_reader = self.chat.reader();
         let piece_modal = self.gallery_cards.modal();
+        let spar_modal = self.spar_cards.modal();
         let video_modal = self.video.modal();
         let selected_image_message = self
             .chat
@@ -1067,6 +1072,7 @@ impl App {
             inline_images: &self.chat.inline_image_cache,
             news_cards: self.chat.news.lounge_cards(),
             gallery_cards: self.gallery_cards.cards(),
+            spar_cards: self.spar_cards.cards(),
             artboard_gated,
             afk_lines: &self.chat.afk_lines,
             device_left_at: self.chat.device_left_at(),
@@ -1159,6 +1165,7 @@ impl App {
                     inline_images: &self.chat.inline_image_cache,
                     news_cards: self.chat.news.lounge_cards(),
                     gallery_cards: self.gallery_cards.cards(),
+                    spar_cards: self.spar_cards.cards(),
                     artboard_gated,
                     dividers: crate::app::chat::ui::ChatDividers {
                         afk_line: self.chat.afk_lines.get(&chat_room_id).copied(),
@@ -1229,6 +1236,7 @@ impl App {
                     inline_images: &self.chat.inline_image_cache,
                     news_cards: self.chat.news.lounge_cards(),
                     gallery_cards: self.gallery_cards.cards(),
+                    spar_cards: self.spar_cards.cards(),
                     artboard_gated,
                     dividers: crate::app::chat::ui::ChatDividers {
                         afk_line: self.chat.afk_lines.get(&chat_room_id).copied(),
@@ -1302,6 +1310,7 @@ impl App {
                     inline_images: &self.chat.inline_image_cache,
                     news_cards: self.chat.news.lounge_cards(),
                     gallery_cards: self.gallery_cards.cards(),
+                    spar_cards: self.spar_cards.cards(),
                     artboard_gated,
                     dividers: crate::app::chat::ui::ChatDividers {
                         afk_line: self.chat.afk_lines.get(&chat_room_id).copied(),
@@ -1374,6 +1383,7 @@ impl App {
                 inline_images: &self.chat.inline_image_cache,
                 news_cards: self.chat.news.lounge_cards(),
                 gallery_cards: self.gallery_cards.cards(),
+                spar_cards: self.spar_cards.cards(),
                 artboard_gated,
                 dividers: crate::app::chat::ui::ChatDividers {
                     afk_line: self.chat.afk_lines.get(&chat_room_id).copied(),
@@ -1466,6 +1476,7 @@ impl App {
                             inline_images: &self.chat.inline_image_cache,
                             news_cards: self.chat.news.lounge_cards(),
                             gallery_cards: self.gallery_cards.cards(),
+                            spar_cards: self.spar_cards.cards(),
                             artboard_gated,
                             dividers: crate::app::chat::ui::ChatDividers {
                                 afk_line: self.chat.afk_lines.get(&chat_room_id).copied(),
@@ -1656,6 +1667,7 @@ impl App {
             || screensaver.is_some()
             || news_reader.is_some()
             || piece_modal.is_some()
+            || spar_modal.is_some()
             || video_modal.is_some()
             || self.icon_picker_open
             || self.room_search_modal_state.is_open()
@@ -1683,6 +1695,7 @@ impl App {
             || screensaver.is_some()
             || news_reader.is_some()
             || piece_modal.is_some()
+            || spar_modal.is_some()
             || video_modal.is_some()
             || self.icon_picker_open
             || self.room_search_modal_state.is_open()
@@ -1912,6 +1925,14 @@ impl App {
                             pet_rect_slot: Some(&self.last_pet_rect),
                             frame_slot: Some(&self.last_pet_frame),
                         }),
+                        pet_spar_record: self.spar_cards.record,
+                        roam_pet: (pet_out && !self.show_pet_modal).then_some(
+                            crate::app::pet::ui::PetView {
+                                state: &self.pet_state,
+                                pet_rect_slot: Some(&self.last_pet_rect),
+                                frame_slot: Some(&self.last_pet_frame),
+                            },
+                        ),
                         reef_view: self.show_aquarium_modal.then_some(
                             crate::app::hub::aquarium::ui::TankView {
                                 state: &self.aquarium_state,
@@ -1976,6 +1997,7 @@ impl App {
                         user_id: self.user_id,
                         news_reader,
                         piece_modal,
+                        spar_modal,
                         video_modal,
                         is_draining: self.is_draining.load(std::sync::atomic::Ordering::Relaxed),
                         icon_picker_open: self.icon_picker_open,
@@ -2791,6 +2813,17 @@ impl App {
             terminal_images.clear();
         }
 
+        // Free-roaming pet on non-Home pages (Arcade menu, Games, People,
+        // Leaderboards, Calendars) in the top-right spare corner when no modal
+        // covers it. (While playing an Arcade game, Arcade draws `draw_beside_pet`.)
+        let roam_page = matches!(
+            screen,
+            Screen::Games | Screen::Profiles | Screen::Leaderboard | Screen::Calendars
+        ) || (screen == Screen::Arcade && !ctx.arcade.is_playing_game);
+        if roam_page && let Some(roam_pet) = &ctx.roam_pet {
+            crate::app::pet::roam::draw_page_roamer(frame, inner, roam_pet);
+        }
+
         // The first-visit tour's page-stop box (top-right). The clubhouse
         // draws its own tutorial overlays; toasts draw after, so they win
         // the corner while they last.
@@ -2909,7 +2942,7 @@ impl App {
         }
 
         if let Some(pet_care) = &ctx.pet_care {
-            crate::app::pet::modal_ui::draw(frame, inner, pet_care);
+            crate::app::pet::modal_ui::draw(frame, inner, pet_care, ctx.pet_spar_record);
         }
 
         if let Some(reef_view) = &ctx.reef_view {
@@ -3039,6 +3072,16 @@ impl App {
 
         if let Some(modal) = ctx.piece_modal {
             crate::app::artboard::gallery::card::ui::draw_modal(frame, inner, modal);
+        }
+
+        if let Some(modal) = ctx.spar_modal {
+            crate::app::pet::spar::ui::draw_modal(
+                frame,
+                inner,
+                modal,
+                ctx.marquee_tick,
+                chrono::Utc::now(),
+            );
         }
 
         // Over the whole terminal, not the app frame: Full is every cell.

@@ -513,9 +513,9 @@ pub fn handle_message_action_in_room(app: &mut App, room_id: Uuid, byte: u8) -> 
             return true;
         }
         b'e' | b'E' => {
-            if let Some(b) = app
-                .chat
-                .begin_edit_selected_in_room(room_id, &app.gallery_cards)
+            if let Some(b) =
+                app.chat
+                    .begin_edit_selected_in_room(room_id, &app.gallery_cards, &app.spar_cards)
             {
                 app.banner = Some(b);
             } else {
@@ -529,6 +529,19 @@ pub fn handle_message_action_in_room(app: &mut App, room_id: Uuid, byte: u8) -> 
                 app.sheet_modal_state.close();
                 app.profile_modal_state.open(user_id, username);
                 app.show_profile_modal = true;
+                return true;
+            }
+        }
+        // `P` (Shift+P) on a selected message pats that author's pet right
+        // from chat — no profile scrolling required.
+        b'P' => {
+            if let Some((_, username)) = app.chat.selected_message_author_in_room(room_id) {
+                app.pet_state.visit_by_username(
+                    username,
+                    late_core::models::pet::VisitKind::Pat,
+                    Some(room_id),
+                );
+                app.chat.clear_message_selection();
                 return true;
             }
         }
@@ -592,6 +605,10 @@ pub fn handle_message_action_in_room(app: &mut App, room_id: Uuid, byte: u8) -> 
         }
         // A hung piece's card opens the piece over the chat.
         b'\r' | b'\n' if gallery::card::input::open_selected_card(app, room_id) => {
+            return true;
+        }
+        // A pet spar card opens the animated spar modal over the chat.
+        b'\r' | b'\n' if crate::app::pet::spar::input::open_selected_card(app, room_id) => {
             return true;
         }
         b'\r' | b'\n' if app.chat.open_selected_image_modal_in_room(room_id) => {

@@ -1269,23 +1269,18 @@ impl RiceLayout {
         }
     }
 
-    /// The stock Home: the room rail, then a band across the top of the
-    /// chat, the reef on two thirds of it and the pet on the last, both
-    /// kept to #lounge, so the chat has its rows in every other room, the
-    /// chat under it, and a right column of the presence row, the
-    /// visualizer and the music dock at their rows, the `now` tile taking
-    /// the rest over the bonsai at the rows its tree needs. Fixed,
-    /// the same for every account: the page is arranged in place
-    /// (`Ctrl+E`), and this is what `R` resets to.
+    /// The stock Home: the room rail, then the reef across the top of
+    /// `#lounge` (while your active pet roams freely in the top-right corner
+    /// of chat and across other pages without needing a dedicated box!), the
+    /// chat under it, and a right column of the presence row, the visualizer
+    /// and the music dock at their rows, the `now` tile taking the rest over
+    /// the bonsai at the rows its tree needs. Fixed, the same for every
+    /// account: the page is arranged in place (`Ctrl+E`), and this is what
+    /// `R` resets to.
     pub fn home() -> Self {
         // The row the title takes in arrange mode stays the tile's outside
         // it, so nothing moves when the mode comes up.
-        let band = Node::split(
-            Dir::Row,
-            HOME_REEF_SHARE,
-            Node::leaf(TileKind::Aquarium).untitled().only_in(REEF_ROOM),
-            Node::leaf(TileKind::Pet).untitled().only_in(REEF_ROOM),
-        );
+        let band = Node::leaf(TileKind::Aquarium).untitled().only_in(REEF_ROOM);
         let center = Node::split_first(
             Dir::Column,
             HOME_AQUARIUM_ROWS + 1,

@@ -3637,6 +3637,32 @@ impl ChatService {
         .await
     }
 
+    /// Post a house card (`Wording::HouseCard`, e.g. a pet spar card) into
+    /// `room_id` on `user_id`'s behalf and return the stored message row.
+    pub(crate) async fn send_house_card_to_room(
+        &self,
+        room_id: Uuid,
+        user_id: Uuid,
+        body: String,
+    ) -> Result<Option<ChatMessage>, SendError> {
+        let client = self.db.get().await?;
+        let room = ChatRoom::get(&client, room_id)
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("room not found"))?;
+        drop(client);
+        self.send_message_returning(SendMessageParams {
+            user_id,
+            room_id,
+            room_slug: room.slug,
+            body,
+            reply_to_message_id: None,
+            reply_to_user_id: None,
+            is_admin: false,
+            wording: Wording::HouseCard,
+        })
+        .await
+    }
+
     /// Take a house card out of #lounge with what it stood for: a News
     /// share's story, a hung piece. The caller already decided who may
     /// delete that and audited it, so the row goes as the house's, and
