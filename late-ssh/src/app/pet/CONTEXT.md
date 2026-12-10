@@ -106,14 +106,12 @@ left it, and glad they are back.
   (`ChipMove::PetSpar`) and settles restlessness.
 - **Free-roaming across the app** (`roam.rs`): stock Home drops the dedicated
   `TileKind::Pet` box (giving `Aquarium` the full top band in `#lounge`), and
-  an active pet strolls along the bottom-right ledge of chat — feet resting on
-  top of the `── Compose ──` rule, eating the right tail of the events ticker
-  row, ducking to a 1-row peek on that row if a full-width message fills the
-  bottom-right, and embedding `egg ready! [p]` / `treat waiting! [p]` /
-  `guest here! [p]` right into the `── Compose ──` rule — plus the top-right
-  spare corner of `Arcade` (menu), `Games`, `Profiles`, `Leaderboard` and
-  `Calendars` without overwriting content cells. `TileKind::Pet` stays
-  available in `Ctrl+E`.
+  a compact 1-row mini pet strolls smoothly along the bare `─────` dashes of
+  the `── Compose ──` rule in chat (zero messages or events text eaten, with
+  subtle `egg! [p]` / `treat! [p]` / `guest! [p]` badges on the rule), while
+  the full 3-row evolved pet appears in spars, the `p` care box, profiles,
+  Arcade, and the top-right spare corner of `Games`, `Profiles`, `Leaderboard`
+  and `Calendars`. `TileKind::Pet` stays available in `Ctrl+E`.
 - **Bigger interactive Care Modal** (`modal_ui.rs`): 88 cols wide with a
   10-row pen supporting up to 3 visiting guests (`GUESTS_SHOWN = 3`) that hop
   excitedly when toys are thrown, `g` to pat guests right inside your pen, and

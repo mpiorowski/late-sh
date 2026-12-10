@@ -626,7 +626,7 @@ pub fn carried_glyph(kind: TreatKind) -> char {
 }
 
 /// The three rows, `pad` cells in from the left, in the mood's colour.
-pub(super) fn art_lines(body: Body, art: PetArt, pad: usize) -> Vec<Line<'static>> {
+fn art_lines(body: Body, art: PetArt, pad: usize) -> Vec<Line<'static>> {
     let stage = body.form.stage();
     let color = match stage {
         Stage::Egg => theme::AMBER(),
@@ -670,6 +670,57 @@ pub(super) fn art_lines(body: Body, art: PetArt, pad: usize) -> Vec<Line<'static
             Style::default().fg(color),
         )),
     ]
+}
+
+/// Compact one-row silhouette for walking directly along the `── Compose ──`
+/// rule in chat (zero rows or text eaten). Padded with one space on each side
+/// so the rule dashes part cleanly around the pet.
+pub(super) fn mini_line(body: Body, art: PetArt, tick: usize) -> (Line<'static>, u16) {
+    let stage = body.form.stage();
+    let color = match stage {
+        Stage::Egg => theme::AMBER(),
+        Stage::Baby | Stage::Young | Stage::Adult | Stage::Elder => mood_color(body.mood),
+    };
+    let tail = match body.carries {
+        Some(kind) if stage != Stage::Egg && stage != Stage::Baby => {
+            carried_glyph(kind).to_string()
+        }
+        _ => art.tail[1].to_string(),
+    };
+    let eyes = art.eyes;
+    let bird_eyes = eyes.replace(['.', '_'], "v");
+    let sprite = match (stage, body.species) {
+        (Stage::Egg, _) => match art.rock {
+            true => " (') ".to_string(),
+            false => " (,) ".to_string(),
+        },
+        (Stage::Baby, PetSpecies::Cat) => format!(" ^{eyes}^ "),
+        (Stage::Baby, PetSpecies::Dog) => format!(" u{eyes}u "),
+        (Stage::Baby, PetSpecies::Bird) => format!(" ({bird_eyes}) "),
+        (Stage::Young | Stage::Adult, PetSpecies::Cat) => format!(" (={eyes}=){tail} "),
+        (Stage::Young | Stage::Adult, PetSpecies::Dog) => format!(" U{eyes}U{tail} "),
+        (Stage::Young | Stage::Adult, PetSpecies::Bird) => {
+            let awake = !matches!(body.mood, PetMood::Asleep | PetMood::Sulking);
+            let wing = if awake && (tick / 12).is_multiple_of(2) {
+                '^'
+            } else {
+                'v'
+            };
+            format!(" {wing}({bird_eyes}){wing} ")
+        }
+        (Stage::Elder, PetSpecies::Cat) => format!(" {{={eyes}=}}{tail} "),
+        (Stage::Elder, PetSpecies::Dog) => format!(" {{U{eyes}U}}{tail} "),
+        (Stage::Elder, PetSpecies::Bird) => format!(" /{{{bird_eyes}}}\\ "),
+    };
+    let width = sprite.chars().count() as u16;
+    let style = match (stage, body.mood) {
+        (Stage::Egg, _) if art.rock => Style::default().fg(color).add_modifier(Modifier::BOLD),
+        (_, PetMood::Purring | PetMood::Proud) => {
+            Style::default().fg(color).add_modifier(Modifier::BOLD)
+        }
+        _ => Style::default().fg(color),
+    };
+    (Line::from(Span::styled(sprite, style)), width)
 }
 
 /// The three rows before the tail column, seven cells each so the face

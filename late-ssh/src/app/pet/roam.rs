@@ -1,15 +1,18 @@
-//! Free-roaming pet overlay: lets the active pet stroll along the bottom-right
-//! ledge of chat (feet resting on top of the `── Compose ──` rule, eating the
-//! right tail of the events ticker row so it never flickers in and out as
-//! messages scroll) and in the top-right spare corner of other pages (`Arcade`
-//! menu, `Games`, `Profiles`, `Leaderboard`, `Calendars`).
+//! Free-roaming pet overlay:
+//! - In Home's active chat (when no dedicated `TileKind::Pet` tile is placed),
+//!   a compact 1-row mini pet strolls directly along the bare `─────` dashes
+//!   of the `── Compose ──` rule — zero rows eaten, zero text eaten, zero
+//!   flicker — while the full 3-row evolved pet appears in spars, the `p` care
+//!   modal, profiles, and Arcade.
+//! - On non-Home pages (`Arcade` menu, `Games`, `Profiles`, `Leaderboard`,
+//!   `Calendars`), the full 3-row pet wanders in the top-right spare corner
+//!   without overwriting content cells.
 //!
 //! Clicking the roaming pet runs the normal pet click chain (hatch, pat,
 //! treat, trick), right-clicking opens the Care Modal, and clicking its
-//! subtle `egg ready! [p]` / `treat waiting! [p]` / `guest here! [p]` badge on
-//! the Compose rule opens care or gives the treat.
+//! subtle `egg! [p]` / `treat! [p]` / `guest! [p]` badge on the Compose rule
+//! opens care or gives the treat.
 
-use late_core::models::pet::Form;
 use ratatui::{
     Frame,
     layout::Rect,
@@ -19,27 +22,23 @@ use ratatui::{
 };
 
 use super::session::{PET_HEIGHT, PET_WIDTH, PetFrameInputs, PetTravel};
-use super::ui::{Neighbours, PetArt, PetPose, PetView, art_lines, draw_pet, pet_position};
+use super::ui::{Neighbours, PetArt, PetPose, PetView, draw_pet, mini_line, pet_position};
 use crate::app::common::theme;
 
-/// Horizontal roaming lane width along the bottom-right ledge of chat.
-const CHAT_ROAM_WIDTH: u16 = 22;
+/// Maximum horizontal stroll width for the 1-row mini pet on the Compose rule.
+const CHAT_RULE_ROAM_WIDTH: u16 = 26;
 /// Horizontal roaming lane width in the top-right margin of other pages.
 const PAGE_ROAM_WIDTH: u16 = 18;
 /// Minimum chat/page dimensions before a roaming pet appears.
-const MIN_CHAT_WIDTH: u16 = 46;
-const MIN_CHAT_HEIGHT: u16 = 10;
+const MIN_CHAT_WIDTH: u16 = 40;
+const MIN_CHAT_HEIGHT: u16 = 8;
 const MIN_PAGE_WIDTH: u16 = 50;
 const MIN_PAGE_HEIGHT: u16 = 10;
 
-/// Draw the active pet perched in the bottom-right of the active chat pane,
-/// feet resting directly on top of the `── Compose ──` rule (eating the right
-/// tail of the activity ticker row).
+/// Draw a compact 1-row mini pet strolling smoothly along the bare `─────`
+/// dashes on the right half of the `── Compose ──` top border rule.
 ///
-/// If chat messages reach into the pet's stroll column on the 2 rows above the
-/// events ticker, the pet politely sidesteps right; if even the far-right 8
-/// columns have message text, it ducks down to peek 1-row high on the events
-/// row instead of vanishing.
+/// Never overwrites chat messages, the events ticker, or the composer title.
 pub(crate) fn draw_chat_roamer(frame: &mut Frame, chat_area: Rect, view: &PetView<'_>) {
     if chat_area.width < MIN_CHAT_WIDTH || chat_area.height < MIN_CHAT_HEIGHT {
         return;
@@ -47,24 +46,108 @@ pub(crate) fn draw_chat_roamer(frame: &mut Frame, chat_area: Rect, view: &PetVie
     let Some(compose_rule_y) = find_compose_rule_y(frame, chat_area) else {
         return;
     };
-    if compose_rule_y < chat_area.y.saturating_add(PET_HEIGHT as u16) {
+    let Some((bare_left, bare_right)) = find_bare_rule_span(frame, chat_area, compose_rule_y)
+    else {
+        return;
+    };
+
+    // Leave 2 dashes after the Compose title and 2 dashes before the right edge.
+    let usable_left = bare_left.saturating_add(2);
+    let usable_right = bare_right.saturating_sub(2);
+    if usable_right <= usable_left {
         return;
     }
-    let lane_w = CHAT_ROAM_WIDTH
-        .min(chat_area.width / 3)
-        .max(PET_WIDTH as u16);
-    let lane = Rect::new(
-        chat_area.right().saturating_sub(lane_w + 1),
-        compose_rule_y.saturating_sub(PET_HEIGHT as u16),
-        lane_w,
-        PET_HEIGHT as u16,
+
+    let state = view.state;
+    let body = state.body();
+    let tick = state.animation_ticks();
+
+    // Reserve space on the far right of the bare rule for any active nudge
+    // badge (`egg! [p]`, `treat! [p]`, `guest! [p]`) if both fit.
+    let nudge_spec = if state.ready_to_hatch() {
+        Some((" egg! [p] ", false))
+    } else if state.waiting().is_some() {
+        Some((" treat! [p] ", true))
+    } else if !state.guests().is_empty() {
+        Some((" guest! [p] ", false))
+    } else {
+        None
+    };
+
+    // Compute a preliminary sprite width to know how much bare rule we need.
+    let zero_travel = PetTravel { x: 0, y: 0 };
+    let pose = PetPose::for_frame(body, Neighbours::default(), None, tick);
+    let sample_art = PetArt::at(body, pose, tick, zero_travel);
+    let (_, sprite_w) = mini_line(body, sample_art, tick);
+
+    let total_usable = usable_right.saturating_sub(usable_left);
+    if total_usable < sprite_w {
+        return;
+    }
+
+    let mut nudge_row = None;
+    let mut treat_row = None;
+    let mut pet_lane_right = usable_right;
+
+    if let Some((text, is_treat)) = nudge_spec {
+        let badge_w = text.len() as u16;
+        // Need 2 dashes between the mini pet lane and the badge.
+        if total_usable >= sprite_w + badge_w + 2 {
+            let badge_x = usable_right.saturating_sub(badge_w);
+            let badge_rect = Rect::new(badge_x, compose_rule_y, badge_w, 1);
+            frame.render_widget(
+                Paragraph::new(Line::from(Span::styled(
+                    text,
+                    Style::default()
+                        .fg(theme::AMBER_GLOW())
+                        .add_modifier(Modifier::BOLD),
+                ))),
+                badge_rect,
+            );
+            if is_treat {
+                treat_row = Some(badge_rect);
+            } else {
+                nudge_row = Some(badge_rect);
+            }
+            pet_lane_right = badge_x.saturating_sub(2);
+        }
+    }
+
+    let available_lane_w = pet_lane_right.saturating_sub(usable_left);
+    if available_lane_w < sprite_w {
+        return;
+    }
+    let lane_w = available_lane_w.min(CHAT_RULE_ROAM_WIDTH).max(sprite_w);
+    let lane_x = pet_lane_right.saturating_sub(lane_w);
+    let travel = PetTravel {
+        x: usize::from(lane_w.saturating_sub(sprite_w)),
+        y: 0,
+    };
+    let art = PetArt::at(body, pose, tick, travel);
+    let home = pet_position(pose, tick, travel);
+    let (line, actual_w) = mini_line(body, art, tick);
+    let draw_x = lane_x + (art.position.0 as u16).min(lane_w.saturating_sub(actual_w));
+    let drawn_rect = Rect::new(draw_x, compose_rule_y, actual_w, 1);
+    frame.render_widget(Paragraph::new(line), drawn_rect);
+
+    record_roamer_slots(
+        view,
+        drawn_rect,
+        PetFrameInputs {
+            travel,
+            zone: drawn_rect,
+            neighbours: Neighbours::default(),
+            position: art.position,
+            home,
+            rows: [nudge_row, None],
+            treat: treat_row,
+        },
     );
-    draw_chat_ledge_roamer(frame, chat_area, lane, compose_rule_y, view);
 }
 
-/// Draw the active pet gently wandering in the top-right spare corner of a
-/// non-Home page (`Arcade` menu, `Games`, `Profiles`, `Leaderboard`,
-/// `Calendars`).
+/// Draw the full 3-row active pet gently wandering in the top-right spare
+/// corner of a non-Home page (`Arcade` menu, `Games`, `Profiles`,
+/// `Leaderboard`, `Calendars`).
 pub(crate) fn draw_page_roamer(frame: &mut Frame, page_area: Rect, view: &PetView<'_>) {
     if page_area.width < MIN_PAGE_WIDTH || page_area.height < MIN_PAGE_HEIGHT {
         return;
@@ -79,96 +162,6 @@ pub(crate) fn draw_page_roamer(frame: &mut Frame, page_area: Rect, view: &PetVie
         PET_HEIGHT as u16,
     );
     draw_top_corner_roamer(frame, lane, view);
-}
-
-fn draw_chat_ledge_roamer(
-    frame: &mut Frame,
-    chat_area: Rect,
-    lane: Rect,
-    compose_rule_y: u16,
-    view: &PetView<'_>,
-) {
-    if lane.width < PET_WIDTH as u16 || lane.height < PET_HEIGHT as u16 {
-        return;
-    }
-    let state = view.state;
-    let travel = PetTravel {
-        x: usize::from(lane.width).saturating_sub(PET_WIDTH),
-        y: 0,
-    };
-    let body = state.body();
-    let tick = state.animation_ticks();
-    let pose = PetPose::for_frame(body, Neighbours::default(), None, tick);
-    let mut art = PetArt::at(body, pose, tick, travel);
-    let home = pet_position(pose, tick, travel);
-
-    // Only the top 2 rows of the pet overlap the message area; the bottom row
-    // sits on the events/activity ticker row, which we freely clear behind the
-    // pet so it feels solidly grounded on the Compose rule.
-    let upper_clear = |frame: &mut Frame, x: usize| {
-        let rect = Rect::new(
-            lane.x + x as u16,
-            lane.y,
-            PET_WIDTH as u16,
-            (PET_HEIGHT as u16).saturating_sub(1),
-        );
-        cells_are_blank(frame, rect)
-    };
-
-    let mut chosen_x = None;
-    for x in art.position.0..=travel.x {
-        if upper_clear(frame, x) {
-            chosen_x = Some(x);
-            break;
-        }
-    }
-
-    let events_y = compose_rule_y.saturating_sub(1);
-    let (drawn_rect, pos) = if let Some(x) = chosen_x {
-        let pos = (x, 0);
-        art.position = pos;
-        let footprint_x = lane.x + x as u16;
-        clear_events_strip(frame, chat_area, footprint_x, PET_WIDTH as u16, events_y);
-        let drawn = draw_pet(frame, lane, body, art);
-        (drawn, pos)
-    } else {
-        // Rare case: a full-width message reaches the rightmost 8 columns of
-        // the bottom 2 chat rows. Duck down onto the events row so the pet
-        // peeks over the Compose rule instead of vanishing.
-        let pos = (travel.x, 0);
-        art.position = pos;
-        let peek_x = lane.x + travel.x as u16;
-        clear_events_strip(frame, chat_area, peek_x, PET_WIDTH as u16, events_y);
-        let lines = art_lines(body, art, 0);
-        let peek_idx = match body.form {
-            Form::Baby => 2,
-            _ => 1,
-        };
-        let peek_rect = Rect::new(peek_x, events_y, PET_WIDTH as u16, 1);
-        if let Some(line) = lines.into_iter().nth(peek_idx) {
-            frame.render_widget(Paragraph::new(line), peek_rect);
-        }
-        (peek_rect, pos)
-    };
-
-    // Embed any subtle action nudge directly into the right side of the
-    // `── Compose ──` rule (only over bare `─` dashes so it never covers the
-    // composer title).
-    let (nudge_row, treat_row) = draw_compose_rule_nudge(frame, chat_area, compose_rule_y, state);
-
-    record_roamer_slots(
-        view,
-        drawn_rect,
-        PetFrameInputs {
-            travel,
-            zone: drawn_rect,
-            neighbours: Neighbours::default(),
-            position: pos,
-            home,
-            rows: [nudge_row, None],
-            treat: treat_row,
-        },
-    );
 }
 
 fn draw_top_corner_roamer(frame: &mut Frame, lane: Rect, view: &PetView<'_>) {
@@ -225,7 +218,7 @@ fn record_roamer_slots(view: &PetView<'_>, drawn_rect: Rect, inputs: PetFrameInp
         slot.set(Some(drawn_rect));
     }
     // Keep `zone` tight to the pet's own body so clicks elsewhere in chat pass
-    // straight through to chat messages instead of throwing a ball.
+    // straight through to chat messages and the composer.
     if let Some(slot) = view.frame_slot {
         slot.set(Some(inputs));
     }
@@ -237,12 +230,11 @@ fn find_compose_rule_y(frame: &mut Frame, chat_area: Rect) -> Option<u16> {
     let area = frame.area();
     let buf = frame.buffer_mut();
     // Composer is 3..=7 rows tall (top rule, 1..=5 input lines, bottom rule).
-    // Start above the bottom rule (`bottom - 3`) and scan upward up to 7 rows.
     let start_y = chat_area.bottom().saturating_sub(3);
     let min_y = chat_area
         .bottom()
         .saturating_sub(9)
-        .max(chat_area.y.saturating_add(PET_HEIGHT as u16));
+        .max(chat_area.y.saturating_add(1));
     if start_y < min_y || chat_area.width < 10 {
         return None;
     }
@@ -267,72 +259,30 @@ fn find_compose_rule_y(frame: &mut Frame, chat_area: Rect) -> Option<u16> {
     None
 }
 
-/// Blank out the pet's footprint (plus a 1-cell breathing space to its left)
-/// on the events ticker row so ticker text never collides with the pet's feet.
-fn clear_events_strip(frame: &mut Frame, chat_area: Rect, x: u16, width: u16, y: u16) {
+/// Scan leftward from the right side of `compose_rule_y` while cells are bare
+/// horizontal rule dashes (`─`, `━`, `═`), returning `(left_inclusive,
+/// right_exclusive)` of the uninterrupted dash run.
+fn find_bare_rule_span(frame: &mut Frame, chat_area: Rect, y: u16) -> Option<(u16, u16)> {
     let area = frame.area();
-    if y < area.y || y >= area.bottom() {
-        return;
+    if y >= area.bottom() {
+        return None;
     }
-    let left = x.saturating_sub(1).max(chat_area.x).max(area.x);
-    let right = x
-        .saturating_add(width)
-        .min(chat_area.right())
-        .min(area.right());
     let buf = frame.buffer_mut();
-    for cx in left..right {
-        buf[(cx, y)].reset();
+    let mut right = chat_area.right().min(area.right());
+    // Step inside a boxed right corner (`┐` / `╮`) if present.
+    if right > chat_area.x && matches!(buf[(right - 1, y)].symbol(), "┐" | "╮") {
+        right -= 1;
     }
-}
-
-/// Draw a subtle `egg ready! [p]` / `treat waiting! [p]` / `guest here! [p]`
-/// badge embedded in the right side of the `── Compose ──` rule.
-fn draw_compose_rule_nudge(
-    frame: &mut Frame,
-    chat_area: Rect,
-    compose_rule_y: u16,
-    state: &super::session::PetState,
-) -> (Option<Rect>, Option<Rect>) {
-    let nudge = if state.ready_to_hatch() {
-        Some((" egg ready! [p] ", false))
-    } else if state.waiting().is_some() {
-        Some((" treat waiting! [p] ", true))
-    } else if !state.guests().is_empty() {
-        Some((" guest here! [p] ", false))
-    } else {
-        None
-    };
-    let Some((text, is_treat)) = nudge else {
-        return (None, None);
-    };
-    let text_w = text.len() as u16;
-    // Leave 2 `─` rule cells to the right so the badge looks tucked into the bar.
-    let nx = chat_area.right().saturating_sub(text_w + 2);
-    let area = frame.area();
-    if compose_rule_y >= area.bottom()
-        || nx < chat_area.x.saturating_add(2)
-        || nx + text_w > area.right()
-    {
-        return (None, None);
+    let mut left = right;
+    while left > chat_area.x {
+        let sym = buf[(left - 1, y)].symbol();
+        if matches!(sym, "─" | "━" | "═") {
+            left -= 1;
+        } else {
+            break;
+        }
     }
-    let rect = Rect::new(nx, compose_rule_y, text_w, 1);
-    if !cells_are_rule(frame, rect) {
-        return (None, None);
-    }
-    frame.render_widget(
-        Paragraph::new(Line::from(Span::styled(
-            text,
-            Style::default()
-                .fg(theme::AMBER_GLOW())
-                .add_modifier(Modifier::BOLD),
-        ))),
-        rect,
-    );
-    if is_treat {
-        (None, Some(rect))
-    } else {
-        (Some(rect), None)
-    }
+    (right > left).then_some((left, right))
 }
 
 fn pet_rect_at(lane: Rect, (x, y): (usize, usize)) -> Rect {
@@ -358,27 +308,6 @@ fn cells_are_blank(frame: &mut Frame, rect: Rect) -> bool {
         for x in rect.x..rect.right() {
             let sym = buf[(x, y)].symbol();
             if !sym.is_empty() && sym != " " {
-                return false;
-            }
-        }
-    }
-    true
-}
-
-fn cells_are_rule(frame: &mut Frame, rect: Rect) -> bool {
-    let area = frame.area();
-    if rect.x < area.x
-        || rect.y < area.y
-        || rect.right() > area.right()
-        || rect.bottom() > area.bottom()
-    {
-        return false;
-    }
-    let buf = frame.buffer_mut();
-    for y in rect.y..rect.bottom() {
-        for x in rect.x..rect.right() {
-            let sym = buf[(x, y)].symbol();
-            if !matches!(sym, "─" | "━" | "═") {
                 return false;
             }
         }
@@ -445,8 +374,8 @@ mod roam_test {
     }
 
     #[tokio::test]
-    async fn chat_roamer_perches_on_compose_rule_and_eats_events_ticker() {
-        let state = test_pet_state("roam-ledge", true, 5).await;
+    async fn chat_roamer_walks_on_compose_rule_without_touching_events_or_messages() {
+        let state = test_pet_state("roam-rule", true, 5).await;
         let rect_slot = Cell::new(None);
         let frame_slot = Cell::new(None);
         let view = PetView {
@@ -456,56 +385,35 @@ mod roam_test {
         };
         let mut terminal = Terminal::new(TestBackend::new(80, 16)).unwrap();
         let chat_area = Rect::new(0, 0, 80, 16);
-        let long_ticker = "· PaddlingSpoke joined (13m) · bartender joined (1h) · minefield board 1 is open in the Arcade (1h)";
+        let full_msg = "x".repeat(80);
+        let full_ticker = "e".repeat(80);
         terminal
             .draw(|frame| {
-                draw_mock_chat(frame, chat_area, "  qwe", long_ticker);
+                draw_mock_chat(frame, chat_area, &full_msg, &full_ticker);
                 draw_chat_roamer(frame, chat_area, &view);
             })
             .unwrap();
 
-        let drawn = rect_slot.get().expect("pet should draw on compose ledge");
-        // Compose rule is at y = 13, so feet sit on events row y = 12 (bottom = 13).
-        assert_eq!(drawn.bottom(), 13);
-        assert_eq!(drawn.height, PET_HEIGHT as u16);
-        assert!(frame_slot.get().is_some());
-    }
-
-    #[tokio::test]
-    async fn chat_roamer_ducks_to_peek_on_events_row_when_bottom_message_is_full_width() {
-        let state = test_pet_state("roam-duck", true, 5).await;
-        let rect_slot = Cell::new(None);
-        let frame_slot = Cell::new(None);
-        let view = PetView {
-            state: &state,
-            pet_rect_slot: Some(&rect_slot),
-            frame_slot: Some(&frame_slot),
-        };
-        let mut terminal = Terminal::new(TestBackend::new(80, 16)).unwrap();
-        let chat_area = Rect::new(0, 0, 80, 16);
-        let full_width_msg = "x".repeat(80);
-        terminal
-            .draw(|frame| {
-                draw_mock_chat(frame, chat_area, &full_width_msg, "· events ticker");
-                draw_chat_roamer(frame, chat_area, &view);
-            })
-            .unwrap();
-
-        // Pet never vanishes — it ducks to a 1-row peek on the events row (y = 12),
-        // leaving the full-width message on y = 11 completely untouched.
-        let drawn = rect_slot
-            .get()
-            .expect("pet should peek instead of vanishing");
-        assert_eq!(drawn.y, 12);
+        let drawn = rect_slot.get().expect("mini pet draws on compose rule");
+        // Compose rule is at y = 13; mini pet is strictly 1 row tall right on it.
+        assert_eq!(drawn.y, 13);
         assert_eq!(drawn.height, 1);
+
         let buf = terminal.backend().buffer();
+        // Neither the bottom message row (y = 11) nor the events row (y = 12) is touched.
         assert_eq!(buf[(79, 11)].symbol(), "x");
+        assert_eq!(buf[(79, 12)].symbol(), "e");
+        let compose_row: String = (0..80).map(|x| buf[(x, 13)].symbol()).collect();
+        assert!(compose_row.contains("Compose (press i)"));
+        assert!(
+            compose_row.contains("o.o") || compose_row.contains("-.-"),
+            "expected mini pet face on compose row, got: {compose_row}"
+        );
     }
 
     #[tokio::test]
-    async fn chat_roamer_embeds_egg_ready_nudge_into_compose_rule() {
-        let state = test_pet_state("roam-egg", false, 2).await;
-
+    async fn chat_roamer_shows_egg_nudge_beside_mini_egg_on_compose_rule() {
+        let state = test_pet_state("roam-rule-egg", false, 2).await;
         let rect_slot = Cell::new(None);
         let frame_slot = Cell::new(None);
         let view = PetView {
@@ -522,12 +430,18 @@ mod roam_test {
             })
             .unwrap();
 
+        let drawn = rect_slot.get().expect("mini egg draws on compose rule");
+        assert_eq!(drawn.y, 13);
+        assert_eq!(drawn.height, 1);
+
         let inputs = frame_slot.get().expect("frame inputs recorded");
-        let nudge = inputs.rows[0].expect("egg ready nudge on compose rule");
+        let nudge = inputs.rows[0].expect("egg nudge on compose rule");
         assert_eq!(nudge.y, 13);
+        assert!(nudge.x >= drawn.right(), "nudge must not overlap mini egg");
+
         let buf = terminal.backend().buffer();
         let row_text: String = (0..80).map(|x| buf[(x, 13)].symbol()).collect();
-        assert!(row_text.contains("egg ready! [p]"), "row was: {row_text}");
+        assert!(row_text.contains("egg! [p]"), "row was: {row_text}");
         assert!(row_text.contains("Compose (press i)"));
     }
 }
