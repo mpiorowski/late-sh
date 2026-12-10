@@ -96,9 +96,10 @@ pub struct RealmState {
     /// the one thing here that changes without anything arriving, so it is
     /// the one thing that has to ask for its own frames.
     countdown_second: Option<i64>,
-    /// The world's chat is up in place of the map's rail. Hidden by default,
-    /// so the board opens on the whole map; F4 flips it, and it stays as
-    /// left for the rest of the session, across boards.
+    /// The world's chat is up in place of the map's rail, and has the
+    /// keyboard. F4 flips it; every board opens with it hidden
+    /// (`open_board`), so a board never starts with its keys taken. A board
+    /// hopped away from and back to keeps it as left.
     pub chat_open: bool,
 }
 
@@ -759,8 +760,10 @@ impl RealmState {
 
     /// Open the full-screen board for a game.
     pub fn open_board(&mut self, game_id: Uuid, return_screen: Screen) {
-        // A picker belongs to the board it was opened over.
+        // A picker belongs to the board it was opened over, and the chat
+        // starts put away so the board opens with its own keys.
         self.join_draft = None;
+        self.chat_open = false;
         self.board = Some(RealmBoardState {
             game_id,
             return_screen,

@@ -1823,8 +1823,9 @@ async fn the_idle_deadline_closes_a_forgotten_realm_board() {
 
 /// The world's chat is put away when the board opens, so the map has the
 /// screen, and the frame title names its key; F4 (not `c`) puts it up in
-/// the rail's place and `i` types into the world's own room, and F4 again
-/// hides it.
+/// the rail's place, where it has the keyboard: `i` types into the world's
+/// own room and the board's keys wait. F4 again hides it and hands them
+/// back.
 #[tokio::test]
 async fn the_realm_chat_is_hidden_until_asked_for() {
     use crate::app::activity::lounge::{SYSTEM_FINGERPRINT, SYSTEM_USERNAME};
@@ -1870,9 +1871,16 @@ async fn the_realm_chat_is_hidden_until_asked_for() {
 
     app.handle_input(b"\x1bOS");
     wait_for_render_contains(&mut app, "No messages yet").await;
-    wait_for_render_contains(&mut app, "F4 hide chat").await;
+    wait_for_render_contains(&mut app, "F4/Esc back to board").await;
     wait_for_render_not_contains(&mut app, "Realm \u{b7} F4 chat").await;
     assert_eq!(app.realm.shown_chat_room_id(), Some(room_id));
+
+    app.handle_input(b"o");
+    assert_eq!(
+        app.realm.board.as_ref().map(|board| board.view),
+        Some(crate::app::door::realm::state::RealmView::Map),
+        "the chat has the keyboard: o is not the board's while it is up"
+    );
 
     app.handle_input(b"i");
     assert!(app.chat.composing, "i opens the composer");
@@ -1886,14 +1894,20 @@ async fn the_realm_chat_is_hidden_until_asked_for() {
     wait_for_render_not_contains(&mut app, "No messages yet").await;
     assert_eq!(app.realm.shown_chat_room_id(), None, "F4 hides it again");
     assert_eq!(app.screen, Screen::Realm, "and the board stays up");
+    app.handle_input(b"o");
+    assert_eq!(
+        app.realm.board.as_ref().map(|board| board.view),
+        Some(crate::app::door::realm::state::RealmView::Orders),
+        "and the board has its keys back"
+    );
 }
 
-/// A lone Esc on the realm board peels a picked chat message first, the
-/// daily board's shape: the selection goes, the board stays. Only the next
-/// Esc puts the board away. Otherwise the selection would outlive the board
-/// and take `j`/`k` the moment it is reopened.
+/// With the world's chat up, `k` picks a message as it does in every chat.
+/// A lone Esc then peels in layers: the picked message, then the chat (the
+/// board's keys come back), and only then the board. A board opened again
+/// starts with the chat put away, so it never opens with its keys taken.
 #[tokio::test]
-async fn a_lone_esc_lets_go_of_a_picked_realm_chat_message_before_closing_the_board() {
+async fn realm_chat_takes_j_k_and_esc_peels_message_then_chat_then_board() {
     use crate::app::activity::lounge::{SYSTEM_FINGERPRINT, SYSTEM_USERNAME};
     use crate::app::common::primitives::Screen;
     use late_core::models::chat_message::{ChatMessage, ChatMessageParams};
@@ -1943,31 +1957,57 @@ async fn a_lone_esc_lets_go_of_a_picked_realm_chat_message_before_closing_the_bo
     wait_for_render_contains(&mut app, "F4 chat").await;
     app.handle_input(b"\x1bOS");
     wait_for_render_contains(&mut app, "the walls of season one").await;
-    assert!(
-        app.chat.select_message_by_id_in_room(room_id, message.id),
-        "a click picks the message"
+    app.handle_input(b"k");
+    assert_eq!(
+        app.chat.selected_message_id_in_room(room_id),
+        Some(message.id),
+        "k picks the message: the chat has the keyboard"
     );
 
-    app.handle_input(b"\x1b");
-    app.pending_escape_started_at = Some(std::time::Instant::now() - Duration::from_secs(1));
-    crate::app::input::flush_pending_escape(&mut app);
+    let lone_esc = |app: &mut crate::app::state::App| {
+        app.handle_input(b"\x1b");
+        app.pending_escape_started_at = Some(std::time::Instant::now() - Duration::from_secs(1));
+        crate::app::input::flush_pending_escape(app);
+    };
+    lone_esc(&mut app);
     assert_eq!(
         app.chat.selected_message_body_in_room(room_id),
         None,
         "Esc lets the message go"
     );
-    assert_eq!(app.screen, Screen::Realm, "and the board stays up");
-    assert!(app.realm.board.is_some());
+    assert_eq!(
+        app.realm.shown_chat_room_id(),
+        Some(room_id),
+        "the chat stays"
+    );
 
-    app.handle_input(b"\x1b");
-    app.pending_escape_started_at = Some(std::time::Instant::now() - Duration::from_secs(1));
-    crate::app::input::flush_pending_escape(&mut app);
+    lone_esc(&mut app);
+    assert_eq!(
+        app.realm.shown_chat_room_id(),
+        None,
+        "the next Esc puts the chat away"
+    );
+    assert_eq!(app.screen, Screen::Realm, "and the board stays up");
+
+    lone_esc(&mut app);
     assert_eq!(
         app.screen,
         Screen::Games,
-        "the next Esc puts the board away"
+        "the third Esc puts the board away"
     );
     assert!(app.realm.board.is_none());
+
+    app.realm.open_board(game.id, Screen::Games);
+    app.set_screen(Screen::Realm);
+    wait_for_render_contains(&mut app, "F4 chat").await;
+    app.handle_input(b"\x1bOS");
+    assert_eq!(app.realm.shown_chat_room_id(), Some(room_id));
+    crate::app::door::realm::input::close_board(&mut app);
+    app.realm.open_board(game.id, Screen::Games);
+    assert!(
+        !app.realm.chat_open,
+        "a board opens with the chat put away, its keys its own"
+    );
 }
 
 /// A lone Esc never reaches the realm board's own keys: it is held as a
