@@ -2271,6 +2271,10 @@ pub const ARCHIPELAGO_FIND_BASE: u32 = 3800;
 /// Thornveil Falls' own regional finds. Lives in the free 3900..3999 gap
 /// between the Archipelago finds (3800..3840 used) and `MATERIAL_BASE` (4000).
 pub const THORNVEIL_FIND_BASE: u32 = 3900;
+/// Kaldervik's own ice finds (two per fjord zone, 24 in all). Lives in the
+/// free band just past the Archipelago catalog (5000..5200); nothing else
+/// claims 5200..5300.
+pub const FROSTFJORD_FIND_BASE: u32 = 5200;
 
 const SUNDERLAKES_ZONE_WORDS: [&str; 14] = [
     "Reedwrought",
@@ -2549,7 +2553,57 @@ fn build_thornveil_finds() -> Vec<Item> {
         .collect()
 }
 
-/// All 132 regional finds together, built once and leaked to 'static so they
+/// One cold word per Kaldervik zone, in `world::FROSTFJORD_ZONES_DATA` order.
+pub const FROSTFJORD_ZONE_WORDS: [&str; 12] = [
+    "Rimewrought",
+    "Wolfhowe",
+    "Barrowcold",
+    "Galeforged",
+    "Hrimglass",
+    "Mournwind",
+    "Skaldsung",
+    "Tuskbound",
+    "Aurorawoven",
+    "Jotunforged",
+    "Longship-salvaged",
+    "Glacierheart",
+];
+
+fn build_frostfjord_finds() -> Vec<Item> {
+    // z=0..11 -> t=57..68: the top of Kaelmyr's ladder into the bottom of the
+    // Archipelago's, through the shared `realm_slot_stats` curve. The fjords
+    // are a parallel late track beside Kaelmyr, and these Legendary ice
+    // pieces are the reason to go: a rare drop from each zone's notable and
+    // its night-prowling elite, and the prize the Kaldervik quest-givers pay
+    // out (`svc::QuestReward::FrostFind`).
+    (0..FROSTFJORD_ZONE_WORDS.len())
+        .flat_map(|zone| {
+            let t = 56 + zone as i32 + 1;
+            build_regional_pair(
+                FROSTFJORD_FIND_BASE,
+                zone,
+                FROSTFJORD_ZONE_WORDS[zone],
+                t,
+                Rarity::Legendary,
+                (220 + t * 85) as i64,
+                "A find from the Frostfjords of Kaldervik, rime-cold to the touch and older than the ice that kept it.",
+                realm_slot_stats,
+            )
+        })
+        .collect()
+}
+
+/// The two ice-find ids for a Kaldervik fjord zone.
+pub fn frostfjord_find_ids(zone: usize) -> [u32; 2] {
+    let z = zone.min(FROSTFJORD_ZONE_WORDS.len() - 1) as u32;
+    [
+        FROSTFJORD_FIND_BASE + z * 2,
+        FROSTFJORD_FIND_BASE + z * 2 + 1,
+    ]
+}
+
+/// All the regional finds together (Sunderlakes, Broceliande, Thornveil,
+/// the Archipelago and the Frostfjords), built once and leaked to 'static so they
 /// slot into the same `item(id)` lookup as everything else.
 pub fn regional_finds() -> &'static [Item] {
     static CATALOG: OnceLock<Vec<Item>> = OnceLock::new();
@@ -2558,6 +2612,7 @@ pub fn regional_finds() -> &'static [Item] {
         out.extend(build_broceliande_finds());
         out.extend(build_thornveil_finds());
         out.extend(build_archipelago_finds());
+        out.extend(build_frostfjord_finds());
         out
     })
 }

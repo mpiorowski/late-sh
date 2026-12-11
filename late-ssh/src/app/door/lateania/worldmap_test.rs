@@ -372,6 +372,7 @@ fn viewport_biome_dump_is_coherent() {
                     Biome::Ash => 'a',
                     Biome::Cavern => 'c',
                     Biome::Badlands => 'b',
+                    Biome::Snow => 's',
                 },
                 None => ' ',
             };

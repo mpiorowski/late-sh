@@ -48,6 +48,8 @@ fn round_trips_through_json() {
         starter_stage: 2,
         starter_kills: 1,
         ability_order: vec![101, 100, 104],
+        tempers: vec![("weapon".to_string(), 3)],
+        patronage: 12_345,
     });
     let json = c.to_json();
     let back = SavedCharacter::from_json(&json).expect("parses");
@@ -90,6 +92,8 @@ fn round_trips_through_json() {
     assert_eq!(back.starter_stage, 2);
     assert_eq!(back.starter_kills, 1);
     assert_eq!(back.ability_order, vec![101, 100, 104]);
+    assert_eq!(back.tempers, vec![("weapon".to_string(), 3)]);
+    assert_eq!(back.patronage, 12_345);
 }
 
 #[test]

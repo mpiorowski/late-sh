@@ -6128,3 +6128,281 @@ fn asking_a_villager_puts_their_answer_in_the_feed() {
         "a villager's answer is an event, not room description: {spoken:?}"
     );
 }
+
+#[test]
+fn tempering_needs_the_smith_the_level_and_the_fee() {
+    use super::super::services::TEMPER_RANKS;
+    let mut s = world();
+    s.join(uid(1));
+    s.choose_class(uid(1), Class::Warrior);
+    let weapon = 0; // Slot::WEARABLE[0]
+    {
+        let p = s.players.get_mut(&uid(1)).unwrap();
+        p.gold = 50_000;
+        p.level = TEMPER_RANKS[0].min_level - 1;
+        p.room = 1; // the square: no smith here
+    }
+    s.temper_slot(uid(1), weapon);
+    assert_eq!(s.players[&uid(1)].tempers[weapon], 0, "no smith, no temper");
+
+    s.players.get_mut(&uid(1)).unwrap().room = 3; // Market Row, the master smith
+    s.temper_slot(uid(1), weapon);
+    assert_eq!(
+        s.players[&uid(1)].tempers[weapon],
+        0,
+        "under the rank's level"
+    );
+
+    {
+        let p = s.players.get_mut(&uid(1)).unwrap();
+        p.level = TEMPER_RANKS[0].min_level;
+        p.gold = TEMPER_RANKS[0].price - 1;
+    }
+    s.temper_slot(uid(1), weapon);
+    assert_eq!(s.players[&uid(1)].tempers[weapon], 0, "short of the fee");
+
+    s.players.get_mut(&uid(1)).unwrap().gold = TEMPER_RANKS[0].price;
+    s.temper_slot(uid(1), weapon);
+    let p = &s.players[&uid(1)];
+    assert_eq!(p.tempers[weapon], 1, "the slot takes rank 1");
+    assert_eq!(p.gold, 0, "the fee is spent");
+}
+
+#[test]
+fn a_temper_sharpens_whatever_the_slot_wears_and_nothing_when_empty() {
+    use super::super::services::TEMPER_MAX;
+    let mut s = world();
+    s.join(uid(1));
+    s.choose_class(uid(1), Class::Warrior);
+    s.players.get_mut(&uid(1)).unwrap().tempers[0] = TEMPER_MAX;
+    assert_eq!(
+        s.players[&uid(1)].equipment_mods().0,
+        0,
+        "an empty tempered slot adds nothing"
+    );
+    s.players.get_mut(&uid(1)).unwrap().inventory.push(1006); // greatsword +16
+    s.equip(uid(1), 1006);
+    let tempered = s.players[&uid(1)].equipment_mods().0;
+    s.players.get_mut(&uid(1)).unwrap().tempers[0] = 0;
+    let plain = s.players[&uid(1)].equipment_mods().0;
+    assert_eq!(plain, 16);
+    assert!(tempered > plain, "the temper adds to the worn weapon");
+}
+
+#[test]
+fn giving_alms_climbs_the_patron_roll_and_awards_its_titles() {
+    use super::super::services::PATRON_TIERS;
+    let mut s = world();
+    s.join(uid(1));
+    s.choose_class(uid(1), Class::Cleric);
+    {
+        let p = s.players.get_mut(&uid(1)).unwrap();
+        p.room = 4; // the Temple of the Dawn
+        p.gold = 15_000;
+    }
+    s.give_alms(uid(1));
+    let p = &s.players[&uid(1)];
+    assert_eq!(
+        p.patronage, PATRON_TIERS[0].total,
+        "gives only what the tier needs"
+    );
+    assert_eq!(p.gold, 15_000 - PATRON_TIERS[0].total);
+    assert!(p.has_title(PATRON_TIERS[0].title), "the first title is won");
+
+    s.give_alms(uid(1));
+    let p = &s.players[&uid(1)];
+    assert_eq!(p.gold, 0, "a short purse still counts toward the next tier");
+    assert_eq!(p.patronage, 15_000);
+    assert!(!p.has_title(PATRON_TIERS[1].title));
+
+    s.give_alms(uid(1));
+    assert_eq!(
+        s.players[&uid(1)].patronage,
+        15_000,
+        "an empty purse gives nothing"
+    );
+}
+
+#[test]
+fn tempers_and_patronage_survive_a_save() {
+    let mut s = world();
+    s.join(uid(1));
+    s.choose_class(uid(1), Class::Warrior);
+    {
+        let p = s.players.get_mut(&uid(1)).unwrap();
+        p.tempers[2] = 4;
+        p.patronage = 123_456;
+    }
+    let saved = s.export_saved(uid(1)).expect("classed characters export");
+    let mut s2 = world();
+    s2.join(uid(1));
+    s2.hydrate(uid(1), &saved);
+    let p = &s2.players[&uid(1)];
+    assert_eq!(p.tempers, [0, 0, 4, 0, 0, 0, 0, 0]);
+    assert_eq!(p.patronage, 123_456);
+}
+
+#[test]
+fn a_quest_givers_bounty_pays_gold_and_a_rare_item() {
+    let mut s = world();
+    s.join(uid(1));
+    s.choose_class(uid(1), Class::Warrior);
+    let q = board_quest(23).expect("Hauk's goblin bounty");
+    assert_eq!(q.reward, QuestReward::LevelRare);
+    {
+        let p = s.players.get_mut(&uid(1)).unwrap();
+        p.room = q.board;
+        p.level = 6;
+        p.inventory.clear();
+    }
+    s.accept_board_quest(uid(1), 23);
+    let need = q.objective.target();
+    if let Some(p) = s.players.get_mut(&uid(1)) {
+        for (id, prog) in p.board_progress.iter_mut() {
+            if *id == 23 {
+                *prog = need;
+            }
+        }
+    }
+    let gold = s.players[&uid(1)].gold;
+    s.claim_board_quest(uid(1), 23);
+    let p = &s.players[&uid(1)];
+    assert_eq!(p.gold, gold + q.reward_gold);
+    assert_eq!(p.inventory.len(), 1, "one rare item lands in the pack");
+    let it = item(p.inventory[0]).expect("a real item");
+    assert!(it.slot().is_some(), "the reward is gear");
+    assert!(
+        matches!(
+            it.rarity,
+            super::super::items::Rarity::Rare
+                | super::super::items::Rarity::Epic
+                | super::super::items::Rarity::Legendary
+        ),
+        "the reward is rare or better"
+    );
+}
+
+#[test]
+fn a_level_rare_tracks_the_level_and_never_outruns_the_gate_titles() {
+    let mut s = world();
+    s.join(uid(1));
+    s.choose_class(uid(1), Class::Warrior);
+    // Before the Frontier opens: authored rares, stronger for a higher level.
+    let low = {
+        let p = s.players.get_mut(&uid(1)).unwrap();
+        p.level = 1;
+        (0..20)
+            .filter_map(|_| level_rare_reward(p))
+            .map(|id| item(id).unwrap().power())
+            .max()
+            .unwrap()
+    };
+    let high = {
+        let p = s.players.get_mut(&uid(1)).unwrap();
+        p.level = 40;
+        (0..20)
+            .filter_map(|_| level_rare_reward(p))
+            .map(|id| item(id).unwrap().power())
+            .min()
+            .unwrap()
+    };
+    assert!(
+        high > low,
+        "a level-40 claim beats a level-1 claim ({high} vs {low})"
+    );
+    // With only the Frontier open, a high level still draws Frontier stock.
+    let p = s.players.get_mut(&uid(1)).unwrap();
+    p.level = 90;
+    p.titles.push(FRONTIER_GATE_TITLE.to_string());
+    for _ in 0..20 {
+        let id = level_rare_reward(p).expect("a reward");
+        let frontier_top = super::super::items::market_item_id(
+            super::super::items::FRONTIER_TIERS as i32,
+            Slot::Trinket,
+        );
+        assert!(id <= frontier_top, "{id} is past the Frontier's last tier");
+    }
+}
+
+#[test]
+fn a_frost_find_matches_the_claimers_level() {
+    use super::super::items::frostfjord_find_ids;
+    for _ in 0..10 {
+        assert!(frostfjord_find_ids(0).contains(&frost_find_for_level(60)));
+        assert!(frostfjord_find_ids(11).contains(&frost_find_for_level(100)));
+        assert!(frostfjord_find_ids(3).contains(&frost_find_for_level(72)));
+    }
+}
+
+#[test]
+fn kaldervik_requires_the_bane_of_yssgar() {
+    let mut s = world();
+    s.join(uid(1));
+    s.choose_class(uid(1), Class::Warrior);
+    let yssgar = s
+        .world
+        .spawns
+        .iter()
+        .find(|sp| sp.name == "Yssgar, the Sundering Deep")
+        .expect("Yssgar spawns")
+        .home;
+    let dir = *s
+        .world
+        .room(yssgar)
+        .unwrap()
+        .exits
+        .iter()
+        .find(|(_, d)| **d == super::super::world::KALDERVIK_STAIR)
+        .expect("the chamber opens onto the stair")
+        .0;
+    s.players.get_mut(&uid(1)).unwrap().room = yssgar;
+    s.move_player(uid(1), dir);
+    assert_eq!(
+        s.players[&uid(1)].room,
+        yssgar,
+        "the stair holds without the Bane"
+    );
+    s.players
+        .get_mut(&uid(1))
+        .unwrap()
+        .titles
+        .push(KAELMYR_GATE_TITLE.to_string());
+    s.move_player(uid(1), dir);
+    assert_eq!(
+        s.players[&uid(1)].room,
+        super::super::world::KALDERVIK_STAIR,
+        "the Bane of Yssgar opens it"
+    );
+}
+
+#[test]
+fn every_quest_giver_has_postings_and_every_posting_has_a_poster() {
+    use super::super::world::{FEATURES, FeatureKind};
+    let posts: std::collections::HashSet<RoomId> = FEATURES
+        .iter()
+        .filter(|f| matches!(f.kind, FeatureKind::Board | FeatureKind::QuestGiver))
+        .map(|f| f.room)
+        .collect();
+    for f in FEATURES
+        .iter()
+        .filter(|f| f.kind == FeatureKind::QuestGiver)
+    {
+        assert!(
+            BOARD_QUESTS.iter().filter(|q| q.board == f.room).count() >= 2,
+            "{} has fewer than two postings",
+            f.name
+        );
+    }
+    for q in BOARD_QUESTS {
+        assert!(
+            posts.contains(&q.board),
+            "quest {} has no board or giver",
+            q.id
+        );
+    }
+    let mut ids: Vec<u32> = BOARD_QUESTS.iter().map(|q| q.id).collect();
+    ids.sort_unstable();
+    let before = ids.len();
+    ids.dedup();
+    assert_eq!(before, ids.len(), "quest ids are unique");
+}
