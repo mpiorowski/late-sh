@@ -1,451 +1,381 @@
-//! Rendering for pet spars: compact live-stepping `#lounge` `LoungeCard`s and
-//! the animated replay/spectate modal (`draw_modal`).
+//! Rendering for pet spars: the `LoungeCard` that plays the bout in chat,
+//! both pets on the rug.
 
 use chrono::{DateTime, Utc};
 use late_core::models::pet::PetMood;
+use late_core::models::pet_spar::{SparCorner, SparStake};
 use ratatui::{
-    Frame,
-    layout::{Constraint, Flex, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Clear, Paragraph},
 };
 
 use crate::app::common::{text_layout, theme};
-use crate::app::pet::spar::card::SparModal;
-use crate::app::pet::spar::state::{Corner, Fighter, MAX_SPIRIT, TypeEdge};
-use crate::app::pet::spar::svc::SparCard;
+use crate::app::pet::spar::state::{
+    BeatResult, Fighter, Finish, Phase, RUG_EDGE, SparReplay, read_by,
+};
+use crate::app::pet::spar::svc::{SparCard, defenses_label};
 use crate::app::pet::ui::{Portrait, portrait_lines};
 
-const MODAL_WIDTH: u16 = 78;
-const MODAL_HEIGHT: u16 = 21;
+/// The most columns one step on the rug moves the pets.
+const STEP_COLS: i32 = 5;
+/// Columns a pet's portrait takes.
+const PET_COLS: i32 = 8;
+/// Columns the holder's crown and the blank beside it take by a name.
+const CROWN_COLS: i32 = 3;
 
-/// Render a pet spar's `#lounge` card in `width` columns.
-/// While live, shows the two 8×3 ASCII pets facing off with current spirit
-/// hearts and the active beat text; once settled, shows the final result,
-/// King of the Rug streak, cheers, and `[Enter]` hint.
+fn amber() -> Style {
+    Style::default()
+        .fg(theme::AMBER())
+        .add_modifier(Modifier::BOLD)
+}
+
+fn glow() -> Style {
+    Style::default()
+        .fg(theme::AMBER_GLOW())
+        .add_modifier(Modifier::BOLD)
+}
+
+fn dim() -> Style {
+    Style::default().fg(theme::TEXT_DIM())
+}
+
+fn faint() -> Style {
+    Style::default().fg(theme::TEXT_FAINT())
+}
+
+fn ok() -> Style {
+    Style::default().fg(theme::SUCCESS())
+}
+
+/// Render a pet spar's chat card in `width` columns, seven rows:
+/// what it is for and where it stands, both pets where they meet, the rug
+/// with a name at each end, the beat on screen (or who fights how, or how
+/// it ended), and who backs whom.
 pub(crate) fn lounge_card_lines(
     card: &SparCard,
     width: usize,
     now_utc: DateTime<Utc>,
 ) -> Vec<Line<'static>> {
     let replay = &card.replay;
-    let shown = replay.shown_beats(card.created, now_utc);
-    let live = shown < replay.beats.len();
-    let (sa, sb) = replay.spirit_at(shown);
+    let phase = replay.phase(card.created, now_utc).coarse();
+    let (a, d) = (&replay.challenger, &replay.defender);
 
-    let amber = Style::default()
-        .fg(theme::AMBER())
-        .add_modifier(Modifier::BOLD);
-    let glow = Style::default()
-        .fg(theme::AMBER_GLOW())
-        .add_modifier(Modifier::BOLD);
-    let dim = Style::default().fg(theme::TEXT_DIM());
-    let faint = Style::default().fg(theme::TEXT_FAINT());
-    let ok = Style::default().fg(theme::SUCCESS());
-
-    let mut rows = Vec::with_capacity(8);
-
-    // Header row.
-    let status = if live {
-        if shown == 0 {
-            "LIVE · starting!".to_string()
-        } else {
-            format!("LIVE · beat {shown}/{}", replay.beats.len())
-        }
-    } else if replay.rug_streak >= 2 {
-        format!(
-            "👑 {} on a {}-win rug streak",
-            winner_name(replay),
-            replay.rug_streak
-        )
-    } else {
-        format!("finished in {} beats", replay.beats.len())
+    // What it is for, then where it stands.
+    let (status, status_style) = match phase {
+        Phase::WeighIn { secs_left } => (format!("weigh-in {secs_left}s"), ok()),
+        Phase::Live { shown } => (format!("beat {shown}"), ok()),
+        Phase::Settled => (settled_label(card), glow()),
     };
-    rows.push(Line::from(text_layout::clip_spans(
+    let header = Line::from(text_layout::clip_spans(
         vec![
-            Span::styled("⚔ pet spar · ", amber),
-            Span::styled(
-                format!(
-                    "{} ({})",
-                    replay.challenger.name,
-                    replay.challenger.type_label()
-                ),
-                glow,
-            ),
-            Span::styled(" vs ", faint),
-            Span::styled(
-                format!(
-                    "{} ({})",
-                    replay.defender.name,
-                    replay.defender.type_label()
-                ),
-                glow,
-            ),
-            Span::styled(" · ", faint),
-            Span::styled(status, if live { ok } else { dim }),
+            Span::styled(format!("{} · ", stake_title(card.stake)), amber()),
+            Span::styled(stake_label(card), dim()),
+            Span::styled(" · ", faint()),
+            Span::styled(status, status_style),
         ],
         width,
-    )));
+    ));
 
-    // Two ASCII pets side-by-side when there is room.
-    if width >= 34 {
-        let active_beat = shown.checked_sub(1).and_then(|i| replay.beats.get(i));
-        let (mood_a, mood_b) = corner_moods(sa, sb, active_beat.map(|b| b.actor), live);
-        let art_a = fighter_art(&replay.challenger, mood_a, shown * 7);
-        let art_b = fighter_art(&replay.defender, mood_b, shown * 7 + 3);
-        let middle = match active_beat {
-            Some(beat) if live => match beat.actor {
-                Corner::Challenger => format!(" ── {} ──▶ ", beat.mv.label()),
-                Corner::Defender => format!(" ◀── {} ── ", beat.mv.label()),
-            },
-            _ if !live => "     ✦     ".to_string(),
-            _ => "    vs     ".to_string(),
-        };
-        let pad_mid = format!("{middle:^15}");
-        for row_idx in 0..3 {
-            let mut spans = vec![Span::raw("  ")];
-            spans.extend(art_a[row_idx].spans.clone());
-            let mid_text = if row_idx == 1 {
-                pad_mid.clone()
-            } else {
-                " ".repeat(15)
-            };
-            spans.push(Span::styled(mid_text, if live { amber } else { faint }));
-            spans.extend(art_b[row_idx].spans.clone());
-            rows.push(Line::from(text_layout::clip_spans(spans, width)));
-        }
+    // The beat on screen, or what there is to know before and after.
+    let (text, text_style) = match phase {
+        Phase::WeighIn { .. } => (
+            format!(
+                "{} vs {}{}",
+                fighter_tags(a),
+                fighter_tags(d),
+                style_edge(a, d)
+            ),
+            Style::default().fg(theme::TEXT()),
+        ),
+        Phase::Live { shown } => (
+            format!("{shown}. {}", replay.beats[shown - 1].line),
+            Style::default().fg(theme::TEXT()),
+        ),
+        Phase::Settled => (replay.summary.clone(), ok()),
+    };
+    let text = Line::from(Span::styled(
+        text_layout::ellipsize(&format!("  {text}"), width),
+        text_style,
+    ));
+
+    // Who backs whom, then what the card's keys do while it is selected.
+    let key = |k: &'static str| Span::styled(k, Style::default().fg(theme::AMBER_DIM()));
+    let mut footer = vec![Span::styled("  ", faint())];
+    footer.extend(backer_spans(card, phase));
+    match phase {
+        Phase::WeighIn { .. } => footer.extend([
+            Span::styled(" · j/k to select, then ", faint()),
+            key("1"),
+            Span::styled(format!(" backs {} · ", a.name), faint()),
+            key("2"),
+            Span::styled(format!(" backs {}", d.name), faint()),
+        ]),
+        Phase::Live { .. } => {}
+        Phase::Settled => footer.extend([
+            Span::styled(" · ", faint()),
+            key("Enter"),
+            Span::styled(" replay", faint()),
+        ]),
     }
+    let footer = Line::from(text_layout::clip_spans(footer, width));
 
-    // Spirit bars row.
-    rows.push(Line::from(text_layout::clip_spans(
-        vec![
-            Span::styled(format!("  {} ", replay.challenger.username), dim),
-            Span::styled(spirit_bar(sa), spirit_style(sa)),
-            Span::styled("   ", faint),
-            Span::styled(format!("{} ", replay.defender.username), dim),
-            Span::styled(spirit_bar(sb), spirit_style(sb)),
-        ],
-        width,
-    )));
-
-    // Active beat or final summary line.
-    let action_text = if live {
-        match shown.checked_sub(1).and_then(|i| replay.beats.get(i)) {
-            Some(beat) => beat.line.clone(),
-            None => format!(
-                "{} and {} face off on the rug...",
-                replay.challenger.name, replay.defender.name
-            ),
-        }
-    } else {
-        replay.summary.clone()
-    };
-    rows.push(Line::from(Span::styled(
-        text_layout::ellipsize(&format!("  {action_text}"), width),
-        if live {
-            Style::default().fg(theme::TEXT())
-        } else {
-            ok
-        },
-    )));
-
-    // Footer hints + cheers.
-    let cheer_label = match card.cheers {
-        0 => "no cheers yet".to_string(),
-        1 => "1 cheer".to_string(),
-        n => format!("{n} cheers"),
-    };
-    rows.push(Line::from(text_layout::clip_spans(
-        vec![
-            Span::styled("  ", faint),
-            Span::styled(cheer_label, dim),
-            Span::styled(" · ", faint),
-            Span::styled("Enter", Style::default().fg(theme::AMBER_DIM())),
-            Span::styled(if live { " watch" } else { " replay / cheer" }, faint),
-            Span::styled(" · ", faint),
-            Span::styled("/spar @user", faint),
-        ],
-        width,
-    )));
-
-    rows
+    let mut lines = vec![header];
+    lines.extend(card_stage(card, phase, width));
+    lines.extend([text, footer]);
+    lines
 }
 
-/// Interactive animated modal opened by Enter or clicking a pet spar card.
-pub(crate) fn draw_modal(
-    frame: &mut Frame,
-    area: Rect,
-    modal: &SparModal,
-    wall_tick: usize,
-    now_utc: DateTime<Utc>,
-) {
-    let width = MODAL_WIDTH.min(area.width);
-    let height = MODAL_HEIGHT.min(area.height);
-    let popup = centered_rect(width, height, area);
-    frame.render_widget(Clear, popup);
-
-    let replay = &modal.card.replay;
-    let shown = modal.shown_beats(now_utc);
-    let total = replay.beats.len();
-    let live = shown < total;
-    let (sa, sb) = replay.spirit_at(shown);
-
-    let title = format!(" ⚔ {} vs {} ", replay.challenger.name, replay.defender.name);
-    let block = Block::default()
-        .title(title)
-        .title_style(
-            Style::default()
-                .fg(theme::AMBER_GLOW())
-                .add_modifier(Modifier::BOLD),
-        )
-        .borders(Borders::ALL)
-        .border_style(Style::default().fg(theme::BORDER_ACTIVE()))
-        .style(Style::default().bg(theme::BG_CANVAS()));
-    let inner = block.inner(popup);
-    frame.render_widget(block, popup);
-
-    let sections = Layout::vertical([
-        Constraint::Length(1), // types & rug streak
-        Constraint::Length(1), // spacer
-        Constraint::Length(5), // animated arena stage
-        Constraint::Length(1), // spirit bars
-        Constraint::Length(1), // spacer
-        Constraint::Min(4),    // beat log
-        Constraint::Length(1), // notice / cheers
-        Constraint::Length(1), // key hints
-    ])
-    .split(inner);
-
-    let dim = Style::default().fg(theme::TEXT_DIM());
-    let faint = Style::default().fg(theme::TEXT_FAINT());
-    let amber = Style::default()
-        .fg(theme::AMBER_GLOW())
-        .add_modifier(Modifier::BOLD);
-
-    // Row 0: Matchup types & rug streak.
-    let mut header = vec![
-        Span::styled(
-            format!(
-                "{} ({} · bond {})",
-                replay.challenger.username,
-                replay.challenger.type_label(),
-                replay.challenger.bond_days
-            ),
-            dim,
-        ),
-        Span::styled("  vs  ", faint),
-        Span::styled(
-            format!(
-                "{} ({} · bond {})",
-                replay.defender.username,
-                replay.defender.type_label(),
-                replay.defender.bond_days
-            ),
-            dim,
-        ),
-    ];
-    if !live && replay.rug_streak >= 2 {
-        header.push(Span::styled("  ·  ", faint));
-        header.push(Span::styled(
-            format!("👑 {}-win rug streak", replay.rug_streak),
-            amber,
-        ));
-    }
-    frame.render_widget(Paragraph::new(Line::from(header).centered()), sections[0]);
-
-    // Row 2: Animated arena stage (two 8x3 pets lunging toward center on active beats!).
-    let active_beat = shown.checked_sub(1).and_then(|i| replay.beats.get(i));
-    let (mood_a, mood_b) = corner_moods(sa, sb, active_beat.map(|b| b.actor), live);
-    let art_a = fighter_art(&replay.challenger, mood_a, wall_tick);
-    let art_b = fighter_art(&replay.defender, mood_b, wall_tick + 5);
-
-    let lunge = if live {
-        ((wall_tick / 3) % 4) as u16
-    } else {
-        0
+/// The pets where they meet and the rug under them, a name at each end of
+/// it and a crown by the one that holds the rug: a pet pushed off stands
+/// over its own name. A step is as many columns as `width` leaves room for,
+/// up to `STEP_COLS`.
+fn card_stage(card: &SparCard, phase: Phase, width: usize) -> Vec<Line<'static>> {
+    const INDENT: i32 = 2;
+    let replay = &card.replay;
+    let (a, d) = (&replay.challenger, &replay.defender);
+    let shown = shown_beats(replay, phase);
+    let holder = card.holder_in(phase);
+    let label_a = match holder == Some(a.user_id) {
+        true => format!("👑 {}", a.name),
+        false => a.name.clone(),
     };
-    let (shift_a, shift_b) = match active_beat.map(|b| b.actor) {
-        Some(Corner::Challenger) if live => (lunge, 0),
-        Some(Corner::Defender) if live => (0, lunge),
-        _ => (0, 0),
+    let label_d = match holder == Some(d.user_id) {
+        true => format!("{} 👑", d.name),
+        false => d.name.clone(),
     };
-    let stage = sections[2];
-    let left_x = stage.x + 8 + shift_a;
-    let right_x = stage.right().saturating_sub(16 + shift_b);
-    let pet_y = stage.y + 1;
-    if right_x > left_x + 9 {
-        frame.render_widget(Paragraph::new(art_a), Rect::new(left_x, pet_y, 8, 3));
-        frame.render_widget(Paragraph::new(art_b), Rect::new(right_x, pet_y, 8, 3));
-        // Center move callout.
-        let center_label = match active_beat {
-            Some(beat) if live => match beat.edge {
-                TypeEdge::Super => format!("✦ {}! ✦", beat.mv.label()),
-                _ => format!("~ {} ~", beat.mv.label()),
-            },
-            _ if !live => match replay.winner {
-                Some(_) => format!("★ {} wins! ★", winner_name(replay)),
-                None => "zzZ draw Zzz".to_string(),
-            },
-            _ => "ready...".to_string(),
-        };
-        frame.render_widget(
-            Paragraph::new(Line::from(Span::styled(center_label, amber)).centered()),
-            Rect::new(stage.x, pet_y + 1, stage.width, 1),
-        );
-    }
+    // Room for a crown at either end whoever wears it, so the rug does
+    // not move when the crown does.
+    let name_a = text_layout::width(&a.name) as i32 + CROWN_COLS;
+    let name_d = text_layout::width(&d.name) as i32 + CROWN_COLS;
+    // Columns from the rug's center to either end of it, and what is needed
+    // past each end: the name, or a pet a step off.
+    let half = |step: i32| i32::from(RUG_EDGE - 1) * step + 1 + PET_COLS;
+    let fits = |step: &i32| {
+        let needed = INDENT + (name_a + 1).max(*step) + half(*step) * 2 + (name_d + 1).max(*step);
+        needed <= width as i32
+    };
+    let step = (1..=STEP_COLS).rev().find(fits).unwrap_or(1);
+    let half = half(step);
+    let rug_start = INDENT + (name_a + 1).max(step);
+    let center = rug_start + half;
 
-    // Row 3: Spirit bars.
-    let spirit_line = Line::from(vec![
-        Span::styled(format!("{} ", replay.challenger.name), amber),
-        Span::styled(spirit_bar(sa), spirit_style(sa)),
-        Span::styled(format!(" {sa}/{MAX_SPIRIT}      "), faint),
-        Span::styled(format!("{} ", replay.defender.name), amber),
-        Span::styled(spirit_bar(sb), spirit_style(sb)),
-        Span::styled(format!(" {sb}/{MAX_SPIRIT}"), faint),
-    ])
-    .centered();
-    frame.render_widget(Paragraph::new(spirit_line), sections[3]);
-
-    // Row 5: Beat log (newest beats shown up to `shown`).
-    let log_height = usize::from(sections[5].height);
-    let shown_slice = &replay.beats[..shown.min(total)];
-    let start = shown_slice.len().saturating_sub(log_height);
-    let mut log_lines: Vec<Line<'static>> = shown_slice[start..]
-        .iter()
-        .map(|beat| {
-            let style = if beat.clutch {
-                amber
-            } else if beat.dodged {
-                dim
-            } else {
-                Style::default().fg(theme::TEXT())
-            };
-            Line::from(vec![
-                Span::styled(format!("  {}. ", beat.turn), faint),
-                Span::styled(
-                    text_layout::ellipsize(&beat.line, usize::from(inner.width).saturating_sub(6)),
-                    style,
-                ),
-            ])
+    let meet = center + i32::from(replay.rug_at(shown)) * step;
+    let x_a = (meet - 1 - PET_COLS) as usize;
+    let (mood_a, mood_d) = corner_moods(replay, phase);
+    let art_a = fighter_art(a, mood_a, shown * 7);
+    let art_d = fighter_art(d, mood_d, shown * 7 + 3);
+    let mut lines: Vec<Line<'static>> = art_a
+        .into_iter()
+        .zip(art_d)
+        .map(|(row_a, row_d)| {
+            // Two columns between the pets, each drawn `PET_COLS` wide.
+            let drawn: usize = row_a
+                .spans
+                .iter()
+                .map(|span| text_layout::width(&span.content))
+                .sum();
+            let gap = (PET_COLS as usize + 2).saturating_sub(drawn);
+            let mut spans = vec![Span::raw(" ".repeat(x_a))];
+            spans.extend(row_a.spans);
+            spans.push(Span::raw(" ".repeat(gap)));
+            spans.extend(row_d.spans);
+            Line::from(text_layout::clip_spans(spans, width))
         })
         .collect();
-    if log_lines.is_empty() {
-        log_lines.push(Line::from(Span::styled(
-            "  The two pets size each other up on the rug...",
-            dim,
-        )));
-    } else if !live && log_lines.len() < log_height {
-        log_lines.push(Line::from(Span::styled(
-            format!("  ✦ {}", replay.summary),
-            Style::default().fg(theme::SUCCESS()),
-        )));
-    }
-    frame.render_widget(Paragraph::new(log_lines), sections[5]);
 
-    // Row 6: Cheers & notice.
-    let info = match &modal.notice {
-        Some(notice) => Line::from(Span::styled(notice.clone(), amber)).centered(),
-        None => Line::from(Span::styled(
-            format!("♥ {} cheer(s)", modal.card.cheers),
-            dim,
-        ))
-        .centered(),
-    };
-    frame.render_widget(Paragraph::new(info), sections[6]);
-
-    // Row 7: Key hints.
-    let key = |k: &'static str| {
-        Span::styled(
-            k,
-            Style::default()
-                .fg(theme::AMBER_DIM())
-                .add_modifier(Modifier::BOLD),
-        )
-    };
-    let mut keys = vec![
-        key("c"),
-        Span::styled(" cheer", dim),
-        Span::styled(" · ", faint),
-        key("r"),
-        Span::styled(" replay", dim),
-    ];
-    if replay.winning_fighter().is_some() {
-        keys.extend([
-            Span::styled(" · ", faint),
-            key("s"),
-            Span::styled(" spar winner", dim),
-        ]);
-    }
-    keys.extend([
-        Span::styled(" · ", faint),
-        key("q"),
-        Span::styled(" close", dim),
-    ]);
-    frame.render_widget(Paragraph::new(Line::from(keys).centered()), sections[7]);
+    let lead = rug_start as usize - 1 - text_layout::width(&label_a);
+    let mut floor = vec![Span::styled(
+        format!("{}{label_a} ", " ".repeat(lead)),
+        glow(),
+    )];
+    floor.extend(rug_floor(replay, shown, step));
+    floor.push(Span::styled(format!(" {label_d}"), glow()));
+    lines.push(Line::from(text_layout::clip_spans(floor, width)));
+    lines
 }
 
-fn winner_name(replay: &crate::app::pet::spar::state::SparReplay) -> &str {
-    match replay.winning_fighter() {
-        Some(f) => &f.name,
-        None => "draw",
+/// The rug under the pets, a step `step` columns: its two ends in brackets,
+/// a spot for each of the five places on it the pets can meet, and over one
+/// of them (or a step past the last, when a pet is off) the marker of where
+/// they meet now, pointing the way the last push went.
+fn rug_floor(replay: &SparReplay, shown: usize, step: i32) -> Vec<Span<'static>> {
+    let half = i32::from(RUG_EDGE - 1) * step + 1 + PET_COLS;
+    let marker = match shown.checked_sub(1).map(|i| replay.beats[i].result) {
+        Some(BeatResult::Push { by, .. } | BeatResult::Saved { by } | BeatResult::Off { by }) => {
+            match by {
+                SparCorner::Challenger => "▶",
+                SparCorner::Defender => "◀",
+            }
+        }
+        Some(BeatResult::Locked) | None => "◆",
+    };
+    let meet = half + i32::from(replay.rug_at(shown)) * step;
+    let mut spans = Vec::new();
+    for col in 0..half * 2 {
+        let from_center = col - half;
+        let on_a_spot = from_center % step == 0 && from_center.abs() < i32::from(RUG_EDGE) * step;
+        let (symbol, style) = if col == meet {
+            (marker, glow())
+        } else if col == 0 {
+            ("[", Style::default().fg(theme::AMBER_DIM()))
+        } else if col == half * 2 - 1 {
+            ("]", Style::default().fg(theme::AMBER_DIM()))
+        } else if on_a_spot {
+            ("·", dim())
+        } else {
+            (" ", faint())
+        };
+        text_layout::push_span(&mut spans, symbol, style);
+    }
+    spans
+}
+
+/// How many beats are on screen in `phase`.
+fn shown_beats(replay: &SparReplay, phase: Phase) -> usize {
+    match phase {
+        Phase::WeighIn { .. } => 0,
+        Phase::Live { shown } => shown,
+        Phase::Settled => replay.beats.len(),
     }
 }
 
-fn corner_moods(sa: u8, sb: u8, actor: Option<Corner>, live: bool) -> (PetMood, PetMood) {
-    if !live {
-        return match sa.cmp(&sb) {
-            std::cmp::Ordering::Greater => (PetMood::Proud, PetMood::Asleep),
-            std::cmp::Ordering::Less => (PetMood::Asleep, PetMood::Proud),
-            std::cmp::Ordering::Equal => (PetMood::Asleep, PetMood::Asleep),
+fn stake_title(stake: SparStake) -> &'static str {
+    match stake {
+        SparStake::Friendly => "⚔ pet spar",
+        SparStake::Claim | SparStake::Title => "⚔ rug bout",
+    }
+}
+
+/// What the spar is fought for, as it stood before the first beat.
+fn stake_label(card: &SparCard) -> String {
+    let d = &card.replay.defender;
+    match card.stake {
+        SparStake::Friendly => "a friendly: the rug is not at stake".to_string(),
+        SparStake::Claim => "a free rug: the winner takes it".to_string(),
+        SparStake::Title => format!(
+            "{} ({}) holds the rug, {}",
+            d.name,
+            d.username,
+            defenses_label(card.holder_defenses)
+        ),
+    }
+}
+
+/// What a settled spar did to the rug.
+fn settled_label(card: &SparCard) -> String {
+    let replay = &card.replay;
+    match (card.stake, replay.finish.winner()) {
+        (SparStake::Friendly, Some(corner)) => format!("{} wins", replay.fighter(corner).name),
+        (SparStake::Friendly, None) => "a draw".to_string(),
+        (SparStake::Claim, Some(corner))
+        | (SparStake::Title, Some(corner @ SparCorner::Challenger)) => {
+            format!("👑 {} takes the rug!", replay.fighter(corner).name)
+        }
+        (SparStake::Claim, None) => "a draw: the rug stays free".to_string(),
+        (SparStake::Title, Some(SparCorner::Defender) | None) => format!(
+            "👑 {} keeps the rug, {}",
+            replay.defender.name,
+            defenses_label(card.holder_defenses + 1)
+        ),
+    }
+}
+
+/// Whose style reads the other's, said for a room about to pick a side:
+/// ` · Mochi's style has the edge`. Nothing between two of one style.
+fn style_edge(a: &Fighter, d: &Fighter) -> String {
+    if read_by(a.style) == d.style {
+        format!(" · {}'s style has the edge", a.name)
+    } else if read_by(d.style) == a.style {
+        format!(" · {}'s style has the edge", d.name)
+    } else {
+        String::new()
+    }
+}
+
+/// `scrappy`, or `scrappy, fed today`.
+fn fighter_tags(fighter: &Fighter) -> String {
+    match fighter.fed() {
+        true => format!("{}, fed today", fighter.style.as_str()),
+        false => fighter.style.as_str().to_string(),
+    }
+}
+
+/// Who backs which pet; once settled, who picked the winner.
+fn backer_spans(card: &SparCard, phase: Phase) -> Vec<Span<'static>> {
+    let replay = &card.replay;
+    let names = |corner: SparCorner| card.corner_names(corner).join(", ");
+    let side = |corner: SparCorner| {
+        let names = names(corner);
+        match names.is_empty() {
+            true => Vec::new(),
+            false => vec![
+                Span::styled(
+                    format!("backing {}: ", replay.fighter(corner).name),
+                    faint(),
+                ),
+                Span::styled(names, dim()),
+            ],
+        }
+    };
+    let settled_winner = match phase {
+        Phase::WeighIn { .. } | Phase::Live { .. } => None,
+        Phase::Settled => replay.finish.winner(),
+    };
+    if let Some(winner) = settled_winner {
+        let picked = names(winner);
+        return match picked.is_empty() {
+            true => vec![Span::styled("nobody picked the winner", faint())],
+            false => vec![
+                Span::styled("picked the winner: ", faint()),
+                Span::styled(picked, ok()),
+            ],
         };
     }
-    match actor {
-        Some(Corner::Challenger) => (PetMood::Proud, PetMood::Restless),
-        Some(Corner::Defender) => (PetMood::Restless, PetMood::Proud),
-        None => (PetMood::Idle, PetMood::Idle),
+    let (left, right) = (side(SparCorner::Challenger), side(SparCorner::Defender));
+    match (left.is_empty(), right.is_empty()) {
+        (true, true) => vec![Span::styled("nobody picked a side", faint())],
+        (false, true) => left,
+        (true, false) => right,
+        (false, false) => {
+            let mut spans = left;
+            spans.push(Span::styled(" · ", faint()));
+            spans.extend(right);
+            spans
+        }
+    }
+}
+
+/// How each pet looks in `phase`: the one that took the beat on screen is
+/// proud, the other rattled, and a pet off the rug or beaten lies down.
+fn corner_moods(replay: &SparReplay, phase: Phase) -> (PetMood, PetMood) {
+    let by_corner = |by: SparCorner, winner: PetMood, loser: PetMood| match by {
+        SparCorner::Challenger => (winner, loser),
+        SparCorner::Defender => (loser, winner),
+    };
+    match phase {
+        Phase::WeighIn { .. } => (PetMood::Idle, PetMood::Idle),
+        Phase::Live { shown } => match replay.beats[shown - 1].result {
+            BeatResult::Locked => (PetMood::Idle, PetMood::Idle),
+            BeatResult::Push { by, .. } | BeatResult::Saved { by } => {
+                by_corner(by, PetMood::Proud, PetMood::Restless)
+            }
+            BeatResult::Off { by } => by_corner(by, PetMood::Proud, PetMood::Asleep),
+        },
+        Phase::Settled => match replay.finish {
+            Finish::Off(by) => by_corner(by, PetMood::Proud, PetMood::Asleep),
+            Finish::Footing(by) => by_corner(by, PetMood::Proud, PetMood::Sulking),
+            Finish::Draw => (PetMood::Idle, PetMood::Idle),
+        },
     }
 }
 
 fn fighter_art(fighter: &Fighter, mood: PetMood, tick: usize) -> Vec<Line<'static>> {
     portrait_lines(
-        Portrait::new(
-            fighter.species,
-            fighter.form,
-            mood,
-            fighter.treat,
-            &fighter.tricks,
-        ),
+        Portrait::new(fighter.species, fighter.form, mood, fighter.treat),
         tick,
     )
 }
 
-fn spirit_bar(spirit: u8) -> String {
-    let filled = (usize::from(spirit) + 1) / 2;
-    let total = usize::from(MAX_SPIRIT) / 2;
-    format!(
-        "{}{}",
-        "♥".repeat(filled),
-        "◦".repeat(total.saturating_sub(filled))
-    )
-}
-
-fn spirit_style(spirit: u8) -> Style {
-    if spirit == 0 {
-        Style::default().fg(theme::TEXT_FAINT())
-    } else if spirit <= 4 {
-        Style::default().fg(theme::AMBER())
-    } else {
-        Style::default().fg(theme::SUCCESS())
-    }
-}
-
-fn centered_rect(width: u16, height: u16, area: Rect) -> Rect {
-    let vertical = Layout::vertical([Constraint::Length(height.min(area.height))])
-        .flex(Flex::Center)
-        .split(area);
-    let horizontal = Layout::horizontal([Constraint::Length(width.min(area.width))])
-        .flex(Flex::Center)
-        .split(vertical[0]);
-    horizontal[0]
-}
+#[cfg(test)]
+#[path = "ui_test.rs"]
+mod ui_test;

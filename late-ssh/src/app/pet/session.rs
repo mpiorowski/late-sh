@@ -2,14 +2,13 @@ use std::time::{Duration, Instant};
 
 use chrono::{NaiveDate, NaiveTime};
 use late_core::models::pet::{
-    Fed, Form, PetGuest, PetMood, PetSpecies, PetStay, PetVisitor, Pick, TreatKind, Trick,
-    VisitKind,
+    Fed, Form, PetGuest, PetMood, PetSpecies, PetStay, PetVisitor, Pick, TreatKind, VisitKind,
 };
 use ratatui::layout::{Position, Rect};
 use tokio::sync::{broadcast, mpsc};
 use uuid::Uuid;
 
-use super::state::{self, Growth, Need, Practiced};
+use super::state::{self, Growth, Need};
 use super::svc::{
     Did, PET_CHIP_BONUS, PetCommand, PetOutcome, PetService, PetSnapshot, Refusal, Visited,
 };
@@ -169,7 +168,6 @@ pub enum Moment {
     Welcome {
         days_away: i64,
     },
-    Trick(Trick),
     /// Just out of the egg.
     Hatched,
 }
@@ -179,7 +177,6 @@ impl Moment {
     pub fn ticks(self) -> usize {
         match self {
             Moment::Eating(_) => 45,
-            Moment::Trick(_) => 60,
             Moment::Hatched => 60,
             // The longer the silence, the bigger the welcome: six seconds,
             // and three more for each day away, up to a minute.
@@ -231,7 +228,7 @@ pub struct Body {
 /// What a click on the pet came to, for the caller that has to act on it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Clicked {
-    /// The pet took it: a pat, a treat, a trick.
+    /// The pet took it: a pat or a treat.
     Done,
     /// It has what its next stage asks for (days for an egg, treats
     /// after): the care box is where its owner picks what hatches, or
@@ -242,8 +239,6 @@ pub enum Clicked {
 /// The care box's own state: what this session is looking at.
 #[derive(Clone, Debug, Default)]
 pub struct Care {
-    /// The trick the trick row's cursor is on, an index into `Trick::ALL`.
-    pub trick: usize,
     /// Who came by, as of the box opening: the list stays while the box is
     /// up even though opening it marks them seen.
     pub came_by: Vec<PetVisitor>,
@@ -346,10 +341,6 @@ impl PetState {
                 form: Form::Egg,
                 bond_days: 0,
                 last_bond_day: None,
-                tricks: Vec::new(),
-                learning: None,
-                learning_days: 0,
-                last_practice: None,
                 treats_eaten: 0,
                 played_day: 0,
             },
@@ -429,8 +420,8 @@ impl PetState {
         self.request(PetCommand::Species(species));
     }
 
-    /// Start over as an egg (`/pet reset yes`): the days, the stage and
-    /// the tricks go; the name stays.
+    /// Start over as an egg (`/pet reset yes`): the days and the stage
+    /// go; the name stays.
     pub fn start_over(&mut self) {
         self.request(PetCommand::Reset);
     }
@@ -484,16 +475,14 @@ impl PetState {
     }
 
     /// The pet as other surfaces draw it (`ui::portrait_lines`): its body
-    /// at its stage in its mood, carrying what it ate today, with the
-    /// tricks it knows. What the Arcade's corner and the tavern's heel
-    /// read.
-    pub fn portrait(&self) -> Portrait<'_> {
+    /// at its stage in its mood, carrying what it ate today. What the
+    /// Arcade's corner and the tavern's heel read.
+    pub fn portrait(&self) -> Portrait {
         Portrait {
             species: self.species,
             form: self.growth.form,
             mood: self.mood,
             carries: self.fed_today(),
-            tricks: &self.growth.tricks,
         }
     }
 
@@ -606,7 +595,7 @@ impl PetState {
     /// A click on the pet. An egg with its days asks for the care box,
     /// where its owner picks what hatches; the first click of the UTC day
     /// is the pat that pays; after that a waiting treat is given, and a
-    /// click with nothing waiting is a pat it answers with a trick it knows.
+    /// click with nothing waiting is a pat.
     pub fn click(&mut self, now: Instant, today: NaiveDate, in_care: bool) -> Clicked {
         let waits_on_a_pick = self.ready_to_hatch() || self.offers().is_some();
         if waits_on_a_pick && !in_care {
@@ -618,10 +607,7 @@ impl PetState {
         }
         match (self.hatched(), self.waiting) {
             (true, Some(_)) => self.request(PetCommand::Give),
-            (true, None) | (false, _) => {
-                self.note_petted(now);
-                self.perform_next();
-            }
+            (true, None) | (false, _) => self.note_petted(now),
         }
         Clicked::Done
     }
@@ -706,67 +692,9 @@ impl PetState {
         });
     }
 
-    /// Move the trick row's cursor to the next trick, known or not.
-    pub fn next_trick(&mut self) {
-        self.care.trick = (self.care.trick + 1) % Trick::ALL.len();
-    }
-
-    /// The trick the trick row's cursor is on.
-    pub fn selected_trick(&self) -> Trick {
-        Trick::ALL[self.care.trick]
-    }
-
-    /// A day's practice of the selected trick, while it does not know it.
-    pub fn practise(&mut self) {
-        let trick = self.selected_trick();
-        if !self.growth.tricks.contains(&trick) {
-            self.request(PetCommand::Practice(trick));
-        }
-    }
-
-    /// Perform the selected trick, once it knows it.
-    pub fn perform(&mut self) {
-        let trick = self.selected_trick();
-        if self.growth.tricks.contains(&trick) {
-            self.moment = Some((Moment::Trick(trick), self.animation_ticks));
-        }
-    }
-
-    /// Perform the next trick it knows, in the order it learned them.
-    fn perform_next(&mut self) {
-        let known = &self.growth.tricks;
-        if known.is_empty() {
-            return;
-        }
-        let next = match self.moment {
-            Some((Moment::Trick(last), _)) => known
-                .iter()
-                .position(|trick| *trick == last)
-                .map_or(0, |at| (at + 1) % known.len()),
-            Some((Moment::Eating(_) | Moment::Welcome { .. } | Moment::Hatched, _)) | None => {
-                self.animation_ticks % known.len()
-            }
-        };
-        self.moment = Some((Moment::Trick(known[next]), self.animation_ticks));
-    }
-
     /// The care box opened: keep who came by on show, and mark them seen.
-    /// The trick row opens on the trick it is learning, else the first it
-    /// does not know, else the first.
     pub fn open_care(&mut self) {
         self.care.came_by = self.visitors.clone();
-        let unknown = Trick::ALL
-            .into_iter()
-            .find(|trick| !self.growth.tricks.contains(trick));
-        let opens_on = match (self.growth.learning, unknown) {
-            (Some(learning), _) => learning,
-            (None, Some(unknown)) => unknown,
-            (None, None) => Trick::ALL[0],
-        };
-        self.care.trick = Trick::ALL
-            .iter()
-            .position(|trick| *trick == opens_on)
-            .expect("every trick is in Trick::ALL");
         if !self.visitors.is_empty() {
             self.raise(PetCommand::SeenVisits);
         }
@@ -1003,22 +931,6 @@ impl PetState {
                 self.note_petted(now);
                 Some(Banner::info(&self.fed_line(kind)))
             }
-            Did::Practiced { trick, practiced } => match practiced {
-                Practiced::Progress { days } => Some(Banner::info(&format!(
-                    "{name} practised its {} (day {days} of {})",
-                    trick.as_str(),
-                    state::TRICK_DAYS
-                ))),
-                Practiced::Learned => {
-                    self.moment = Some((Moment::Trick(trick), self.animation_ticks));
-                    Some(Banner::success(&format!(
-                        "{name} learned to {}",
-                        trick.as_str()
-                    )))
-                }
-                Practiced::AlreadyToday => Some(Banner::info("One practice a day: it is tired")),
-                Practiced::Known | Practiced::Egg => None,
-            },
             // The first pat's chips are told by the activity feed, to
             // every session of the owner.
             Did::Patted
@@ -1064,7 +976,6 @@ impl PetState {
             PetCommand::Hatch(_)
             | PetCommand::Grow(_)
             | PetCommand::Give
-            | PetCommand::Practice(_)
             | PetCommand::Species(_)
             | PetCommand::Reset => Some(Banner::error("The pet is unreachable; try again")),
         }

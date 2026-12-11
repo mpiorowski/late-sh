@@ -26,7 +26,7 @@ crate::user_scoped_model! {
         pub enabled: bool,
         // The growth, written only by `PetCompanion::store` under
         // `PetCompanion::lock`. Read the closed sets through the typed
-        // accessors (`form`, `stage`, `tricks`, `learning`).
+        // accessors (`form`, `stage`).
         pub days_together: i32,
         pub last_day: Option<NaiveDate>,
         pub stage: String,
@@ -35,10 +35,6 @@ crate::user_scoped_model! {
         pub looks: Vec<String>,
         pub bond_days: i32,
         pub last_bond_day: Option<NaiveDate>,
-        pub tricks: Vec<String>,
-        pub learning: Option<String>,
-        pub learning_days: i32,
-        pub last_practice: Option<NaiveDate>,
         // Treats given to it, ever: what grows a hatched pet.
         pub treats_eaten: i32,
         // The count of days together its last play was on: the restless clock.
@@ -46,6 +42,9 @@ crate::user_scoped_model! {
         // Visits made after this are the ones the owner has not looked at.
         pub visits_seen_at: DateTime<Utc>,
         pub revision: i64,
+        // The style its owner picked for rug bouts, one of [`SparStyle`];
+        // read it through `spar_style`, which answers for a pet with none.
+        pub spar_style: Option<String>,
     }
 }
 
@@ -336,30 +335,44 @@ impl TreatKind {
     }
 }
 
-/// A trick a pet can be taught. Closed: the database checks
-/// `pet_companions.tricks` and `learning` against this list.
+/// The stance a pet favors in a rug bout. Closed: the database checks
+/// `pet_companions.spar_style` against this list. Each beats one and loses to
+/// one (`late-ssh/src/app/pet/spar/state.rs` has the triangle).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Trick {
-    Spin,
-    Bow,
-    Hop,
-    Dance,
+pub enum SparStyle {
+    /// Favours the shove.
+    Scrappy,
+    /// Favours the brace.
+    Stubborn,
+    /// Favours the sidestep.
+    Sly,
 }
 
-impl Trick {
-    pub const ALL: [Trick; 4] = [Trick::Spin, Trick::Bow, Trick::Hop, Trick::Dance];
+impl SparStyle {
+    pub const ALL: [SparStyle; 3] = [SparStyle::Scrappy, SparStyle::Stubborn, SparStyle::Sly];
 
     pub fn as_str(self) -> &'static str {
         match self {
-            Trick::Spin => "spin",
-            Trick::Bow => "bow",
-            Trick::Hop => "hop",
-            Trick::Dance => "dance",
+            SparStyle::Scrappy => "scrappy",
+            SparStyle::Stubborn => "stubborn",
+            SparStyle::Sly => "sly",
         }
     }
 
     pub fn parse(value: &str) -> Option<Self> {
-        Trick::ALL.into_iter().find(|trick| trick.as_str() == value)
+        SparStyle::ALL
+            .into_iter()
+            .find(|style| style.as_str() == value)
+    }
+
+    /// How an animal fights when its owner never picked a style: a cat
+    /// pounces, a dog digs in, a bird flutters aside.
+    pub fn natural(species: PetSpecies) -> Self {
+        match species {
+            PetSpecies::Cat => SparStyle::Scrappy,
+            PetSpecies::Dog => SparStyle::Stubborn,
+            PetSpecies::Bird => SparStyle::Sly,
+        }
     }
 }
 
@@ -402,10 +415,6 @@ pub struct PetGrowthWrite {
     pub form: Form,
     pub bond_days: i32,
     pub last_bond_day: Option<NaiveDate>,
-    pub tricks: Vec<Trick>,
-    pub learning: Option<Trick>,
-    pub learning_days: i32,
-    pub last_practice: Option<NaiveDate>,
     pub treats_eaten: i32,
     pub played_day: i32,
 }
@@ -608,19 +617,33 @@ impl PetCompanion {
         form_of(&self.stage, &self.looks)
     }
 
-    /// The tricks it knows, in the order it learned them.
-    pub fn tricks(&self) -> Vec<Trick> {
-        self.tricks
-            .iter()
-            .map(|trick| Trick::parse(trick).expect("pet tricks are checked by the database"))
-            .collect()
+    /// The style it fights a rug bout in: its owner's pick, or its
+    /// animal's nature when they never made one.
+    pub fn spar_style(&self) -> SparStyle {
+        match self.spar_style.as_deref() {
+            Some(style) => {
+                SparStyle::parse(style).expect("pet spar style is checked by the database")
+            }
+            None => SparStyle::natural(self.species()),
+        }
     }
 
-    /// The trick being taught, if any.
-    pub fn learning(&self) -> Option<Trick> {
-        self.learning
-            .as_deref()
-            .map(|trick| Trick::parse(trick).expect("pet learning is checked by the database"))
+    /// The owner's pick of a style. Not growth: it is written on its own,
+    /// without the row lock, and the next bout reads it.
+    pub async fn set_spar_style(
+        client: &impl GenericClient,
+        user_id: Uuid,
+        style: SparStyle,
+    ) -> Result<()> {
+        client
+            .execute(
+                "UPDATE pet_companions SET spar_style = $2, updated = current_timestamp
+                 WHERE user_id = $1",
+                &[&user_id, &style.as_str()],
+            )
+            .await
+            .context("setting the pet's spar style")?;
+        Ok(())
     }
 
     /// Take the owner's row lock for the rest of the transaction. Every
@@ -642,7 +665,6 @@ impl PetCompanion {
     /// Write the growth back. Call it only while holding `lock`. Bumps
     /// `revision`, like every stored write.
     pub async fn store(client: &impl GenericClient, write: PetGrowthWrite) -> Result<Self> {
-        let tricks: Vec<&str> = write.tricks.iter().map(|trick| trick.as_str()).collect();
         let looks: Vec<&str> = write.form.picks().into_iter().map(Pick::as_str).collect();
         let row = client
             .query_one(
@@ -652,13 +674,9 @@ impl PetCompanion {
                      stage = $4,
                      bond_days = $5,
                      last_bond_day = $6,
-                     tricks = $7,
-                     learning = $8,
-                     learning_days = $9,
-                     last_practice = $10,
-                     looks = $11,
-                     treats_eaten = $12,
-                     played_day = $13,
+                     looks = $7,
+                     treats_eaten = $8,
+                     played_day = $9,
                      revision = revision + 1,
                      updated = current_timestamp
                  WHERE user_id = $1
@@ -670,10 +688,6 @@ impl PetCompanion {
                     &write.form.stage().as_str(),
                     &write.bond_days,
                     &write.last_bond_day,
-                    &tricks,
-                    &write.learning.map(Trick::as_str),
-                    &write.learning_days,
-                    &write.last_practice,
                     &looks,
                     &write.treats_eaten,
                     &write.played_day,

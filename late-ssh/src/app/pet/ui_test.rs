@@ -1,9 +1,7 @@
 use std::cell::Cell;
 use std::time::Instant;
 
-use late_core::models::pet::{
-    Form, PetCompanion, PetMood, PetSpecies, Pick, TreatKind, Trick, VisitKind,
-};
+use late_core::models::pet::{Form, PetCompanion, PetMood, PetSpecies, Pick, TreatKind, VisitKind};
 use late_core::test_utils::create_test_user;
 use ratatui::{Terminal, backend::TestBackend, layout::Rect};
 
@@ -477,7 +475,6 @@ fn portrait_in(
             form,
             mood,
             carries,
-            tricks: &[],
         },
         10,
     );
@@ -974,27 +971,6 @@ async fn a_guest_stands_in_its_hosts_box_over_its_name() {
         "three at most: {:?}",
         beside(40)
     );
-}
-
-#[test]
-fn a_profile_portrait_runs_through_the_tricks_it_knows() {
-    let tricks = [Trick::Hop, Trick::Bow];
-    let face = |tick| {
-        let lines = portrait_lines(
-            Portrait {
-                species: PetSpecies::Cat,
-                form: ADULT,
-                mood: PetMood::Idle,
-                carries: None,
-                tricks: &tricks,
-            },
-            tick,
-        );
-        lines[1].spans[0].content.to_string()
-    };
-    assert!(face(5).contains("^.^"), "the first round hops");
-    assert!(face(200).contains("o.o"), "then it stands a while");
-    assert!(face(305).contains("u.u"), "the next round bows");
 }
 
 /// An egg sits where it is, and only moves once it has its days or while a

@@ -1,82 +1,67 @@
-//! Session-side mirror of `#lounge` pet spar cards and the interactive
-//! replay/live modal, modelled after `artboard::gallery::card::state`.
+//! Session-side mirror of pet spar cards, modelled after
+//! `artboard::gallery::card::state`.
 //!
-//! Live cards step forward once per `BEAT_SECS` (3s) on wall clock, so
-//! `tick()` reports `cards_changed = true` only when a live card advances a
-//! beat — keeping `ChatRowsCache` and SSH bandwidth quiet between beats.
+//! A card moves on wall clock: a weigh-in, then one beat per `BEAT_SECS`.
+//! `tick()` reports `cards_changed = true` only when a card's coarse phase
+//! moves, keeping `ChatRowsCache` and SSH bandwidth quiet in between.
+//!
+//! A settled card can be played again where it hangs, for this session
+//! only: the session shows that card with its clock started over.
 
 use std::collections::HashMap;
-use std::time::Instant;
+use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use late_core::models::pet_spar::SparRecord;
+use late_core::models::pet::SparStyle;
+use late_core::models::pet_spar::{CornerOutcome, SparCorner};
 use tokio::sync::{mpsc, watch};
 use uuid::Uuid;
 
-use crate::app::pet::spar::state::BEAT_SECS;
+use crate::app::common::primitives::Banner;
+use crate::app::pet::spar::state::{Phase, WEIGH_IN_SECS};
 use crate::app::pet::spar::svc::{
-    SparCard, SparCards, SparCheerResult, SparService, SparStartOutcome,
+    SparCard, SparCards, SparCornerResult, SparService, SparSheet, SparStartOutcome, SparTarget,
 };
 
-/// One open spar modal over whatever page is up.
-pub(crate) struct SparModal {
-    pub(crate) card: SparCard,
-    /// Wall instant when playback in this modal began (re-seeded by `r` replay).
-    pub(crate) playback_started: Instant,
-    /// True when opened while live in chat (mirrors live beats); false or
-    /// after `r` plays from beat 0 at a snappy 2s/beat pace.
-    pub(crate) replay_mode: bool,
-    pub(crate) notice: Option<String>,
-    pub(crate) cheering: bool,
-    results_tx: mpsc::UnboundedSender<SparCheerResult>,
-    results_rx: mpsc::UnboundedReceiver<SparCheerResult>,
-}
-
-impl SparModal {
-    /// How many beats to show in this modal right now.
-    pub(crate) fn shown_beats(&self, now_utc: DateTime<Utc>) -> usize {
-        if self.replay_mode {
-            let secs = self.playback_started.elapsed().as_secs() as usize;
-            // Snappy 2s per beat in replay mode, starting immediately on beat 1.
-            (secs / 2 + 1).min(self.card.replay.beats.len())
-        } else {
-            self.card.replay.shown_beats(self.card.created, now_utc)
-        }
-    }
-
-    pub(crate) fn restart_replay(&mut self) {
-        self.replay_mode = true;
-        self.playback_started = Instant::now();
-        self.notice = Some("Replaying spar...".to_string());
-    }
-}
-
 /// What a session tick observed on spar state.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub(crate) struct SparTick {
-    /// The set of cards or a live card's beat changed: chat rows should redraw.
+    /// The set of cards or a card's phase changed: chat rows should redraw.
     pub(crate) cards_changed: bool,
-    /// The open modal updated (new beat or cheer reply).
-    pub(crate) modal_changed: bool,
-    /// A spar start request settled (for banners / auto-opening).
+    /// A spar start request settled (for banners).
     pub(crate) started: Option<SparStartOutcome>,
+    /// The owner's style was stored: the style it now fights in.
+    pub(crate) style_set: Option<SparStyle>,
+    /// A pick of a side was answered.
+    pub(crate) side_picked: Option<Banner>,
 }
 
 pub(crate) struct SparCardState {
     service: SparService,
     viewer_id: Uuid,
     cards_rx: watch::Receiver<SparCards>,
+    /// The cards as every session has them.
     cards: SparCards,
-    /// Last rendered beat count per currently-live card, so we only bump chat
-    /// rows when a beat actually advances.
-    live_steps: HashMap<Uuid, usize>,
-    modal: Option<SparModal>,
+    /// The cards as this session draws them: `cards`, with each one it is
+    /// playing again on the clock of that replay.
+    shown: SparCards,
+    /// When the clock of each card being played again started, by message.
+    replays: HashMap<Uuid, DateTime<Utc>>,
+    /// The coarse phase last drawn for each card that is not settled, so
+    /// chat rows are bumped only when one moves.
+    unsettled: HashMap<Uuid, Phase>,
     start_tx: mpsc::UnboundedSender<SparStartOutcome>,
     start_rx: mpsc::UnboundedReceiver<SparStartOutcome>,
-    record_tx: mpsc::UnboundedSender<SparRecord>,
-    record_rx: mpsc::UnboundedReceiver<SparRecord>,
-    pub(crate) record: SparRecord,
-    pub(crate) pending_challenge: Option<String>,
+    sheet_tx: mpsc::UnboundedSender<SparSheet>,
+    sheet_rx: mpsc::UnboundedReceiver<SparSheet>,
+    style_tx: mpsc::UnboundedSender<SparSheet>,
+    style_rx: mpsc::UnboundedReceiver<SparSheet>,
+    /// The card a pick of a side is out for and unanswered, by message.
+    picking: Option<Uuid>,
+    side_tx: mpsc::UnboundedSender<SparCornerResult>,
+    side_rx: mpsc::UnboundedReceiver<SparCornerResult>,
+    /// The owner's record and style, once read.
+    sheet: Option<SparSheet>,
 }
 
 impl SparCardState {
@@ -84,104 +69,133 @@ impl SparCardState {
         let cards_rx = service.subscribe_cards();
         let cards = cards_rx.borrow().clone();
         let (start_tx, start_rx) = mpsc::unbounded_channel();
-        let (record_tx, record_rx) = mpsc::unbounded_channel();
-        service.record_task(viewer_id, record_tx.clone());
+        let (sheet_tx, sheet_rx) = mpsc::unbounded_channel();
+        let (style_tx, style_rx) = mpsc::unbounded_channel();
+        let (side_tx, side_rx) = mpsc::unbounded_channel();
+        service.sheet_task(viewer_id, sheet_tx.clone());
         Self {
             service,
             viewer_id,
             cards_rx,
+            shown: cards.clone(),
             cards,
-            live_steps: HashMap::new(),
-            modal: None,
+            replays: HashMap::new(),
+            unsettled: HashMap::new(),
             start_tx,
             start_rx,
-            record_tx,
-            record_rx,
-            record: SparRecord::default(),
-            pending_challenge: None,
+            sheet_tx,
+            sheet_rx,
+            style_tx,
+            style_rx,
+            picking: None,
+            side_tx,
+            side_rx,
+            sheet: None,
         }
     }
 
+    /// The cards as this session draws them.
     pub(crate) fn cards(&self) -> &HashMap<Uuid, SparCard> {
-        &self.cards
+        &self.shown
     }
 
     pub(crate) fn card(&self, message_id: Uuid) -> Option<&SparCard> {
-        self.cards.get(&message_id)
+        self.shown.get(&message_id)
     }
 
-    pub(crate) fn modal(&self) -> Option<&SparModal> {
-        self.modal.as_ref()
+    /// The owner's record and style, once read.
+    pub(crate) fn sheet(&self) -> Option<SparSheet> {
+        self.sheet
     }
 
-    pub(crate) fn modal_mut(&mut self) -> Option<&mut SparModal> {
-        self.modal.as_mut()
-    }
-
-    pub(crate) fn refresh_record(&self) {
-        self.service
-            .record_task(self.viewer_id, self.record_tx.clone());
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn start_spar(
-        &self,
-        room_id: Uuid,
-        challenger_username: String,
-        target_username: String,
-        challenger_tipsy: bool,
-        defender_tipsy: bool,
-    ) {
+    pub(crate) fn start_spar(&self, challenger_username: String, target: SparTarget) {
         self.service.start_spar_task(
-            room_id,
             self.viewer_id,
             challenger_username,
-            target_username,
-            challenger_tipsy,
-            defender_tipsy,
+            target,
             self.start_tx.clone(),
         );
     }
 
-    pub(crate) fn open(&mut self, message_id: Uuid) -> bool {
-        let Some(card) = self.cards.get(&message_id).cloned() else {
-            return false;
-        };
-        let now = Utc::now();
-        let is_live = card.replay.is_live(card.created, now);
-        let (results_tx, results_rx) = mpsc::unbounded_channel();
-        self.modal = Some(SparModal {
-            card,
-            playback_started: Instant::now(),
-            replay_mode: !is_live,
-            notice: None,
-            cheering: false,
-            results_tx,
-            results_rx,
-        });
-        true
-    }
-
-    pub(crate) fn close(&mut self) {
-        self.modal = None;
-    }
-
-    pub(crate) fn cheer(&mut self) {
-        let Some(modal) = self.modal.as_mut() else {
-            return;
-        };
-        if modal.cheering {
-            return;
-        }
-        modal.cheering = true;
+    pub(crate) fn set_style(&self, style: SparStyle) {
         self.service
-            .cheer_task(modal.card.id, self.viewer_id, modal.results_tx.clone());
+            .set_style_task(self.viewer_id, style, self.style_tx.clone());
     }
 
-    pub(crate) fn replay(&mut self) {
-        if let Some(modal) = self.modal.as_mut() {
-            modal.restart_replay();
+    /// Back the pet in `corner` of the bout on `message_id`'s card, while
+    /// its weigh-in lasts. The service is the judge of that; what the card
+    /// already says is answered here and saves the trip. `None` when the
+    /// message is no spar card.
+    pub(crate) fn pick_side(
+        &mut self,
+        message_id: Uuid,
+        corner: SparCorner,
+        now_utc: DateTime<Utc>,
+    ) -> Option<Banner> {
+        let card = self.cards.get(&message_id)?;
+        if card.challenger_id == self.viewer_id || card.defender_id == self.viewer_id {
+            return Some(Banner::error(OWN_SPAR));
         }
+        match card.replay.phase(card.created, now_utc) {
+            Phase::WeighIn { .. } => {
+                if self.picking.is_none() {
+                    self.picking = Some(message_id);
+                    self.service.pick_corner_task(
+                        card.id,
+                        self.viewer_id,
+                        corner,
+                        self.side_tx.clone(),
+                    );
+                }
+                None
+            }
+            Phase::Live { .. } | Phase::Settled => Some(Banner::error(SIDES_PICKED)),
+        }
+    }
+
+    /// Enter on `message_id`'s card: play a bout the house has seen end
+    /// again from its first beat, for this session. `None` when the message
+    /// is no spar card, else what to say.
+    pub(crate) fn replay(&mut self, message_id: Uuid, now_utc: DateTime<Utc>) -> Option<Banner> {
+        let card = self.cards.get(&message_id)?;
+        Some(match card.replay.phase(card.created, now_utc) {
+            Phase::WeighIn { .. } => {
+                let replay = &card.replay;
+                match card.challenger_id == self.viewer_id || card.defender_id == self.viewer_id {
+                    true => Banner::success(OWN_SPAR),
+                    false => Banner::success(&format!(
+                        "1 backs {}, 2 backs {}.",
+                        replay.challenger.name, replay.defender.name
+                    )),
+                }
+            }
+            Phase::Live { .. } => Banner::success("Still going: a replay waits for the end."),
+            Phase::Settled => {
+                self.replays.insert(
+                    message_id,
+                    now_utc - chrono::Duration::seconds(WEIGH_IN_SECS),
+                );
+                self.show();
+                Banner::success("Playing it again.")
+            }
+        })
+    }
+
+    /// Rebuild `shown` from `cards` and the replays under way.
+    fn show(&mut self) {
+        self.replays
+            .retain(|message_id, _| self.cards.contains_key(message_id));
+        if self.replays.is_empty() {
+            self.shown = self.cards.clone();
+            return;
+        }
+        let mut shown = (*self.cards).clone();
+        for (message_id, started) in &self.replays {
+            if let Some(card) = shown.get_mut(message_id) {
+                card.created = *started;
+            }
+        }
+        self.shown = Arc::new(shown);
     }
 
     pub(crate) fn tick(&mut self, now_utc: DateTime<Utc>) -> SparTick {
@@ -189,69 +203,95 @@ impl SparCardState {
 
         if self.cards_rx.has_changed().unwrap_or(false) {
             self.cards = self.cards_rx.borrow_and_update().clone();
+            self.show();
             tick.cards_changed = true;
-            if let Some(modal) = self.modal.as_mut()
-                && let Some(updated) = self.cards.get(&modal.card.message_id)
-                && modal.card.cheers != updated.cheers
-            {
-                modal.card.cheers = updated.cheers;
-                tick.modal_changed = true;
-            }
         }
 
-        // Advance any currently-live spar cards on wall clock (every BEAT_SECS).
-        let mut next_live = HashMap::new();
-        for (msg_id, card) in self.cards.iter() {
-            let shown = card.replay.shown_beats(card.created, now_utc);
-            let total = card.replay.beats.len();
-            let recently_ended =
-                (now_utc - card.created).num_seconds() <= BEAT_SECS * (total as i64 + 2);
-            if shown < total || recently_ended {
-                next_live.insert(*msg_id, shown);
-                if self.live_steps.get(msg_id).copied() != Some(shown) {
+        // Move every card that is not settled along its clock.
+        let mut unsettled = HashMap::new();
+        let mut own_bout_settled = false;
+        let mut replays_over = Vec::new();
+        for (message_id, card) in self.shown.iter() {
+            let phase = card.replay.phase(card.created, now_utc).coarse();
+            match phase {
+                Phase::WeighIn { .. } | Phase::Live { .. } => {
+                    if self.unsettled.get(message_id) != Some(&phase) {
+                        tick.cards_changed = true;
+                    }
+                    unsettled.insert(*message_id, phase);
+                }
+                Phase::Settled => {
+                    if !self.unsettled.contains_key(message_id) {
+                        continue;
+                    }
                     tick.cards_changed = true;
+                    match self.replays.contains_key(message_id) {
+                        true => replays_over.push(*message_id),
+                        false => {
+                            own_bout_settled |= card.challenger_id == self.viewer_id
+                                || card.defender_id == self.viewer_id;
+                        }
+                    }
                 }
             }
         }
-        self.live_steps = next_live;
+        self.unsettled = unsettled;
+        if !replays_over.is_empty() {
+            for message_id in replays_over {
+                self.replays.remove(&message_id);
+            }
+            self.show();
+        }
+        // The record moves when the house has seen the result, not before.
+        if own_bout_settled {
+            self.service
+                .sheet_task(self.viewer_id, self.sheet_tx.clone());
+        }
 
         while let Ok(outcome) = self.start_rx.try_recv() {
-            if matches!(outcome, SparStartOutcome::Started { .. }) {
-                self.refresh_record();
-            }
             tick.started = Some(outcome);
         }
 
-        while let Ok(record) = self.record_rx.try_recv() {
-            self.record = record;
+        while let Ok(sheet) = self.sheet_rx.try_recv() {
+            self.sheet = Some(sheet);
+        }
+        while let Ok(sheet) = self.style_rx.try_recv() {
+            self.sheet = Some(sheet);
+            tick.style_set = Some(sheet.style);
         }
 
-        if let Some(modal) = self.modal.as_mut() {
-            while let Ok(result) = modal.results_rx.try_recv() {
-                tick.modal_changed = true;
-                modal.cheering = false;
-                match result {
-                    SparCheerResult::Cheered { spar_id, cheers } if spar_id == modal.card.id => {
-                        modal.card.cheers = cheers;
-                        modal.notice = Some("You cheered the pets! ♥".to_string());
-                    }
-                    SparCheerResult::AlreadyCheered { spar_id, cheers }
-                        if spar_id == modal.card.id =>
-                    {
-                        modal.card.cheers = cheers;
-                        modal.notice = Some("You already cheered this spar.".to_string());
-                    }
-                    SparCheerResult::NotFound => {
-                        modal.notice = Some("This spar is no longer available.".to_string());
-                    }
-                    SparCheerResult::Failed => {
-                        modal.notice = Some("Could not cheer right now.".to_string());
-                    }
-                    _ => {}
-                }
-            }
+        while let Ok(result) = self.side_rx.try_recv() {
+            let card = self
+                .picking
+                .take()
+                .and_then(|message_id| self.cards.get(&message_id));
+            tick.side_picked = Some(side_banner(card, result));
         }
 
         tick
+    }
+}
+
+const OWN_SPAR: &str = "Your pet is in this one: you are on its side.";
+const SIDES_PICKED: &str = "The weigh-in is over: sides are picked.";
+const SPAR_GONE: &str = "This spar is no longer available.";
+
+/// What a pick of a side on `card` came to.
+fn side_banner(card: Option<&SparCard>, result: SparCornerResult) -> Banner {
+    let Some(card) = card else {
+        return Banner::error(SPAR_GONE);
+    };
+    let pet = |corner: SparCorner| card.replay.fighter(corner).name.as_str();
+    match result {
+        SparCornerResult::Settled { corner, outcome } => match outcome {
+            CornerOutcome::Picked => Banner::success(&format!("You are backing {}!", pet(corner))),
+            CornerOutcome::AlreadyPicked(mine) => {
+                Banner::error(&format!("You already back {}.", pet(mine)))
+            }
+            CornerOutcome::Closed => Banner::error(SIDES_PICKED),
+            CornerOutcome::OwnSpar => Banner::error(OWN_SPAR),
+            CornerOutcome::NotFound => Banner::error(SPAR_GONE),
+        },
+        SparCornerResult::Failed => Banner::error("Could not pick a side right now."),
     }
 }

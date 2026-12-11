@@ -310,7 +310,7 @@ struct DrawContext<'a> {
     show_bonsai_modal: bool,
     /// The care box's pen, `Some` while the box is up.
     pet_care: Option<crate::app::pet::ui::PetView<'a>>,
-    pet_spar_record: late_core::models::pet_spar::SparRecord,
+    pet_spar_sheet: Option<crate::app::pet::spar::svc::SparSheet>,
     roam_pet: Option<crate::app::pet::ui::PetView<'a>>,
     /// The reef full screen, `Some` while it is up.
     reef_view: Option<crate::app::hub::aquarium::ui::TankView<'a>>,
@@ -387,7 +387,6 @@ struct DrawContext<'a> {
     user_id: uuid::Uuid,
     news_reader: Option<&'a chat::news::reader::state::ReaderModal>,
     piece_modal: Option<&'a crate::app::artboard::gallery::card::state::PieceModal>,
-    spar_modal: Option<&'a crate::app::pet::spar::card::SparModal>,
     video_modal: Option<&'a crate::app::video::state::WatchModal>,
     is_draining: bool,
     icon_picker_open: bool,
@@ -414,7 +413,7 @@ struct DrawContext<'a> {
     home_pet_strip: Option<crate::app::pet::ui::PetView<'a>>,
     /// This session's pet while it is out, for the corner beside an open
     /// Arcade game.
-    arcade_pet: Option<crate::app::pet::ui::Portrait<'a>>,
+    arcade_pet: Option<crate::app::pet::ui::Portrait>,
     home_active_friends: &'a [crate::app::chat::state::ActiveFriend],
     /// Today's board posts for the banner over Home's tiles; empty on a day
     /// the board has nothing.
@@ -1018,7 +1017,6 @@ impl App {
         let work_unread_count = self.chat.work.unread_count();
         let news_reader = self.chat.reader();
         let piece_modal = self.gallery_cards.modal();
-        let spar_modal = self.spar_cards.modal();
         let video_modal = self.video.modal();
         let selected_image_message = self
             .chat
@@ -1667,7 +1665,6 @@ impl App {
             || screensaver.is_some()
             || news_reader.is_some()
             || piece_modal.is_some()
-            || spar_modal.is_some()
             || video_modal.is_some()
             || self.icon_picker_open
             || self.room_search_modal_state.is_open()
@@ -1695,7 +1692,6 @@ impl App {
             || screensaver.is_some()
             || news_reader.is_some()
             || piece_modal.is_some()
-            || spar_modal.is_some()
             || video_modal.is_some()
             || self.icon_picker_open
             || self.room_search_modal_state.is_open()
@@ -1925,7 +1921,7 @@ impl App {
                             pet_rect_slot: Some(&self.last_pet_rect),
                             frame_slot: Some(&self.last_pet_frame),
                         }),
-                        pet_spar_record: self.spar_cards.record,
+                        pet_spar_sheet: self.spar_cards.sheet(),
                         roam_pet: (pet_out && !self.show_pet_modal).then_some(
                             crate::app::pet::ui::PetView {
                                 state: &self.pet_state,
@@ -1997,7 +1993,6 @@ impl App {
                         user_id: self.user_id,
                         news_reader,
                         piece_modal,
-                        spar_modal,
                         video_modal,
                         is_draining: self.is_draining.load(std::sync::atomic::Ordering::Relaxed),
                         icon_picker_open: self.icon_picker_open,
@@ -2942,7 +2937,7 @@ impl App {
         }
 
         if let Some(pet_care) = &ctx.pet_care {
-            crate::app::pet::modal_ui::draw(frame, inner, pet_care, ctx.pet_spar_record);
+            crate::app::pet::modal_ui::draw(frame, inner, pet_care, ctx.pet_spar_sheet);
         }
 
         if let Some(reef_view) = &ctx.reef_view {
@@ -3072,16 +3067,6 @@ impl App {
 
         if let Some(modal) = ctx.piece_modal {
             crate::app::artboard::gallery::card::ui::draw_modal(frame, inner, modal);
-        }
-
-        if let Some(modal) = ctx.spar_modal {
-            crate::app::pet::spar::ui::draw_modal(
-                frame,
-                inner,
-                modal,
-                ctx.marquee_tick,
-                chrono::Utc::now(),
-            );
         }
 
         // Over the whole terminal, not the app frame: Full is every cell.

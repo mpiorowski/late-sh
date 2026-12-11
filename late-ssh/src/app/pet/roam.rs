@@ -9,9 +9,10 @@
 //!   without overwriting content cells.
 //!
 //! Clicking the roaming pet runs the normal pet click chain (hatch, pat,
-//! treat, trick), right-clicking opens the Care Modal, and clicking its
-//! subtle `egg! [p]` / `treat! [p]` / `guest! [p]` badge on the Compose rule
-//! opens care or gives the treat.
+//! treat), right-clicking opens the Care Modal, and clicking its
+//! subtle `egg! [p]` / `treat! [p]` / `2 came by [p]` badge on the Compose
+//! rule opens care or gives the treat. A pet that came calling walks the
+//! rule a step behind the owner's for as long as it stays.
 
 use ratatui::{
     Frame,
@@ -21,7 +22,9 @@ use ratatui::{
     widgets::Paragraph,
 };
 
-use super::session::{PET_HEIGHT, PET_WIDTH, PetFrameInputs, PetTravel};
+use late_core::models::pet::PetMood;
+
+use super::session::{Body, PET_HEIGHT, PET_WIDTH, PetFrameInputs, PetTravel};
 use super::ui::{Neighbours, PetArt, PetPose, PetView, draw_pet, mini_line, pet_position};
 use crate::app::common::theme;
 
@@ -63,13 +66,16 @@ pub(crate) fn draw_chat_roamer(frame: &mut Frame, chat_area: Rect, view: &PetVie
     let tick = state.animation_ticks();
 
     // Reserve space on the far right of the bare rule for any active nudge
-    // badge (`egg! [p]`, `treat! [p]`, `guest! [p]`) if both fit.
+    // badge if both fit: an egg ready to hatch, a treat waiting, or the
+    // pats and calls nobody has looked at yet (the care box marks them
+    // seen, and its `came by` row names them).
+    let unseen = state.visitors().len();
     let nudge_spec = if state.ready_to_hatch() {
-        Some((" egg! [p] ", false))
+        Some((" egg! [p] ".to_string(), false))
     } else if state.waiting().is_some() {
-        Some((" treat! [p] ", true))
-    } else if !state.guests().is_empty() {
-        Some((" guest! [p] ", false))
+        Some((" treat! [p] ".to_string(), true))
+    } else if unseen > 0 {
+        Some((format!(" {unseen} came by [p] "), false))
     } else {
         None
     };
@@ -90,7 +96,7 @@ pub(crate) fn draw_chat_roamer(frame: &mut Frame, chat_area: Rect, view: &PetVie
     let mut pet_lane_right = usable_right;
 
     if let Some((text, is_treat)) = nudge_spec {
-        let badge_w = text.len() as u16;
+        let badge_w = text.chars().count() as u16;
         // Need 2 dashes between the mini pet lane and the badge.
         if total_usable >= sprite_w + badge_w + 2 {
             let badge_x = usable_right.saturating_sub(badge_w);
@@ -113,7 +119,33 @@ pub(crate) fn draw_chat_roamer(frame: &mut Frame, chat_area: Rect, view: &PetVie
         }
     }
 
-    let available_lane_w = pet_lane_right.saturating_sub(usable_left);
+    // A pet staying with this one walks a step behind it: the latest to
+    // have come, drawn the way the care box draws a guest. Its cells come
+    // off the left of the lane, so the pair never leaves the bare rule; a
+    // rule too short for both keeps the owner's pet.
+    let guest = state.guests().first().map(|guest| {
+        let body = Body {
+            species: guest.species,
+            form: guest.form,
+            mood: PetMood::Idle,
+            ready: false,
+            carries: None,
+            moment: None,
+        };
+        let pose = PetPose::for_frame(body, Neighbours::default(), None, tick);
+        mini_line(body, PetArt::at(body, pose, tick, zero_travel), tick)
+    });
+    let rule_w = pet_lane_right.saturating_sub(usable_left);
+    let guest = match guest {
+        Some((line, guest_w)) if rule_w >= sprite_w + guest_w => Some((line, guest_w)),
+        Some(_) | None => None,
+    };
+    let guest_w = match &guest {
+        Some((_, guest_w)) => *guest_w,
+        None => 0,
+    };
+
+    let available_lane_w = rule_w.saturating_sub(guest_w);
     if available_lane_w < sprite_w {
         return;
     }
@@ -129,6 +161,12 @@ pub(crate) fn draw_chat_roamer(frame: &mut Frame, chat_area: Rect, view: &PetVie
     let draw_x = lane_x + (art.position.0 as u16).min(lane_w.saturating_sub(actual_w));
     let drawn_rect = Rect::new(draw_x, compose_rule_y, actual_w, 1);
     frame.render_widget(Paragraph::new(line), drawn_rect);
+    if let Some((guest_line, guest_w)) = guest {
+        frame.render_widget(
+            Paragraph::new(guest_line),
+            Rect::new(draw_x - guest_w, compose_rule_y, guest_w, 1),
+        );
+    }
 
     record_roamer_slots(
         view,
@@ -329,6 +367,17 @@ mod roam_test {
     use crate::test_helpers::{new_test_db, pet_grown_to};
 
     async fn test_pet_state(username: &str, hatched: bool, days_together: i32) -> PetState {
+        test_pet_state_with(username, hatched, days_together, |_| {}).await
+    }
+
+    /// A pet's state from its snapshot, after `visited` has had its say on
+    /// who came by and who is staying.
+    async fn test_pet_state_with(
+        username: &str,
+        hatched: bool,
+        days_together: i32,
+        visited: impl FnOnce(&mut crate::app::pet::svc::PetSnapshot),
+    ) -> PetState {
         let test_db = new_test_db().await;
         let user = create_test_user(&test_db.db, username).await;
         let svc = PetService::new(
@@ -340,6 +389,7 @@ mod roam_test {
         if hatched {
             snap = pet_grown_to(snap, Form::Young { top: Pick::One });
         }
+        visited(&mut snap);
         PetState::new(user.id, svc, Some(snap))
     }
 
@@ -443,5 +493,84 @@ mod roam_test {
         let row_text: String = (0..80).map(|x| buf[(x, 13)].symbol()).collect();
         assert!(row_text.contains("egg! [p]"), "row was: {row_text}");
         assert!(row_text.contains("Compose (press i)"));
+    }
+
+    /// The compose row of a chat with `state`'s pet roaming on it, and
+    /// where the pet and its badge were drawn.
+    fn compose_row(state: &PetState) -> (String, Rect, Option<Rect>) {
+        let rect_slot = Cell::new(None);
+        let frame_slot = Cell::new(None);
+        let view = PetView {
+            state,
+            pet_rect_slot: Some(&rect_slot),
+            frame_slot: Some(&frame_slot),
+        };
+        let mut terminal = Terminal::new(TestBackend::new(80, 16)).unwrap();
+        let chat_area = Rect::new(0, 0, 80, 16);
+        terminal
+            .draw(|frame| {
+                draw_mock_chat(frame, chat_area, "  hi", "· events");
+                draw_chat_roamer(frame, chat_area, &view);
+            })
+            .unwrap();
+        let buf = terminal.backend().buffer();
+        let row: String = (0..80).map(|x| buf[(x, 13)].symbol()).collect();
+        let pet = rect_slot.get().expect("the pet on the compose rule");
+        let badge = frame_slot.get().expect("frame inputs").rows[0];
+        (row, pet, badge)
+    }
+
+    #[tokio::test]
+    async fn a_pet_that_came_calling_walks_the_rule_a_step_behind_its_host() {
+        use late_core::models::pet::{PetGuest, PetSpecies};
+
+        let state = test_pet_state_with("roam-guest", true, 5, |snap| {
+            snap.guests = vec![PetGuest {
+                visitor_id: uuid::Uuid::now_v7(),
+                username: "mat".to_string(),
+                species: PetSpecies::Dog,
+                form: Form::Baby,
+                name: Some("Biscuit".to_string()),
+                since: chrono::Utc::now(),
+            }];
+        })
+        .await;
+
+        let (row, pet, badge) = compose_row(&state);
+        let cells: Vec<char> = row.chars().collect();
+        // A baby dog's mini is its ears either side of its eyes, a blank
+        // each side: seven cells ending where the host's begin.
+        let guest: String = cells[usize::from(pet.x) - 7..usize::from(pet.x)]
+            .iter()
+            .collect();
+        assert!(
+            guest.starts_with(" u") && guest.ends_with("u "),
+            "the guest right behind the host: {guest:?} in {row}"
+        );
+        assert!(row.contains("Compose (press i)"), "{row}");
+        assert_eq!(badge, None, "a guest alone raises no badge: {row}");
+    }
+
+    #[tokio::test]
+    async fn visits_nobody_has_looked_at_are_counted_on_the_rule_until_the_care_box_opens() {
+        use late_core::models::pet::{PetVisitor, VisitKind};
+
+        let state = test_pet_state_with("roam-came-by", true, 5, |snap| {
+            snap.visitors = ["ada", "bo"]
+                .into_iter()
+                .map(|username| PetVisitor {
+                    visitor_id: uuid::Uuid::now_v7(),
+                    username: username.to_string(),
+                    kind: VisitKind::Pat,
+                    at: chrono::Utc::now(),
+                })
+                .collect();
+        })
+        .await;
+
+        let (row, pet, badge) = compose_row(&state);
+        assert!(row.contains("2 came by [p]"), "{row}");
+        let badge = badge.expect("the badge is a click on the care box");
+        assert!(badge.x >= pet.right(), "the badge clear of the pet: {row}");
     }
 }

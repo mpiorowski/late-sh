@@ -4452,9 +4452,8 @@ impl ChatState {
         }
 
         if let Some(words) = pet_command_words(&body, "/spar") {
-            let room_id = self.composer_room_id;
             self.clear_composer_after_submit();
-            match crate::app::pet::input::parse_spar_order(words, room_id) {
+            match crate::app::pet::input::parse_spar_order(words) {
                 Some(order) => {
                     self.requested_pet_order = Some(order);
                     return None;

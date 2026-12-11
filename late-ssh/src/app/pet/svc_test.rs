@@ -1,7 +1,7 @@
 use chrono::NaiveDate;
 use late_core::models::chips::UserChips;
 use late_core::models::pet::{
-    Fed, Form, PetCompanion, PetMood, PetSpecies, Pick, Stage, TreatKind, Trick, VisitKind,
+    Fed, Form, PetCompanion, PetMood, PetSpecies, Pick, Stage, TreatKind, VisitKind,
 };
 use late_core::test_utils::{TestDb, create_test_user};
 use tokio::sync::{broadcast, mpsc};
@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use super::{Did, PET_CHIP_BONUS, PetCommand, PetService, ProfilePet, Refusal, Visited};
 use crate::app::activity::event::{ActivityEvent, ActivityKind};
-use crate::app::pet::state::{DayCounted, Practiced, TRICK_DAYS};
+use crate::app::pet::state::DayCounted;
 use crate::pg_listener::{Channel, PgListener, Signal};
 use crate::test_helpers::new_test_db;
 
@@ -487,10 +487,6 @@ async fn a_reset_turns_it_back_into_an_egg_and_keeps_its_name() {
     PetCompanion::set_name(&client, user_id, Some("Rex"))
         .await
         .expect("name");
-    for n in 2..2 + TRICK_DAYS as i64 {
-        live(&svc, user_id, n..n + 1).await;
-        did(&svc, user_id, PetCommand::Practice(Trick::Spin), day(n)).await;
-    }
     let today = day(6);
     live(&svc, user_id, 5..7).await;
     feed(&svc, user_id, 1..6).await;
@@ -507,7 +503,6 @@ async fn a_reset_turns_it_back_into_an_egg_and_keeps_its_name() {
         Did::Earned(TreatKind::Table)
     );
     let before = svc.bootstrap(user_id).await.expect("before");
-    assert_eq!(before.row.tricks(), vec![Trick::Spin]);
 
     let acted = svc
         .act(user_id, PetCommand::Reset, today)
@@ -516,15 +511,8 @@ async fn a_reset_turns_it_back_into_an_egg_and_keeps_its_name() {
     assert_eq!(acted.did, Did::StartedOver);
     let row = &acted.pet.row;
     assert_eq!(
-        (
-            row.form(),
-            row.days_together,
-            row.last_day,
-            row.bond_days,
-            row.tricks(),
-            row.learning()
-        ),
-        (Form::Egg, 0, None, 0, Vec::new(), None),
+        (row.form(), row.days_together, row.last_day, row.bond_days),
+        (Form::Egg, 0, None, 0),
         "the drawings it picked go with the rest"
     );
     assert_eq!(row.treats_eaten, 0, "and the treats it ate");
@@ -554,61 +542,6 @@ async fn a_reset_turns_it_back_into_an_egg_and_keeps_its_name() {
         did(&svc, user_id, PetCommand::Hatch(PetSpecies::Cat), today).await,
         Did::Refused(Refusal::NotReady)
     );
-}
-
-#[tokio::test]
-async fn a_trick_is_learned_over_separate_days() {
-    let test_db = new_test_db().await;
-    let (svc, _rx) = service(&test_db);
-    let user_id = owner(&test_db, &svc, "pet-svc-trick").await;
-    let spin = Trick::Spin;
-    assert_eq!(
-        did(&svc, user_id, PetCommand::Practice(spin), day(0)).await,
-        Did::Practiced {
-            trick: spin,
-            practiced: Practiced::Egg
-        }
-    );
-    live(&svc, user_id, 0..2).await;
-    assert_eq!(
-        did(&svc, user_id, PetCommand::Hatch(PetSpecies::Cat), day(1)).await,
-        Did::Hatched(PetSpecies::Cat)
-    );
-
-    for n in 1..TRICK_DAYS as i64 {
-        assert_eq!(
-            did(&svc, user_id, PetCommand::Practice(spin), day(n)).await,
-            Did::Practiced {
-                trick: spin,
-                practiced: Practiced::Progress { days: n as i32 }
-            }
-        );
-    }
-    assert_eq!(
-        did(
-            &svc,
-            user_id,
-            PetCommand::Practice(spin),
-            day(TRICK_DAYS as i64 - 1)
-        )
-        .await,
-        Did::Practiced {
-            trick: spin,
-            practiced: Practiced::AlreadyToday
-        }
-    );
-    let acted = svc
-        .act(user_id, PetCommand::Practice(spin), day(TRICK_DAYS as i64))
-        .await
-        .expect("the last day");
-    assert_eq!(
-        acted.did,
-        Did::Practiced {
-            trick: spin,
-            practiced: Practiced::Learned
-        }
-    );
-    assert_eq!(acted.pet.row.tricks(), vec![spin]);
 }
 
 #[tokio::test]

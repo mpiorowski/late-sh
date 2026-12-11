@@ -39,6 +39,7 @@ use crate::app::door::zork::protocol::{Action as ZorkAction, Edition as ZorkEdit
 use crate::app::games::chips::svc::{GiftDrinkRefusal, RoundRefusal};
 use crate::app::leaderboard::svc::AwardAnnouncementOutcome;
 use crate::app::lobby::daily::svc::{DailyWinPayout, PoolShotOutcome, SnapshotRowError};
+use crate::app::pet::spar::svc::{SparCornerLabel, SparStartLabel};
 use crate::app::pet::svc::{PetAction, PetActionResult, TreatBeat, VisitBeat};
 use crate::app::pot::svc::{PotRefusal, PotReminderOutcome};
 use crate::app::presence::svc::PulseSampleOutcome;
@@ -922,6 +923,7 @@ mod inner {
     use super::{NewsCardOutcome, NewsSaveOutcome, XMediaLookup};
     use super::{PetAction, PetActionResult, TreatBeat, VisitBeat};
     use super::{PollOutcome, PolledFeed};
+    use super::{SparCornerLabel, SparStartLabel};
     use super::{Tenure, Tutorial};
     use super::{
         ZorkAction, ZorkCatalogueRead, ZorkEdition, ZorkSessionEnd, ZorkSuggestion,
@@ -1328,7 +1330,6 @@ mod inner {
             PetAction::Earn => "earn",
             PetAction::Give => "give",
             PetAction::Play => "play",
-            PetAction::Practice => "practice",
             PetAction::SeenVisits => "seen_visits",
             PetAction::Species => "species",
             PetAction::Reset => "reset",
@@ -1407,6 +1408,56 @@ mod inner {
             meter()
                 .u64_counter("late_ssh_pet_visits_total")
                 .with_description("Visits to someone else's pet, by beat (pat, call, refused)")
+                .build()
+        })
+    }
+
+    fn pet_spar_start_label(outcome: SparStartLabel) -> &'static str {
+        match outcome {
+            SparStartLabel::Friendly => "friendly",
+            SparStartLabel::Claim => "claim",
+            SparStartLabel::Title => "title",
+            SparStartLabel::Refused => "refused",
+            SparStartLabel::Failed => "failed",
+        }
+    }
+
+    fn pet_spar_corner_label(outcome: SparCornerLabel) -> &'static str {
+        match outcome {
+            SparCornerLabel::Picked => "picked",
+            SparCornerLabel::Refused => "refused",
+            SparCornerLabel::Failed => "failed",
+        }
+    }
+
+    fn pet_spars_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_pet_spars_total")
+                .with_description(
+                    "/spar requests, by how they settled (the stake of one that started, refused, failed)",
+                )
+                .build()
+        })
+    }
+
+    fn pet_spar_corners_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_pet_spar_corners_total")
+                .with_description("Corner picks on a pet spar, by how they settled")
+                .build()
+        })
+    }
+
+    fn pet_spar_styles_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_pet_spar_styles_total")
+                .with_description("Spar styles picked by an owner, by the style picked")
                 .build()
         })
     }
@@ -4034,6 +4085,24 @@ mod inner {
         pet_visits_total().add(1, &[KeyValue::new("beat", pet_visit_beat_label(beat))]);
     }
 
+    pub fn record_pet_spar(outcome: SparStartLabel) {
+        pet_spars_total().add(
+            1,
+            &[KeyValue::new("outcome", pet_spar_start_label(outcome))],
+        );
+    }
+
+    pub fn record_pet_spar_corner(outcome: SparCornerLabel) {
+        pet_spar_corners_total().add(
+            1,
+            &[KeyValue::new("outcome", pet_spar_corner_label(outcome))],
+        );
+    }
+
+    pub fn record_pet_spar_style(style: late_core::models::pet::SparStyle) {
+        pet_spar_styles_total().add(1, &[KeyValue::new("style", style.as_str())]);
+    }
+
     /// A settled round. The price is burned whole, and the
     /// drinks are counted separately from the rounds because the interesting
     /// number is how many of them ever get drunk.
@@ -5165,6 +5234,7 @@ mod inner {
     use super::{NewsCardOutcome, NewsSaveOutcome, XMediaLookup};
     use super::{PetAction, PetActionResult, TreatBeat, VisitBeat};
     use super::{PollOutcome, PolledFeed};
+    use super::{SparCornerLabel, SparStartLabel};
     use super::{Tenure, Tutorial};
     use super::{
         ZorkAction, ZorkCatalogueRead, ZorkEdition, ZorkSessionEnd, ZorkSuggestion,
@@ -5301,6 +5371,9 @@ mod inner {
     pub fn record_pet_stage_up(_stage: late_core::models::pet::Stage) {}
     pub fn record_pet_treat(_kind: late_core::models::pet::TreatKind, _beat: TreatBeat) {}
     pub fn record_pet_visit(_beat: VisitBeat) {}
+    pub fn record_pet_spar(_outcome: SparStartLabel) {}
+    pub fn record_pet_spar_corner(_outcome: SparCornerLabel) {}
+    pub fn record_pet_spar_style(_style: late_core::models::pet::SparStyle) {}
     pub fn record_round_bought(_patrons: i64, _chips: i64) {}
     pub fn record_round_refused(_refusal: RoundRefusal) {}
     pub fn record_gift_drink_bought(_chips: i64) {}

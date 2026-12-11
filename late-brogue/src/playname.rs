@@ -15,7 +15,7 @@ const FALLBACK: &str = "late";
 /// alphanumerics and underscore, and cap the length. Anything else is dropped
 /// rather than turned into a path component: in particular `/` and `.` can
 /// never survive, so a hostile username cannot traverse out of the playground.
-pub fn sanitize(username: &str) -> String {
+pub(crate) fn sanitize(username: &str) -> String {
     let cleaned: String = username
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '_')

@@ -211,7 +211,6 @@ const fn pointer(mv: ChipMove) -> Pointer {
         | ChipMove::PetFed
         | ChipMove::AquariumFed
         | ChipMove::PetPetted
-        | ChipMove::PetSpar
         | ChipMove::FloorRestore
         | ChipMove::FieldCleared
         | ChipMove::InitialBalance

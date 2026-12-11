@@ -1,6 +1,6 @@
 use std::cell::Cell;
 
-use late_core::models::pet::{Form, PetGuest, PetMood, PetSpecies, Pick, Stage, TreatKind, Trick};
+use late_core::models::pet::{Form, PetGuest, PetMood, PetSpecies, Pick, Stage, TreatKind};
 use ratatui::{
     Frame,
     layout::{Position, Rect},
@@ -293,7 +293,6 @@ fn guest_lines_with_mood(guest: &PetGuest, tick: usize, mood: PetMood) -> Vec<Li
             form: guest.form,
             mood,
             carries: None,
-            tricks: &[],
         },
         tick,
     )
@@ -309,7 +308,7 @@ pub(super) fn guest_moved(guest: &PetGuest, before: usize, now: usize) -> bool {
 /// A profile's pet with the pets staying with it standing beside it, as
 /// three rows: the host first, then as many guests as `width` cells hold.
 pub fn portrait_with_guests(
-    portrait: Portrait<'_>,
+    portrait: Portrait,
     guests: &[PetGuest],
     tick: usize,
     width: usize,
@@ -504,34 +503,25 @@ pub(super) fn draw_pet(frame: &mut Frame, zone: Rect, body: Body, art: PetArt) -
     }
 }
 
-/// What a profile draws of a pet: enough for its body, and the tricks it
-/// shows a visitor.
+/// What a profile draws of a pet: enough for its body.
 ///
 /// The fields are the pet's own: an egg's row still holds a species that
 /// means nothing, so another surface asks `animal` and never pairs the two.
 #[derive(Clone, Copy, Debug)]
-pub struct Portrait<'a> {
+pub struct Portrait {
     pub(super) species: PetSpecies,
     pub(super) form: Form,
     pub(super) mood: PetMood,
     pub(super) carries: Option<TreatKind>,
-    pub(super) tricks: &'a [Trick],
 }
 
-impl<'a> Portrait<'a> {
-    pub fn new(
-        species: PetSpecies,
-        form: Form,
-        mood: PetMood,
-        carries: Option<TreatKind>,
-        tricks: &'a [Trick],
-    ) -> Self {
+impl Portrait {
+    pub fn new(species: PetSpecies, form: Form, mood: PetMood, carries: Option<TreatKind>) -> Self {
         Self {
             species,
             form,
             mood,
             carries,
-            tricks,
         }
     }
 
@@ -544,38 +534,17 @@ impl<'a> Portrait<'a> {
     }
 }
 
-/// Wall ticks between the tricks a portrait performs: about twenty seconds.
-const PORTRAIT_TRICK_EVERY: usize = 300;
-
 /// The pet as three rows for a profile: its body at its stage in its
-/// stored mood, standing still, blinking on the wall clock, and running
-/// through its tricks one at a time. No box, no walk.
-pub fn portrait_lines(portrait: Portrait<'_>, tick: usize) -> Vec<Line<'static>> {
-    let round = tick / PORTRAIT_TRICK_EVERY;
-    let began = round * PORTRAIT_TRICK_EVERY;
-    let awake = match portrait.mood {
-        PetMood::Sulking | PetMood::Asleep => false,
-        PetMood::Purring
-        | PetMood::Proud
-        | PetMood::Chatty
-        | PetMood::Restless
-        | PetMood::Vibing
-        | PetMood::Idle => true,
-    };
-    let moment = match (awake, portrait.tricks.is_empty()) {
-        (true, false) => {
-            let trick = Moment::Trick(portrait.tricks[round % portrait.tricks.len()]);
-            (tick - began < trick.ticks()).then_some((trick, began))
-        }
-        (true, true) | (false, _) => None,
-    };
+/// stored mood, standing still and blinking on the wall clock. No box, no
+/// walk.
+pub fn portrait_lines(portrait: Portrait, tick: usize) -> Vec<Line<'static>> {
     let body = Body {
         species: portrait.species,
         form: portrait.form,
         mood: portrait.mood,
         ready: false,
         carries: portrait.carries,
-        moment,
+        moment: None,
     };
     let pose = match (portrait.form.stage(), portrait.mood) {
         (Stage::Egg, _) => PetPose::Nest,
@@ -882,7 +851,7 @@ enum Mouth {
     Sniff,
     /// Eating: open and shut.
     Chew(bool),
-    /// In the middle of a trick or a welcome: a grin.
+    /// Just hatched, or in the middle of a welcome: a grin.
     Grin,
 }
 
@@ -981,20 +950,15 @@ impl PetArt {
                 | PetPose::Sleep
                 | PetPose::At(_),
                 Some((moment, began)),
-            ) => art.in_moment(moment, tick.saturating_sub(began), travel),
+            ) => art.in_moment(moment, tick.saturating_sub(began)),
         }
     }
 
     /// The art `age` wall ticks into `moment`: the moment takes the face,
-    /// and a hop or a dance moves the body a cell inside its travel.
-    fn in_moment(self, moment: Moment, age: usize, travel: PetTravel) -> Self {
+    /// and a welcome hops the body a cell up.
+    fn in_moment(self, moment: Moment, age: usize) -> Self {
         let (x, y) = self.position;
         let up = (x, y.saturating_sub(1));
-        let sway = match (age / 6) % 4 {
-            0 => (x.saturating_sub(1), y),
-            2 => ((x + 1).min(travel.x), y),
-            _ => (x, y),
-        };
         let wag = match age % 8 < 4 {
             true => [")", "/"],
             false => [" ", "~"],
@@ -1017,42 +981,6 @@ impl PetArt {
                     (x, y)
                 },
                 eyes: "^.^",
-                tail: wag,
-                mouth: Mouth::Grin,
-                ..self
-            },
-            Moment::Trick(Trick::Spin) => PetArt {
-                eyes: match (age / 5) % 4 {
-                    0 => ">.>",
-                    1 => "...",
-                    2 => "<.<",
-                    _ => "^.^",
-                },
-                mouth: Mouth::Grin,
-                ..self
-            },
-            Moment::Trick(Trick::Bow) => PetArt {
-                eyes: if age % 30 < 18 { "u.u" } else { "^.^" },
-                mouth: Mouth::Hush,
-                ..self
-            },
-            Moment::Trick(Trick::Hop) => PetArt {
-                position: if (age / 6).is_multiple_of(2) {
-                    up
-                } else {
-                    (x, y)
-                },
-                eyes: "^.^",
-                mouth: Mouth::Grin,
-                ..self
-            },
-            Moment::Trick(Trick::Dance) => PetArt {
-                position: sway,
-                eyes: if (age / 6).is_multiple_of(2) {
-                    "^.^"
-                } else {
-                    "-.-"
-                },
                 tail: wag,
                 mouth: Mouth::Grin,
                 ..self
@@ -1085,7 +1013,7 @@ pub(super) fn pet_position(pose: PetPose, tick: usize, travel: PetTravel) -> (us
 /// True when the pet art drawn at `tick` differs from the art at `tick - 1`
 /// for the given body, neighbours, perch, and travel: a stroll step, a
 /// blink, a tail flick, a gasp or sniff edge, the walk to and from the
-/// glass, a frame of a moment (a treat eaten, a trick), an egg rocking. It
+/// glass, a frame of a moment (a treat eaten, a welcome), an egg rocking. It
 /// compares the same `PetArt` the draw uses, so the render gate only pays
 /// frames on ticks where the box actually changes; a sleeping pet and an
 /// egg short of its days that nobody just patted are fully static.

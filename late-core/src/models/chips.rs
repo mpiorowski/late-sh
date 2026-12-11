@@ -153,9 +153,6 @@ chip_moves!(
     /// The flat bonus for the first pet of the day (a click on the pet).
     /// Same `source_ref` story as [`ChipMove::PetFed`].
     PetPetted,
-    /// The flat bonus for the first pet spar of the UTC day. `source_ref` is
-    /// the UTC date it was paid for.
-    PetSpar,
     /// Post-settlement top-up back to [`CHIP_FLOOR`]. Has its own write path
     /// ([`UserChips::restore_floor`]), never goes through [`UserChips::apply`].
     /// `source_ref` is the round or hand id whose settlement emptied the
@@ -320,7 +317,6 @@ impl ChipMove {
             Self::PetFed => "pet_fed",
             Self::AquariumFed => "aquarium_fed",
             Self::PetPetted => "pet_petted",
-            Self::PetSpar => "pet_spar",
             Self::FloorRestore => "floor_restore",
             Self::GiftSent => "chip_gift_sent",
             Self::GiftReceived => "chip_gift_received",
@@ -390,7 +386,6 @@ impl ChipMove {
             Self::SsnakeArenaEarned | Self::SsnakeArenaLost => "ssnake_visits",
             Self::BonsaiWatered => "bonsai_trees",
             Self::PetFed | Self::PetPetted => "pet_companions",
-            Self::PetSpar => "pet_spars",
             Self::AquariumFed => "user_aquarium_care",
             Self::GildSent | Self::GildReceived => "chat_message_gilds",
             Self::CrownTaken => "crown_reigns",
@@ -449,7 +444,6 @@ impl ChipMove {
             | Self::PetFed
             | Self::AquariumFed
             | Self::PetPetted
-            | Self::PetSpar
             | Self::GiftReceived
             | Self::InitialBalance
             | Self::GildReceived
@@ -554,7 +548,6 @@ impl ChipMove {
             | Self::PetFed
             | Self::AquariumFed
             | Self::PetPetted
-            | Self::PetSpar
             | Self::GildReceived
             | Self::PotWon
             | Self::NewsShared

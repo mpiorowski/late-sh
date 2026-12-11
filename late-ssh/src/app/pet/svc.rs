@@ -4,16 +4,16 @@ use late_core::db::Db;
 use late_core::models::chips::{ChipMove, UserChips};
 use late_core::models::pet::{
     Fed, Form, PetCompanion, PetDay, PetGuest, PetMood, PetSpecies, PetStay, PetVisitor, Pick,
-    Stage, TreatEarned, TreatKind, Trick, VisitKind,
+    Stage, TreatEarned, TreatKind, VisitKind,
 };
+use late_core::models::pet_spar::PetRug;
 use tokio::sync::{broadcast, mpsc};
 use tracing::{Instrument, info_span};
 use uuid::Uuid;
 
 use crate::app::activity::event::ActivityEvent;
-use crate::app::pet::state::{
-    DayCounted, Growth, Practiced, call_line, fed_today, stays_since, unsettled,
-};
+use crate::app::pet::spar::svc::defenses_label;
+use crate::app::pet::state::{DayCounted, Growth, call_line, fed_today, stays_since, unsettled};
 use crate::app::pet::ui::Portrait;
 use crate::pg_listener::{Channel, Signal};
 
@@ -39,7 +39,6 @@ pub(crate) enum PetCommand {
     /// Toys fetched (`state::FETCHES_A_PLAY`): a play, which settles a
     /// restless pet. The first of the UTC day is a bond day.
     Play,
-    Practice(Trick),
     /// The owner looked at who came by.
     SeenVisits,
     /// Turn a hatched pet into another animal (`/pet cat`).
@@ -58,7 +57,6 @@ impl PetCommand {
             PetCommand::Earn(_) => PetAction::Earn,
             PetCommand::Give => PetAction::Give,
             PetCommand::Play => PetAction::Play,
-            PetCommand::Practice(_) => PetAction::Practice,
             PetCommand::SeenVisits => PetAction::SeenVisits,
             PetCommand::Species(_) => PetAction::Species,
             PetCommand::Reset => PetAction::Reset,
@@ -76,7 +74,6 @@ pub enum PetAction {
     Earn,
     Give,
     Play,
-    Practice,
     SeenVisits,
     Species,
     Reset,
@@ -122,8 +119,7 @@ pub(crate) enum Refusal {
     /// for a stage it is not at (a hatch for a hatched pet, a drawing for
     /// an egg or an elder).
     NotReady,
-    /// An egg eats nothing, plays with nothing, learns nothing, and is no
-    /// animal yet.
+    /// An egg eats nothing, plays with nothing, and is no animal yet.
     Egg,
 }
 
@@ -151,10 +147,6 @@ pub(crate) enum Did {
         /// It was restless, and this play settled it.
         settled: bool,
     },
-    Practiced {
-        trick: Trick,
-        practiced: Practiced,
-    },
     VisitsSeen,
     Became(PetSpecies),
     StartedOver,
@@ -174,12 +166,6 @@ impl Did {
             | Did::VisitsSeen
             | Did::Became(_)
             | Did::StartedOver => PetActionResult::Stored,
-            Did::Practiced { practiced, .. } => match practiced {
-                Practiced::Progress { .. } | Practiced::Learned => PetActionResult::Stored,
-                Practiced::AlreadyToday | Practiced::Known | Practiced::Egg => {
-                    PetActionResult::Refused
-                }
-            },
             Did::AlreadyPatted
             | Did::DayAlreadyCounted
             | Did::NotEarned(_)
@@ -251,10 +237,11 @@ pub struct ProfilePet {
     /// The treat it ate today: the title after its name and the thing it
     /// carries, until the UTC day ends.
     pub fed_today: Option<TreatKind>,
-    /// The tricks it knows: its portrait runs through them.
-    pub tricks: Vec<Trick>,
     /// The pets staying with it as the profile loaded, newest first.
     pub guests: Vec<PetGuest>,
+    /// The challenges it has seen off, while it holds the rug: the crown
+    /// by its name.
+    pub rug_defenses: Option<i32>,
 }
 
 impl ProfilePet {
@@ -262,6 +249,12 @@ impl ProfilePet {
     /// whatever species its row still holds.
     pub fn animal(&self) -> Option<PetSpecies> {
         self.portrait().animal()
+    }
+
+    /// `holds the rug, 2 defenses`, while it does.
+    pub fn rug_text(&self) -> Option<String> {
+        self.rug_defenses
+            .map(|defenses| format!("holds the rug, {}", defenses_label(defenses)))
     }
 
     /// Why it is restless, for the profile, while it shows it.
@@ -281,14 +274,8 @@ impl ProfilePet {
     }
 
     /// Its body in its form and stored mood, carrying what it ate today.
-    pub fn portrait(&self) -> Portrait<'_> {
-        Portrait::new(
-            self.species,
-            self.form,
-            self.mood,
-            self.fed_today,
-            &self.tricks,
-        )
+    pub fn portrait(&self) -> Portrait {
+        Portrait::new(self.species, self.form, self.mood, self.fed_today)
     }
 }
 
@@ -410,6 +397,18 @@ impl PetService {
             ),
         };
         let unplayed_days = Growth::from_row(&row).unplayed_days();
+        // The rug as the house has been shown it, never ahead of a bout
+        // still playing. An egg holds nothing.
+        let standing = match (row.stage(), PetRug::find(client).await?) {
+            (Stage::Egg, _) | (_, None) => None,
+            (Stage::Baby | Stage::Young | Stage::Adult | Stage::Elder, Some(rug)) => {
+                rug.standing_at(now)
+            }
+        };
+        let rug_defenses = match standing {
+            Some(standing) if standing.holder_id == user_id => Some(standing.defenses),
+            Some(_) | None => None,
+        };
         Ok(Some(ProfilePet {
             species: row.species(),
             mood: unsettled(row.mood(), unplayed_days.is_some()),
@@ -418,8 +417,8 @@ impl PetService {
             form: row.form(),
             days_together: row.days_together,
             fed_today,
-            tricks: row.tricks(),
             guests: PetCompanion::guests_since(client, user_id, stays_since(now)).await?,
+            rug_defenses,
         }))
     }
 
@@ -475,7 +474,6 @@ impl PetService {
             | Did::DayAlreadyCounted
             | Did::NothingToGive
             | Did::Played { .. }
-            | Did::Practiced { .. }
             | Did::VisitsSeen
             | Did::Became(_)
             | Did::StartedOver
@@ -589,13 +587,6 @@ impl PetService {
                     )
                 }
             },
-            PetCommand::Practice(trick) => (
-                Did::Practiced {
-                    trick,
-                    practiced: growth.practice(trick, today),
-                },
-                false,
-            ),
             PetCommand::SeenVisits => {
                 row = PetCompanion::mark_visits_seen(&*tx, user_id).await?;
                 wrote = true;
@@ -647,7 +638,6 @@ impl PetService {
             | Did::Gave { .. }
             | Did::NothingToGive
             | Did::Played { .. }
-            | Did::Practiced { .. }
             | Did::VisitsSeen
             | Did::Became(_)
             | Did::StartedOver

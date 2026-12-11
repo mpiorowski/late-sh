@@ -35,13 +35,12 @@ const ADULT: late_core::models::pet::Form = late_core::models::pet::Form::Adult 
     feet: late_core::models::pet::Pick::One,
 };
 
-fn cat(form: late_core::models::pet::Form) -> crate::app::pet::ui::Portrait<'static> {
+fn cat(form: late_core::models::pet::Form) -> crate::app::pet::ui::Portrait {
     crate::app::pet::ui::Portrait::new(
         late_core::models::pet::PetSpecies::Cat,
         form,
         late_core::models::pet::PetMood::Idle,
         None,
-        &[],
     )
 }
 
@@ -50,7 +49,7 @@ fn cat(form: late_core::models::pet::Form) -> crate::app::pet::ui::Portrait<'sta
 fn le_word(
     width: u16,
     height: u16,
-    pet: Option<Option<crate::app::pet::ui::Portrait<'static>>>,
+    pet: Option<Option<crate::app::pet::ui::Portrait>>,
 ) -> ratatui::buffer::Buffer {
     use crate::app::arcade::le_word::{state::state_test::state_for, ui::draw_game};
     let state = state_for(

@@ -607,8 +607,10 @@ pub fn handle_message_action_in_room(app: &mut App, room_id: Uuid, byte: u8) -> 
         b'\r' | b'\n' if gallery::card::input::open_selected_card(app, room_id) => {
             return true;
         }
-        // A pet spar card opens the animated spar modal over the chat.
-        b'\r' | b'\n' if crate::app::pet::spar::input::open_selected_card(app, room_id) => {
+        // A pet spar card plays a settled bout again where it hangs.
+        b'\r' | b'\n'
+            if crate::app::pet::spar::input::handle_selected_card_key(app, room_id, byte) =>
+        {
             return true;
         }
         b'\r' | b'\n' if app.chat.open_selected_image_modal_in_room(room_id) => {

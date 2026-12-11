@@ -1,14 +1,13 @@
 //! The care box: a pen the pet walks in, with everything its owner can do
 //! for it listed underneath. The pen is the tile's own box (`draw_pet_box`),
-//! so a click on the pet, a ball on the floor and a trick all happen here
-//! exactly as they do on Home.
+//! so a click on the pet and a ball on the floor happen here exactly as
+//! they do on Home.
 //!
 //! Each care row is a label and pieces that flow under it: a row too long
 //! for the box goes on under its own value column, never past the border,
 //! and the box is as tall as its rows.
 
-use late_core::models::pet::{Form, PetSpecies, Stage, Trick, VisitKind};
-use late_core::models::pet_spar::SparRecord;
+use late_core::models::pet::{Form, PetSpecies, Stage, VisitKind};
 use ratatui::{
     Frame,
     layout::{Constraint, Flex, Layout, Rect},
@@ -18,7 +17,9 @@ use ratatui::{
 };
 
 use super::session::PetState;
-use super::state::{FETCHES_A_PLAY, Need, TRICK_DAYS, hatch_wait, treat_title, treat_wait};
+use super::spar::state::{counter_of, favored, read_by};
+use super::spar::svc::SparSheet;
+use super::state::{FETCHES_A_PLAY, Need, hatch_wait, treat_title, treat_wait};
 use super::ui::{Neighbours, PetView, draw_pet_box, guest_label, pick_name, still_rows};
 use crate::app::common::{text_layout::clip_spans, theme};
 
@@ -36,10 +37,15 @@ const PICK_CELL: usize = 13;
 /// How many visitors and guests a row names before it counts the rest.
 const NAMED: usize = 3;
 
-pub(crate) fn draw(frame: &mut Frame, area: Rect, view: &PetView<'_>, spar_record: SparRecord) {
+pub(crate) fn draw(
+    frame: &mut Frame,
+    area: Rect,
+    view: &PetView<'_>,
+    spar_sheet: Option<SparSheet>,
+) {
     let state = view.state;
     let width = MODAL_WIDTH.min(area.width);
-    let rows = care_lines(state, spar_record, usize::from(width.saturating_sub(2)));
+    let rows = care_lines(state, spar_sheet, usize::from(width.saturating_sub(2)));
     let height = CHROME_ROWS + rows.len() as u16;
     let popup = centered_rect(width, height, area);
     frame.render_widget(Clear, popup);
@@ -176,7 +182,7 @@ fn flow(label_text: &str, pieces: Vec<Piece>, width: usize) -> Vec<Line<'static>
 /// what it can become (the three animals an egg hatches into, the two
 /// drawings a hatched pet grows into) in place of the row that says how
 /// far along it is.
-fn care_lines(state: &PetState, spar_record: SparRecord, width: usize) -> Vec<Line<'static>> {
+fn care_lines(state: &PetState, spar_sheet: Option<SparSheet>, width: usize) -> Vec<Line<'static>> {
     let growth = state.growth();
     let stage = growth.stage();
     let hatched = match stage {
@@ -251,74 +257,20 @@ fn care_lines(state: &PetState, spar_record: SparRecord, width: usize) -> Vec<Li
         part(vec![key("m"), text(" toy mouse")]),
     ];
     play.extend(words(dot(), "or click the floor"));
-    let left_to_learn = Trick::ALL
-        .into_iter()
-        .any(|trick| !growth.tricks.contains(&trick));
-    // Why it is restless, and how far the fetches have got. A practice is
-    // offered only while there is a trick left to practise.
+    // Why it is restless, and how far the fetches have got.
     if let Some(days) = growth.unplayed_days() {
         let left = FETCHES_A_PLAY.saturating_sub(state.fetched_today());
         play.push(part(vec![glow("restless")]));
         play.extend(words(gap(), &format!("no play in {days} days,")));
         play.extend(words(
             gap(),
-            &match (left, left_to_learn) {
-                (1, true) => "1 more fetch or a practice settles it".to_string(),
-                (left, true) => format!("{left} more fetches or a practice settle it"),
-                (1, false) => "1 more fetch settles it".to_string(),
-                (left, false) => format!("{left} more fetches settle it"),
+            &match left {
+                1 => "1 more fetch settles it".to_string(),
+                left => format!("{left} more fetches settle it"),
             },
         ));
     }
     rows.extend(flow("play", play, width));
-
-    let selected = state.selected_trick();
-    let tricks = Trick::ALL
-        .into_iter()
-        .map(|trick| {
-            let known = growth.tricks.contains(&trick);
-            let progress = match (known, growth.learning == Some(trick)) {
-                (true, _) => " ✓".to_string(),
-                (false, true) => format!(" {}/{TRICK_DAYS}", growth.learning_days),
-                (false, false) => String::new(),
-            };
-            let word = format!("{}{progress}", trick.as_str());
-            Piece {
-                lead: Span::styled("  ", dim()),
-                spans: vec![match (trick == selected, known) {
-                    (true, _) => Span::styled(
-                        format!("›{word}"),
-                        Style::default()
-                            .fg(theme::AMBER_GLOW())
-                            .add_modifier(Modifier::BOLD),
-                    ),
-                    (false, true) => text(&word),
-                    (false, false) => faint(&word),
-                }],
-            }
-        })
-        .collect();
-    rows.extend(flow("tricks", tricks, width));
-    // Only the key that does something to the selected trick: perform one
-    // it knows, practise one it does not, and say so when that practice
-    // drops the days another trick has.
-    let mut trick_keys = vec![part(vec![key("t"), text(" next")])];
-    match (growth.tricks.contains(&selected), growth.learning) {
-        (true, _) => trick_keys.push(part(vec![key("r"), text(" perform")])),
-        (false, Some(learning)) if learning != selected => {
-            trick_keys.push(part(vec![key("p"), text(" practise")]));
-            trick_keys.extend(words(
-                gap(),
-                &format!(
-                    "(drops {} {}/{TRICK_DAYS})",
-                    learning.as_str(),
-                    growth.learning_days
-                ),
-            ));
-        }
-        (false, Some(_) | None) => trick_keys.push(part(vec![key("p"), text(" practise")])),
-    }
-    rows.extend(flow("", trick_keys, width));
 
     let came_by = match state.care.came_by.as_slice() {
         [] => words(dot(), "nobody since you last looked"),
@@ -369,23 +321,40 @@ fn care_lines(state: &PetState, spar_record: SparRecord, width: usize) -> Vec<Li
         }
     }
 
-    if hatched {
-        let spar_type = match state.fed_today() {
-            Some(kind) => treat_title(kind).trim_start_matches("the "),
-            None => "plain",
+    // Its rug bouts, once the sheet is read: the style it fights in and the
+    // styles that one is strong and weak against, whether today's treat
+    // gives it the first tied beat, and its record.
+    if hatched && let Some(sheet) = spar_sheet {
+        let fed = match state.fed_today() {
+            Some(_) => "fed today: takes the first tie",
+            None => "not fed today",
         };
-        let mut spar_pieces = vec![
-            part(vec![text("type "), glow(spar_type)]),
-            part(vec![text(&format!(
-                "{}W · {}L · {}D",
-                spar_record.wins, spar_record.losses, spar_record.draws
-            ))]),
-            part(vec![faint("/spar @user · /pet @user · /visit @user")]),
-        ];
-        if growth.bond_days >= crate::app::pet::spar::state::CLUTCH_MIN_BOND {
-            spar_pieces.push(part(vec![text("bond clutch active")]));
-        }
-        rows.extend(flow("spar", spar_pieces, width));
+        rows.extend(flow(
+            "spar",
+            vec![
+                part(vec![
+                    glow(sheet.style.as_str()),
+                    text(&format!(" (favors the {})", favored(sheet.style).label())),
+                ]),
+                part(vec![text(&format!(
+                    "strong vs {}",
+                    read_by(sheet.style).as_str()
+                ))]),
+                part(vec![text(&format!(
+                    "weak vs {}",
+                    counter_of(sheet.style).as_str()
+                ))]),
+                part(vec![text(fed)]),
+                part(vec![text(&format!(
+                    "{}W · {}L · {}D",
+                    sheet.record.wins, sheet.record.losses, sheet.record.draws
+                ))]),
+                part(vec![faint(
+                    "/spar · /spar @user · /spar style scrappy|stubborn|sly",
+                )]),
+            ],
+            width,
+        ));
     }
 
     // The commands that change what it is, for a pet that is something.

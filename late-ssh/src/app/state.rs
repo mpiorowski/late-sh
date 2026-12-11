@@ -3147,7 +3147,6 @@ impl App {
             || self.show_ultimate_modal
             || self.chat.reader().is_some()
             || self.gallery_cards.modal().is_some()
-            || self.spar_cards.modal().is_some()
             || self.video.modal().is_some()
             || self.room_search_modal_state.is_open()
             || self.chat.history_modal.is_open()

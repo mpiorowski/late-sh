@@ -1,4 +1,5 @@
 [tools]
 rust = "latest"
 mold = { version = "latest", os = ["linux"] }
+cargo-binstall = "latest"
 "cargo:cargo-nextest" = "latest"

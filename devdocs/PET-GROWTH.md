@@ -60,6 +60,35 @@ play grows nothing but by door minutes. What counts as a win at each
 table is undecided (a paid
 Blackjack hand, a Poker pot, a round of Tron or Ssnake).
 
+### Backing a corner with chips
+
+A pick of a side is free today: a name on the card. The designed next step
+is a stake on it, against the house, at odds read off the pure bout
+(`spar::state::simulate` run a thousand times for the two pets as they
+stand at the weigh-in) less a house cut, so the chips burned are a sink
+and never a faucet (`AUDIENCE.md`, the deflated economy). Held back until
+the free picks say whether anybody stands in a corner
+(`late_ssh_pet_spar_corners_total`). What it adds that nothing here has:
+a write after the bout ends, to settle the stakes, where today every
+spar is written once when it is posted.
+
+### The rug outside its card
+
+Who holds the rug is told by a crown on the spar cards its holder is in,
+by the holder's profile and by `/spar`. The lounge's header and Home's
+`now` tile do not show it, and a holder who was beaten while away is
+told nothing on their next key. Each is another domain's surface
+(`chat`, `zen`, `comeback`) and reads the rug through
+`PetRug::standing_at`, so it is never ahead of a bout still playing.
+
+### What moves a bout
+
+Today a treat is the biggest edge in a bout (a pet fed today against one
+that was not, about 62 in 100 against 33), and a treat is a game won
+that day: a daily ask. The open design is to move that edge to play: a
+restless pet (nobody played with it in `RESTLESS_DAYS`) fights worse and
+looks it on its profile, and a treat does nothing on the rug. Not built.
+
 ### Small debts
 
 - The name and the put-away switch reach the owner's other sessions at
@@ -141,6 +170,11 @@ Blackjack hand, a Poker pot, a round of Tron or Ssnake).
 
 ## Tensions
 
+- **The rug changes hands.** Nothing about the pet goes down, and a rug
+  bout keeps to that: no stage or bond is lost in one. The rug is the
+  one thing in the pet's world somebody else can take, a title of the
+  house's and not a part of the pet. Whether it ever sits on the chat
+  name line is undecided, by the line below.
 - **The deadchannel runner** is the prestige character with its own
   look. The pet is everyone's creature and stays off the chat name line.
 - **Reach.** Every account has one, so the read is who touches it:

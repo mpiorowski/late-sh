@@ -905,11 +905,6 @@ fn handle_parsed_input_inner(app: &mut App, event: ParsedInput) {
         return;
     }
 
-    if app.spar_cards.modal().is_some() {
-        crate::app::pet::spar::input::handle_input(app, &event);
-        return;
-    }
-
     if app.chat.has_image_modal() {
         handle_image_modal_input(app, &event);
         return;
@@ -2044,10 +2039,6 @@ fn dispatch_escape(app: &mut App) {
         app.gallery_cards.close();
         return;
     }
-    if app.spar_cards.modal().is_some() {
-        app.spar_cards.close();
-        return;
-    }
     if app.chat.has_image_modal() {
         close_image_modal(app);
         return;
@@ -3100,7 +3091,7 @@ fn handle_chat_scroll_click(app: &mut App, screen: Screen, x: u16, y: u16) -> bo
             app.chat.select_message_by_id_in_room(room_id, message_id);
             if !app.chat.open_selected_card_in_room(room_id)
                 && !crate::app::artboard::gallery::card::input::open_selected_card(app, room_id)
-                && !crate::app::pet::spar::input::open_selected_card(app, room_id)
+                && !crate::app::pet::spar::input::handle_selected_card_key(app, room_id, b'\r')
                 && !app.chat.open_selected_image_modal_in_room(room_id)
             {
                 crate::app::chat::input::watch_selected_video(app, room_id);
@@ -3971,6 +3962,16 @@ fn handle_global_key(app: &mut App, ctx: InputContext, byte: u8) -> bool {
         {
             crate::app::zen::input::open_mentions(app)
         }
+        // `1` and `2` on a selected pet spar card back the pet on its left
+        // or its right, ahead of the pages those keys go to.
+        b'1' | b'2'
+            if home_letter_keys
+                && app.chat.selected_room_id.is_some_and(|room_id| {
+                    crate::app::pet::spar::input::handle_selected_card_key(app, room_id, byte)
+                }) =>
+        {
+            true
+        }
         b'1'..=b'7' if !artboard_blocks_page_switch => handle_numbered_page_switch(app, byte),
         // `0` is the clubhouse. Pressed again on the clubhouse it goes
         // down to the undercity (deadchannel's street), runners only;
@@ -4188,7 +4189,6 @@ pub(crate) fn close_icon_picker(app: &mut App) {
 pub(crate) fn close_reader_and_player(app: &mut App) {
     app.chat.close_reader();
     app.gallery_cards.close();
-    app.spar_cards.close();
     crate::app::video::svc::dismiss(app);
 }
 
