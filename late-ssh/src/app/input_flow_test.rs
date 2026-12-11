@@ -6621,9 +6621,9 @@ async fn the_keepsake_keys_open_their_boxes_on_home_only() {
     );
 
     app.handle_input(b"1");
-    // The tiles name their keys the way the bonsai names `w care`.
+    // The reef's tile names its key the way the bonsai names `w care`.
+    // The pet has no tile on the stock Home to name `p` on.
     wait_for_render_contains(&mut app, "a reef").await;
-    wait_for_render_contains(&mut app, "p care").await;
     app.handle_input(b"a");
     assert!(app.show_aquarium_modal);
     wait_for_render_contains(&mut app, "not fed today · w feed · s more fish · q close").await;
@@ -7135,9 +7135,10 @@ async fn a_pet_put_away_leaves_its_tile_and_stops_asking_for_care() {
     assert!(app.attention_items().contains(&Item::PetPet));
 }
 
-/// Nobody buys a pet: a brand new account has an egg on the stock Home.
-/// `/pet away` typed in the composer puts it away, the tile stays and says
-/// how to bring it back, and `/pet out` does.
+/// Nobody buys a pet: a brand new account has an egg on the stock Home,
+/// strolling the chat's Compose rule (the stock Home has no pet tile).
+/// `/pet away` typed in the composer puts it away, the answer says how to
+/// bring it back and nothing of it is left to click, and `/pet out` does.
 #[tokio::test]
 async fn a_new_account_has_an_egg_and_pet_away_and_out_are_typed_in_chat() {
     use crate::app::zen::state::{RiceLayout, ZenState};
@@ -7170,10 +7171,11 @@ async fn a_new_account_has_an_egg_and_pet_away_and_out_are_typed_in_chat() {
         .message
         .clone();
     assert!(answer.contains("/pet out"), "{answer}");
-    let frame = render_plain(&mut app);
-    assert!(
-        frame.contains("back with /pet out"),
-        "the tile stays and says so: {frame}"
+    render_plain(&mut app);
+    assert_eq!(
+        app.last_pet_rect.get(),
+        None,
+        "it has left the Compose rule: no click target is left"
     );
 
     app.handle_input(b"/pet out\r");
@@ -8959,12 +8961,13 @@ async fn a_tile_kept_to_lounge_goes_down_in_other_rooms_and_comes_back() {
     );
 }
 
-/// The care click exists to reach what waits, and the stock reef and pet keep
-/// to #lounge. With the tank or the pet due the click takes the chat there,
-/// so it lands on a reef that can take the meal and a pet that can take the
-/// pat; with both tended, the room stays yours.
+/// The care click exists to reach what waits, and the stock reef keeps to
+/// #lounge. With the tank due the click takes the chat there, so it lands on
+/// a reef that can take the meal. The stock Home's pet has no tile: it
+/// strolls the Compose rule of whichever room is up, so with only the pet
+/// due, or nothing, the room stays yours.
 #[tokio::test]
-async fn the_care_click_lands_in_the_lounge_while_the_tank_or_the_pet_is_due() {
+async fn the_care_click_lands_in_the_lounge_while_the_tank_is_due() {
     let test_db = new_test_db().await;
     let user = create_test_user(&test_db.db, "care-reef-it").await;
     let client = test_db.db.get().await.expect("db client");
@@ -8993,23 +8996,19 @@ async fn the_care_click_lands_in_the_lounge_while_the_tank_or_the_pet_is_due() {
     assert_eq!(app.chat.selected_room_id, Some(lounge.id));
     assert!(app.reef_tile_inner().is_some(), "the click found the reef");
 
-    // The tank fed, the pet still waits beside it.
+    // The tank fed, the pet still waits: it is on this room's own Compose
+    // rule, so the click has nowhere to take the chat.
     app.handle_input(b"\x1f");
     app.handle_input(b"announcements\r");
     app.aquarium_care.feed();
-    render_plain(&mut app);
-    assert_eq!(
-        app.last_pet_rect.get(),
-        None,
-        "the pet is down in this room"
-    );
     crate::app::zen::input::open_care(&mut app);
-    assert_eq!(app.chat.selected_room_id, Some(lounge.id));
+    assert_eq!(app.chat.selected_room_id, Some(announcements.id));
     render_plain(&mut app);
-    assert!(app.last_pet_rect.get().is_some(), "the click found the pet");
+    assert!(
+        app.last_pet_rect.get().is_some(),
+        "the pet can take the pat where the click left the chat"
+    );
 
-    app.handle_input(b"\x1f");
-    app.handle_input(b"announcements\r");
     app.pet_state
         .pat(std::time::Instant::now(), chrono::Utc::now().date_naive());
     crate::app::zen::input::open_care(&mut app);

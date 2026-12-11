@@ -206,7 +206,9 @@ named `home` (`zen::input::open_care`, `/layout home` by another
 route: Home first, and the `No layout by that name or number` banner on
 a device that deleted it). With the tank or the pet due it also takes the
 chat to the room that tile keeps to, so the click lands on a reef it can feed
-or a pet it can pat. Names are trimmed, one to
+or a pet it can pat. A layout with no pet tile, the stock Home included,
+has its pet on the chat's Compose rule in every room (`pet::roam`), so the
+click leaves the room alone for it. Names are trimmed, one to
 `MAX_LAYOUT_NAME_CHARS` (16) characters, unique case aside. Nothing
 switches a layout but the keys, `/layout` and the care click: not
 `/golive`, not a game waiting, not the screensaver, not the landing

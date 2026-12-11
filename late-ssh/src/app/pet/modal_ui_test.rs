@@ -226,7 +226,12 @@ async fn a_short_terminal_shrinks_the_pen_before_it_cuts_a_care_row() {
     let short = care_box_sized(&state, 88, full - 4, Some(sheet));
 
     assert_eq!(boxed(&short), full - 4, "the box fills the terminal");
-    let text = short.join(" ");
+    let text = short
+        .join(" ")
+        .replace('│', " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
     for shown in ["/spar style scrappy|stubborn|sly", "q close", "└"] {
         assert!(text.contains(shown), "shows {shown:?}:\n{text}");
     }
