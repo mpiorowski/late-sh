@@ -11,14 +11,12 @@
 //! Top to bottom: late.fetch (the fact grid, with a column beside it for
 //! a standing runner, each under its own heading: the runner's face and
 //! poster when the viewer is a runner too, the poster alone to anyone else
-//! once it is painted), bio,
-//! showcases, the
-//! bonsai (the whole canvas at its true size), the aquarium with the pet
-//! beside it (each a full-width section when the other is not owned),
-//! badges (all of them, always), and the chips ledger. The same order and
-//! the same columns on every screen: nothing stacks. A narrow body wraps
-//! the grid beside the runner, squeezes the reef beside the pet, and cuts
-//! the bonsai.
+//! once it is painted), bio, the pet (the whole width, a crown by its name
+//! while it holds the rug), showcases, the bonsai (the whole canvas at its
+//! true size), the aquarium, badges (all of them, always), and the chips
+//! ledger. The same order and the same columns on every screen: nothing
+//! stacks. A narrow body wraps the grid beside the runner and cuts the
+//! bonsai.
 
 use crate::app::common::text_layout;
 
@@ -26,7 +24,6 @@ use chrono::Utc;
 use dartboard_core::Canvas;
 use late_core::models::chat_message_gild::{GildCounts, GildTier};
 use late_core::models::daily_rung::STAR_GLYPH;
-use late_core::models::pet::PET_NAME_MAX_CHARS;
 use late_core::models::showcase::Showcase;
 use ratatui::{
     Frame,
@@ -57,7 +54,6 @@ use crate::app::{
     },
     hub::aquarium::{state::AquariumState, ui as aquarium_ui},
     pet::{
-        state::treat_title as pet_treat_title,
         svc::ProfilePet,
         ui::{guest_label, portrait_with_guests},
     },
@@ -92,8 +88,6 @@ const COLUMN_GAP: u16 = 3;
 const FETCH_KEY_WIDTH: usize = 10;
 /// Narrower than this beside the key, a value goes under its key instead.
 const FETCH_VALUE_MIN_WIDTH: usize = 12;
-/// The pet column beside the reef: the longest name a pet can carry.
-const PET_WIDTH: u16 = PET_NAME_MAX_CHARS as u16;
 
 /// One stretch of the body. Each knows its height, so the column can be
 /// measured before it is painted.
@@ -107,12 +101,6 @@ enum Segment {
         right_width: u16,
     },
     Aquarium,
-    /// The reef with a text column `right_width` wide against the right
-    /// edge: the pet beside its owner's tank.
-    AquariumBeside {
-        right: Vec<Line<'static>>,
-        right_width: u16,
-    },
 }
 
 impl Segment {
@@ -120,7 +108,7 @@ impl Segment {
         match self {
             Segment::Text(lines) => lines.len() as u16,
             Segment::Beside { left, right, .. } => left.len().max(right.len()) as u16,
-            Segment::Aquarium | Segment::AquariumBeside { .. } => AQUARIUM_HEIGHT,
+            Segment::Aquarium => AQUARIUM_HEIGHT,
         }
     }
 }
@@ -285,6 +273,45 @@ fn build_segments(
     }
     segments.push(Segment::Text(lines));
 
+    // ── pet ──
+    // Right under the bio and the whole width: the body, then a caption.
+    // Its mood is the one the owner's session last wrote: a readout of how
+    // their night is going, honest because they never set it. A crown
+    // goes by the name of the one that holds the rug.
+    if let Some(pet) = state.pet() {
+        let mut lines = section_lines("pet", width_usize);
+        lines.extend(pet_portrait(pet, wall_tick, width_usize));
+        let mut caption = Vec::new();
+        if pet.rug_defenses.is_some() {
+            caption.push(Span::raw("👑 "));
+        }
+        caption.push(pet_name_span(pet));
+        if let Some(kind) = pet.fed_today {
+            caption.push(Span::styled(format!(" {}", kind.title()), dim));
+        }
+        caption.push(Span::styled(
+            format!(" · {} · {}", pet_stage_text(pet), pet.mood.as_str()),
+            dim,
+        ));
+        if let Some(why) = pet.restless_why() {
+            caption.push(Span::styled(format!(", {why}"), dim));
+        }
+        lines.push(Line::from(caption));
+        if let Some(rug) = pet.rug_text() {
+            lines.push(Line::from(Span::styled(
+                rug,
+                Style::default().fg(theme::AMBER()),
+            )));
+        }
+        if let Some(with) = pet_guests_text(pet) {
+            lines.push(Line::from(Span::styled(with, dim)));
+        }
+        if !state.viewing_own() {
+            lines.push(pet_visit_hint());
+        }
+        segments.push(Segment::Text(lines));
+    }
+
     // ── showcases ──
     let showcases = state.showcases();
     if !showcases.is_empty() {
@@ -310,74 +337,10 @@ fn build_segments(
     lines.extend(bonsai_lines(state, width_usize, wall_tick));
     segments.push(Segment::Text(lines));
 
-    // ── aquarium, and the pet ──
-    // The pet's mood is the one the owner's session last wrote: a readout
-    // of how their night is going, honest because they never set it. With
-    // a tank too, the pet sits in a column beside the reef, each under its
-    // own heading, at any width; alone, each is a section.
-    let has_fish = !state.aquarium_fish().is_empty();
-    match (state.pet(), has_fish) {
-        (Some(pet), true) => {
-            let reef_width = usize::from(width - PET_WIDTH - COLUMN_GAP);
-            let mut heading = section_heading("aquarium", reef_width).spans;
-            heading.push(Span::raw(" ".repeat(usize::from(COLUMN_GAP))));
-            heading.extend(section_heading("pet", usize::from(PET_WIDTH)).spans);
-            segments.push(Segment::Text(vec![Line::from(""), Line::from(heading)]));
-
-            // The pet stands halfway down the band, its name, its title,
-            // its stage and its mood on a row each so the longest name
-            // still fits the column.
-            let mut right = pet_portrait(pet, wall_tick, usize::from(PET_WIDTH));
-            right.push(Line::from(pet_name_span(pet)));
-            if let Some(kind) = pet.fed_today {
-                right.push(Line::from(Span::styled(pet_treat_title(kind), dim)));
-            }
-            right.push(Line::from(Span::styled(pet_stage_text(pet), dim)));
-            right.push(Line::from(Span::styled(pet.mood.as_str(), dim)));
-            if let Some(why) = pet.restless_why() {
-                right.push(Line::from(Span::styled(why, dim)));
-            }
-            if let Some(with) = pet_guests_text(pet) {
-                right.push(Line::from(Span::styled(with, dim)));
-            }
-            if !state.viewing_own() {
-                right.push(pet_visit_hint());
-            }
-            let above = usize::from(AQUARIUM_HEIGHT).saturating_sub(right.len()) / 2;
-            right.splice(0..0, vec![Line::from(""); above]);
-            segments.push(Segment::AquariumBeside {
-                right,
-                right_width: PET_WIDTH,
-            });
-        }
-        (Some(pet), false) => {
-            let mut lines = section_lines("pet", width_usize);
-            lines.extend(pet_portrait(pet, wall_tick, width_usize));
-            let mut caption = vec![pet_name_span(pet)];
-            if let Some(kind) = pet.fed_today {
-                caption.push(Span::styled(format!(" {}", pet_treat_title(kind)), dim));
-            }
-            caption.push(Span::styled(
-                format!(" · {} · {}", pet_stage_text(pet), pet.mood.as_str()),
-                dim,
-            ));
-            if let Some(why) = pet.restless_why() {
-                caption.push(Span::styled(format!(", {why}"), dim));
-            }
-            lines.push(Line::from(caption));
-            if let Some(with) = pet_guests_text(pet) {
-                lines.push(Line::from(Span::styled(with, dim)));
-            }
-            if !state.viewing_own() {
-                lines.push(pet_visit_hint());
-            }
-            segments.push(Segment::Text(lines));
-        }
-        (None, true) => {
-            segments.push(Segment::Text(section_lines("aquarium", width_usize)));
-            segments.push(Segment::Aquarium);
-        }
-        (None, false) => {}
+    // ── aquarium ──
+    if !state.aquarium_fish().is_empty() {
+        segments.push(Segment::Text(section_lines("aquarium", width_usize)));
+        segments.push(Segment::Aquarium);
     }
 
     // ── badges: every one, wrapped, never folded ──
@@ -456,19 +419,6 @@ fn compose(segments: &[Segment], width: u16, height: u16, state: &ProfileModalSt
                 Paragraph::new(right.clone()).render(right_area, &mut buf);
             }
             Segment::Aquarium => draw_aquarium(&mut buf, area, state),
-            Segment::AquariumBeside { right, right_width } => {
-                let right_area = Rect {
-                    x: width.saturating_sub(*right_width),
-                    width: (*right_width).min(width),
-                    ..area
-                };
-                let reef_area = Rect {
-                    width: right_area.x.saturating_sub(COLUMN_GAP),
-                    ..area
-                };
-                draw_aquarium(&mut buf, reef_area, state);
-                Paragraph::new(right.clone()).render(right_area, &mut buf);
-            }
         }
         y = y.saturating_add(segment_height);
     }
@@ -521,8 +471,8 @@ fn draw_aquarium(body: &mut Buffer, area: Rect, state: &ProfileModalState) {
 }
 
 /// The pet's body in its form, in its stored mood, carrying what it ate
-/// today and running through its tricks, with the pets staying with it
-/// beside it as far as `width` cells go.
+/// today, with the pets staying with it beside it as far as `width` cells
+/// go.
 fn pet_portrait(pet: &ProfilePet, wall_tick: usize, width: usize) -> Vec<Line<'static>> {
     portrait_with_guests(pet.portrait(), &pet.guests, wall_tick, width)
 }

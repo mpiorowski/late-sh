@@ -3,8 +3,8 @@
 //! it; a session's mirror reads the same type to draw and never writes.
 //!
 //! Nothing here goes down. Days together and treats eaten are counted,
-//! never lost; a stage is entered and never left; a trick and a bond day
-//! are kept. Only the owner's own `reset` starts a pet over. A pet nobody
+//! never lost; a stage is entered and never left; a bond day is kept.
+//! Only the owner's own `reset` starts a pet over. A pet nobody
 //! plays with grows restless (`unplayed_days`): a mood, which one play
 //! settles, never a loss.
 //!
@@ -15,15 +15,12 @@
 
 use chrono::{DateTime, NaiveDate, Utc};
 use late_core::models::pet::{
-    Fed, Form, PetCompanion, PetGrowthWrite, PetMood, Pick, Stage, TreatKind, Trick,
+    Fed, Form, PetCompanion, PetGrowthWrite, PetMood, Pick, STAY_MINUTES, Stage, TreatKind,
 };
 use uuid::Uuid;
 
 use crate::app::activity::event::GameFamily;
 use crate::app::common::primitives::Screen;
-
-/// Separate UTC days of practice that teach a trick.
-pub const TRICK_DAYS: i32 = 3;
 
 /// Days together past the last play that make a hatched pet restless.
 pub const RESTLESS_DAYS: i32 = 3;
@@ -50,14 +47,6 @@ pub fn unsettled(mood: PetMood, restless: bool) -> PetMood {
 
 /// Active seconds in one door, in a UTC day, that earn the day's treat.
 pub const DOOR_TREAT_SECONDS: u64 = 600;
-
-/// Minutes a pet that went calling stays with its host.
-pub const STAY_MINUTES: i64 = 60;
-
-/// When a stay that is still running at `now` began, at the earliest.
-pub fn stays_since(now: DateTime<Utc>) -> DateTime<Utc> {
-    now - chrono::Duration::minutes(STAY_MINUTES)
-}
 
 /// The minutes a stay that began at `since` still has at `now`, the one
 /// under way counted whole. `None` once it is over.
@@ -142,18 +131,6 @@ pub fn is_door(screen: Screen) -> bool {
     }
 }
 
-/// The title a pet goes by, after its name, on the day it ate a `kind`
-/// treat.
-pub fn treat_title(kind: TreatKind) -> &'static str {
-    match kind {
-        TreatKind::Puzzle => "the bookish",
-        TreatKind::Arcade => "the quick",
-        TreatKind::Match => "the cunning",
-        TreatKind::Table => "the lucky",
-        TreatKind::Door => "the brave",
-    }
-}
-
 /// The treat a pet goes by on `today`: the one it ate today. Yesterday's
 /// is gone at UTC midnight.
 pub fn fed_today(fed: Option<Fed>, today: NaiveDate) -> Option<TreatKind> {
@@ -198,22 +175,6 @@ pub struct DayCounted {
     pub days_away: i64,
 }
 
-/// What a day's practice came to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Practiced {
-    /// One more day of it, `days` so far.
-    Progress {
-        days: i32,
-    },
-    Learned,
-    /// It already practiced this UTC day.
-    AlreadyToday,
-    /// It knows this one.
-    Known,
-    /// An egg learns nothing.
-    Egg,
-}
-
 /// The growth of one pet: the row's columns, typed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Growth {
@@ -222,10 +183,6 @@ pub struct Growth {
     pub form: Form,
     pub bond_days: i32,
     pub last_bond_day: Option<NaiveDate>,
-    pub tricks: Vec<Trick>,
-    pub learning: Option<Trick>,
-    pub learning_days: i32,
-    pub last_practice: Option<NaiveDate>,
     pub treats_eaten: i32,
     /// The count of days together its last play was on.
     pub played_day: i32,
@@ -239,10 +196,6 @@ impl Growth {
             form: row.form(),
             bond_days: row.bond_days,
             last_bond_day: row.last_bond_day,
-            tricks: row.tricks(),
-            learning: row.learning(),
-            learning_days: row.learning_days,
-            last_practice: row.last_practice,
             treats_eaten: row.treats_eaten,
             played_day: row.played_day,
         }
@@ -256,10 +209,6 @@ impl Growth {
             form: self.form,
             bond_days: self.bond_days,
             last_bond_day: self.last_bond_day,
-            tricks: self.tricks.clone(),
-            learning: self.learning,
-            learning_days: self.learning_days,
-            last_practice: self.last_practice,
             treats_eaten: self.treats_eaten,
             played_day: self.played_day,
         }
@@ -344,7 +293,7 @@ impl Growth {
         Some(self.stage())
     }
 
-    /// Start over: an egg on its first day, nothing learned. The one rule
+    /// Start over: an egg on its first day, nothing kept. The one rule
     /// that takes anything away, and only its owner asks for it.
     pub fn reset(&mut self) {
         *self = Self {
@@ -353,10 +302,6 @@ impl Growth {
             form: Form::Egg,
             bond_days: 0,
             last_bond_day: None,
-            tricks: Vec::new(),
-            learning: None,
-            learning_days: 0,
-            last_practice: None,
             treats_eaten: 0,
             played_day: 0,
         };
@@ -374,8 +319,8 @@ impl Growth {
         }
     }
 
-    /// A play on `today`: five toys fetched, or a day's practice. It
-    /// settles a restless pet. The stamp is the count `today` has as a day
+    /// A play on `today`: five toys fetched, or a spar. It settles a
+    /// restless pet. The stamp is the count `today` has as a day
     /// together, which is one more than the row holds when the play lands
     /// before the day's first key is counted (`count_day` is a command of
     /// its own, and the two race).
@@ -386,8 +331,7 @@ impl Growth {
         };
     }
 
-    /// Stamp `today` as a bond day: the first treat or toy play of a UTC
-    /// day (a practice is a play but does not bond).
+    /// Stamp `today` as a bond day: the first treat or play of a UTC day.
     /// False when the day already has one.
     pub fn bond(&mut self, today: NaiveDate) -> bool {
         if self.last_bond_day == Some(today) {
@@ -396,36 +340,6 @@ impl Growth {
         self.bond_days += 1;
         self.last_bond_day = Some(today);
         true
-    }
-
-    /// One day's practice of `trick`. Starting another trick starts over.
-    pub fn practice(&mut self, trick: Trick, today: NaiveDate) -> Practiced {
-        match self.form {
-            Form::Egg => return Practiced::Egg,
-            Form::Baby | Form::Young { .. } | Form::Adult { .. } | Form::Elder { .. } => {}
-        }
-        if self.tricks.contains(&trick) {
-            return Practiced::Known;
-        }
-        if self.last_practice == Some(today) {
-            return Practiced::AlreadyToday;
-        }
-        // A practice is play.
-        self.play(today);
-        let days = match self.learning == Some(trick) {
-            true => self.learning_days + 1,
-            false => 1,
-        };
-        self.last_practice = Some(today);
-        if days >= TRICK_DAYS {
-            self.tricks.push(trick);
-            self.learning = None;
-            self.learning_days = 0;
-            return Practiced::Learned;
-        }
-        self.learning = Some(trick);
-        self.learning_days = days;
-        Practiced::Progress { days }
     }
 
     /// The next stage and what is still to come of what it asks for: days

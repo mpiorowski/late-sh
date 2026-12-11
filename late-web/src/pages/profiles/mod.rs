@@ -13,6 +13,8 @@ use chrono::{DateTime, Utc};
 use dartboard_core::Canvas;
 use late_core::models::{
     deadchannel_runner::DeadchannelRunner,
+    pet::{PetCompanion, Stage, TreatKind, stays_since, still_rows},
+    pet_spar::PetSpar,
     profile::Profile,
     showcase::Showcase,
     work_profile::{WorkProfile, WorkStatus},
@@ -71,6 +73,15 @@ struct Page {
     fetch_langs: Vec<String>,
     show_showcases: bool,
     showcases: Vec<ShowcaseItem>,
+    pet: Option<WebPet>,
+}
+
+struct WebPet {
+    art: String,
+    name: String,
+    subtitle: String,
+    spar_line: Option<String>,
+    guests_line: Option<String>,
 }
 
 #[derive(Template)]
@@ -187,6 +198,7 @@ async fn handler(
         ),
         None => meta::site_image(base),
     };
+    let pet = load_web_pet(&client, work.user_id).await?;
     let page = Page {
         poster_json,
         og_title: format!("@{} on late.sh", user_profile.username),
@@ -226,6 +238,7 @@ async fn handler(
         fetch_langs: user_profile.langs,
         show_showcases,
         showcases,
+        pet,
     };
 
     Ok(Html(page.render()?).into_response())
@@ -407,6 +420,84 @@ fn dash_or(value: Option<&str>) -> String {
         .filter(|v| !v.is_empty())
         .map(ToString::to_string)
         .unwrap_or_else(|| "—".to_string())
+}
+
+async fn load_web_pet(
+    client: &late_core::db::PooledClient,
+    user_id: uuid::Uuid,
+) -> anyhow::Result<Option<WebPet>> {
+    let pg = &***client;
+    let Some(pet) = PetCompanion::find_out(pg, user_id).await? else {
+        return Ok(None);
+    };
+    let now = Utc::now();
+    let today = now.date_naive();
+    let fed = match PetCompanion::last_fed(pg, user_id).await? {
+        Some(fed) if fed.on == today => Some(fed.kind),
+        Some(_) | None => None,
+    };
+    let guests = PetCompanion::guests_since(pg, user_id, stays_since(now)).await?;
+    // As the house has been shown it: a bout still playing is not counted.
+    let record = PetSpar::record_for_user(client, user_id, now).await?;
+
+    let stage = pet.stage();
+    let species = pet.species();
+    let base_name = match pet.name.as_deref().map(str::trim) {
+        Some(n) if !n.is_empty() => n.to_string(),
+        Some(_) | None => match stage {
+            Stage::Egg => "egg".to_string(),
+            Stage::Baby | Stage::Young | Stage::Adult | Stage::Elder => {
+                species.as_str().to_string()
+            }
+        },
+    };
+    let title = fed.map(TreatKind::title);
+    let name = match title {
+        Some(t) => format!("{base_name} {t}"),
+        None => base_name,
+    };
+    let subtitle = match stage {
+        Stage::Egg => format!("an egg · day {}", pet.days_together),
+        Stage::Baby | Stage::Young | Stage::Adult | Stage::Elder => format!(
+            "{} {} · day {} · bond {}",
+            stage.as_str(),
+            species.as_str(),
+            pet.days_together,
+            pet.bond_days
+        ),
+    };
+    let spar_line = if record.wins + record.losses + record.draws > 0 {
+        Some(format!(
+            "spars: {}W · {}L · {}D",
+            record.wins, record.losses, record.draws
+        ))
+    } else {
+        None
+    };
+    let guests_line = if guests.is_empty() {
+        None
+    } else {
+        let names: Vec<String> = guests
+            .iter()
+            .take(3)
+            .map(|g| match g.name.as_deref() {
+                Some(n) => format!("{}'s {n}", g.username),
+                None => format!("{}'s {}", g.username, g.species.as_str()),
+            })
+            .collect();
+        Some(format!("hanging out with {}", names.join(", ")))
+    };
+
+    // The terminal's drawing of it, standing still.
+    let (crown, face, floor) = still_rows(species, pet.form());
+
+    Ok(Some(WebPet {
+        art: format!("{crown}\n{face}\n{floor}"),
+        name,
+        subtitle,
+        spar_line,
+        guests_line,
+    }))
 }
 
 #[cfg(test)]

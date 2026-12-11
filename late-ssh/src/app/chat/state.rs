@@ -2783,6 +2783,7 @@ impl ChatState {
         &mut self,
         room_id: Uuid,
         gallery_cards: &LoungeCardState,
+        spar_cards: &crate::app::pet::spar::card::SparCardState,
     ) -> Option<Banner> {
         self.reaction_leader_active = false;
         let selected_id = self.selected_message_id?;
@@ -2796,6 +2797,9 @@ impl ChatState {
         // from its story (`begin_edit_message`).
         if gallery_cards.card(selected_id).is_some() {
             return Some(Banner::error("A piece's card can't be edited."));
+        }
+        if spar_cards.card(selected_id).is_some() {
+            return Some(Banner::error("A pet spar card can't be edited."));
         }
         self.begin_edit_message(selected_id, message_user_id, room_id, &body)
     }
@@ -3176,6 +3180,18 @@ impl ChatState {
     /// piece in place of the message's line, so the rows are stale.
     pub(crate) fn gallery_cards_changed(&mut self) {
         self.context_epoch += 1;
+    }
+
+    pub(crate) fn spar_cards_changed(&mut self) {
+        self.context_epoch += 1;
+    }
+
+    /// Post a `/me`-style action line into `room_id` (used for `/pet @user`
+    /// and `/visit @user` social echoes).
+    pub(crate) fn send_room_action(&mut self, room_id: Uuid, action: &str) {
+        if let Some(body) = super::action::encode_action_body(action) {
+            self.send_command_message(room_id, body);
+        }
     }
 
     /// The selected message in `room_id` when its preview is a YouTube
@@ -4412,13 +4428,37 @@ impl ChatState {
         }
 
         if let Some(words) = pet_command_words(&body, "/pet") {
+            let room_id = self.composer_room_id;
             self.clear_composer_after_submit();
-            match crate::app::pet::input::parse_order(words) {
+            match crate::app::pet::input::parse_order_in_room(words, room_id) {
                 Some(order) => {
                     self.requested_pet_order = Some(order);
                     return None;
                 }
                 None => return Some(Banner::error(crate::app::pet::input::ORDER_USAGE)),
+            }
+        }
+
+        if let Some(words) = pet_command_words(&body, "/visit") {
+            let room_id = self.composer_room_id;
+            self.clear_composer_after_submit();
+            match crate::app::pet::input::parse_visit_order(words, room_id) {
+                Some(order) => {
+                    self.requested_pet_order = Some(order);
+                    return None;
+                }
+                None => return Some(Banner::error(crate::app::pet::input::VISIT_USAGE)),
+            }
+        }
+
+        if let Some(words) = pet_command_words(&body, "/spar") {
+            self.clear_composer_after_submit();
+            match crate::app::pet::input::parse_spar_order(words) {
+                Some(order) => {
+                    self.requested_pet_order = Some(order);
+                    return None;
+                }
+                None => return Some(Banner::error(crate::app::pet::input::SPAR_USAGE)),
             }
         }
 

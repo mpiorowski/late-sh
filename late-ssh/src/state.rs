@@ -167,6 +167,8 @@ pub struct State {
     pub dartboard_provenance: SharedArtboardProvenance,
     /// The Artboard gallery: listings, hanging, applause, the splash piece.
     pub gallery_service: crate::app::artboard::gallery::svc::GalleryService,
+    /// Pet rug bouts, posted as `#lounge` cards.
+    pub spar_service: crate::app::pet::spar::svc::SparService,
     pub leaderboard_service: LeaderboardService,
     pub quest_service: QuestService,
     pub shop_service: ShopService,

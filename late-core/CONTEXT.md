@@ -108,5 +108,7 @@ beside the model (`models/user.rs` / `models/user_test.rs`).
 the W3C trace-context propagator. `http_telemetry_middleware` emits server
 spans (`http.route` when a route matched, a fixed `unmatched` otherwise, so
 scanner traffic cannot mint span names; the raw path stays in `url.path`). `TracedExt::send_traced` names client spans
-`{method} {scheme://host/path}`; query strings never reach a span
-(`span_url`), so send API keys in headers.
+`{method} {host[:port]}` (`client_span_name`: spanmetrics keys series on the
+name, so a per-call path would mint them without bound); the path goes to
+`url.full` and query strings never reach a span (`span_url`), so send API keys
+in headers.

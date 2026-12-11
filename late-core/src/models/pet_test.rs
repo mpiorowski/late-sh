@@ -1,7 +1,7 @@
 use crate::{
     models::pet::{
         Fed, Form, PET_NAME_MAX_CHARS, PetCompanion, PetGrowthWrite, PetMood, PetSpecies, Pick,
-        Stage, TreatEarned, TreatKind, Trick, VisitKind, normalize_pet_name,
+        Stage, TreatEarned, TreatKind, VisitKind, normalize_pet_name,
     },
     test_utils::test_db,
 };
@@ -209,10 +209,6 @@ async fn a_fresh_row_is_an_egg_and_a_stored_growth_bumps_the_revision() {
             },
             bond_days: 3,
             last_bond_day: Some(today),
-            tricks: vec![Trick::Spin],
-            learning: Some(Trick::Bow),
-            learning_days: 2,
-            last_practice: Some(today),
             treats_eaten: 21,
             played_day: 7,
         },
@@ -231,17 +227,14 @@ async fn a_fresh_row_is_an_egg_and_a_stored_growth_bumps_the_revision() {
         },
         "the picks come back in the order they were made"
     );
-    assert_eq!(stored.tricks(), vec![Trick::Spin]);
-    assert_eq!(stored.learning(), Some(Trick::Bow));
     assert_eq!(
         (
             stored.days_together,
             stored.bond_days,
-            stored.learning_days,
             stored.treats_eaten,
             stored.played_day
         ),
-        (8, 3, 2, 21, 7)
+        (8, 3, 21, 7)
     );
     assert_eq!(
         stored.name.as_deref(),
@@ -445,10 +438,16 @@ async fn a_visit_is_claimed_once_a_day_and_a_pet_calls_once_a_day() {
     assert!(claim(second.id, VisitKind::Pat).await.expect("another pet"));
     assert!(claim(owner.id, VisitKind::Call).await.expect("call"));
     assert!(
-        !claim(second.id, VisitKind::Call)
+        !claim(owner.id, VisitKind::Call)
             .await
-            .expect("second call"),
-        "one call a day, whoever it is on"
+            .expect("repeat call on same host"),
+        "once per host per day"
+    );
+    assert!(
+        claim(second.id, VisitKind::Call)
+            .await
+            .expect("call on second host"),
+        "a pet can visit several different friends in a day"
     );
 
     let came = PetCompanion::visitors_since(&**client, owner.id, before)
@@ -497,10 +496,6 @@ async fn a_calling_pet_is_its_hosts_guest_as_it_looks_now() {
         form,
         bond_days: 0,
         last_bond_day: None,
-        tricks: Vec::new(),
-        learning: None,
-        learning_days: 0,
-        last_practice: None,
         treats_eaten: 20,
         played_day: 30,
     };

@@ -832,7 +832,7 @@ Live, in order of evidence behind them:
   the hatch and a look they pick at each stage after, drawn life stages
   earned by days they showed up, one treat a
   day for a win in any game (ten minutes in a door counts) worn as that
-  day's title, tricks, visitors who can pet it from the profile or send
+  day's title, rug bouts, visitors who can pet it from the profile or send
   their own to stay in its box for an hour, and
   nothing it needs or can lose. The care-loop reading in section 4 is the
   reason it is play and is seen by others, never a chore. Nothing about

@@ -10,7 +10,7 @@ use tracing_subscriber::{
     layer::{Context, SubscriberExt},
 };
 
-use super::{quiet_noisy_targets, span_url};
+use super::{client_span_name, quiet_noisy_targets, span_url};
 
 struct CountEvents(Arc<AtomicUsize>);
 
@@ -65,5 +65,23 @@ fn span_url_drops_the_query_so_api_keys_never_reach_traces() {
     assert_eq!(
         span_url(&url),
         "https://generativelanguage.googleapis.com/v1beta/models/m:generateContent"
+    );
+}
+
+/// Spanmetrics mints a series set per span name, so a client span is named
+/// by host alone: the path and query vary per call and stay out of it.
+#[test]
+fn client_span_name_is_method_and_host_only() {
+    let posting =
+        reqwest::Url::parse("https://weworkremotely.com/remote-jobs/acme-rust?ref=x").unwrap();
+    let internal = reqwest::Url::parse("http://service-ssh-sv:4000/api/now-playing").unwrap();
+
+    assert_eq!(
+        client_span_name(&reqwest::Method::HEAD, &posting),
+        "HEAD weworkremotely.com"
+    );
+    assert_eq!(
+        client_span_name(&reqwest::Method::GET, &internal),
+        "GET service-ssh-sv:4000"
     );
 }

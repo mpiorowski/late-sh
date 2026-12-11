@@ -1,6 +1,7 @@
 use crate::app::common::text_layout;
 
 use crate::app::artboard::gallery::svc::GalleryPiece;
+use crate::app::pet::spar::svc::SparCard;
 use chrono::{DateTime, Utc};
 use late_core::models::article::{ArticleFeedItem, NEWS_SHARE_REWARD_CHIPS};
 use late_core::models::chat_message_gild::ChatMessageGildSummary;
@@ -184,6 +185,8 @@ pub struct DashboardChatView<'a> {
     /// Hung Artboard pieces' #lounge cards by message id: those messages
     /// draw as the piece.
     pub gallery_cards: &'a HashMap<Uuid, GalleryPiece>,
+    /// Pet spar `#lounge` cards by message id.
+    pub spar_cards: &'a HashMap<Uuid, SparCard>,
     /// The viewer still has the Artboard content disclaimer on: a card
     /// names its piece without showing it.
     pub artboard_gated: bool,
@@ -1215,6 +1218,7 @@ pub fn draw_dashboard_chat_card(
                 inline_images: view.inline_images,
                 news_cards: view.news_cards,
                 gallery_cards: view.gallery_cards,
+                spar_cards: view.spar_cards,
                 artboard_gated: view.artboard_gated,
                 dividers: view.dividers,
                 drunk_levels: view.drunk_levels,
@@ -1318,6 +1322,7 @@ struct ChatRowsContext<'a> {
     /// Hung Artboard pieces' #lounge cards by message id: those messages
     /// draw as the piece.
     gallery_cards: &'a HashMap<Uuid, GalleryPiece>,
+    spar_cards: &'a HashMap<Uuid, SparCard>,
     /// The viewer still has the Artboard content disclaimer on: a card
     /// names its piece without showing it.
     artboard_gated: bool,
@@ -1997,13 +2002,21 @@ fn ensure_chat_rows_cache(
             is_continuation,
             system_text,
             image_lines,
-            match (ctx.news_cards.get(&msg.id), ctx.gallery_cards.get(&msg.id)) {
-                (Some(item), _) => Some(LoungeCard::News(item)),
-                (None, Some(piece)) => Some(LoungeCard::Piece {
+            match (
+                ctx.news_cards.get(&msg.id),
+                ctx.gallery_cards.get(&msg.id),
+                ctx.spar_cards.get(&msg.id),
+            ) {
+                (Some(item), _, _) => Some(LoungeCard::News(item)),
+                (None, Some(piece), _) => Some(LoungeCard::Piece {
                     piece,
                     gated: ctx.artboard_gated,
                 }),
-                (None, None) => None,
+                (None, None, Some(card)) => Some(LoungeCard::Spar {
+                    card,
+                    now_utc: Utc::now(),
+                }),
+                (None, None, None) => None,
             },
             reactions,
             gild,
@@ -3121,6 +3134,8 @@ pub struct ChatRenderInput<'a> {
     /// Hung Artboard pieces' #lounge cards by message id: those messages
     /// draw as the piece.
     pub gallery_cards: &'a HashMap<Uuid, GalleryPiece>,
+    /// Pet spar `#lounge` cards by message id.
+    pub spar_cards: &'a HashMap<Uuid, SparCard>,
     /// The viewer still has the Artboard content disclaimer on: a card
     /// names its piece without showing it.
     pub artboard_gated: bool,
@@ -3336,6 +3351,8 @@ pub struct EmbeddedRoomChatView<'a> {
     /// Hung Artboard pieces' #lounge cards by message id: those messages
     /// draw as the piece.
     pub gallery_cards: &'a HashMap<Uuid, GalleryPiece>,
+    /// Pet spar `#lounge` cards by message id.
+    pub spar_cards: &'a HashMap<Uuid, SparCard>,
     /// The viewer still has the Artboard content disclaimer on: a card
     /// names its piece without showing it.
     pub artboard_gated: bool,
@@ -3549,6 +3566,7 @@ fn draw_embedded_messages(
             inline_images: view.inline_images,
             news_cards: view.news_cards,
             gallery_cards: view.gallery_cards,
+            spar_cards: view.spar_cards,
             artboard_gated: view.artboard_gated,
             dividers: view.dividers,
             drunk_levels: view.drunk_levels,
@@ -5298,6 +5316,7 @@ fn draw_selected_content(
                     inline_images: view.inline_images,
                     news_cards: view.news_cards,
                     gallery_cards: view.gallery_cards,
+                    spar_cards: view.spar_cards,
                     artboard_gated: view.artboard_gated,
                     dividers: ChatDividers {
                         afk_line: view.afk_lines.get(&room.id).copied(),

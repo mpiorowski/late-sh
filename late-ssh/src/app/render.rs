@@ -310,6 +310,8 @@ struct DrawContext<'a> {
     show_bonsai_modal: bool,
     /// The care box's pen, `Some` while the box is up.
     pet_care: Option<crate::app::pet::ui::PetView<'a>>,
+    pet_spar_sheet: Option<crate::app::pet::spar::svc::SparSheet>,
+    roam_pet: Option<crate::app::pet::ui::PetView<'a>>,
     /// The reef full screen, `Some` while it is up.
     reef_view: Option<crate::app::hub::aquarium::ui::TankView<'a>>,
     show_lobby_modal: bool,
@@ -411,7 +413,7 @@ struct DrawContext<'a> {
     home_pet_strip: Option<crate::app::pet::ui::PetView<'a>>,
     /// This session's pet while it is out, for the corner beside an open
     /// Arcade game.
-    arcade_pet: Option<crate::app::pet::ui::Portrait<'a>>,
+    arcade_pet: Option<crate::app::pet::ui::Portrait>,
     home_active_friends: &'a [crate::app::chat::state::ActiveFriend],
     /// Today's board posts for the banner over Home's tiles; empty on a day
     /// the board has nothing.
@@ -947,6 +949,7 @@ impl App {
             inline_images: &self.chat.inline_image_cache,
             news_cards: self.chat.news.lounge_cards(),
             gallery_cards: self.gallery_cards.cards(),
+            spar_cards: self.spar_cards.cards(),
             artboard_gated,
             keep_composer_focused: self.profile_state.profile().keep_composer_focused,
             composer_rect_slot: Some(&self.chat.last_composer_rect),
@@ -1067,6 +1070,7 @@ impl App {
             inline_images: &self.chat.inline_image_cache,
             news_cards: self.chat.news.lounge_cards(),
             gallery_cards: self.gallery_cards.cards(),
+            spar_cards: self.spar_cards.cards(),
             artboard_gated,
             afk_lines: &self.chat.afk_lines,
             device_left_at: self.chat.device_left_at(),
@@ -1159,6 +1163,7 @@ impl App {
                     inline_images: &self.chat.inline_image_cache,
                     news_cards: self.chat.news.lounge_cards(),
                     gallery_cards: self.gallery_cards.cards(),
+                    spar_cards: self.spar_cards.cards(),
                     artboard_gated,
                     dividers: crate::app::chat::ui::ChatDividers {
                         afk_line: self.chat.afk_lines.get(&chat_room_id).copied(),
@@ -1229,6 +1234,7 @@ impl App {
                     inline_images: &self.chat.inline_image_cache,
                     news_cards: self.chat.news.lounge_cards(),
                     gallery_cards: self.gallery_cards.cards(),
+                    spar_cards: self.spar_cards.cards(),
                     artboard_gated,
                     dividers: crate::app::chat::ui::ChatDividers {
                         afk_line: self.chat.afk_lines.get(&chat_room_id).copied(),
@@ -1302,6 +1308,7 @@ impl App {
                     inline_images: &self.chat.inline_image_cache,
                     news_cards: self.chat.news.lounge_cards(),
                     gallery_cards: self.gallery_cards.cards(),
+                    spar_cards: self.spar_cards.cards(),
                     artboard_gated,
                     dividers: crate::app::chat::ui::ChatDividers {
                         afk_line: self.chat.afk_lines.get(&chat_room_id).copied(),
@@ -1374,6 +1381,7 @@ impl App {
                 inline_images: &self.chat.inline_image_cache,
                 news_cards: self.chat.news.lounge_cards(),
                 gallery_cards: self.gallery_cards.cards(),
+                spar_cards: self.spar_cards.cards(),
                 artboard_gated,
                 dividers: crate::app::chat::ui::ChatDividers {
                     afk_line: self.chat.afk_lines.get(&chat_room_id).copied(),
@@ -1466,6 +1474,7 @@ impl App {
                             inline_images: &self.chat.inline_image_cache,
                             news_cards: self.chat.news.lounge_cards(),
                             gallery_cards: self.gallery_cards.cards(),
+                            spar_cards: self.spar_cards.cards(),
                             artboard_gated,
                             dividers: crate::app::chat::ui::ChatDividers {
                                 afk_line: self.chat.afk_lines.get(&chat_room_id).copied(),
@@ -1912,6 +1921,14 @@ impl App {
                             pet_rect_slot: Some(&self.last_pet_rect),
                             frame_slot: Some(&self.last_pet_frame),
                         }),
+                        pet_spar_sheet: self.spar_cards.sheet(),
+                        roam_pet: (pet_out && !self.show_pet_modal).then_some(
+                            crate::app::pet::ui::PetView {
+                                state: &self.pet_state,
+                                pet_rect_slot: Some(&self.last_pet_rect),
+                                frame_slot: Some(&self.last_pet_frame),
+                            },
+                        ),
                         reef_view: self.show_aquarium_modal.then_some(
                             crate::app::hub::aquarium::ui::TankView {
                                 state: &self.aquarium_state,
@@ -2791,6 +2808,17 @@ impl App {
             terminal_images.clear();
         }
 
+        // Free-roaming pet on non-Home pages (Arcade menu, Games, People,
+        // Leaderboards, Calendars) in the top-right spare corner when no modal
+        // covers it. (While playing an Arcade game, Arcade draws `draw_beside_pet`.)
+        let roam_page = matches!(
+            screen,
+            Screen::Games | Screen::Profiles | Screen::Leaderboard | Screen::Calendars
+        ) || (screen == Screen::Arcade && !ctx.arcade.is_playing_game);
+        if roam_page && let Some(roam_pet) = &ctx.roam_pet {
+            crate::app::pet::roam::draw_page_roamer(frame, inner, roam_pet);
+        }
+
         // The first-visit tour's page-stop box (top-right). The clubhouse
         // draws its own tutorial overlays; toasts draw after, so they win
         // the corner while they last.
@@ -2909,7 +2937,7 @@ impl App {
         }
 
         if let Some(pet_care) = &ctx.pet_care {
-            crate::app::pet::modal_ui::draw(frame, inner, pet_care);
+            crate::app::pet::modal_ui::draw(frame, inner, pet_care, ctx.pet_spar_sheet);
         }
 
         if let Some(reef_view) = &ctx.reef_view {

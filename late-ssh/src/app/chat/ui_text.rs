@@ -18,6 +18,8 @@ use crate::app::common::{
     markdown::{render_body_to_lines, wrap_plain_line},
     theme,
 };
+use crate::app::pet::spar::svc::SparCard;
+use crate::app::pet::spar::ui::lounge_card_lines as spar_card_lines;
 use late_core::models::{
     article::ArticleFeedItem,
     chat_message::ChatMessage,
@@ -237,6 +239,11 @@ pub(super) enum LoungeCard<'a> {
         piece: &'a GalleryPiece,
         gated: bool,
     },
+    /// A cozy pet spar card, drawn live beat-by-beat then settled.
+    Spar {
+        card: &'a SparCard,
+        now_utc: chrono::DateTime<chrono::Utc>,
+    },
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -263,7 +270,7 @@ pub(super) fn wrap_chat_entry_to_lines(
     // line (`📰 Title url`), so the line itself shows nothing under the
     // header, gets no link preview, and is never translated.
     let body = match card {
-        Some(LoungeCard::News(_) | LoungeCard::Piece { .. }) => "",
+        Some(LoungeCard::News(_) | LoungeCard::Piece { .. } | LoungeCard::Spar { .. }) => "",
         None => body,
     };
     let report_payload = system_text
@@ -312,6 +319,9 @@ pub(super) fn wrap_chat_entry_to_lines(
         Some(LoungeCard::News(item)) => Some(lounge_card_lines(item, width.saturating_sub(1))),
         Some(LoungeCard::Piece { piece, gated }) => {
             Some(piece_card_lines(piece, width.saturating_sub(1), gated))
+        }
+        Some(LoungeCard::Spar { card, now_utc }) => {
+            Some(spar_card_lines(card, width.saturating_sub(1), now_utc))
         }
         None => None,
     };

@@ -184,6 +184,8 @@ pub(crate) fn draw_rice(
     // goes and sits against that edge to watch, and alternates when it
     // touches both.
     let neighbours = layout::pet_neighbours(&rects, gaps);
+    let mut pet_tile_drawn = false;
+    let mut page_chat_inner: Option<Rect> = None;
     for (ordinal, (kind, rect)) in rects.iter().enumerate() {
         let focused = ordinal == zen.focus;
         // Each chat tile takes the next frame in layout order and names
@@ -277,25 +279,34 @@ pub(crate) fn draw_rice(
                 }
             }
             TileKind::Pet => {
+                pet_tile_drawn = true;
                 crate::app::pet::ui::draw_tile(frame, inner, view.pet.as_ref(), neighbours)
             }
             // Only the page's chat takes Home's view: a watching tile drawn
             // ahead of it in the layout must leave it there.
             TileKind::Chat => match is_page_chat {
-                true => match home.take() {
-                    Some(HomeView {
-                        chat_view,
-                        dashboard_view,
-                        home_selected,
-                    }) => {
-                        if home_selected {
-                            draw_dashboard_chat_card(frame, inner, dashboard_view, terminal_images);
-                        } else {
-                            draw_chat_center(frame, inner, chat_view, terminal_images);
+                true => {
+                    page_chat_inner = Some(inner);
+                    match home.take() {
+                        Some(HomeView {
+                            chat_view,
+                            dashboard_view,
+                            home_selected,
+                        }) => {
+                            if home_selected {
+                                draw_dashboard_chat_card(
+                                    frame,
+                                    inner,
+                                    dashboard_view,
+                                    terminal_images,
+                                );
+                            } else {
+                                draw_chat_center(frame, inner, chat_view, terminal_images);
+                            }
                         }
+                        None => draw_chat_tile(frame, inner, chat_tile, terminal_images),
                     }
-                    None => draw_chat_tile(frame, inner, chat_tile, terminal_images),
-                },
+                }
                 false => draw_chat_tile(frame, inner, chat_tile, terminal_images),
             },
             TileKind::Music => draw_music_tile(frame, inner, &view.music),
@@ -340,6 +351,15 @@ pub(crate) fn draw_rice(
             ),
             TileKind::Blank => draw_blank_tile(frame, inner, focused),
         }
+    }
+    // When Home has no dedicated `TileKind::Pet` box (the stock default),
+    // let a compact 1-row mini pet stroll along the bare dashes of the
+    // `── Compose ──` rule without eating any messages or events text.
+    if !pet_tile_drawn
+        && !zen.arrange
+        && let (Some(chat_rect), Some(pet_view)) = (page_chat_inner, view.pet.as_ref())
+    {
+        crate::app::pet::roam::draw_chat_roamer(frame, chat_rect, pet_view);
     }
     // Arrange mode's key footer; a row too narrow for any key stays blank.
     if let Some(row) = areas.footer

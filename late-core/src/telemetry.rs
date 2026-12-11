@@ -231,7 +231,7 @@ pub async fn http_telemetry_middleware(req: Request, next: Next) -> Response {
 }
 
 // ---------------------------------------------------------------------------
-// Span helpers (always available — pure tracing, no OT deps)
+// Span helpers (always available: pure tracing, no OT deps)
 // ---------------------------------------------------------------------------
 
 fn record_response_status(span: &Span, status_code: u16) {
@@ -264,7 +264,7 @@ macro_rules! error_span {
 }
 
 // ---------------------------------------------------------------------------
-// TracedExt — HTTP client with span propagation
+// TracedExt: HTTP client with span propagation
 // ---------------------------------------------------------------------------
 
 /// The URL an outbound span may carry: scheme, host, port, and path only.
@@ -276,6 +276,18 @@ fn span_url(url: &reqwest::Url) -> String {
     url.set_query(None);
     url.set_fragment(None);
     url.to_string()
+}
+
+/// A client span's name: the method and the host (with an explicit port),
+/// never the path. Spanmetrics keys its series on the name, and a path per
+/// job posting or news item minted thousands of them; the path stays in
+/// `url.full`.
+fn client_span_name(method: &reqwest::Method, url: &reqwest::Url) -> String {
+    let host = url.host_str().unwrap_or_default();
+    match url.port() {
+        Some(port) => format!("{method} {host}:{port}"),
+        None => format!("{method} {host}"),
+    }
 }
 
 pub trait TracedExt {
@@ -293,10 +305,11 @@ impl TracedExt for RequestBuilder {
         let request = request?;
         let method = request.method().clone();
         let url = span_url(request.url());
+        let name = client_span_name(&method, request.url());
         let server_address = request.url().host_str().unwrap_or_default().to_owned();
         let span = tracing::info_span!(
             "http.client.request",
-            "otel.name" = field::display(format!("{method} {url}")),
+            "otel.name" = %name,
             "otel.kind" = "client",
             "otel.status_code" = field::Empty,
             "http.request.method" = %method,

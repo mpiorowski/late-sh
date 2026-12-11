@@ -755,17 +755,16 @@ fn stored_lobby_and_live_tiles_read_as_now_and_fold_into_one() {
 }
 
 #[test]
-fn the_stock_home_is_the_rail_the_reef_and_the_pet_over_the_chat_and_the_right_column() {
-    // The stock is fixed and the same for every account: the reef and the
-    // pet share the band over the chat, the column's panels end on the
-    // bonsai, and a pet put away draws its note in its tile.
+fn the_stock_home_is_the_rail_the_reef_over_the_chat_and_the_right_column() {
+    // The stock is fixed and the same for every account: the reef takes the
+    // band over the chat (the pet strolls the chat's Compose rule instead of
+    // holding a tile), and the right column ends on the bonsai.
     let home = RiceLayout::home();
     assert_eq!(
         home.root.leaf_kinds(),
         vec![
             TileKind::Rooms,
             TileKind::Aquarium,
-            TileKind::Pet,
             TileKind::Chat,
             TileKind::Presence,
             TileKind::Visualizer,
@@ -780,7 +779,6 @@ fn the_stock_home_is_the_rail_the_reef_and_the_pet_over_the_chat_and_the_right_c
     assert_eq!(
         titles,
         vec![
-            TileTitle::Hidden,
             TileTitle::Hidden,
             TileTitle::Hidden,
             TileTitle::Named,
@@ -798,8 +796,8 @@ fn the_stock_home_is_the_rail_the_reef_and_the_pet_over_the_chat_and_the_right_c
         .collect();
     assert_eq!(
         kept,
-        vec![1, 2],
-        "the band keeps to #lounge, so the chat has its rows in every other room"
+        vec![1],
+        "the reef band keeps to #lounge, so the chat has its rows in every other room"
     );
 
     let zen = ZenState::new(home.clone(), Some(home));

@@ -161,6 +161,9 @@ pub mod notification;
 mod notification_test;
 pub mod paper;
 pub mod pet;
+pub mod pet_spar;
+#[cfg(test)]
+mod pet_spar_test;
 #[cfg(test)]
 mod pet_test;
 pub mod pot;

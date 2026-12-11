@@ -554,7 +554,7 @@ impl State {
     /// one walks at this patron's heel, an egg stays home. Called on every
     /// presence sync; the stand only changes when the answer does, so the
     /// record is not republished for it.
-    pub fn set_pet(&mut self, pet: Option<Portrait<'_>>) {
+    pub fn set_pet(&mut self, pet: Option<Portrait>) {
         self.own.pet_at_heel = match pet {
             None => None,
             Some(pet) => pet.animal(),

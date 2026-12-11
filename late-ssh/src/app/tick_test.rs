@@ -286,8 +286,8 @@ async fn home_equalizer_tiles_hold_the_half_rate_tier() {
         },
         Some(RiceLayout::default()),
     );
-    // The stock Home the helper drew has the pet beside its reef, and a
-    // drawn pet holds the half tier: this page has none once it is drawn.
+    // A pet drawn on an earlier frame holds the half tier until a frame
+    // without one clears it: this page has none once it is drawn.
     render_plain(&mut app);
     assert_eq!(
         app.wake_hint(),

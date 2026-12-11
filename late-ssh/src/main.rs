@@ -397,6 +397,11 @@ async fn main() -> anyhow::Result<()> {
     let _gallery_notify_task = gallery_service.start_notify_worker(
         pg_listener.subscribe(late_ssh::app::artboard::gallery::svc::GalleryService::CHANNELS),
     );
+    let spar_service =
+        late_ssh::app::pet::spar::svc::SparService::new(db.clone(), chat_service.clone());
+    let _spar_notify_task = spar_service.start_notify_worker(
+        pg_listener.subscribe(late_ssh::app::pet::spar::svc::SparService::CHANNELS),
+    );
     // Runner looks (the #deadchannel portraits) cross replicas the same
     // way; the listener seeds this replica on every (re)connect. See
     // `app/deadchannel/runner/svc.rs`.
@@ -589,6 +594,7 @@ async fn main() -> anyhow::Result<()> {
         house_registry,
         dartboard_server,
         gallery_service,
+        spar_service,
         dartboard_provenance,
         leaderboard_service: leaderboard_service.clone(),
         quest_service,

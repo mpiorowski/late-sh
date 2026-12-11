@@ -238,6 +238,15 @@ impl App {
                 "That piece was taken down.",
             ));
         }
+        let spar_tick = self.spar_cards.tick(chrono::Utc::now());
+        changed |= spar_tick.cards_changed;
+        if spar_tick.cards_changed {
+            self.chat.spar_cards_changed();
+        }
+        if let Some(banner) = spar_tick.banner {
+            self.banner = Some(banner);
+            changed = true;
+        }
         if let Some(b) = chat_tick.banner {
             self.banner = Some(b);
             changed = true;
@@ -1229,6 +1238,10 @@ impl App {
         changed |= pet_ticked.changed;
         if let Some(banner) = pet_ticked.banner {
             self.banner = Some(banner);
+            changed = true;
+        }
+        if let Some((room_id, action)) = pet_ticked.chat_action {
+            self.chat.send_room_action(room_id, &action);
             changed = true;
         }
         if let Some(inputs) = pet_frame {

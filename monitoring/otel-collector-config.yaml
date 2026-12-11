@@ -13,10 +13,10 @@ receivers:
 processors:
   memory_limiter:
     check_interval: 5s
-    # About 80% of the 512Mi container limit (infra/monitoring.tf), leaving the
+    # About 80% of the 1Gi container limit (infra/monitoring.tf), leaving the
     # rest for the Go runtime. Keep in step with that limit and GOMEMLIMIT.
-    limit_mib: 400
-    spike_limit_mib: 100
+    limit_mib: 800
+    spike_limit_mib: 200
   batch:
 
 connectors:

@@ -3,13 +3,15 @@
 //! the `/pet` line. Nothing here decides anything about the pet: every
 //! gesture becomes a call on `PetState`, which asks the service.
 
-use late_core::models::pet::{PetSpecies, Pick, normalize_pet_name};
+use late_core::models::pet::{PetSpecies, Pick, SparStyle, VisitKind, normalize_pet_name};
 use ratatui::layout::Position;
+use uuid::Uuid;
 
 use crate::app::{
     common::primitives::Banner,
     input::{MouseButton, MouseEventKind, ParsedInput},
     pet::session::{Clicked, Toy},
+    pet::spar::svc::SparTarget,
     state::App,
 };
 
@@ -126,11 +128,11 @@ pub(crate) fn handle_modal_input(app: &mut App, event: ParsedInput) {
         ParsedInput::Byte(b'3') | ParsedInput::Char('3') => app.pet_state.hatch(PetSpecies::Bird),
         ParsedInput::Byte(b'b' | b'B') | ParsedInput::Char('b' | 'B') => throw(app, Toy::Ball),
         ParsedInput::Byte(b'm' | b'M') | ParsedInput::Char('m' | 'M') => throw(app, Toy::Mouse),
-        ParsedInput::Byte(b't' | b'T') | ParsedInput::Char('t' | 'T') => {
-            app.pet_state.next_trick();
+        ParsedInput::Byte(b'g' | b'G') | ParsedInput::Char('g' | 'G') => {
+            if let Some(guest) = app.pet_state.guests().first() {
+                app.pet_state.visit(guest.visitor_id, VisitKind::Pat);
+            }
         }
-        ParsedInput::Byte(b'p' | b'P') | ParsedInput::Char('p' | 'P') => app.pet_state.practise(),
-        ParsedInput::Byte(b'r' | b'R') | ParsedInput::Char('r' | 'R') => app.pet_state.perform(),
         ParsedInput::Mouse(mouse)
             if mouse.kind == MouseEventKind::Down && mouse.button == Some(MouseButton::Left) =>
         {
@@ -143,7 +145,7 @@ pub(crate) fn handle_modal_input(app: &mut App, event: ParsedInput) {
 }
 
 /// `w` in the care box: what a click on the pet does (the
-/// day's pat, a waiting treat, a purr and a trick).
+/// day's pat, a waiting treat, a purr).
 fn pet_it(app: &mut App) {
     let clicked = app.pet_state.click(
         std::time::Instant::now(),
@@ -177,6 +179,22 @@ pub(crate) enum Order {
     Reset,
     /// `/petname`: what it is called.
     Name(Naming),
+    /// `/pet @user` or `/pet pat @user`: pat another member's pet from chat.
+    PatUser {
+        target: String,
+        room_id: Option<Uuid>,
+    },
+    /// `/visit @user` or `/pet visit @user`: send your pet to stay with theirs.
+    VisitUser {
+        target: String,
+        room_id: Option<Uuid>,
+    },
+    /// `/spar @user` or `/pet spar @user`, and a bare `/spar` for whoever
+    /// holds the rug: a rug bout, played on a card in the lounge wherever
+    /// it was typed.
+    Spar { target: SparTarget },
+    /// `/spar style <style>`: the stance the pet favors in a bout.
+    SparStyle(SparStyle),
 }
 
 /// What a `/petname` line asks for.
@@ -191,23 +209,91 @@ pub(crate) enum Naming {
 }
 
 pub(crate) const ORDER_USAGE: &str =
-    "Usage: /pet cat, /pet dog, /pet bird, /pet away, /pet out, or /pet reset";
+    "Usage: /pet @user, /pet visit @user, /pet spar @user, /pet cat|dog|bird, away, out, or reset";
+pub(crate) const VISIT_USAGE: &str = "Usage: /visit @user";
+pub(crate) const SPAR_USAGE: &str =
+    "Usage: /spar (the rug's holder), /spar @user, or /spar style scrappy|stubborn|sly";
 
 /// Parse the words after `/pet`. `None` for anything that is not an order.
+#[cfg(test)]
 pub(crate) fn parse_order(words: &str) -> Option<Order> {
-    let words = words.to_ascii_lowercase();
-    let mut words = words.split_whitespace();
-    let order = match (words.next()?, words.next()) {
+    parse_order_in_room(words, None)
+}
+
+/// Parse `/pet ...` with the room it was typed in (for social echoes / spars).
+pub(crate) fn parse_order_in_room(words: &str, room_id: Option<Uuid>) -> Option<Order> {
+    let mut raw = words.split_whitespace();
+    let first = raw.next()?;
+    let second = raw.next();
+    if raw.next().is_some() {
+        return None;
+    }
+    let order = match (first.to_ascii_lowercase().as_str(), second) {
         ("reset", None) => Order::ResetAsk,
-        ("reset", Some("yes")) => Order::Reset,
+        ("reset", Some(word)) if word.eq_ignore_ascii_case("yes") => Order::Reset,
         ("away", None) => Order::Away,
         ("out", None) => Order::Out,
-        (species, None) => Order::Species(PetSpecies::parse(species)?),
+        ("pat", Some(target)) => Order::PatUser {
+            target: member_name(target)?,
+            room_id,
+        },
+        ("visit", Some(target)) => Order::VisitUser {
+            target: member_name(target)?,
+            room_id,
+        },
+        ("spar", Some(target)) => Order::Spar {
+            target: SparTarget::User(member_name(target)?),
+        },
+        (word, None) => match PetSpecies::parse(word) {
+            Some(species) => Order::Species(species),
+            None if first.starts_with('@') && first.len() > 1 => Order::PatUser {
+                target: first.trim_start_matches('@').to_string(),
+                room_id,
+            },
+            None => return None,
+        },
         (_, Some(_)) => return None,
     };
-    match words.next() {
-        Some(_) => None,
-        None => Some(order),
+    Some(order)
+}
+
+/// A member named on an order, without the `@`. `None` when nothing is
+/// left.
+fn member_name(word: &str) -> Option<String> {
+    match word.trim_start_matches('@') {
+        "" => None,
+        name => Some(name.to_string()),
+    }
+}
+
+/// Parse `/visit @user`.
+pub(crate) fn parse_visit_order(words: &str, room_id: Option<Uuid>) -> Option<Order> {
+    let mut parts = words.split_whitespace();
+    let target = member_name(parts.next()?)?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some(Order::VisitUser { target, room_id })
+}
+
+/// Parse the words after `/spar`: nothing (the rug's holder), `@user`, or
+/// `style <style>`.
+pub(crate) fn parse_spar_order(words: &str) -> Option<Order> {
+    let parts: Vec<&str> = words.split_whitespace().collect();
+    match parts.as_slice() {
+        [] => Some(Order::Spar {
+            target: SparTarget::RugHolder,
+        }),
+        [first, style] if first.eq_ignore_ascii_case("style") => {
+            SparStyle::parse(&style.to_ascii_lowercase()).map(Order::SparStyle)
+        }
+        // `style` with nothing after it is a style left out, not a member:
+        // one named that is `@style`.
+        [word] if word.eq_ignore_ascii_case("style") => None,
+        [target] => Some(Order::Spar {
+            target: SparTarget::User(member_name(target)?),
+        }),
+        _ => None,
     }
 }
 
@@ -267,10 +353,28 @@ pub(crate) fn handle_order(app: &mut App, order: Order) -> Option<Banner> {
             )),
         },
         (Order::ResetAsk, true) => Some(Banner::info(
-            "A reset turns your pet back into an egg: its days, its treats, its stage and its tricks go, its name stays. /pet reset yes does it",
+            "A reset turns your pet back into an egg: its days, its treats and its stage go, its name stays. /pet reset yes does it",
         )),
         (Order::Reset, true) => {
             app.pet_state.start_over();
+            None
+        }
+        (Order::PatUser { target, room_id }, _) => {
+            app.pet_state
+                .visit_by_username(target, VisitKind::Pat, room_id);
+            None
+        }
+        (Order::VisitUser { target, room_id }, _) => {
+            app.pet_state
+                .visit_by_username(target, VisitKind::Call, room_id);
+            None
+        }
+        (Order::Spar { target }, _) => {
+            app.spar_cards.start_spar(app.username.clone(), target);
+            None
+        }
+        (Order::SparStyle(style), _) => {
+            app.spar_cards.set_style(style);
             None
         }
     }

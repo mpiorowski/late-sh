@@ -4,16 +4,16 @@ use late_core::db::Db;
 use late_core::models::chips::{ChipMove, UserChips};
 use late_core::models::pet::{
     Fed, Form, PetCompanion, PetDay, PetGuest, PetMood, PetSpecies, PetStay, PetVisitor, Pick,
-    Stage, TreatEarned, TreatKind, Trick, VisitKind,
+    Stage, TreatEarned, TreatKind, VisitKind, stays_since,
 };
+use late_core::models::pet_spar::PetRug;
 use tokio::sync::{broadcast, mpsc};
 use tracing::{Instrument, info_span};
 use uuid::Uuid;
 
 use crate::app::activity::event::ActivityEvent;
-use crate::app::pet::state::{
-    DayCounted, Growth, Practiced, call_line, fed_today, stays_since, unsettled,
-};
+use crate::app::pet::spar::svc::defenses_label;
+use crate::app::pet::state::{DayCounted, Growth, call_line, fed_today, unsettled};
 use crate::app::pet::ui::Portrait;
 use crate::pg_listener::{Channel, Signal};
 
@@ -39,7 +39,6 @@ pub(crate) enum PetCommand {
     /// Toys fetched (`state::FETCHES_A_PLAY`): a play, which settles a
     /// restless pet. The first of the UTC day is a bond day.
     Play,
-    Practice(Trick),
     /// The owner looked at who came by.
     SeenVisits,
     /// Turn a hatched pet into another animal (`/pet cat`).
@@ -58,7 +57,6 @@ impl PetCommand {
             PetCommand::Earn(_) => PetAction::Earn,
             PetCommand::Give => PetAction::Give,
             PetCommand::Play => PetAction::Play,
-            PetCommand::Practice(_) => PetAction::Practice,
             PetCommand::SeenVisits => PetAction::SeenVisits,
             PetCommand::Species(_) => PetAction::Species,
             PetCommand::Reset => PetAction::Reset,
@@ -76,7 +74,6 @@ pub enum PetAction {
     Earn,
     Give,
     Play,
-    Practice,
     SeenVisits,
     Species,
     Reset,
@@ -122,8 +119,7 @@ pub(crate) enum Refusal {
     /// for a stage it is not at (a hatch for a hatched pet, a drawing for
     /// an egg or an elder).
     NotReady,
-    /// An egg eats nothing, plays with nothing, learns nothing, and is no
-    /// animal yet.
+    /// An egg eats nothing, plays with nothing, and is no animal yet.
     Egg,
 }
 
@@ -151,10 +147,6 @@ pub(crate) enum Did {
         /// It was restless, and this play settled it.
         settled: bool,
     },
-    Practiced {
-        trick: Trick,
-        practiced: Practiced,
-    },
     VisitsSeen,
     Became(PetSpecies),
     StartedOver,
@@ -174,12 +166,6 @@ impl Did {
             | Did::VisitsSeen
             | Did::Became(_)
             | Did::StartedOver => PetActionResult::Stored,
-            Did::Practiced { practiced, .. } => match practiced {
-                Practiced::Progress { .. } | Practiced::Learned => PetActionResult::Stored,
-                Practiced::AlreadyToday | Practiced::Known | Practiced::Egg => {
-                    PetActionResult::Refused
-                }
-            },
             Did::AlreadyPatted
             | Did::DayAlreadyCounted
             | Did::NotEarned(_)
@@ -224,6 +210,14 @@ pub(crate) enum PetOutcome {
     },
     /// The answer to a visit this session's user paid someone else's pet.
     Visited(Visited),
+    /// The answer to a chat-triggered visit (`/pet @user`, `/visit @user`, or
+    /// `P` on a selected message) with the target's username and optional room
+    /// for a cozy 1-line `/me` echo.
+    ChatVisited {
+        visited: Visited,
+        target_username: String,
+        room_id: Option<Uuid>,
+    },
     /// The put-away switch was written, or its write failed and was logged.
     Switched,
 }
@@ -243,10 +237,11 @@ pub struct ProfilePet {
     /// The treat it ate today: the title after its name and the thing it
     /// carries, until the UTC day ends.
     pub fed_today: Option<TreatKind>,
-    /// The tricks it knows: its portrait runs through them.
-    pub tricks: Vec<Trick>,
     /// The pets staying with it as the profile loaded, newest first.
     pub guests: Vec<PetGuest>,
+    /// The challenges it has seen off, while it holds the rug: the crown
+    /// by its name.
+    pub rug_defenses: Option<i32>,
 }
 
 impl ProfilePet {
@@ -254,6 +249,12 @@ impl ProfilePet {
     /// whatever species its row still holds.
     pub fn animal(&self) -> Option<PetSpecies> {
         self.portrait().animal()
+    }
+
+    /// `holds the rug, 2 defenses`, while it does.
+    pub fn rug_text(&self) -> Option<String> {
+        self.rug_defenses
+            .map(|defenses| format!("holds the rug, {}", defenses_label(defenses)))
     }
 
     /// Why it is restless, for the profile, while it shows it.
@@ -273,14 +274,8 @@ impl ProfilePet {
     }
 
     /// Its body in its form and stored mood, carrying what it ate today.
-    pub fn portrait(&self) -> Portrait<'_> {
-        Portrait::new(
-            self.species,
-            self.form,
-            self.mood,
-            self.fed_today,
-            &self.tricks,
-        )
+    pub fn portrait(&self) -> Portrait {
+        Portrait::new(self.species, self.form, self.mood, self.fed_today)
     }
 }
 
@@ -298,7 +293,18 @@ pub(crate) enum Visited {
         host: String,
         line: &'static str,
     },
-    AlreadyToday(VisitKind),
+    /// Repeat friendly pat on a pet already patted today (no refusal!).
+    FriendlyPat {
+        pet: String,
+    },
+    /// Repeat friendly call on a host already visited today.
+    FriendlyCall {
+        caller: String,
+        host: String,
+        line: &'static str,
+    },
+    /// No member with that username was found.
+    UserNotFound(String),
     /// The host put its pet away, or never signed in to have one.
     NobodyHome,
     /// The caller has no pet out to send, or only an egg.
@@ -391,6 +397,18 @@ impl PetService {
             ),
         };
         let unplayed_days = Growth::from_row(&row).unplayed_days();
+        // The rug as the house has been shown it, never ahead of a bout
+        // still playing. An egg holds nothing.
+        let standing = match (row.stage(), PetRug::find(client).await?) {
+            (Stage::Egg, _) | (_, None) => None,
+            (Stage::Baby | Stage::Young | Stage::Adult | Stage::Elder, Some(rug)) => {
+                rug.standing_at(now)
+            }
+        };
+        let rug_defenses = match standing {
+            Some(standing) if standing.holder_id == user_id => Some(standing.defenses),
+            Some(_) | None => None,
+        };
         Ok(Some(ProfilePet {
             species: row.species(),
             mood: unsettled(row.mood(), unplayed_days.is_some()),
@@ -399,8 +417,8 @@ impl PetService {
             form: row.form(),
             days_together: row.days_together,
             fed_today,
-            tricks: row.tricks(),
             guests: PetCompanion::guests_since(client, user_id, stays_since(now)).await?,
+            rug_defenses,
         }))
     }
 
@@ -456,7 +474,6 @@ impl PetService {
             | Did::DayAlreadyCounted
             | Did::NothingToGive
             | Did::Played { .. }
-            | Did::Practiced { .. }
             | Did::VisitsSeen
             | Did::Became(_)
             | Did::StartedOver
@@ -478,10 +495,23 @@ impl PetService {
         // An account whose bootstrap load failed still has a row to lock.
         PetCompanion::ensure(&client, user_id).await?;
         let tx = client.transaction().await?;
-        let mut row = PetCompanion::lock(&*tx, user_id).await?;
+        let acted = Self::act_in(&tx, user_id, command, today).await?;
+        tx.commit().await?;
+        Ok(acted)
+    }
+
+    /// `act` inside the caller's transaction, for a write that has to land
+    /// with another: a spar its owner starts is a play, stored with the
+    /// bout. The row exists (`ensure`), and the caller commits.
+    pub(super) async fn act_in(
+        tx: &tokio_postgres::Transaction<'_>,
+        user_id: Uuid,
+        command: PetCommand,
+        today: NaiveDate,
+    ) -> Result<Acted> {
+        let mut row = PetCompanion::lock(tx, user_id).await?;
         if !row.enabled {
-            let pet = Self::snapshot(&*tx, row).await?;
-            tx.commit().await?;
+            let pet = Self::snapshot(tx, row).await?;
             return Ok(Acted {
                 pet,
                 did: Did::Refused(Refusal::Away),
@@ -501,10 +531,10 @@ impl PetService {
         // row itself and bumped its revision (the visits seen, the species).
         let mut wrote = false;
         let (did, touched) = match command {
-            PetCommand::Pat => match PetCompanion::pet_day(&*tx, user_id, today).await? {
+            PetCommand::Pat => match PetCompanion::pet_day(tx, user_id, today).await? {
                 PetDay::FirstToday => {
                     UserChips::apply(
-                        &*tx,
+                        tx,
                         user_id,
                         ChipMove::PetPetted,
                         PET_CHIP_BONUS,
@@ -523,7 +553,7 @@ impl PetService {
             },
             PetCommand::Hatch(species) => match growth.hatch(today) {
                 true => {
-                    PetCompanion::set_species(&*tx, user_id, species).await?;
+                    PetCompanion::set_species(tx, user_id, species).await?;
                     (Did::Hatched(species), false)
                 }
                 false => (Did::Refused(Refusal::NotReady), false),
@@ -533,7 +563,7 @@ impl PetService {
                 None => (Did::Refused(Refusal::NotReady), false),
             },
             PetCommand::Earn(kind) => {
-                match PetCompanion::earn_treat(&*tx, user_id, kind, today).await? {
+                match PetCompanion::earn_treat(tx, user_id, kind, today).await? {
                     TreatEarned::Earned => (Did::Earned(kind), true),
                     TreatEarned::AlreadyToday | TreatEarned::Waiting => {
                         (Did::NotEarned(kind), false)
@@ -542,7 +572,7 @@ impl PetService {
             }
             PetCommand::Give => match hatched {
                 false => (Did::Refused(Refusal::Egg), false),
-                true => match PetCompanion::give_treat(&*tx, user_id, today).await? {
+                true => match PetCompanion::give_treat(tx, user_id, today).await? {
                     Some(kind) => {
                         growth.eat();
                         (
@@ -570,22 +600,15 @@ impl PetService {
                     )
                 }
             },
-            PetCommand::Practice(trick) => (
-                Did::Practiced {
-                    trick,
-                    practiced: growth.practice(trick, today),
-                },
-                false,
-            ),
             PetCommand::SeenVisits => {
-                row = PetCompanion::mark_visits_seen(&*tx, user_id).await?;
+                row = PetCompanion::mark_visits_seen(tx, user_id).await?;
                 wrote = true;
                 (Did::VisitsSeen, false)
             }
             PetCommand::Species(species) => match hatched {
                 false => (Did::Refused(Refusal::Egg), false),
                 true => {
-                    row = PetCompanion::set_species(&*tx, user_id, species).await?;
+                    row = PetCompanion::set_species(tx, user_id, species).await?;
                     wrote = true;
                     (Did::Became(species), false)
                 }
@@ -598,18 +621,17 @@ impl PetService {
 
         let grew = growth != before;
         let row = match (grew, touched) {
-            (true, _) => PetCompanion::store(&*tx, growth.to_write(user_id)).await?,
-            (false, true) => PetCompanion::touch(&*tx, user_id).await?,
+            (true, _) => PetCompanion::store(tx, growth.to_write(user_id)).await?,
+            (false, true) => PetCompanion::touch(tx, user_id).await?,
             (false, false) => row,
         };
         if grew || touched || wrote {
-            PetCompanion::notify_changed(&*tx, user_id).await?;
+            PetCompanion::notify_changed(tx, user_id).await?;
         }
         if (row.species(), row.form()) != drawn {
-            PetCompanion::notify_hosts(&*tx, user_id, stays_since(Utc::now())).await?;
+            PetCompanion::notify_hosts(tx, user_id, stays_since(Utc::now())).await?;
         }
-        let pet = Self::snapshot(&*tx, row).await?;
-        tx.commit().await?;
+        let pet = Self::snapshot(tx, row).await?;
         Ok(Acted { pet, did })
     }
 
@@ -628,7 +650,6 @@ impl PetService {
             | Did::Gave { .. }
             | Did::NothingToGive
             | Did::Played { .. }
-            | Did::Practiced { .. }
             | Did::VisitsSeen
             | Did::Became(_)
             | Did::StartedOver
@@ -671,15 +692,7 @@ impl PetService {
             async move {
                 let visited = match svc.visit(visitor_id, owner_id, kind, Self::today()).await {
                     Ok(visited) => {
-                        let (result, beat) = match &visited {
-                            Visited::Patted { .. } => (PetActionResult::Stored, VisitBeat::Pat),
-                            Visited::Called { .. } => (PetActionResult::Stored, VisitBeat::Call),
-                            Visited::AlreadyToday(_)
-                            | Visited::NobodyHome
-                            | Visited::NobodyToSend
-                            | Visited::OwnPet
-                            | Visited::Failed => (PetActionResult::Refused, VisitBeat::Refused),
-                        };
+                        let (result, beat) = visit_labels(&visited);
                         crate::metrics::record_pet_action(action, result);
                         crate::metrics::record_pet_visit(beat);
                         visited
@@ -753,7 +766,19 @@ impl PetService {
         };
         if !PetCompanion::claim_visit(&*tx, owner_id, visitor_id, kind, today).await? {
             tx.commit().await?;
-            return Ok(Visited::AlreadyToday(kind));
+            return Ok(match visited {
+                Visited::Patted { pet } => Visited::FriendlyPat { pet },
+                Visited::Called { caller, host, line } => {
+                    Visited::FriendlyCall { caller, host, line }
+                }
+                other @ (Visited::FriendlyPat { .. }
+                | Visited::FriendlyCall { .. }
+                | Visited::UserNotFound(_)
+                | Visited::NobodyHome
+                | Visited::NobodyToSend
+                | Visited::OwnPet
+                | Visited::Failed) => other,
+            });
         }
         // Every mirror a visit changes orders its snapshots by `revision`:
         // the host's, and for a call the caller's (its tile says where its
@@ -769,6 +794,85 @@ impl PetService {
         }
         tx.commit().await?;
         Ok(visited)
+    }
+
+    /// The visit `visitor_id` pays the pet of the member named
+    /// `target_username`, with the name that member's account has.
+    /// `Visited::UserNotFound` when nobody is named that.
+    async fn visit_by_username(
+        &self,
+        visitor_id: Uuid,
+        target_username: &str,
+        kind: VisitKind,
+        today: NaiveDate,
+    ) -> Result<(Visited, String)> {
+        let name = target_username.trim().trim_start_matches('@');
+        let client = self.db.get().await?;
+        let target = late_core::models::user::User::find_by_username(&client, name).await?;
+        drop(client);
+        match target {
+            Some(target) => {
+                let visited = self.visit(visitor_id, target.id, kind, today).await?;
+                Ok((visited, target.username))
+            }
+            None => Ok((Visited::UserNotFound(name.to_string()), name.to_string())),
+        }
+    }
+
+    /// Pay the pet of the member named `target_username` a visit from chat
+    /// (`/pet @user`, `/visit @user`, or `P` on a selected message) and
+    /// answer `PetOutcome::ChatVisited`, so the session can echo a first
+    /// visit of the day as a one-line `/me` action in `room_id`. Every way
+    /// it settles is counted and, when it failed, logged here.
+    pub(crate) fn visit_by_username_task(
+        &self,
+        visitor_id: Uuid,
+        target_username: String,
+        kind: VisitKind,
+        room_id: Option<Uuid>,
+        reply: mpsc::UnboundedSender<PetOutcome>,
+    ) {
+        let svc = self.clone();
+        let action = match kind {
+            VisitKind::Pat => PetAction::VisitPat,
+            VisitKind::Call => PetAction::VisitCall,
+        };
+        let span = info_span!(
+            "pet.visit_by_username_task",
+            visitor_id = %visitor_id,
+            target = %target_username,
+            action = ?action
+        );
+        tokio::spawn(
+            async move {
+                let outcome = match svc
+                    .visit_by_username(visitor_id, &target_username, kind, Self::today())
+                    .await
+                {
+                    Ok((visited, target_username)) => {
+                        let (result, beat) = visit_labels(&visited);
+                        crate::metrics::record_pet_action(action, result);
+                        crate::metrics::record_pet_visit(beat);
+                        PetOutcome::ChatVisited {
+                            visited,
+                            target_username,
+                            room_id,
+                        }
+                    }
+                    Err(e) => {
+                        crate::metrics::record_pet_action(action, PetActionResult::Failed);
+                        tracing::error!(error = ?e, "failed to visit a pet by username");
+                        PetOutcome::ChatVisited {
+                            visited: Visited::Failed,
+                            target_username,
+                            room_id: None,
+                        }
+                    }
+                };
+                let _ = reply.send(outcome);
+            }
+            .instrument(span),
+        );
     }
 
     /// Re-read the stored pet for a session whose mirror went stale.
@@ -896,6 +1000,23 @@ fn display_name(row: &PetCompanion) -> String {
         (None, Stage::Baby | Stage::Young | Stage::Adult | Stage::Elder) => {
             format!("the {}", row.species().as_str())
         }
+    }
+}
+
+/// How a visit that answered is counted: the action's result and the beat.
+/// Only a visit that stored its row is `Stored`: a repeat of one made today
+/// is welcome and writes nothing.
+fn visit_labels(visited: &Visited) -> (PetActionResult, VisitBeat) {
+    match visited {
+        Visited::Patted { .. } => (PetActionResult::Stored, VisitBeat::Pat),
+        Visited::Called { .. } => (PetActionResult::Stored, VisitBeat::Call),
+        Visited::FriendlyPat { .. }
+        | Visited::FriendlyCall { .. }
+        | Visited::UserNotFound(_)
+        | Visited::NobodyHome
+        | Visited::NobodyToSend
+        | Visited::OwnPet => (PetActionResult::Refused, VisitBeat::Refused),
+        Visited::Failed => (PetActionResult::Failed, VisitBeat::Refused),
     }
 }
 

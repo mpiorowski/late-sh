@@ -3606,7 +3606,7 @@ impl ChatService {
     /// Post to #lounge and wait for the result, with the `Wording` chosen
     /// by the caller, handing back the row it wrote, `None` for an empty
     /// body: for a caller that keeps a pointer to its line (a News share's
-    /// card or a hung piece's, `Wording::HouseCard`), and under
+    /// card, a hung piece's or a pet spar's, `Wording::HouseCard`), and under
     /// `send_lounge_message_task` and `send_lounge_headline`.
     pub(crate) async fn send_lounge_message_returning(
         &self,
@@ -3638,7 +3638,8 @@ impl ChatService {
     }
 
     /// Take a house card out of #lounge with what it stood for: a News
-    /// share's story, a hung piece. The caller already decided who may
+    /// share's story, a hung piece, a pet spar that was never stored. The
+    /// caller already decided who may
     /// delete that and audited it, so the row goes as the house's, and
     /// every session drops it. A card already gone (its author deleted it
     /// first) is nothing to do.

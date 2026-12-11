@@ -2132,25 +2132,9 @@ fn dispatch_escape(app: &mut App) {
     // nothing to confirm on the way out: closing the board is not leaving
     // the game, because a running realm cannot be left at all.
     if ctx.screen == Screen::Realm {
-        // The colour picker peels first, then the results card, the order
-        // prompt, a replaying night, then a picked chat message: Esc puts
-        // away what is on top before it puts the whole board away. The
-        // selection has to go here, since a lone Esc never reaches the
-        // board's own keys, and one left standing would take `j`/`k` the
-        // moment the board is reopened.
-        if app.realm.peel_overlay() {
-            return;
-        }
-        if let Some(chat_room_id) = app.realm.shown_chat_room_id()
-            && app
-                .chat
-                .selected_message_body_in_room(chat_room_id)
-                .is_some()
-        {
-            app.chat.clear_message_selection();
-            return;
-        }
-        crate::app::door::realm::input::close_board(app);
+        // Esc puts away what is on top before it puts the whole board away;
+        // the realm owns the order (`door::realm::input::handle_escape`).
+        crate::app::door::realm::input::handle_escape(app);
         return;
     }
     // Esc from a house table mirrors the daily board: peel chat selection
@@ -3107,6 +3091,7 @@ fn handle_chat_scroll_click(app: &mut App, screen: Screen, x: u16, y: u16) -> bo
             app.chat.select_message_by_id_in_room(room_id, message_id);
             if !app.chat.open_selected_card_in_room(room_id)
                 && !crate::app::artboard::gallery::card::input::open_selected_card(app, room_id)
+                && !crate::app::pet::spar::input::handle_selected_card_key(app, room_id, b'\r')
                 && !app.chat.open_selected_image_modal_in_room(room_id)
             {
                 crate::app::chat::input::watch_selected_video(app, room_id);
@@ -3976,6 +3961,16 @@ fn handle_global_key(app: &mut App, ctx: InputContext, byte: u8) -> bool {
             && !app.chat.cyberspace_notifications_selected =>
         {
             crate::app::zen::input::open_mentions(app)
+        }
+        // `1` and `2` on a selected pet spar card back the pet on its left
+        // or its right, ahead of the pages those keys go to.
+        b'1' | b'2'
+            if home_letter_keys
+                && app.chat.selected_room_id.is_some_and(|room_id| {
+                    crate::app::pet::spar::input::handle_selected_card_key(app, room_id, byte)
+                }) =>
+        {
+            true
         }
         b'1'..=b'7' if !artboard_blocks_page_switch => handle_numbered_page_switch(app, byte),
         // `0` is the clubhouse. Pressed again on the clubhouse it goes

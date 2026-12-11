@@ -12,7 +12,9 @@
 //! highlighted row. `j` on the map, for a visitor while the gates are open,
 //! is the colour picker and the way in. `q`/Esc returns to the Games hub
 //! with nothing to confirm: closing the board is not leaving the game, and a
-//! running realm cannot be left.
+//! running realm cannot be left. F4 puts the world's chat up, and while it
+//! is up it has the keyboard, as the watch chat does over a door: the
+//! board's keys wait until F4 or Esc puts it away.
 
 use crate::app::common::primitives::Screen;
 use crate::app::input::{MouseButton, MouseEvent, MouseEventKind, ParsedInput};
@@ -32,6 +34,16 @@ pub(crate) fn handle_event(app: &mut App, event: &ParsedInput) -> bool {
     if app.realm.board.as_ref().is_some_and(|b| b.prompt.is_some()) {
         return handle_prompt_input(app, event);
     }
+    // F4 is the chat key on every game with one: here the world's chat,
+    // on a watchable door the player's watch chat
+    // (`door::spectate::input::toggle_own_chat`).
+    if matches!(event, ParsedInput::F4) && app.realm.board.is_some() {
+        toggle_chat(app);
+        return true;
+    }
+    if let Some(room_id) = app.realm.shown_chat_room_id() {
+        return handle_chat_event(app, room_id, event);
+    }
     match event {
         ParsedInput::Byte(byte) => handle_key(app, *byte),
         ParsedInput::Char(ch) if ch.is_ascii() => handle_key(app, *ch as u8),
@@ -40,15 +52,61 @@ pub(crate) fn handle_event(app: &mut App, event: &ParsedInput) -> bool {
             true
         }
         ParsedInput::Mouse(mouse) => handle_mouse(app, mouse),
-        // F4 is the chat key on every game with one: here the world's chat,
-        // on a watchable door the player's watch chat
-        // (`door::spectate::input::toggle_own_chat`).
-        ParsedInput::F4 if app.realm.board.is_some() => {
-            toggle_chat(app);
-            true
-        }
         _ => false,
     }
+}
+
+/// The world's chat, while it is up, has the keyboard, the watch chat's
+/// shape over a door (`door::spectate::input::handle_own_chat_event`): `i`
+/// types, `j`/`k` pick a message and walk, Ctrl+D/Ctrl+U page, a picked
+/// message takes the message keys, and every other key is nobody's until
+/// F4 or Esc hands the board its keys back. Backtick still hops. The mouse
+/// stays the board's: a click or a drag on the map still works, and a
+/// click on the chat falls through to the shared chat gates.
+fn handle_chat_event(app: &mut App, room_id: Uuid, event: &ParsedInput) -> bool {
+    match event {
+        ParsedInput::Byte(byte) => handle_chat_key(app, room_id, *byte),
+        ParsedInput::Char(ch) if ch.is_ascii() => handle_chat_key(app, room_id, *ch as u8),
+        ParsedInput::Arrow(key) => {
+            let _ = crate::app::chat::input::handle_message_arrow_in_room(app, room_id, *key);
+            true
+        }
+        ParsedInput::Mouse(mouse) => handle_mouse(app, mouse),
+        _ => false,
+    }
+}
+
+fn handle_chat_key(app: &mut App, room_id: Uuid, byte: u8) -> bool {
+    if byte == b'`' {
+        return crate::app::workspace::cycle::cycle_game_workspace(app);
+    }
+    if crate::app::chat::input::chat_priority_key(app, byte)
+        || crate::app::chat::input::selected_chat_key(app, room_id, byte)
+    {
+        crate::app::chat::input::handle_message_action_in_room(app, room_id, byte);
+    }
+    true
+}
+
+/// A lone Esc on the board (`app/input.rs` `dispatch_escape`; it never
+/// reaches the board's own keys) puts away what is on top: the colour
+/// picker, the results card, the order prompt, a replaying night
+/// (`RealmState::peel_overlay`), then a picked chat message, then the chat
+/// itself, handing the board its keys back. Only with all of that gone does
+/// it close the board.
+pub(crate) fn handle_escape(app: &mut App) {
+    if app.realm.peel_overlay() {
+        return;
+    }
+    if let Some(room_id) = app.realm.shown_chat_room_id() {
+        if app.chat.selected_message_body_in_room(room_id).is_some() {
+            app.chat.clear_message_selection();
+        } else {
+            toggle_chat(app);
+        }
+        return;
+    }
+    close_board(app);
 }
 
 pub(crate) fn handle_key(app: &mut App, byte: u8) -> bool {
@@ -68,9 +126,6 @@ pub(crate) fn handle_key(app: &mut App, byte: u8) -> bool {
         if byte == 0x1B || byte == b'q' || byte == b'Q' {
             return true;
         }
-    }
-    if handle_chat_key(app, byte) {
-        return true;
     }
     match byte {
         b'\t' => {
@@ -296,30 +351,6 @@ fn handle_map_key(app: &mut App, byte: u8) -> bool {
     true
 }
 
-/// The world's chat, while it is shown: `i` types, and a message picked
-/// with the mouse takes the message keys (and `j`/`k` to walk) until Esc
-/// lets it go. Everything else stays the board's, which is why the chat
-/// never claims `j`/`k` on its own the way a house table's does.
-fn handle_chat_key(app: &mut App, byte: u8) -> bool {
-    let Some(room_id) = app.realm.shown_chat_room_id() else {
-        return false;
-    };
-    let selected = app.chat.selected_message_body_in_room(room_id).is_some();
-    if byte == 0x1B && selected {
-        app.chat.clear_message_selection();
-        return true;
-    }
-    let to_chat = match byte {
-        b'i' | b'I' => true,
-        b'j' | b'J' | b'k' | b'K' => selected,
-        _ => {
-            app.chat.is_reaction_leader_active()
-                || crate::app::chat::input::selected_chat_key(app, room_id, byte)
-        }
-    };
-    to_chat && crate::app::chat::input::handle_message_action_in_room(app, room_id, byte)
-}
-
 /// F4: put the chat up in place of the rail, or away again.
 fn toggle_chat(app: &mut App) {
     if app.realm.chat_room_id().is_none() {
@@ -330,21 +361,19 @@ fn toggle_chat(app: &mut App) {
     }
     if !app.realm.toggle_chat()
         && let Some(room_id) = app.realm.chat_room_id()
-        && app.chat.selected_message_body_in_room(room_id).is_some()
     {
-        // A selection in a pane that is gone would keep the message keys.
-        app.chat.clear_message_selection();
+        // A selection or a half-typed line in a pane that is gone would
+        // keep the chat's keys.
+        if app.chat.selected_message_body_in_room(room_id).is_some() {
+            app.chat.clear_message_selection();
+        }
+        if app.chat.composer_room_id() == Some(room_id) {
+            app.chat.reset_composer();
+        }
     }
 }
 
 pub(crate) fn handle_arrow(app: &mut App, key: u8) {
-    // A picked chat message walks with the arrows, as it does everywhere.
-    if let Some(room_id) = app.realm.shown_chat_room_id()
-        && app.chat.selected_message_body_in_room(room_id).is_some()
-    {
-        let _ = crate::app::chat::input::handle_message_arrow_in_room(app, room_id, key);
-        return;
-    }
     let Some(board) = app.realm.board.as_ref() else {
         return;
     };

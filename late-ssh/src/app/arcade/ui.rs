@@ -337,8 +337,8 @@ pub struct ArcadeHubView<'a> {
     pub image_protocol: Option<TerminalImageProtocol>,
     /// This session's pet while it is out, drawn beside an open game
     /// (`draw_beside_pet`); `None` while it is not.
-    pub pet: Option<Portrait<'a>>,
-    /// The app's wall tick: the pet blinks and runs its tricks on it.
+    pub pet: Option<Portrait>,
+    /// The app's wall tick: the pet blinks on it.
     pub wall_tick: usize,
 }
 
@@ -379,7 +379,7 @@ const PET_CORNER_HEIGHT: u16 = PET_ROWS + 1;
 pub(super) fn draw_beside_pet(
     frame: &mut Frame,
     area: Rect,
-    pet: Option<Portrait<'_>>,
+    pet: Option<Portrait>,
     wall_tick: usize,
     draw: impl FnOnce(&mut Frame),
 ) {

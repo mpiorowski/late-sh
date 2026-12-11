@@ -1078,6 +1078,7 @@ impl russh::server::Handler for ClientHandler {
                 self.state.db.clone(),
             ),
             gallery_service: self.state.gallery_service.clone(),
+            spar_service: self.state.spar_service.clone(),
             splash_piece,
             username: user.username.clone(),
             bonsai_service: self.state.bonsai_service.clone(),

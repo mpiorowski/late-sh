@@ -351,14 +351,16 @@ pub(crate) fn draw(
         }
     };
     let faint = Style::default().fg(theme::TEXT_FAINT());
-    // While the chat is up its keys lead, so a narrow footer cuts the
-    // view's keys first. Put away, the frame title names F4 and counts what
-    // is new, as on every game with a chat.
-    let mut footer_spans = Vec::new();
-    if realm.shown_chat_room_id().is_some() {
-        footer_spans.push(Span::styled("F4 hide chat · i type · ", faint));
-    }
-    footer_spans.push(Span::styled(hints, faint));
+    // While the chat is up it has the keyboard, so the footer names only
+    // its keys and the way back to the board's. Put away, the frame title
+    // names F4 and counts what is new, as on every game with a chat.
+    let footer_spans = match realm.shown_chat_room_id() {
+        Some(_) => vec![Span::styled(
+            "F4/Esc back to board · i type · j/k select · ` hop",
+            faint,
+        )],
+        None => vec![Span::styled(hints, faint)],
+    };
     frame.render_widget(
         Paragraph::new(fit_line(footer_spans, footer.width as usize)),
         footer,

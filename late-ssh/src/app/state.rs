@@ -259,6 +259,7 @@ pub struct SessionConfig {
     pub artboard_snapshot_service: crate::app::artboard::svc::ArtboardSnapshotService,
     /// The Artboard gallery: listings, hanging, applause, the splash wall.
     pub gallery_service: crate::app::artboard::gallery::svc::GalleryService,
+    pub spar_service: crate::app::pet::spar::svc::SparService,
     /// The wall piece this login shows over the door, read at bootstrap
     /// (`GalleryService::splash_piece`); `None` is the coffee cup.
     pub splash_piece: Option<crate::app::artboard::gallery::svc::SplashPiece>,
@@ -566,6 +567,9 @@ pub struct App {
     /// Hung Artboard pieces' #lounge cards and the piece Enter on one opens
     /// over the chat (`app/artboard/gallery/card/`).
     pub(crate) gallery_cards: crate::app::artboard::gallery::card::state::LoungeCardState,
+    /// Pet spars' `#lounge` cards, each played on its own clock where it
+    /// hangs; Enter on a settled one plays it again in place (`app/pet/spar/`).
+    pub(crate) spar_cards: crate::app::pet::spar::card::SparCardState,
     /// The Jobs shelf: the replica's active postings, the selection, and
     /// the `/jobs` drain.
     pub(crate) jobs: crate::app::jobs::state::JobsState,
@@ -1705,6 +1709,10 @@ impl App {
             video: crate::app::video::state::State::default(),
             gallery_cards: crate::app::artboard::gallery::card::state::LoungeCardState::new(
                 config.gallery_service.clone(),
+                config.user_id,
+            ),
+            spar_cards: crate::app::pet::spar::card::SparCardState::new(
+                config.spar_service,
                 config.user_id,
             ),
             herald: crate::app::herald::state::HeraldState::new(config.herald_service),
