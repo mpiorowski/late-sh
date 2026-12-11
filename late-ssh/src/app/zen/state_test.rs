@@ -757,8 +757,8 @@ fn stored_lobby_and_live_tiles_read_as_now_and_fold_into_one() {
 #[test]
 fn the_stock_home_is_the_rail_the_reef_over_the_chat_and_the_right_column() {
     // The stock is fixed and the same for every account: the reef takes the
-    // band over the chat (while the active pet roams freely in chat's top-right
-    // corner), and the right column ends on the bonsai.
+    // band over the chat (the pet strolls the chat's Compose rule instead of
+    // holding a tile), and the right column ends on the bonsai.
     let home = RiceLayout::home();
     assert_eq!(
         home.root.leaf_kinds(),

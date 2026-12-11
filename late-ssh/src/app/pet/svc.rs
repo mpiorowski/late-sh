@@ -680,19 +680,7 @@ impl PetService {
             async move {
                 let visited = match svc.visit(visitor_id, owner_id, kind, Self::today()).await {
                     Ok(visited) => {
-                        let (result, beat) = match &visited {
-                            Visited::Patted { .. } | Visited::FriendlyPat { .. } => {
-                                (PetActionResult::Stored, VisitBeat::Pat)
-                            }
-                            Visited::Called { .. } | Visited::FriendlyCall { .. } => {
-                                (PetActionResult::Stored, VisitBeat::Call)
-                            }
-                            Visited::UserNotFound(_)
-                            | Visited::NobodyHome
-                            | Visited::NobodyToSend
-                            | Visited::OwnPet
-                            | Visited::Failed => (PetActionResult::Refused, VisitBeat::Refused),
-                        };
+                        let (result, beat) = visit_labels(&visited);
                         crate::metrics::record_pet_action(action, result);
                         crate::metrics::record_pet_visit(beat);
                         visited
@@ -771,7 +759,13 @@ impl PetService {
                 Visited::Called { caller, host, line } => {
                     Visited::FriendlyCall { caller, host, line }
                 }
-                other => other,
+                other @ (Visited::FriendlyPat { .. }
+                | Visited::FriendlyCall { .. }
+                | Visited::UserNotFound(_)
+                | Visited::NobodyHome
+                | Visited::NobodyToSend
+                | Visited::OwnPet
+                | Visited::Failed) => other,
             });
         }
         // Every mirror a visit changes orders its snapshots by `revision`:
@@ -834,21 +828,7 @@ impl PetService {
                                     Visited::Failed
                                 }
                             };
-                            let (result, beat) = match &visited {
-                                Visited::Patted { .. } | Visited::FriendlyPat { .. } => {
-                                    (PetActionResult::Stored, VisitBeat::Pat)
-                                }
-                                Visited::Called { .. } | Visited::FriendlyCall { .. } => {
-                                    (PetActionResult::Stored, VisitBeat::Call)
-                                }
-                                Visited::UserNotFound(_)
-                                | Visited::NobodyHome
-                                | Visited::NobodyToSend
-                                | Visited::OwnPet
-                                | Visited::Failed => {
-                                    (PetActionResult::Refused, VisitBeat::Refused)
-                                }
-                            };
+                            let (result, beat) = visit_labels(&visited);
                             crate::metrics::record_pet_action(action, result);
                             crate::metrics::record_pet_visit(beat);
                             PetOutcome::ChatVisited {
@@ -1011,6 +991,23 @@ fn display_name(row: &PetCompanion) -> String {
         (None, Stage::Baby | Stage::Young | Stage::Adult | Stage::Elder) => {
             format!("the {}", row.species().as_str())
         }
+    }
+}
+
+/// How a visit that answered is counted: the action's result and the beat.
+fn visit_labels(visited: &Visited) -> (PetActionResult, VisitBeat) {
+    match visited {
+        Visited::Patted { .. } | Visited::FriendlyPat { .. } => {
+            (PetActionResult::Stored, VisitBeat::Pat)
+        }
+        Visited::Called { .. } | Visited::FriendlyCall { .. } => {
+            (PetActionResult::Stored, VisitBeat::Call)
+        }
+        Visited::UserNotFound(_)
+        | Visited::NobodyHome
+        | Visited::NobodyToSend
+        | Visited::OwnPet
+        | Visited::Failed => (PetActionResult::Refused, VisitBeat::Refused),
     }
 }
 

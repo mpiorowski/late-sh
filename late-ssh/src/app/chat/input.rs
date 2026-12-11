@@ -533,7 +533,7 @@ pub fn handle_message_action_in_room(app: &mut App, room_id: Uuid, byte: u8) -> 
             }
         }
         // `P` (Shift+P) on a selected message pats that author's pet right
-        // from chat — no profile scrolling required.
+        // from chat, no profile scrolling required.
         b'P' => {
             if let Some((_, username)) = app.chat.selected_message_author_in_room(room_id) {
                 app.pet_state.visit_by_username(

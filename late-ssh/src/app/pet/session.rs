@@ -1185,7 +1185,7 @@ fn visited_banner(visited: Visited) -> Option<Banner> {
     match visited {
         Visited::Patted { pet } => Some(Banner::success(&format!("You petted {pet}"))),
         Visited::FriendlyPat { pet } => Some(Banner::success(&format!(
-            "You petted {pet} again — it purred"
+            "You petted {pet} again, it purred"
         ))),
         Visited::Called { caller, host, line } => Some(Banner::success(&format!(
             "{caller} went to stay with {host} for an hour: {line}"
@@ -1205,9 +1205,9 @@ fn visited_banner(visited: Visited) -> Option<Banner> {
 
 fn chat_visit_action(visited: &Visited, target_username: &str) -> Option<String> {
     match visited {
-        Visited::Patted { pet } => Some(format!("patted @{target_username}'s {pet} — it purred")),
+        Visited::Patted { pet } => Some(format!("patted @{target_username}'s {pet}, it purred")),
         Visited::Called { caller, host, line } => Some(format!(
-            "sent {caller} to visit @{target_username}'s {host} — {line}"
+            "sent {caller} to visit @{target_username}'s {host}: {line}"
         )),
         Visited::FriendlyPat { .. }
         | Visited::FriendlyCall { .. }

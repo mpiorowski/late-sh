@@ -644,7 +644,7 @@ fn known_piece<'de, D: serde::Deserializer<'de>>(
     Ok(key.as_deref().and_then(AsciiSelection::from_key))
 }
 
-/// The permanent room the stock reef and the pet beside it keep to, by slug
+/// The permanent room the stock reef keeps to, by slug
 /// since a stock layout knows no account's room ids.
 pub const REEF_ROOM: &str = "lounge";
 
@@ -1241,9 +1241,6 @@ pub const PRESENCE_ROWS: u16 = 2;
 /// eleven rows while that is Bigbert), so the fish swim in arrange mode too,
 /// where the title takes the extra row this tile has outside it.
 pub const HOME_AQUARIUM_ROWS: u16 = 11;
-/// The reef's per-mille share of the stock Home's top band: two thirds,
-/// the pet beside it on the last.
-pub const HOME_REEF_SHARE: u16 = 667;
 /// The least a `now` tile folded from a stored `lobby` and `live` pair gets
 /// (`RiceLayout::fold_into_now`): room for a stop or two, what waits on
 /// you, the strip's picture over its headline row, and the counts row.
@@ -1270,10 +1267,9 @@ impl RiceLayout {
     }
 
     /// The stock Home: the room rail, then the reef across the top of
-    /// `#lounge` (while your active pet roams freely in the top-right corner
-    /// of chat and across other pages without needing a dedicated box!), the
-    /// chat under it, and a right column of the presence row, the visualizer
-    /// and the music dock at their rows, the `now` tile taking the rest over
+    /// `#lounge` (no pet tile: the pet strolls the chat's Compose rule
+    /// instead, `pet::roam`), the chat under it, and a right column of the
+    /// presence row, the visualizer and the music dock at their rows, the `now` tile taking the rest over
     /// the bonsai at the rows its tree needs. Fixed, the same for every
     /// account: the page is arranged in place (`Ctrl+E`), and this is what
     /// `R` resets to.

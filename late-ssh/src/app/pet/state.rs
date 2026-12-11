@@ -3,7 +3,8 @@
 //! it; a session's mirror reads the same type to draw and never writes.
 //!
 //! Nothing here goes down. Days together and treats eaten are counted,
-//! never lost; a stage is entered and never left; a bond day is kept. Only the owner's own `reset` starts a pet over. A pet nobody
+//! never lost; a stage is entered and never left; a bond day is kept.
+//! Only the owner's own `reset` starts a pet over. A pet nobody
 //! plays with grows restless (`unplayed_days`): a mood, which one play
 //! settles, never a loss.
 //!

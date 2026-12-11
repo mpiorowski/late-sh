@@ -167,8 +167,8 @@ left it, and glad they are back.
   (`PetState::visitors`), which stays until the care box opens and marks
   them seen. Meanwhile
   the full 3-row evolved pet appears in spars, the `p` care box, profiles,
-  Arcade, and the top-right spare corner of `Games`, `Profiles`, `Leaderboard`
-  and `Calendars`. `TileKind::Pet` stays available in `Ctrl+E`.
+  Arcade, and the top-right spare corner of the Arcade menu, `Games`,
+  `Profiles`, `Leaderboard` and `Calendars`, never over a drawn cell. `TileKind::Pet` stays available in `Ctrl+E`.
 - **Bigger interactive Care Modal** (`modal_ui.rs`): 88 cols wide with a
   10-row pen supporting up to 3 visiting guests (`GUESTS_SHOWN = 3`) that hop
   excitedly when toys are thrown, `g` to pat guests right inside your pen, and
@@ -212,11 +212,13 @@ svc.rs       the one writer: lock the row, apply one rule, store, notify;
              the read a profile makes
 session.rs   the session's mirror, the mood reading, moments, the toy,
              the walk after the toy or the cursor
-input.rs     clicks on the tile, the care box's keys, the `/pet` and
-             `/petname` orders
+input.rs     clicks on the tile, the care box's keys, the `/pet`,
+             `/petname`, `/visit` and `/spar` orders
 ui.rs        the bodies drawn from picked parts, the tile's rows, the
-             profile portrait
+             profile portrait, the one-row mini pet
 modal_ui.rs  the care box, its rows flowed to the box's width
+roam.rs      the pet off its tile: on chat's Compose rule with its badge,
+             and in the spare top-right corner of other pages
 spar/
   state.rs   a rug bout, pure: stances, styles, the push, the hold at the
              edge, how it ends, where a card is on its clock
@@ -291,7 +293,9 @@ mirror that never decides.
   transaction that marks it given.
   `PetCommand::Reset` stores `Growth::reset()`.
 - `PetService::visit_task(visitor, owner, kind, reply)` is the surface
-  other domains call (the profile modal, through `PetState::visit`).
+  other domains call (the profile modal, through `PetState::visit`);
+  `visit_by_username_task` is the same visit from chat, the member looked
+  up by name first (`PetState::visit_by_username`).
   Both pets are read without a row lock (`PetCompanion::find_out`); the
   `pet_visits` claim is what makes a visit happen once. A pat touches
   the host's row; a call touches the host's and the caller's, in the
@@ -320,8 +324,12 @@ on a screen (`note_active_seconds`); `app/input.rs` routes clicks to
 `input::handle_modal_input`; `app/render.rs` draws `modal_ui::draw` from the pet's
 `PetView` and hands the Arcade `portrait()` while the pet is out;
 `App::sync_presence` hands the same to the Clubhouse's `set_pet` for the
-record it publishes; `chat` parses `/pet` with `input::parse_order` and
-hands the order to `input::handle_order`.
+record it publishes; `chat` parses `/pet` with
+`input::parse_order_in_room`, `/visit` with `input::parse_visit_order` and
+`/spar` with `input::parse_spar_order`, and hands the order to
+`input::handle_order`; `zen/ui.rs` draws `roam::draw_chat_roamer` on a
+Home with no pet tile and `app/render.rs` draws `roam::draw_page_roamer`
+on the pages with a spare corner.
 
 ---
 
@@ -332,9 +340,9 @@ hands the order to `input::handle_order`.
   tall enough (five rows for the first, six for both). The status row
   ends in `p care`, Home's key for the care box: a narrow tile drops the
   segments before it first, and only one without room for the name and
-  the key drops the key. The stock Home
-  gives it a third of the band over the chat beside the reef, kept to
-  #lounge with it (`zen/CONTEXT.md`, Home).
+  the key drops the key. The stock Home has no pet tile: the pet strolls
+  the chat's Compose rule instead (`roam.rs`), and `Ctrl+E` places the
+  tile (`zen/CONTEXT.md`, Home).
 - **An egg short of its days says when** (`Growth::days_to_hatch`,
   `state::hatch_wait`, the one wording): `hatches tomorrow` on the pouch
   row, `it hatches tomorrow` in the care box, and the day's paid pat reads
@@ -343,14 +351,15 @@ hands the order to `input::handle_order`.
   A patted egg rocks while the pat keeps it purring, as a ready one does
   until it is hatched.
 - **Guests in the box** (`ui::draw_pet_box`, so the tile and the care
-  box's pen alike): the newest two stand in a strip on the right,
+  box's pen alike): the newest three stand in a strip on the right,
   fourteen cells each, never more than half the box's width. The pet's
   zone is the rest, so its walk, its toys and its clicks never reach
   them. A box with a row to spare names each guest on its bottom row and
   everyone stands on the row over it; a box of three rows draws the
   bodies only. The status row counts them when there is more than one.
   A guest stands still, idle, and blinks: the tick reports those edges
-  (`ui::guest_moved`) while a box is on screen.
+  (`ui::guest_moved`) while a box is on screen. While a toy is in play the
+  guests purr and hop, each on its own beat.
 - **Clicks**, in order, on the pet: one with what its next stage asks
   for (a ready egg, or a hatched pet with its treats) opens the care box for the pick; the
   day's pat; give the waiting treat; otherwise purr. On the pouch's
@@ -369,7 +378,7 @@ hands the order to `input::handle_order`.
   (what a click on it does, and the care key every companion's box
   shares: the bonsai's water, the reef's meal), `f` give, `1` `2` `3` hatch a ready egg as a cat,
   a dog or a bird, `1` `2` grow into the first or second drawing, `b`
-  ball, `m` toy mouse, `?` guide, `q`/Esc close.
+  ball, `m` toy mouse, `g` pat the newest guest, `?` guide, `q`/Esc close.
   Opening it marks the visitors seen. Also opened by `p` on Home, tile
   or no tile (`input::open_care_from_key`, which `app/input.rs` calls;
   a pet put away gets a banner saying `/pet out` instead).
@@ -451,7 +460,8 @@ hands the order to `input::handle_order`.
 started, `friendly`, `claim` or `title`, else `refused` or `failed`),
 `late_ssh_pet_spar_corners_total{outcome}` (`picked`, `refused`,
 `failed`), `late_ssh_pet_spar_styles_total{style}`. Failures are logged
-once, in `act_task` and `visit_task`, and for spars in `start_spar_task`,
+once, in `act_task`, `visit_task` and `visit_by_username_task`, and for
+spars in `start_spar_task`,
 `pick_corner_task`, `sheet_task` and `set_style_task`.
 
 ---
@@ -480,6 +490,9 @@ once, in `act_task` and `visit_task`, and for spars in `start_spar_task`,
 - `input_test.rs`: the care box through a rendered app, `w` as a pat, the hatch pick,
   the grow pick, a guest in the care box and on the tile, the `/pet`
   and `/petname` words and what each order does.
+- `roam_test.rs`: the mini pet on the Compose rule clear of the messages
+  and events rows, the egg's badge beside it, a guest a step behind, the
+  `came by` count.
 - `late-core/src/models/pet_test.rs`: the rows and their claims.
 - `spar/state_test.rs`: one bout whole, beat by beat, from a seed; the
   stance triangle; every bout ending on or off the rug as its finish

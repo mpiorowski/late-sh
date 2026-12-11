@@ -108,7 +108,7 @@ pub struct PetSparParams<'a> {
 }
 
 /// Lifetime spar record for one user's pet.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SparRecord {
     pub wins: i64,
     pub losses: i64,

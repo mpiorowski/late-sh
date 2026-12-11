@@ -333,7 +333,7 @@ anywhere else the tile goes down and its sibling takes its cells, so a reef
 and a pet kept to #lounge leave the chat their rows in every other room. The
 page only reflows on a room change, when the messages change anyway.
 
-- The stock reef and the pet beside it keep to #lounge by slug (`REEF_ROOM`,
+- The stock reef keeps to #lounge by slug (`REEF_ROOM`,
   `Node::only_in`). A device from before that gets the
   same once on its next login (`Layouts::seed_stock`, `RiceLayout::keep_reefs_to_lounge`,
   a `stock_seen` mark): every reef still in every room, on any layout with a

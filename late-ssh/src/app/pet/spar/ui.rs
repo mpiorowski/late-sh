@@ -147,15 +147,15 @@ fn card_stage(card: &SparCard, phase: Phase, width: usize) -> Vec<Line<'static>>
     // not move when the crown does.
     let name_a = text_layout::width(&a.name) as i32 + CROWN_COLS;
     let name_d = text_layout::width(&d.name) as i32 + CROWN_COLS;
-    // Columns from the rug's center to either end of it, and what is needed
-    // past each end: the name, or a pet a step off.
-    let half = |step: i32| i32::from(RUG_EDGE - 1) * step + 1 + PET_COLS;
+    // What is needed past each end of the rug: the name, or a pet a step
+    // off.
     let fits = |step: &i32| {
-        let needed = INDENT + (name_a + 1).max(*step) + half(*step) * 2 + (name_d + 1).max(*step);
+        let needed =
+            INDENT + (name_a + 1).max(*step) + rug_half(*step) * 2 + (name_d + 1).max(*step);
         needed <= width as i32
     };
     let step = (1..=STEP_COLS).rev().find(fits).unwrap_or(1);
-    let half = half(step);
+    let half = rug_half(step);
     let rug_start = INDENT + (name_a + 1).max(step);
     let center = rug_start + half;
 
@@ -199,7 +199,7 @@ fn card_stage(card: &SparCard, phase: Phase, width: usize) -> Vec<Line<'static>>
 /// of them (or a step past the last, when a pet is off) the marker of where
 /// they meet now, pointing the way the last push went.
 fn rug_floor(replay: &SparReplay, shown: usize, step: i32) -> Vec<Span<'static>> {
-    let half = i32::from(RUG_EDGE - 1) * step + 1 + PET_COLS;
+    let half = rug_half(step);
     let marker = match shown.checked_sub(1).map(|i| replay.beats[i].result) {
         Some(BeatResult::Push { by, .. } | BeatResult::Saved { by } | BeatResult::Off { by }) => {
             match by {
@@ -228,6 +228,12 @@ fn rug_floor(replay: &SparReplay, shown: usize, step: i32) -> Vec<Span<'static>>
         text_layout::push_span(&mut spans, symbol, style);
     }
     spans
+}
+
+/// Columns from the rug's center to either end of it, a step `step`
+/// columns.
+fn rug_half(step: i32) -> i32 {
+    i32::from(RUG_EDGE - 1) * step + 1 + PET_COLS
 }
 
 /// How many beats are on screen in `phase`.

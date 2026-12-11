@@ -257,11 +257,6 @@ impl SparReplay {
             SparCorner::Defender => &self.defender,
         }
     }
-
-    /// The winner's snapshot, if the bout did not draw.
-    pub fn winning_fighter(&self) -> Option<&Fighter> {
-        self.finish.winner().map(|corner| self.fighter(corner))
-    }
 }
 
 /// Tiny deterministic xorshift64* PRNG so `simulate` is pure and repeatable.
@@ -387,13 +382,9 @@ pub fn simulate(seed: u64, challenger: Fighter, defender: Fighter, opening: Open
                     true | false => on_a_roll,
                 };
                 let next = rug + toward * steps as i8;
-                let (winner, loser) = match by {
-                    SparCorner::Challenger => (&challenger, &defender),
-                    SparCorner::Defender => (&defender, &challenger),
-                };
-                let winner_stance = match by {
-                    SparCorner::Challenger => stance_a,
-                    SparCorner::Defender => stance_d,
+                let (winner, loser, winner_stance) = match by {
+                    SparCorner::Challenger => (&challenger, &defender, stance_a),
+                    SparCorner::Defender => (&defender, &challenger, stance_d),
                 };
                 let took = take_line(winner, loser, winner_stance, pep);
                 if next.abs() < RUG_EDGE {

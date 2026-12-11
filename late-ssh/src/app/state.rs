@@ -567,7 +567,8 @@ pub struct App {
     /// Hung Artboard pieces' #lounge cards and the piece Enter on one opens
     /// over the chat (`app/artboard/gallery/card/`).
     pub(crate) gallery_cards: crate::app::artboard::gallery::card::state::LoungeCardState,
-    /// Pet spars' `#lounge` cards and the live/replay modal Enter opens on one.
+    /// Pet spars' `#lounge` cards, each played on its own clock where it
+    /// hangs; Enter on a settled one plays it again in place (`app/pet/spar/`).
     pub(crate) spar_cards: crate::app::pet::spar::card::SparCardState,
     /// The Jobs shelf: the replica's active postings, the selection, and
     /// the `/jobs` drain.

@@ -231,7 +231,7 @@ pub async fn http_telemetry_middleware(req: Request, next: Next) -> Response {
 }
 
 // ---------------------------------------------------------------------------
-// Span helpers (always available — pure tracing, no OT deps)
+// Span helpers (always available: pure tracing, no OT deps)
 // ---------------------------------------------------------------------------
 
 fn record_response_status(span: &Span, status_code: u16) {
@@ -264,7 +264,7 @@ macro_rules! error_span {
 }
 
 // ---------------------------------------------------------------------------
-// TracedExt — HTTP client with span propagation
+// TracedExt: HTTP client with span propagation
 // ---------------------------------------------------------------------------
 
 /// The URL an outbound span may carry: scheme, host, port, and path only.

@@ -236,20 +236,17 @@ fn draw_guests(
 ) {
     let names = strip.bottom() - 1;
     let feet = strip.bottom() - u16::from(named);
+    let mood = match playing {
+        true => PetMood::Purring,
+        false => PetMood::Idle,
+    };
     for (at, guest) in guests.iter().enumerate() {
         let x = strip.x + (at * GUEST_CELL) as u16;
-        let hop = if playing && ((tick / 6 + at) % 2 == 0) && feet > strip.y + PET_HEIGHT as u16 {
-            1u16
-        } else {
-            0
-        };
-        let mood = if playing {
-            PetMood::Purring
-        } else {
-            PetMood::Idle
-        };
+        let hop = u16::from(
+            playing && (tick / 6 + at).is_multiple_of(2) && feet > strip.y + PET_HEIGHT as u16,
+        );
         frame.render_widget(
-            Paragraph::new(guest_lines_with_mood(guest, tick, mood)),
+            Paragraph::new(guest_lines(guest, tick, mood)),
             Rect::new(
                 x + ((GUEST_CELL - PET_WIDTH) / 2) as u16,
                 feet - PET_HEIGHT as u16 - hop,
@@ -280,13 +277,9 @@ pub fn guest_label(guest: &PetGuest) -> String {
     }
 }
 
-/// A guest as three rows: its own body, standing still on its best
-/// behaviour, blinking on the wall clock.
-fn guest_lines(guest: &PetGuest, tick: usize) -> Vec<Line<'static>> {
-    guest_lines_with_mood(guest, tick, PetMood::Idle)
-}
-
-fn guest_lines_with_mood(guest: &PetGuest, tick: usize, mood: PetMood) -> Vec<Line<'static>> {
+/// A guest as three rows: its own body in `mood`, standing still on its
+/// best behaviour, blinking on the wall clock.
+fn guest_lines(guest: &PetGuest, tick: usize, mood: PetMood) -> Vec<Line<'static>> {
     portrait_lines(
         Portrait {
             species: guest.species,
@@ -302,7 +295,7 @@ fn guest_lines_with_mood(guest: &PetGuest, tick: usize, mood: PetMood) -> Vec<Li
 /// blink, a flick of the tail. The tick asks, so a box with a guest in it
 /// pays a frame only on those edges.
 pub(super) fn guest_moved(guest: &PetGuest, before: usize, now: usize) -> bool {
-    guest_lines(guest, before) != guest_lines(guest, now)
+    guest_lines(guest, before, PetMood::Idle) != guest_lines(guest, now, PetMood::Idle)
 }
 
 /// A profile's pet with the pets staying with it standing beside it, as
@@ -317,7 +310,7 @@ pub fn portrait_with_guests(
     let room = width.saturating_sub(PET_WIDTH) / (GUEST_GAP + PET_WIDTH);
     let mut filled = PET_WIDTH;
     for guest in guests.iter().take(GUESTS_SHOWN.min(room)) {
-        for (row, drawn) in rows.iter_mut().zip(guest_lines(guest, tick)) {
+        for (row, drawn) in rows.iter_mut().zip(guest_lines(guest, tick, PetMood::Idle)) {
             let pad = (filled + GUEST_GAP).saturating_sub(row.width());
             row.spans.push(Span::raw(" ".repeat(pad)));
             row.spans.extend(drawn.spans);
@@ -597,10 +590,7 @@ pub fn carried_glyph(kind: TreatKind) -> char {
 /// The three rows, `pad` cells in from the left, in the mood's colour.
 fn art_lines(body: Body, art: PetArt, pad: usize) -> Vec<Line<'static>> {
     let stage = body.form.stage();
-    let color = match stage {
-        Stage::Egg => theme::AMBER(),
-        Stage::Baby | Stage::Young | Stage::Adult | Stage::Elder => mood_color(body.mood),
-    };
+    let color = body_color(body);
     let pad = " ".repeat(pad);
     let tail = art.tail;
     let (crown, face, floor) = form_rows(
@@ -646,10 +636,7 @@ fn art_lines(body: Body, art: PetArt, pad: usize) -> Vec<Line<'static>> {
 /// so the rule dashes part cleanly around the pet.
 pub(super) fn mini_line(body: Body, art: PetArt, tick: usize) -> (Line<'static>, u16) {
     let stage = body.form.stage();
-    let color = match stage {
-        Stage::Egg => theme::AMBER(),
-        Stage::Baby | Stage::Young | Stage::Adult | Stage::Elder => mood_color(body.mood),
-    };
+    let color = body_color(body);
     let tail = match body.carries {
         Some(kind) if stage != Stage::Egg && stage != Stage::Baby => {
             carried_glyph(kind).to_string()
@@ -682,14 +669,30 @@ pub(super) fn mini_line(body: Body, art: PetArt, tick: usize) -> (Line<'static>,
         (Stage::Elder, PetSpecies::Bird) => format!(" /{{{bird_eyes}}}\\ "),
     };
     let width = sprite.chars().count() as u16;
-    let style = match (stage, body.mood) {
-        (Stage::Egg, _) if art.rock => Style::default().fg(color).add_modifier(Modifier::BOLD),
-        (_, PetMood::Purring | PetMood::Proud) => {
+    // A rocking egg and a glad pet stand out on the rule.
+    let style = match (stage == Stage::Egg && art.rock, body.mood) {
+        (true, _) | (false, PetMood::Purring | PetMood::Proud) => {
             Style::default().fg(color).add_modifier(Modifier::BOLD)
         }
-        _ => Style::default().fg(color),
+        (
+            false,
+            PetMood::Sulking
+            | PetMood::Chatty
+            | PetMood::Restless
+            | PetMood::Asleep
+            | PetMood::Vibing
+            | PetMood::Idle,
+        ) => Style::default().fg(color),
     };
     (Line::from(Span::styled(sprite, style)), width)
+}
+
+/// The colour a body is drawn in: an egg's own amber, else its mood's.
+fn body_color(body: Body) -> Color {
+    match body.form.stage() {
+        Stage::Egg => theme::AMBER(),
+        Stage::Baby | Stage::Young | Stage::Adult | Stage::Elder => mood_color(body.mood),
+    }
 }
 
 /// The three rows before the tail column, seven cells each so the face

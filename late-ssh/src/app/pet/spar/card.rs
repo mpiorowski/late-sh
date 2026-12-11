@@ -41,8 +41,8 @@ pub(crate) struct SparCardState {
     viewer_id: Uuid,
     cards_rx: watch::Receiver<SparCards>,
     /// The cards as every session has them.
-    cards: SparCards,
-    /// The cards as this session draws them: `cards`, with each one it is
+    house: SparCards,
+    /// The cards as this session draws them: `house`, with each one it is
     /// playing again on the clock of that replay.
     shown: SparCards,
     /// When the clock of each card being played again started, by message.
@@ -67,7 +67,7 @@ pub(crate) struct SparCardState {
 impl SparCardState {
     pub(crate) fn new(service: SparService, viewer_id: Uuid) -> Self {
         let cards_rx = service.subscribe_cards();
-        let cards = cards_rx.borrow().clone();
+        let house = cards_rx.borrow().clone();
         let (start_tx, start_rx) = mpsc::unbounded_channel();
         let (sheet_tx, sheet_rx) = mpsc::unbounded_channel();
         let (style_tx, style_rx) = mpsc::unbounded_channel();
@@ -77,8 +77,8 @@ impl SparCardState {
             service,
             viewer_id,
             cards_rx,
-            shown: cards.clone(),
-            cards,
+            shown: house.clone(),
+            house,
             replays: HashMap::new(),
             unsettled: HashMap::new(),
             start_tx,
@@ -132,7 +132,7 @@ impl SparCardState {
         corner: SparCorner,
         now_utc: DateTime<Utc>,
     ) -> Option<Banner> {
-        let card = self.cards.get(&message_id)?;
+        let card = self.house.get(&message_id)?;
         if card.challenger_id == self.viewer_id || card.defender_id == self.viewer_id {
             return Some(Banner::error(OWN_SPAR));
         }
@@ -157,7 +157,7 @@ impl SparCardState {
     /// again from its first beat, for this session. `None` when the message
     /// is no spar card, else what to say.
     pub(crate) fn replay(&mut self, message_id: Uuid, now_utc: DateTime<Utc>) -> Option<Banner> {
-        let card = self.cards.get(&message_id)?;
+        let card = self.house.get(&message_id)?;
         Some(match card.replay.phase(card.created, now_utc) {
             Phase::WeighIn { .. } => {
                 let replay = &card.replay;
@@ -181,15 +181,15 @@ impl SparCardState {
         })
     }
 
-    /// Rebuild `shown` from `cards` and the replays under way.
+    /// Rebuild `shown` from `house` and the replays under way.
     fn show(&mut self) {
         self.replays
-            .retain(|message_id, _| self.cards.contains_key(message_id));
+            .retain(|message_id, _| self.house.contains_key(message_id));
         if self.replays.is_empty() {
-            self.shown = self.cards.clone();
+            self.shown = self.house.clone();
             return;
         }
-        let mut shown = (*self.cards).clone();
+        let mut shown = (*self.house).clone();
         for (message_id, started) in &self.replays {
             if let Some(card) = shown.get_mut(message_id) {
                 card.created = *started;
@@ -202,7 +202,7 @@ impl SparCardState {
         let mut tick = SparTick::default();
 
         if self.cards_rx.has_changed().unwrap_or(false) {
-            self.cards = self.cards_rx.borrow_and_update().clone();
+            self.house = self.cards_rx.borrow_and_update().clone();
             self.show();
             tick.cards_changed = true;
         }
@@ -264,7 +264,7 @@ impl SparCardState {
             let card = self
                 .picking
                 .take()
-                .and_then(|message_id| self.cards.get(&message_id));
+                .and_then(|message_id| self.house.get(&message_id));
             tick.side_picked = Some(side_banner(card, result));
         }
 

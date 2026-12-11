@@ -225,8 +225,8 @@ fn the_stock_now_tile_takes_the_rest_over_the_bonsai_at_its_rows() {
 }
 
 /// The stock band over the chat, on Home's rules: the reef takes the full
-/// width over the chat while the active pet roams freely in chat's top-right
-/// corner instead of holding a dedicated tile.
+/// width over the chat, with no pet tile beside it (the pet strolls the
+/// chat's Compose rule instead).
 #[test]
 fn the_stock_band_is_full_width_reef() {
     let rice = RiceLayout::home();

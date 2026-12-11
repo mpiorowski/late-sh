@@ -76,14 +76,6 @@ impl SparCard {
             .map(|pick| pick.username.as_str())
             .collect()
     }
-
-    /// The corner `user_id` stands in, if they picked one.
-    pub fn corner_of(&self, user_id: Uuid) -> Option<SparCorner> {
-        self.corners
-            .iter()
-            .find(|pick| pick.user_id == user_id)
-            .map(|pick| pick.corner)
-    }
 }
 
 /// Process-shared map of recent spar cards keyed by chat message id.
@@ -559,21 +551,8 @@ impl SparService {
             tracing::warn!(error = ?err, "pet spar stored, its card will show on the next refresh");
         }
 
-        let card = SparCard {
-            id: spar.id,
-            room_id: spar.room_id,
-            message_id: spar.message_id,
-            challenger_id: spar.challenger_id,
-            defender_id: spar.defender_id,
-            stake: spar.stake,
-            holder_id: spar.holder_id,
-            holder_defenses: spar.holder_defenses,
-            replay,
-            corners: Vec::new(),
-            created: spar.created,
-        };
         Ok(SparStartOutcome::Started {
-            card: Box::new(card),
+            card: Box::new(spar_card(spar, replay, Vec::new())),
             settled_restless,
         })
     }
@@ -712,10 +691,15 @@ fn fallback_line(stake: SparStake, replay: &SparReplay) -> String {
     }
 }
 
-fn decode_card(row: PetSpar, corners: Vec<CornerPick>) -> Result<SparCard> {
+fn decode_card(mut row: PetSpar, corners: Vec<CornerPick>) -> Result<SparCard> {
     let replay: SparReplay =
-        serde_json::from_value(row.replay).context("decoding pet spar replay json")?;
-    Ok(SparCard {
+        serde_json::from_value(row.replay.take()).context("decoding pet spar replay json")?;
+    Ok(spar_card(row, replay, corners))
+}
+
+/// The card of a stored spar, its replay already read.
+fn spar_card(row: PetSpar, replay: SparReplay, corners: Vec<CornerPick>) -> SparCard {
+    SparCard {
         id: row.id,
         room_id: row.room_id,
         message_id: row.message_id,
@@ -727,7 +711,7 @@ fn decode_card(row: PetSpar, corners: Vec<CornerPick>) -> Result<SparCard> {
         replay,
         corners,
         created: row.created,
-    })
+    }
 }
 
 fn pet_display_name(row: &PetCompanion) -> String {

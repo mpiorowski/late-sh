@@ -228,65 +228,52 @@ pub(crate) fn parse_order_in_room(words: &str, room_id: Option<Uuid>) -> Option<
     if raw.next().is_some() {
         return None;
     }
-    let first_lower = first.to_ascii_lowercase();
-    let second_lower = second.map(str::to_ascii_lowercase);
-    let order = match (first_lower.as_str(), second_lower.as_deref(), second) {
-        ("reset", None, _) => Order::ResetAsk,
-        ("reset", Some("yes"), _) => Order::Reset,
-        ("away", None, _) => Order::Away,
-        ("out", None, _) => Order::Out,
-        ("pat", Some(_), Some(target)) => {
-            let name = target.trim_start_matches('@');
-            if name.is_empty() {
-                return None;
-            }
-            Order::PatUser {
-                target: name.to_string(),
-                room_id,
-            }
-        }
-        ("visit", Some(_), Some(target)) => {
-            let name = target.trim_start_matches('@');
-            if name.is_empty() {
-                return None;
-            }
-            Order::VisitUser {
-                target: name.to_string(),
-                room_id,
-            }
-        }
-        ("spar", Some(_), Some(target)) => {
-            let name = target.trim_start_matches('@');
-            if name.is_empty() {
-                return None;
-            }
-            Order::Spar {
-                target: SparTarget::User(name.to_string()),
-            }
-        }
-        (species, None, _) if PetSpecies::parse(species).is_some() => {
-            Order::Species(PetSpecies::parse(species)?)
-        }
-        (_, None, _) if first.starts_with('@') && first.len() > 1 => Order::PatUser {
-            target: first.trim_start_matches('@').to_string(),
+    let order = match (first.to_ascii_lowercase().as_str(), second) {
+        ("reset", None) => Order::ResetAsk,
+        ("reset", Some(word)) if word.eq_ignore_ascii_case("yes") => Order::Reset,
+        ("away", None) => Order::Away,
+        ("out", None) => Order::Out,
+        ("pat", Some(target)) => Order::PatUser {
+            target: member_name(target)?,
             room_id,
         },
-        _ => return None,
+        ("visit", Some(target)) => Order::VisitUser {
+            target: member_name(target)?,
+            room_id,
+        },
+        ("spar", Some(target)) => Order::Spar {
+            target: SparTarget::User(member_name(target)?),
+        },
+        (word, None) => match PetSpecies::parse(word) {
+            Some(species) => Order::Species(species),
+            None if first.starts_with('@') && first.len() > 1 => Order::PatUser {
+                target: first.trim_start_matches('@').to_string(),
+                room_id,
+            },
+            None => return None,
+        },
+        (_, Some(_)) => return None,
     };
     Some(order)
+}
+
+/// A member named on an order, without the `@`. `None` when nothing is
+/// left.
+fn member_name(word: &str) -> Option<String> {
+    match word.trim_start_matches('@') {
+        "" => None,
+        name => Some(name.to_string()),
+    }
 }
 
 /// Parse `/visit @user`.
 pub(crate) fn parse_visit_order(words: &str, room_id: Option<Uuid>) -> Option<Order> {
     let mut parts = words.split_whitespace();
-    let target = parts.next()?.trim_start_matches('@');
-    if target.is_empty() || parts.next().is_some() {
+    let target = member_name(parts.next()?)?;
+    if parts.next().is_some() {
         return None;
     }
-    Some(Order::VisitUser {
-        target: target.to_string(),
-        room_id,
-    })
+    Some(Order::VisitUser { target, room_id })
 }
 
 /// Parse the words after `/spar`: nothing (the rug's holder), `@user`, or
@@ -303,15 +290,9 @@ pub(crate) fn parse_spar_order(words: &str) -> Option<Order> {
         // `style` with nothing after it is a style left out, not a member:
         // one named that is `@style`.
         [word] if word.eq_ignore_ascii_case("style") => None,
-        [target] => {
-            let name = target.trim_start_matches('@');
-            if name.is_empty() {
-                return None;
-            }
-            Some(Order::Spar {
-                target: SparTarget::User(name.to_string()),
-            })
-        }
+        [target] => Some(Order::Spar {
+            target: SparTarget::User(member_name(target)?),
+        }),
         _ => None,
     }
 }
