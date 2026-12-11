@@ -18,7 +18,7 @@ use tokio::sync::{mpsc, watch};
 use uuid::Uuid;
 
 use crate::app::common::primitives::Banner;
-use crate::app::pet::spar::state::{Phase, WEIGH_IN_SECS};
+use crate::app::pet::spar::state::{Phase, WEIGH_IN_SECS, counter_of, favored, read_by};
 use crate::app::pet::spar::svc::{
     SparCard, SparCards, SparCornerResult, SparService, SparSheet, SparStartOutcome, SparTarget,
 };
@@ -28,12 +28,9 @@ use crate::app::pet::spar::svc::{
 pub(crate) struct SparTick {
     /// The set of cards or a card's phase changed: chat rows should redraw.
     pub(crate) cards_changed: bool,
-    /// A spar start request settled (for banners).
-    pub(crate) started: Option<SparStartOutcome>,
-    /// The owner's style was stored: the style it now fights in.
-    pub(crate) style_set: Option<SparStyle>,
-    /// A pick of a side was answered.
-    pub(crate) side_picked: Option<Banner>,
+    /// What this session's owner is told: how a `/spar` they sent settled,
+    /// the style they stored, the answer to a pick of a side.
+    pub(crate) banner: Option<Banner>,
 }
 
 pub(crate) struct SparCardState {
@@ -249,7 +246,7 @@ impl SparCardState {
         }
 
         while let Ok(outcome) = self.start_rx.try_recv() {
-            tick.started = Some(outcome);
+            tick.banner = Some(start_banner(&outcome));
         }
 
         while let Ok(sheet) = self.sheet_rx.try_recv() {
@@ -257,7 +254,7 @@ impl SparCardState {
         }
         while let Ok(sheet) = self.style_rx.try_recv() {
             self.sheet = Some(sheet);
-            tick.style_set = Some(sheet.style);
+            tick.banner = Some(style_banner(sheet.style));
         }
 
         while let Ok(result) = self.side_rx.try_recv() {
@@ -265,11 +262,45 @@ impl SparCardState {
                 .picking
                 .take()
                 .and_then(|message_id| self.house.get(&message_id));
-            tick.side_picked = Some(side_banner(card, result));
+            tick.banner = Some(side_banner(card, result));
         }
 
         tick
     }
+}
+
+/// The banner for a `/spar` that settled.
+fn start_banner(outcome: &SparStartOutcome) -> Banner {
+    match outcome {
+        SparStartOutcome::Started {
+            card,
+            settled_restless,
+        } => {
+            let replay = &card.replay;
+            let mut note = format!(
+                "⚔ {} vs {} in #lounge: first beat in {WEIGH_IN_SECS}s",
+                replay.challenger.name, replay.defender.name
+            );
+            if *settled_restless {
+                note.push_str(" · settled restlessness");
+            }
+            Banner::success(&note)
+        }
+        SparStartOutcome::Refused(refusal) => Banner::error(&refusal.message()),
+        SparStartOutcome::Failed => Banner::error("Could not start pet spar right now."),
+    }
+}
+
+/// The banner for a stored `/spar style`: what the pet favors now, and the
+/// style that reads it.
+fn style_banner(style: SparStyle) -> Banner {
+    Banner::success(&format!(
+        "Your pet fights {} now: it favors the {}. Strong against {} pets, weak against {} ones.",
+        style.as_str(),
+        favored(style).label(),
+        read_by(style).as_str(),
+        counter_of(style).as_str()
+    ))
 }
 
 const OWN_SPAR: &str = "Your pet is in this one: you are on its side.";

@@ -77,7 +77,8 @@ impl SparCorner {
 pub struct PetSpar {
     pub id: Uuid,
     pub room_id: Uuid,
-    pub message_id: Uuid,
+    /// The chat line its card hangs on, until that line is deleted.
+    pub message_id: Option<Uuid>,
     pub challenger_id: Uuid,
     pub defender_id: Uuid,
     pub winner_id: Option<Uuid>,
@@ -88,6 +89,9 @@ pub struct PetSpar {
     /// The holder's defenses going into a `Title` spar; zero for the rest.
     pub holder_defenses: i32,
     pub created: DateTime<Utc>,
+    /// When its card shows how it ended: nothing read from this row says the
+    /// result before then.
+    pub settles_at: DateTime<Utc>,
 }
 
 /// What `PetSpar::create` stores.
@@ -105,6 +109,8 @@ pub struct PetSparParams<'a> {
     /// When the card was posted: the start of its weigh-in, and the clock
     /// every replica plays its beats from.
     pub created: DateTime<Utc>,
+    /// When the card shows how the bout ended.
+    pub settles_at: DateTime<Utc>,
 }
 
 /// Lifetime spar record for one user's pet.
@@ -154,19 +160,35 @@ impl From<Row> for PetSpar {
             holder_id: row.get("holder_id"),
             holder_defenses: row.get("holder_defenses"),
             created: row.get("created"),
+            settles_at: row.get("settles_at"),
         }
     }
 }
 
 impl PetSpar {
+    /// Wait for every other bout being started, until this transaction
+    /// ends. Taken first by the one that starts a bout, so what it then
+    /// reads (the latest bout, the challenger's rest, the rug) is what
+    /// stands when it writes: two bouts never start on one reading.
+    pub async fn lock_starts(client: &impl GenericClient) -> Result<()> {
+        client
+            .execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended('pet_spar_start', 0))",
+                &[],
+            )
+            .await
+            .context("locking pet spar starts")?;
+        Ok(())
+    }
+
     /// Insert a new pet spar linked to its house-card chat message.
     pub async fn create(client: &impl GenericClient, params: PetSparParams<'_>) -> Result<Self> {
         let row = client
             .query_one(
                 "INSERT INTO pet_spars
                      (room_id, message_id, challenger_id, defender_id, winner_id, replay,
-                      stake, holder_id, holder_defenses, created)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                      stake, holder_id, holder_defenses, created, settles_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
                  RETURNING *",
                 &[
                     &params.room_id,
@@ -179,6 +201,7 @@ impl PetSpar {
                     &params.holder_id,
                     &params.holder_defenses,
                     &params.created,
+                    &params.settles_at,
                 ],
             )
             .await
@@ -315,8 +338,14 @@ impl PetSpar {
             .collect())
     }
 
-    /// Lifetime spar win/loss/draw totals for `user_id`.
-    pub async fn record_for_user(client: &impl GenericClient, user_id: Uuid) -> Result<SparRecord> {
+    /// Lifetime spar win/loss/draw totals for `user_id`, as the house has
+    /// been shown them at `now`: a bout whose card is still playing is not
+    /// counted yet.
+    pub async fn record_for_user(
+        client: &impl GenericClient,
+        user_id: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<SparRecord> {
         let row = client
             .query_one(
                 "SELECT
@@ -324,8 +353,8 @@ impl PetSpar {
                     COUNT(*) FILTER (WHERE winner_id IS NOT NULL AND winner_id <> $1) AS losses,
                     COUNT(*) FILTER (WHERE winner_id IS NULL) AS draws
                  FROM pet_spars
-                 WHERE challenger_id = $1 OR defender_id = $1",
-                &[&user_id],
+                 WHERE (challenger_id = $1 OR defender_id = $1) AND settles_at <= $2",
+                &[&user_id, &now],
             )
             .await
             .context("reading pet spar record")?;

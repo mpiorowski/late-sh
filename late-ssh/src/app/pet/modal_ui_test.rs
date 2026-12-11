@@ -18,7 +18,17 @@ fn care_box(state: &PetState, width: u16) -> Vec<String> {
 
 /// The care box with the owner's spar sheet read, or not yet.
 fn care_box_with(state: &PetState, width: u16, spar_sheet: Option<SparSheet>) -> Vec<String> {
-    let area = Rect::new(0, 0, width, 40);
+    care_box_sized(state, width, 40, spar_sheet)
+}
+
+/// The care box on a terminal of `width` by `height` cells.
+fn care_box_sized(
+    state: &PetState,
+    width: u16,
+    height: u16,
+    spar_sheet: Option<SparSheet>,
+) -> Vec<String> {
+    let area = Rect::new(0, 0, width, height);
     let mut terminal = Terminal::new(TestBackend::new(area.width, area.height)).unwrap();
     terminal
         .draw(|frame| {
@@ -181,6 +191,43 @@ async fn the_spar_row_says_which_styles_the_pets_own_beats_and_loses_to() {
         "not fed today · 1W · 1L · 0D",
         "/spar · /spar @user · /spar style scrappy|stubborn|sly",
     ] {
+        assert!(text.contains(shown), "shows {shown:?}:\n{text}");
+    }
+}
+
+/// A terminal too short for the whole box takes rows from the pen, never
+/// from the care rows or the key row under them.
+#[tokio::test]
+async fn a_short_terminal_shrinks_the_pen_before_it_cuts_a_care_row() {
+    let test_db = new_test_db().await;
+    let user = create_test_user(&test_db.db, "pet-modal-short").await;
+    let svc = PetService::new(
+        test_db.db.clone(),
+        tokio::sync::broadcast::channel::<crate::app::activity::event::ActivityEvent>(16).0,
+    );
+    let pet = svc.bootstrap(user.id).await.expect("bootstrap");
+    let state = PetState::new(user.id, svc, Some(pet_grown_to(pet, Form::Baby)));
+    let sheet = SparSheet {
+        record: SparRecord {
+            wins: 1,
+            losses: 1,
+            draws: 0,
+        },
+        style: SparStyle::Sly,
+    };
+    // The box's own rows: its borders and everything between them.
+    let boxed = |rows: &[String]| {
+        rows.iter()
+            .filter(|row| row.contains('│') || row.contains('┌') || row.contains('└'))
+            .count() as u16
+    };
+    let full = boxed(&care_box_sized(&state, 88, 40, Some(sheet)));
+
+    let short = care_box_sized(&state, 88, full - 4, Some(sheet));
+
+    assert_eq!(boxed(&short), full - 4, "the box fills the terminal");
+    let text = short.join(" ");
+    for shown in ["/spar style scrappy|stubborn|sly", "q close", "└"] {
         assert!(text.contains(shown), "shows {shown:?}:\n{text}");
     }
 }

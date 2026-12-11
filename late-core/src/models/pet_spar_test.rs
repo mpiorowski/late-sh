@@ -13,6 +13,14 @@ use crate::test_utils::{create_test_user, test_db};
 /// How long a weigh-in is in these tests: the service owns the real number.
 const WEIGH_IN_SECS: i64 = 20;
 
+/// How long after it is posted a test's bout shows its result.
+const SETTLE_SECS: i64 = 60;
+
+/// A moment by which every bout a test has posted has shown its result.
+fn all_shown() -> chrono::DateTime<Utc> {
+    Utc::now() + chrono::Duration::seconds(SETTLE_SECS)
+}
+
 async fn spar(
     db: &Db,
     room_id: Uuid,
@@ -32,6 +40,7 @@ async fn spar(
     )
     .await
     .expect("house card");
+    let created = Utc::now();
     PetSpar::create(
         &client,
         PetSparParams {
@@ -44,7 +53,8 @@ async fn spar(
             stake,
             holder_id: None,
             holder_defenses: 0,
-            created: Utc::now(),
+            created,
+            settles_at: created + chrono::Duration::seconds(SETTLE_SECS),
         },
     )
     .await
@@ -80,7 +90,9 @@ async fn record_counts_wins_losses_and_draws_from_both_corners() {
     spar(&test_db.db, room.id, b.id, a.id, None, SparStake::Friendly).await;
 
     assert_eq!(
-        PetSpar::record_for_user(&client, a.id).await.unwrap(),
+        PetSpar::record_for_user(&client, a.id, all_shown())
+            .await
+            .unwrap(),
         SparRecord {
             wins: 2,
             losses: 0,
@@ -88,7 +100,9 @@ async fn record_counts_wins_losses_and_draws_from_both_corners() {
         }
     );
     assert_eq!(
-        PetSpar::record_for_user(&client, b.id).await.unwrap(),
+        PetSpar::record_for_user(&client, b.id, all_shown())
+            .await
+            .unwrap(),
         SparRecord {
             wins: 0,
             losses: 2,
@@ -96,6 +110,96 @@ async fn record_counts_wins_losses_and_draws_from_both_corners() {
         }
     );
     assert_eq!(PetSpar::recent(&client, 10).await.unwrap().len(), 3);
+}
+
+/// The winner is stored when a bout is posted, before its card has played:
+/// the record says nothing of it until the card has.
+#[tokio::test]
+async fn a_bout_is_not_on_the_record_until_its_card_has_shown_the_result() {
+    let test_db = test_db().await;
+    let client = test_db.db.get().await.expect("db client");
+    let a = create_test_user(&test_db.db, "spar-shown-a").await;
+    let b = create_test_user(&test_db.db, "spar-shown-b").await;
+    let room = ChatRoom::ensure_lounge(&client).await.expect("lounge");
+    let bout = spar(
+        &test_db.db,
+        room.id,
+        a.id,
+        b.id,
+        Some(a.id),
+        SparStake::Friendly,
+    )
+    .await;
+
+    let still_playing = bout.settles_at - chrono::Duration::seconds(1);
+    assert_eq!(
+        PetSpar::record_for_user(&client, a.id, still_playing)
+            .await
+            .unwrap(),
+        SparRecord {
+            wins: 0,
+            losses: 0,
+            draws: 0
+        }
+    );
+    assert_eq!(
+        PetSpar::record_for_user(&client, a.id, bout.settles_at)
+            .await
+            .unwrap(),
+        SparRecord {
+            wins: 1,
+            losses: 0,
+            draws: 0
+        }
+    );
+}
+
+/// The card is a chat line its challenger wrote and may delete. The bout
+/// stays: the loss is still on the record and the pet still rests.
+#[tokio::test]
+async fn deleting_a_bouts_card_keeps_the_bout_its_record_and_the_challengers_rest() {
+    let test_db = test_db().await;
+    let client = test_db.db.get().await.expect("db client");
+    let a = create_test_user(&test_db.db, "spar-card-a").await;
+    let b = create_test_user(&test_db.db, "spar-card-b").await;
+    let room = ChatRoom::ensure_lounge(&client).await.expect("lounge");
+    let bout = spar(
+        &test_db.db,
+        room.id,
+        a.id,
+        b.id,
+        Some(b.id),
+        SparStake::Friendly,
+    )
+    .await;
+    let card = bout.message_id.expect("a posted bout has its card");
+
+    let deleted = ChatMessage::delete_by_author(&client, card, a.id)
+        .await
+        .expect("delete the card");
+    assert_eq!(deleted, 1);
+
+    assert_eq!(
+        PetSpar::recent(&client, 10).await.unwrap(),
+        vec![PetSpar {
+            message_id: None,
+            ..bout.clone()
+        }]
+    );
+    assert_eq!(
+        PetSpar::last_started_by(&client, a.id).await.unwrap(),
+        Some(bout.created)
+    );
+    assert_eq!(
+        PetSpar::record_for_user(&client, a.id, all_shown())
+            .await
+            .unwrap(),
+        SparRecord {
+            wins: 0,
+            losses: 1,
+            draws: 0
+        }
+    );
 }
 
 #[tokio::test]

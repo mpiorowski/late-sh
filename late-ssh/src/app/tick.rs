@@ -243,15 +243,7 @@ impl App {
         if spar_tick.cards_changed {
             self.chat.spar_cards_changed();
         }
-        if let Some(started) = spar_tick.started {
-            self.banner = Some(crate::app::pet::spar::input::start_banner(&started));
-            changed = true;
-        }
-        if let Some(style) = spar_tick.style_set {
-            self.banner = Some(crate::app::pet::spar::input::style_banner(style));
-            changed = true;
-        }
-        if let Some(banner) = spar_tick.side_picked {
+        if let Some(banner) = spar_tick.banner {
             self.banner = Some(banner);
             changed = true;
         }

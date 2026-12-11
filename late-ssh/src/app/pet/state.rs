@@ -15,7 +15,7 @@
 
 use chrono::{DateTime, NaiveDate, Utc};
 use late_core::models::pet::{
-    Fed, Form, PetCompanion, PetGrowthWrite, PetMood, Pick, Stage, TreatKind,
+    Fed, Form, PetCompanion, PetGrowthWrite, PetMood, Pick, STAY_MINUTES, Stage, TreatKind,
 };
 use uuid::Uuid;
 
@@ -47,14 +47,6 @@ pub fn unsettled(mood: PetMood, restless: bool) -> PetMood {
 
 /// Active seconds in one door, in a UTC day, that earn the day's treat.
 pub const DOOR_TREAT_SECONDS: u64 = 600;
-
-/// Minutes a pet that went calling stays with its host.
-pub const STAY_MINUTES: i64 = 60;
-
-/// When a stay that is still running at `now` began, at the earliest.
-pub fn stays_since(now: DateTime<Utc>) -> DateTime<Utc> {
-    now - chrono::Duration::minutes(STAY_MINUTES)
-}
 
 /// The minutes a stay that began at `since` still has at `now`, the one
 /// under way counted whole. `None` once it is over.
@@ -136,18 +128,6 @@ pub fn is_door(screen: Screen) -> bool {
         | Screen::DailyMatch
         | Screen::HouseTable
         | Screen::Scratchpad => false,
-    }
-}
-
-/// The title a pet goes by, after its name, on the day it ate a `kind`
-/// treat.
-pub fn treat_title(kind: TreatKind) -> &'static str {
-    match kind {
-        TreatKind::Puzzle => "the bookish",
-        TreatKind::Arcade => "the quick",
-        TreatKind::Match => "the cunning",
-        TreatKind::Table => "the lucky",
-        TreatKind::Door => "the brave",
     }
 }
 

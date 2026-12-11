@@ -69,7 +69,8 @@ left it, and glad they are back.
   cunning, the lucky, the brave) and a glyph carried beside the feet
   (`# * & $ !`), and it picks the line a call brings back. Both are gone
   at the day's end. A baby shows the title only (its tail has that cell);
-  an egg shows neither. It is looks, never power.
+  an egg shows neither. It is looks everywhere but on the rug, where a
+  pet fed today wins the first tied beat (Rug bouts).
 - **The bond.** The first treat given, toy play (five fetches) or spar
   started of a UTC day is a bond day. Shown in the care box, and it is a
   pet's chance to hold on at the edge of a rug (below).
@@ -197,7 +198,9 @@ left it, and glad they are back.
   (`Order::Name`), for a pet put away too.
 - **Put away** (`/pet away`): the row keeps everything and takes
   nothing. No day is counted, no treat earned, no pat paid, no visitor
-  let in, and every order but `/pet out` and `/petname` is refused.
+  let in. `/pet out` and `/petname` still work, and so do the orders
+  that are not about the pet itself: a pat of someone else's pet
+  (`/pet @user`) and `/spar style`. Every other order is refused.
 
 ---
 
@@ -226,9 +229,9 @@ spar/
              the roll, the card's message, the rug, corner picks, the
              owner's style; the cards every session mirrors
   card.rs    the session's mirror of the cards, the pick of a side, the
-             cards it is playing again
-  input.rs   the keys of a selected card, the banners a `/spar` answers
+             cards it is playing again, the banners a `/spar` answers
              with
+  input.rs   the keys of a selected card
   ui.rs      the card's seven rows
 ```
 
@@ -238,12 +241,14 @@ picks, in order, checked against `stage`) and `revision`; the
 not read it),
 `pet_treats` (the primary key `(user_id, earned_on)` is the day's claim,
 a partial unique index keeps one waiting), `pet_visits`
-(the primary key `(owner_id, visitor_id, day, kind)` is the claim, a
-partial unique index keeps one call a day per visitor). Every data
+(the primary key `(owner_id, visitor_id, day, kind)` is the claim: one
+pat and one call a day per visitor and host). Every data
 operation is in `late-core/src/models/pet.rs`.
 
-Spars: `pet_spars` (one per card: both owners, the winner, the stored
-`replay`, the `stake`, and the rug's holder and their defenses going in),
+Spars: `pet_spars` (one per bout: both owners, the winner, the stored
+`replay`, the `stake`, the rug's holder and their defenses going in,
+`message_id` (the chat line its card hangs on, until that line is
+deleted) and `settles_at` (when the card shows the result)),
 `pet_spar_corners` (the primary key `(spar_id, user_id)` is the one pick),
 `pet_rug` (the one row). Every data operation is in
 `late-core/src/models/pet_spar.rs`.
@@ -415,7 +420,22 @@ on the pages with a spare corner.
 - A new stage adds a variant to `Form` and an arm to `form_rows` and
   `need_for`; a new animal adds an arm to each part (`top_row`,
   `feet_row`, `elder_face`, `pick_name`, `mouth`): all exhaustive, no
-  catch-all.
+  catch-all. The rows themselves (`form_rows` and its parts), the treat
+  titles (`TreatKind::title`) and the stay window (`stays_since`) live
+  in `late-core/src/models/pet.rs`, because the web profile draws the
+  same pet (`still_rows`): there is one copy of each.
+- A spar its owner starts is a play, and the one writer stores it:
+  `PetService::act_in` is `act` inside the caller's transaction, so the
+  play lands with the bout or not at all.
+- A bout is started under `PetSpar::lock_starts`, taken first in the
+  transaction that writes it: the latest bout, the rug and the
+  challenger's rest are read under it, so two bouts never start on one
+  reading, on any replica. The card's chat line is posted while the
+  lock is held and taken back (`ChatService::delete_house_card`) when
+  the bout fails to store.
+- A bout outlives its card. The card is a chat line its challenger may
+  delete; the row then only loses `message_id`, so the record, the rest
+  and the one-bout gate still count it.
 - The bird's beak is the middle cell of its eyes (`face_cells`), so every
   eye string is three cells with the nose in the middle.
 - Every body is seven cells plus one column (the tail, and on the floor
@@ -440,7 +460,9 @@ on the pages with a spare corner.
   (`held_before`, `defenses_before`) until `moved_at`, when the card
   shows the result: every reader goes through `PetRug::standing_at`, and
   none reads `holder_id` bare. The `winner_id` column is ahead of the
-  card for as long as a bout runs, so nothing but the record reads it.
+  card for as long as a bout runs, so nothing but the record reads it,
+  and the record counts a bout only from its `settles_at`
+  (`PetSpar::record_for_user` takes the moment it is read at).
 - A corner pick is refused by the insert itself once the weigh-in is over
   (`PetSpar::pick_corner`), never by a check before it.
 - A new stance, style, stake or way to end a bout adds a variant and
@@ -502,11 +524,14 @@ spars in `start_spar_task`,
   holder's step up; a card's clock.
 - `spar/svc_test.rs`: the rug from free to claimed, defended, taken,
   left alone by a friendly, and free again when its holder's pet is put
-  away, each shown only once its card has played; one bout at a time; a
-  pet resting after a spar its owner started, against a real database.
+  away, each shown only once its card has played; one bout at a time,
+  two started at once included; a pet resting after a spar its owner
+  started, against a real database.
 - `spar/ui_test.rs`: the card whole in its weigh-in, live (never the
   result ahead of its beat) and settled, the crown by the holder and
   moving with the rug; a narrow card's shorter steps.
-- `late-core/src/models/pet_spar_test.rs`: the record, a pet's rest, a
-  corner pick and what refuses one, the rug standing as it did until the
-  bout that moved it has been shown.
+- `late-core/src/models/pet_spar_test.rs`: the record, and a bout kept
+  off it until its card has shown the result; a bout, its record and its
+  rest outliving a deleted card; a pet's rest, a corner pick and what
+  refuses one, the rug standing as it did until the bout that moved it
+  has been shown.

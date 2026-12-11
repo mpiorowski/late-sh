@@ -19,15 +19,18 @@ use ratatui::{
 use super::session::PetState;
 use super::spar::state::{counter_of, favored, read_by};
 use super::spar::svc::SparSheet;
-use super::state::{FETCHES_A_PLAY, Need, hatch_wait, treat_title, treat_wait};
+use super::state::{FETCHES_A_PLAY, Need, hatch_wait, treat_wait};
 use super::ui::{Neighbours, PetView, draw_pet_box, guest_label, pick_name, still_rows};
 use crate::app::common::{text_layout::clip_spans, theme};
 
 const MODAL_WIDTH: u16 = 88;
+/// The pen's rows where the terminal has them.
 const PEN_ROWS: u16 = 10;
-/// The border, the pen, a blank, the summary, a blank, then the care rows,
-/// a blank and the key row.
-const CHROME_ROWS: u16 = 2 + PEN_ROWS + 3 + 2;
+/// The fewest it keeps on a short terminal: room for the pet and a toy.
+const MIN_PEN_ROWS: u16 = 6;
+/// Everything but the pen and the care rows: the border, a blank, the
+/// summary, a blank, then after the care rows a blank and the key row.
+const CHROME_ROWS: u16 = 2 + 3 + 2;
 /// The care rows' label column.
 const LABEL_WIDTH: usize = 9;
 /// The label and the column of air before it.
@@ -46,8 +49,13 @@ pub(crate) fn draw(
     let state = view.state;
     let width = MODAL_WIDTH.min(area.width);
     let rows = care_lines(state, spar_sheet, usize::from(width.saturating_sub(2)));
-    let height = CHROME_ROWS + rows.len() as u16;
-    let popup = centered_rect(width, height, area);
+    // On a short terminal the pen gives up rows before a care row is cut.
+    let fixed = CHROME_ROWS + rows.len() as u16;
+    let pen_rows = area
+        .height
+        .saturating_sub(fixed)
+        .clamp(MIN_PEN_ROWS, PEN_ROWS);
+    let popup = centered_rect(width, fixed + pen_rows, area);
     frame.render_widget(Clear, popup);
 
     let title = match state.title() {
@@ -67,7 +75,7 @@ pub(crate) fn draw(
     frame.render_widget(block, popup);
 
     let layout = Layout::vertical([
-        Constraint::Length(PEN_ROWS),
+        Constraint::Length(pen_rows),
         Constraint::Length(1),
         Constraint::Length(1),
         Constraint::Length(1),
@@ -204,7 +212,7 @@ fn care_lines(state: &PetState, spar_sheet: Option<SparSheet>, width: usize) -> 
             ];
             pieces.extend(words(
                 gap(),
-                &format!("{name} {} for the day", treat_title(kind)),
+                &format!("{name} {} for the day", kind.title()),
             ));
             pieces
         }
@@ -219,7 +227,7 @@ fn care_lines(state: &PetState, spar_sheet: Option<SparSheet>, width: usize) -> 
             let mut pieces = words(dot(), &format!("ate a {} treat", kind.as_str()));
             pieces.extend(words(
                 dot(),
-                &format!("{name} {} until the day ends", treat_title(kind)),
+                &format!("{name} {} until the day ends", kind.title()),
             ));
             pieces
         }
@@ -297,7 +305,7 @@ fn care_lines(state: &PetState, spar_sheet: Option<SparSheet>, width: usize) -> 
     };
     rows.extend(flow("came by", came_by, width));
 
-    // Who is staying, all of them: the pen draws the newest two.
+    // Who is staying, all of them: the pen draws the newest three.
     match state.guests() {
         [] => {}
         guests => {

@@ -443,6 +443,7 @@ pub fn selected_chat_key(app: &App, chat_room_id: Uuid, byte: u8) -> bool {
                 | b'e'
                 | b'E'
                 | b'p'
+                | b'P'
                 | b'c'
                 | b't'
                 | b'T'

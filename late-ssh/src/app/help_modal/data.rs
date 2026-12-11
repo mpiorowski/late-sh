@@ -2274,7 +2274,7 @@ fn bonsai_help_lines() -> Vec<String> {
         "  click it          the first click of the day pets it for 100 chips; after that a click gives a waiting treat, or it purrs.",
         "                    Move the cursor in its tile and it walks after it; click the floor to throw a ball",
         "  care box          p on Home or right-click your pet: a big 10-row interactive pen where up to 3 visiting guests play too.",
-        "                    w pets it, f give the treat, g pats visiting guests, 1 2 3 hatch a ready egg,",
+        "                    w pets it, f give the treat, g pats the newest guest, 1 2 3 hatch a ready egg,",
         "                    1 2 pick how it grows, b ball, m toy mouse",
         "  visitors          /pet @user pats their pet from chat (or Shift+P on a selected message), /visit @user sends yours over",
         "                    for an hour (you can visit several friends a day!), or use p/v on their profile. House pets live with @bartender, @bot and @graybeard",

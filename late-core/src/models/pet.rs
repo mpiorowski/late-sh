@@ -292,6 +292,140 @@ impl Form {
     }
 }
 
+/// The three rows before the tail column, seven cells each so the face
+/// aligns across species and forms.
+///
+/// The egg is a shell, and rocks (`rock`) once it has its days or while a
+/// pat keeps it warm. A baby is
+/// a head with the start of ears. A young one grows the ears (or the
+/// crest) its owner picked, full size on a small head, over small feet. An
+/// adult's head widens and it stands on the feet picked for it. An elder
+/// wears `{ }` and the face picked for it; the bird's head stays small and
+/// its elder pick is which way its wings point.
+pub fn form_rows(
+    species: PetSpecies,
+    form: Form,
+    eyes: &str,
+    mouth: char,
+    rock: bool,
+) -> (String, String, String) {
+    match form {
+        Form::Egg => (
+            "  ,-,  ".to_string(),
+            match rock {
+                true => " / ' \\ ".to_string(),
+                false => " /   \\ ".to_string(),
+            },
+            " \\___/ ".to_string(),
+        ),
+        Form::Baby => (
+            "       ".to_string(),
+            match species {
+                PetSpecies::Cat => "  ^ ^  ",
+                PetSpecies::Dog => "  u u  ",
+                PetSpecies::Bird => "   ,   ",
+            }
+            .to_string(),
+            small_face(species, eyes, mouth),
+        ),
+        Form::Young { top } => (
+            top_row(species, top).to_string(),
+            small_face(species, eyes, mouth),
+            match species {
+                PetSpecies::Cat => format!("  >{mouth}<  "),
+                PetSpecies::Dog => format!("  \\{mouth}/  "),
+                PetSpecies::Bird => "  ^ ^  ".to_string(),
+            },
+        ),
+        Form::Adult { top, feet } => (
+            top_row(species, top).to_string(),
+            match species {
+                PetSpecies::Cat | PetSpecies::Dog => format!("( {eyes} )"),
+                PetSpecies::Bird => small_face(species, eyes, mouth),
+            },
+            feet_row(species, feet, mouth),
+        ),
+        Form::Elder { top, feet, face } => (
+            top_row(species, top).to_string(),
+            elder_face(species, face, eyes, mouth),
+            feet_row(species, feet, mouth),
+        ),
+    }
+}
+
+/// What sits between the brackets of a face. The bird's beak is between
+/// its eyes; the cat's and the dog's mouths are on the row below.
+fn face_cells(species: PetSpecies, eyes: &str, mouth: char) -> String {
+    match species {
+        PetSpecies::Cat | PetSpecies::Dog => eyes.to_string(),
+        PetSpecies::Bird => format!("{}{mouth}{}", &eyes[..1], &eyes[2..]),
+    }
+}
+
+/// The small head of a baby and a young one, and of a bird until it is an
+/// elder.
+fn small_face(species: PetSpecies, eyes: &str, mouth: char) -> String {
+    format!(" ({}) ", face_cells(species, eyes, mouth))
+}
+
+/// The pick made on becoming young: the cat's ears pointed or straight,
+/// the dog's floppy or upright, the bird's crest a tuft or horns.
+fn top_row(species: PetSpecies, top: Pick) -> &'static str {
+    match (species, top) {
+        (PetSpecies::Cat, Pick::One) => " /\\_/\\ ",
+        (PetSpecies::Cat, Pick::Two) => " |\\_/| ",
+        (PetSpecies::Dog, Pick::One) => " \\,_,/ ",
+        (PetSpecies::Dog, Pick::Two) => " /|_|\\ ",
+        (PetSpecies::Bird, Pick::One) => "  \\|/  ",
+        (PetSpecies::Bird, Pick::Two) => " ^   ^ ",
+    }
+}
+
+/// The pick made on becoming adult: the cat's paws neat or big, the dog's
+/// tucked or out, the bird's feet small or on long legs.
+fn feet_row(species: PetSpecies, feet: Pick, mouth: char) -> String {
+    match (species, feet) {
+        (PetSpecies::Cat, Pick::One) => format!(" > {mouth} < "),
+        (PetSpecies::Cat, Pick::Two) => format!(" d {mouth} b "),
+        (PetSpecies::Dog, Pick::One) => format!(" \\_{mouth}_/ "),
+        (PetSpecies::Dog, Pick::Two) => format!(" w_{mouth}_w "),
+        (PetSpecies::Bird, Pick::One) => "  \" \"  ".to_string(),
+        (PetSpecies::Bird, Pick::Two) => "  J L  ".to_string(),
+    }
+}
+
+/// The pick made on becoming elder: the cat's face plain or whiskered,
+/// the dog's plain or freckled, the bird's wings down or up.
+fn elder_face(species: PetSpecies, face: Pick, eyes: &str, mouth: char) -> String {
+    let cells = face_cells(species, eyes, mouth);
+    match (species, face) {
+        (PetSpecies::Cat | PetSpecies::Dog, Pick::One) => format!("{{ {cells} }}"),
+        (PetSpecies::Cat, Pick::Two) => format!("{{={cells}=}}"),
+        (PetSpecies::Dog, Pick::Two) => format!("{{:{cells}:}}"),
+        (PetSpecies::Bird, Pick::One) => format!("/{{{cells}}}\\"),
+        (PetSpecies::Bird, Pick::Two) => format!("\\{{{cells}}}/"),
+    }
+}
+
+/// A pet standing still with its eyes open, as three rows: what a page that
+/// does not animate draws (the web profile). The terminal draws the same
+/// rows with the eyes and mouth of the moment.
+pub fn still_rows(species: PetSpecies, form: Form) -> (String, String, String) {
+    let mouth = match species {
+        PetSpecies::Cat | PetSpecies::Dog => '.',
+        PetSpecies::Bird => 'v',
+    };
+    form_rows(species, form, "o.o", mouth, false)
+}
+
+/// Minutes a pet that went calling stays with its host.
+pub const STAY_MINUTES: i64 = 60;
+
+/// When a stay that is still running at `now` began, at the earliest.
+pub fn stays_since(now: DateTime<Utc>) -> DateTime<Utc> {
+    now - chrono::Duration::minutes(STAY_MINUTES)
+}
+
 /// What a treat was earned by: one kind per family of the house's games.
 /// Closed: the database checks `pet_treats.kind` against this list. The
 /// mapping from a game lives in `late-ssh/src/app/pet/state.rs`.
@@ -332,6 +466,18 @@ impl TreatKind {
         TreatKind::ALL
             .into_iter()
             .find(|kind| kind.as_str() == value)
+    }
+
+    /// The title a pet goes by, after its name, on the day it ate this
+    /// treat.
+    pub fn title(self) -> &'static str {
+        match self {
+            TreatKind::Puzzle => "the bookish",
+            TreatKind::Arcade => "the quick",
+            TreatKind::Match => "the cunning",
+            TreatKind::Table => "the lucky",
+            TreatKind::Door => "the brave",
+        }
     }
 }
 
@@ -862,8 +1008,8 @@ impl PetCompanion {
     }
 
     /// Claim a visit of `kind` by `visitor_id` to `owner_id`'s pet on
-    /// `day`. The insert is the claim: once per visitor, pet, kind and day,
-    /// and a pet goes calling once a day. False when it was already made.
+    /// `day`. The insert is the claim: once per visitor, pet, kind and day.
+    /// False when it was already made.
     pub async fn claim_visit(
         client: &impl GenericClient,
         owner_id: Uuid,

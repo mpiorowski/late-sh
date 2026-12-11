@@ -54,7 +54,6 @@ use crate::app::{
     },
     hub::aquarium::{state::AquariumState, ui as aquarium_ui},
     pet::{
-        state::treat_title as pet_treat_title,
         svc::ProfilePet,
         ui::{guest_label, portrait_with_guests},
     },
@@ -288,7 +287,7 @@ fn build_segments(
         }
         caption.push(pet_name_span(pet));
         if let Some(kind) = pet.fed_today {
-            caption.push(Span::styled(format!(" {}", pet_treat_title(kind)), dim));
+            caption.push(Span::styled(format!(" {}", kind.title()), dim));
         }
         caption.push(Span::styled(
             format!(" · {} · {}", pet_stage_text(pet), pet.mood.as_str()),

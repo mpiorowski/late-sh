@@ -293,3 +293,44 @@ async fn the_rug_goes_to_the_first_winner_and_moves_only_when_its_holder_is_beat
     assert_eq!((card.stake, card.holder_id), (SparStake::Claim, None));
     assert_eq!(rug(&test_db, shown(&card)).await, Some((bo.id, 0)));
 }
+
+/// Two owners who start a bout in the same moment get one bout between
+/// them: the second start waits for the first, then finds the rug busy.
+#[tokio::test]
+async fn two_spars_started_at_once_are_one_bout() {
+    let test_db = new_test_db().await;
+    let svc = spar_service(&test_db);
+    let lounge = {
+        let client = test_db.db.get().await.expect("db client");
+        ChatRoom::ensure_lounge(&client).await.expect("lounge")
+    };
+    let ada = hatched(&test_db, "once-ada", PetSpecies::Cat).await;
+    let bo = hatched(&test_db, "once-bo", PetSpecies::Dog).await;
+    let cy = hatched(&test_db, "once-cy", PetSpecies::Bird).await;
+    let di = hatched(&test_db, "once-di", PetSpecies::Cat).await;
+    {
+        let client = test_db.db.get().await.expect("db client");
+        for member in [&ada, &bo, &cy, &di] {
+            ChatRoomMember::join(&client, lounge.id, member.id)
+                .await
+                .expect("join the lounge");
+        }
+    }
+    let user = |name: &str| SparTarget::User(name.to_string());
+
+    let (first, second) = tokio::join!(
+        svc.start_spar(ada.id, &ada.username, user(&bo.username), turn(0), 1),
+        svc.start_spar(cy.id, &cy.username, user(&di.username), turn(0), 2),
+    );
+
+    let outcomes = [first.expect("spar"), second.expect("spar")];
+    let started = outcomes
+        .iter()
+        .filter(|outcome| matches!(outcome, SparStartOutcome::Started { .. }))
+        .count();
+    let busy = outcomes
+        .iter()
+        .filter(|outcome| matches!(outcome, SparStartOutcome::Refused(SparRefusal::RugBusy(_))))
+        .count();
+    assert_eq!((started, busy), (1, 1));
+}

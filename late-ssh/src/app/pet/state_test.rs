@@ -1,10 +1,11 @@
 use chrono::NaiveDate;
-use late_core::models::pet::{Fed, Form, PetMood, Pick, Stage, TreatKind};
+use late_core::models::pet::{
+    Fed, Form, PetMood, Pick, STAY_MINUTES, Stage, TreatKind, stays_since,
+};
 
 use super::{
-    DayCounted, Growth, HATCH_DAYS, Need, RESTLESS_DAYS, STAY_MINUTES, call_line, fed_today,
-    hatch_wait, need_for, stay_left, stays_since, treat_for_win, treat_title, treat_wait,
-    unsettled,
+    DayCounted, Growth, HATCH_DAYS, Need, RESTLESS_DAYS, call_line, fed_today, hatch_wait,
+    need_for, stay_left, treat_for_win, treat_wait, unsettled,
 };
 use crate::app::activity::event::GameFamily;
 
@@ -291,7 +292,7 @@ fn a_treat_names_the_pet_for_the_day_it_ate_it() {
     assert_eq!(fed_today(fed, day(4)), None, "gone at the day's end");
     assert_eq!(fed_today(None, day(3)), None);
     assert_eq!(
-        TreatKind::ALL.map(treat_title),
+        TreatKind::ALL.map(TreatKind::title),
         [
             "the bookish",
             "the quick",

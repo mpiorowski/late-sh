@@ -2010,6 +2010,75 @@ async fn realm_chat_takes_j_k_and_esc_peels_message_then_chat_then_board() {
     );
 }
 
+/// Shift+P pats the picked message's author's pet in a game's chat too:
+/// the key is one of the message keys a chat with a selection takes.
+#[tokio::test]
+async fn shift_p_on_a_picked_message_reaches_the_realm_chat() {
+    use crate::app::activity::lounge::{SYSTEM_FINGERPRINT, SYSTEM_USERNAME};
+    use crate::app::common::primitives::Screen;
+    use late_core::models::chat_message::{ChatMessage, ChatMessageParams};
+    use late_core::models::user::{User, UserParams};
+
+    let test_db = new_test_db().await;
+    let user = create_test_user(&test_db.db, "realm-chat-pat").await;
+    let mut app = make_app(test_db.db.clone(), user.id, "realm-chat-pat-it");
+    {
+        let client = test_db.db.get().await.expect("db");
+        User::create(
+            &client,
+            UserParams {
+                fingerprint: SYSTEM_FINGERPRINT.to_string(),
+                username: SYSTEM_USERNAME.to_string(),
+                settings: serde_json::json!({ "bot": true, "system": true }),
+            },
+        )
+        .await
+        .expect("create system user");
+    }
+    let game = app
+        .realm
+        .service()
+        .open_season()
+        .await
+        .expect("open season")
+        .expect("a world rises");
+    let room_id = game.chat_room_id.expect("the world has its room");
+    let message = {
+        let client = test_db.db.get().await.expect("db");
+        ChatMessage::create(
+            &client,
+            ChatMessageParams {
+                room_id,
+                user_id: user.id,
+                body: "who has a pet out".to_string(),
+            },
+        )
+        .await
+        .expect("create message")
+    };
+
+    app.set_screen(Screen::Games);
+    app.realm.open_board(game.id, Screen::Games);
+    app.set_screen(Screen::Realm);
+    wait_for_render_contains(&mut app, "F4 chat").await;
+    app.handle_input(b"\x1bOS");
+    wait_for_render_contains(&mut app, "who has a pet out").await;
+    app.handle_input(b"k");
+    assert_eq!(
+        app.chat.selected_message_id_in_room(room_id),
+        Some(message.id),
+        "k picks the message"
+    );
+
+    app.handle_input(b"P");
+
+    assert_eq!(
+        app.chat.selected_message_id_in_room(room_id),
+        None,
+        "the pat is sent and the message let go, as on Home"
+    );
+}
+
 /// A lone Esc never reaches the realm board's own keys: it is held as a
 /// pending escape and flushed later. It still has to put the colour picker
 /// away before it puts the board away, and a picker left open when the board

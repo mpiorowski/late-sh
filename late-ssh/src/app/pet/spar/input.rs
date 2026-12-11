@@ -1,12 +1,8 @@
-//! Keys for a pet spar's chat card, and the banners a `/spar` answers with.
+//! Keys for a pet spar's chat card.
 
-use late_core::models::pet::SparStyle;
 use late_core::models::pet_spar::SparCorner;
 use uuid::Uuid;
 
-use crate::app::common::primitives::Banner;
-use crate::app::pet::spar::state::{WEIGH_IN_SECS, counter_of, favored, read_by};
-use crate::app::pet::spar::svc::SparStartOutcome;
 use crate::app::state::App;
 
 /// A key on the message selected in `room_id`, when it is a pet spar card:
@@ -36,38 +32,4 @@ pub(crate) fn handle_selected_card_key(app: &mut App, room_id: Uuid, byte: u8) -
     }
     app.chat.spar_cards_changed();
     true
-}
-
-/// The banner for a `/spar` that settled.
-pub(crate) fn start_banner(outcome: &SparStartOutcome) -> Banner {
-    match outcome {
-        SparStartOutcome::Started {
-            card,
-            settled_restless,
-        } => {
-            let replay = &card.replay;
-            let mut note = format!(
-                "⚔ {} vs {} in #lounge: first beat in {WEIGH_IN_SECS}s",
-                replay.challenger.name, replay.defender.name
-            );
-            if *settled_restless {
-                note.push_str(" · settled restlessness");
-            }
-            Banner::success(&note)
-        }
-        SparStartOutcome::Refused(refusal) => Banner::error(&refusal.message()),
-        SparStartOutcome::Failed => Banner::error("Could not start pet spar right now."),
-    }
-}
-
-/// The banner for a stored `/spar style`: what the pet favors now, and the
-/// style that reads it.
-pub(crate) fn style_banner(style: SparStyle) -> Banner {
-    Banner::success(&format!(
-        "Your pet fights {} now: it favors the {}. Strong against {} pets, weak against {} ones.",
-        style.as_str(),
-        favored(style).label(),
-        read_by(style).as_str(),
-        counter_of(style).as_str()
-    ))
 }

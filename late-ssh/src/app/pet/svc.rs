@@ -4,7 +4,7 @@ use late_core::db::Db;
 use late_core::models::chips::{ChipMove, UserChips};
 use late_core::models::pet::{
     Fed, Form, PetCompanion, PetDay, PetGuest, PetMood, PetSpecies, PetStay, PetVisitor, Pick,
-    Stage, TreatEarned, TreatKind, VisitKind,
+    Stage, TreatEarned, TreatKind, VisitKind, stays_since,
 };
 use late_core::models::pet_spar::PetRug;
 use tokio::sync::{broadcast, mpsc};
@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use crate::app::activity::event::ActivityEvent;
 use crate::app::pet::spar::svc::defenses_label;
-use crate::app::pet::state::{DayCounted, Growth, call_line, fed_today, stays_since, unsettled};
+use crate::app::pet::state::{DayCounted, Growth, call_line, fed_today, unsettled};
 use crate::app::pet::ui::Portrait;
 use crate::pg_listener::{Channel, Signal};
 
@@ -495,10 +495,23 @@ impl PetService {
         // An account whose bootstrap load failed still has a row to lock.
         PetCompanion::ensure(&client, user_id).await?;
         let tx = client.transaction().await?;
-        let mut row = PetCompanion::lock(&*tx, user_id).await?;
+        let acted = Self::act_in(&tx, user_id, command, today).await?;
+        tx.commit().await?;
+        Ok(acted)
+    }
+
+    /// `act` inside the caller's transaction, for a write that has to land
+    /// with another: a spar its owner starts is a play, stored with the
+    /// bout. The row exists (`ensure`), and the caller commits.
+    pub(super) async fn act_in(
+        tx: &tokio_postgres::Transaction<'_>,
+        user_id: Uuid,
+        command: PetCommand,
+        today: NaiveDate,
+    ) -> Result<Acted> {
+        let mut row = PetCompanion::lock(tx, user_id).await?;
         if !row.enabled {
-            let pet = Self::snapshot(&*tx, row).await?;
-            tx.commit().await?;
+            let pet = Self::snapshot(tx, row).await?;
             return Ok(Acted {
                 pet,
                 did: Did::Refused(Refusal::Away),
@@ -518,10 +531,10 @@ impl PetService {
         // row itself and bumped its revision (the visits seen, the species).
         let mut wrote = false;
         let (did, touched) = match command {
-            PetCommand::Pat => match PetCompanion::pet_day(&*tx, user_id, today).await? {
+            PetCommand::Pat => match PetCompanion::pet_day(tx, user_id, today).await? {
                 PetDay::FirstToday => {
                     UserChips::apply(
-                        &*tx,
+                        tx,
                         user_id,
                         ChipMove::PetPetted,
                         PET_CHIP_BONUS,
@@ -540,7 +553,7 @@ impl PetService {
             },
             PetCommand::Hatch(species) => match growth.hatch(today) {
                 true => {
-                    PetCompanion::set_species(&*tx, user_id, species).await?;
+                    PetCompanion::set_species(tx, user_id, species).await?;
                     (Did::Hatched(species), false)
                 }
                 false => (Did::Refused(Refusal::NotReady), false),
@@ -550,7 +563,7 @@ impl PetService {
                 None => (Did::Refused(Refusal::NotReady), false),
             },
             PetCommand::Earn(kind) => {
-                match PetCompanion::earn_treat(&*tx, user_id, kind, today).await? {
+                match PetCompanion::earn_treat(tx, user_id, kind, today).await? {
                     TreatEarned::Earned => (Did::Earned(kind), true),
                     TreatEarned::AlreadyToday | TreatEarned::Waiting => {
                         (Did::NotEarned(kind), false)
@@ -559,7 +572,7 @@ impl PetService {
             }
             PetCommand::Give => match hatched {
                 false => (Did::Refused(Refusal::Egg), false),
-                true => match PetCompanion::give_treat(&*tx, user_id, today).await? {
+                true => match PetCompanion::give_treat(tx, user_id, today).await? {
                     Some(kind) => {
                         growth.eat();
                         (
@@ -588,14 +601,14 @@ impl PetService {
                 }
             },
             PetCommand::SeenVisits => {
-                row = PetCompanion::mark_visits_seen(&*tx, user_id).await?;
+                row = PetCompanion::mark_visits_seen(tx, user_id).await?;
                 wrote = true;
                 (Did::VisitsSeen, false)
             }
             PetCommand::Species(species) => match hatched {
                 false => (Did::Refused(Refusal::Egg), false),
                 true => {
-                    row = PetCompanion::set_species(&*tx, user_id, species).await?;
+                    row = PetCompanion::set_species(tx, user_id, species).await?;
                     wrote = true;
                     (Did::Became(species), false)
                 }
@@ -608,18 +621,17 @@ impl PetService {
 
         let grew = growth != before;
         let row = match (grew, touched) {
-            (true, _) => PetCompanion::store(&*tx, growth.to_write(user_id)).await?,
-            (false, true) => PetCompanion::touch(&*tx, user_id).await?,
+            (true, _) => PetCompanion::store(tx, growth.to_write(user_id)).await?,
+            (false, true) => PetCompanion::touch(tx, user_id).await?,
             (false, false) => row,
         };
         if grew || touched || wrote {
-            PetCompanion::notify_changed(&*tx, user_id).await?;
+            PetCompanion::notify_changed(tx, user_id).await?;
         }
         if (row.species(), row.form()) != drawn {
-            PetCompanion::notify_hosts(&*tx, user_id, stays_since(Utc::now())).await?;
+            PetCompanion::notify_hosts(tx, user_id, stays_since(Utc::now())).await?;
         }
-        let pet = Self::snapshot(&*tx, row).await?;
-        tx.commit().await?;
+        let pet = Self::snapshot(tx, row).await?;
         Ok(Acted { pet, did })
     }
 
@@ -784,9 +796,34 @@ impl PetService {
         Ok(visited)
     }
 
-    /// Resolve `target_username` and pay their pet a visit from chat (`/pet @user`,
-    /// `/visit @user`, or `P` on a selected message). Returns `PetOutcome::ChatVisited`
-    /// so the session can echo a cozy 1-line `/me` action on first visit of the day.
+    /// The visit `visitor_id` pays the pet of the member named
+    /// `target_username`, with the name that member's account has.
+    /// `Visited::UserNotFound` when nobody is named that.
+    async fn visit_by_username(
+        &self,
+        visitor_id: Uuid,
+        target_username: &str,
+        kind: VisitKind,
+        today: NaiveDate,
+    ) -> Result<(Visited, String)> {
+        let name = target_username.trim().trim_start_matches('@');
+        let client = self.db.get().await?;
+        let target = late_core::models::user::User::find_by_username(&client, name).await?;
+        drop(client);
+        match target {
+            Some(target) => {
+                let visited = self.visit(visitor_id, target.id, kind, today).await?;
+                Ok((visited, target.username))
+            }
+            None => Ok((Visited::UserNotFound(name.to_string()), name.to_string())),
+        }
+    }
+
+    /// Pay the pet of the member named `target_username` a visit from chat
+    /// (`/pet @user`, `/visit @user`, or `P` on a selected message) and
+    /// answer `PetOutcome::ChatVisited`, so the session can echo a first
+    /// visit of the day as a one-line `/me` action in `room_id`. Every way
+    /// it settles is counted and, when it failed, logged here.
     pub(crate) fn visit_by_username_task(
         &self,
         visitor_id: Uuid,
@@ -808,54 +845,26 @@ impl PetService {
         );
         tokio::spawn(
             async move {
-                let clean = target_username.trim().trim_start_matches('@').to_string();
-                let outcome = match svc.db.get().await {
-                    Ok(client) => match late_core::models::user::User::find_by_username(
-                        &client, &clean,
-                    )
+                let outcome = match svc
+                    .visit_by_username(visitor_id, &target_username, kind, Self::today())
                     .await
-                    {
-                        Ok(Some(target)) => {
-                            let uname = target.username.clone();
-                            drop(client);
-                            let visited = match svc
-                                .visit(visitor_id, target.id, kind, Self::today())
-                                .await
-                            {
-                                Ok(v) => v,
-                                Err(e) => {
-                                    tracing::error!(error = ?e, "failed to visit a pet by username");
-                                    Visited::Failed
-                                }
-                            };
-                            let (result, beat) = visit_labels(&visited);
-                            crate::metrics::record_pet_action(action, result);
-                            crate::metrics::record_pet_visit(beat);
-                            PetOutcome::ChatVisited {
-                                visited,
-                                target_username: uname,
-                                room_id,
-                            }
+                {
+                    Ok((visited, target_username)) => {
+                        let (result, beat) = visit_labels(&visited);
+                        crate::metrics::record_pet_action(action, result);
+                        crate::metrics::record_pet_visit(beat);
+                        PetOutcome::ChatVisited {
+                            visited,
+                            target_username,
+                            room_id,
                         }
-                        Ok(None) => PetOutcome::ChatVisited {
-                            visited: Visited::UserNotFound(clean.clone()),
-                            target_username: clean,
-                            room_id: None,
-                        },
-                        Err(e) => {
-                            tracing::error!(error = ?e, "failed to look up pet visit target");
-                            PetOutcome::ChatVisited {
-                                visited: Visited::Failed,
-                                target_username: clean,
-                                room_id: None,
-                            }
-                        }
-                    },
+                    }
                     Err(e) => {
-                        tracing::error!(error = ?e, "failed to get db for pet visit");
+                        crate::metrics::record_pet_action(action, PetActionResult::Failed);
+                        tracing::error!(error = ?e, "failed to visit a pet by username");
                         PetOutcome::ChatVisited {
                             visited: Visited::Failed,
-                            target_username: clean,
+                            target_username,
                             room_id: None,
                         }
                     }
@@ -995,19 +1004,19 @@ fn display_name(row: &PetCompanion) -> String {
 }
 
 /// How a visit that answered is counted: the action's result and the beat.
+/// Only a visit that stored its row is `Stored`: a repeat of one made today
+/// is welcome and writes nothing.
 fn visit_labels(visited: &Visited) -> (PetActionResult, VisitBeat) {
     match visited {
-        Visited::Patted { .. } | Visited::FriendlyPat { .. } => {
-            (PetActionResult::Stored, VisitBeat::Pat)
-        }
-        Visited::Called { .. } | Visited::FriendlyCall { .. } => {
-            (PetActionResult::Stored, VisitBeat::Call)
-        }
-        Visited::UserNotFound(_)
+        Visited::Patted { .. } => (PetActionResult::Stored, VisitBeat::Pat),
+        Visited::Called { .. } => (PetActionResult::Stored, VisitBeat::Call),
+        Visited::FriendlyPat { .. }
+        | Visited::FriendlyCall { .. }
+        | Visited::UserNotFound(_)
         | Visited::NobodyHome
         | Visited::NobodyToSend
-        | Visited::OwnPet
-        | Visited::Failed => (PetActionResult::Refused, VisitBeat::Refused),
+        | Visited::OwnPet => (PetActionResult::Refused, VisitBeat::Refused),
+        Visited::Failed => (PetActionResult::Failed, VisitBeat::Refused),
     }
 }
 

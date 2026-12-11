@@ -532,7 +532,7 @@ impl PetState {
 
     /// The title after its name today, from the treat it ate.
     pub fn title(&self) -> Option<&'static str> {
-        self.fed_today().map(state::treat_title)
+        self.fed_today().map(TreatKind::title)
     }
 
     /// The moment it is in and the wall tick it began on.
