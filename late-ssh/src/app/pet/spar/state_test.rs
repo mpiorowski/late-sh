@@ -487,18 +487,9 @@ fn a_corner_cheers_its_pet_through_tied_beats_and_wins_it_more_bouts() {
                 beat.challenger, beat.defender,
                 "seed {seed}: a corner carries its pet through a tied beat only"
             );
-            assert!(
-                matches!(
-                    beat.result,
-                    BeatResult::Push {
-                        by: SparCorner::Challenger,
-                        ..
-                    } | BeatResult::Saved {
-                        by: SparCorner::Challenger
-                    } | BeatResult::Off {
-                        by: SparCorner::Challenger
-                    }
-                ),
+            assert_eq!(
+                beat.result.by(),
+                Some(SparCorner::Challenger),
                 "seed {seed}: and only the pet it backs, got {:?}",
                 beat.result
             );

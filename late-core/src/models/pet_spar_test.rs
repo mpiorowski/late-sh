@@ -60,8 +60,16 @@ async fn posted(
     .expect("create spar")
 }
 
-/// Roll `bout` at its bell, `winner_id` winning it.
-async fn rolled(db: &Db, bout: &PetSpar, winner_id: Option<Uuid>) -> PetSpar {
+/// A bout posted and rolled at its bell, `winner_id` winning it.
+async fn spar(
+    db: &Db,
+    room_id: Uuid,
+    challenger_id: Uuid,
+    defender_id: Uuid,
+    winner_id: Option<Uuid>,
+    stake: SparStake,
+) -> PetSpar {
+    let bout = posted(db, room_id, challenger_id, defender_id, stake).await;
     let client = db.get().await.expect("db client");
     PetSpar::roll(
         &client,
@@ -74,19 +82,6 @@ async fn rolled(db: &Db, bout: &PetSpar, winner_id: Option<Uuid>) -> PetSpar {
     )
     .await
     .expect("roll spar")
-}
-
-/// A bout posted and rolled, `winner_id` winning it.
-async fn spar(
-    db: &Db,
-    room_id: Uuid,
-    challenger_id: Uuid,
-    defender_id: Uuid,
-    winner_id: Option<Uuid>,
-    stake: SparStake,
-) -> PetSpar {
-    let bout = posted(db, room_id, challenger_id, defender_id, stake).await;
-    rolled(db, &bout, winner_id).await
 }
 
 #[tokio::test]
@@ -159,8 +154,7 @@ async fn a_bout_is_not_on_the_record_until_its_card_has_shown_the_result() {
     )
     .await;
 
-    let settles_at = bout.settles_at;
-    let still_playing = settles_at - chrono::Duration::seconds(1);
+    let still_playing = bout.settles_at - chrono::Duration::seconds(1);
     assert_eq!(
         PetSpar::record_for_user(&client, a.id, still_playing)
             .await
@@ -172,7 +166,7 @@ async fn a_bout_is_not_on_the_record_until_its_card_has_shown_the_result() {
         }
     );
     assert_eq!(
-        PetSpar::record_for_user(&client, a.id, settles_at)
+        PetSpar::record_for_user(&client, a.id, bout.settles_at)
             .await
             .unwrap(),
         SparRecord {

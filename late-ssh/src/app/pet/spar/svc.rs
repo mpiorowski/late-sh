@@ -779,11 +779,11 @@ impl SparService {
 /// The bout's row is held from here to the end of `tx`, so no pick of a
 /// side lands behind this reading of the corners.
 async fn roll_in(tx: &PooledTransaction<'_>, spar_id: Uuid) -> Result<Option<SparReplay>> {
-    let Some(row) = PetSpar::lock_unrolled(tx, spar_id).await? else {
+    let Some(mut row) = PetSpar::lock_unrolled(tx, spar_id).await? else {
         return Ok(None);
     };
     let bill: Bill =
-        serde_json::from_value(row.replay.clone()).context("decoding pet spar bill json")?;
+        serde_json::from_value(row.replay.take()).context("decoding pet spar bill json")?;
     let picks = PetSpar::corners(tx, &[spar_id]).await?;
     let replay = simulate(
         bill.seed,

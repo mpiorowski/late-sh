@@ -227,14 +227,10 @@ fn card_stage(card: &SparCard, scene: Scene<'_>, width: usize) -> Vec<Line<'stat
 /// they meet now (`rug`), pointing the way the last push went.
 fn rug_floor(scene: Scene<'_>, rug: i8, step: i32) -> Vec<Span<'static>> {
     let half = rug_half(step);
-    let marker = match scene.beat().map(|beat| beat.result) {
-        Some(BeatResult::Push { by, .. } | BeatResult::Saved { by } | BeatResult::Off { by }) => {
-            match by {
-                SparCorner::Challenger => "▶",
-                SparCorner::Defender => "◀",
-            }
-        }
-        Some(BeatResult::Locked) | None => "◆",
+    let marker = match scene.beat().and_then(|beat| beat.result.by()) {
+        Some(SparCorner::Challenger) => "▶",
+        Some(SparCorner::Defender) => "◀",
+        None => "◆",
     };
     let meet = half + i32::from(rug) * step;
     let mut spans = Vec::new();
