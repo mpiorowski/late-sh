@@ -122,7 +122,7 @@ fn a_card_in_its_weigh_in_says_what_is_at_stake_and_how_each_pet_fights() {
     assert_eq!(
         rows(&title_card(), 7),
         [
-            "⚔ rug bout · Stout (Stout_owner) holds the rug, 2 defenses · weigh-in 25s",
+            "⚔ rug bout · Stout (Stout_owner) holds the rug, 2 defenses · weigh-in 20s",
             "",
             // The holder starts a step up: they meet a spot left of the center.
             "                  ^ ^       u u",

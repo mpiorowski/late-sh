@@ -120,15 +120,18 @@ async fn rug(test_db: &TestDb, at: DateTime<Utc>) -> Option<(Uuid, i32)> {
         .map(|standing| (standing.holder_id, standing.defenses))
 }
 
-/// Ring `card`'s bell: the bout as it rolled, and when the card shows how
-/// it ended.
+/// Ring `card`'s bell: the bout as the house's cards play it from then,
+/// and when its card shows how it ended.
 async fn rung(svc: &SparService, card: &SparCard) -> (SparReplay, DateTime<Utc>) {
-    match svc.ring(card.id).await.expect("ring") {
-        Rung::Rolled(replay) => {
+    assert_eq!(svc.ring(card.id).await.expect("ring"), Rung::Rolled);
+    svc.refresh_cards().await.expect("read the cards");
+    let cards = svc.subscribe_cards().borrow().clone();
+    match &cards.get(&card.message_id).expect("the bout's card").bout {
+        Bout::Rolled(replay) => {
             let shown = card.created + chrono::Duration::seconds(replay.settles_after());
-            (*replay, shown)
+            (replay.clone(), shown)
         }
-        Rung::Already => panic!("rolled before its bell"),
+        Bout::Billed(_) => panic!("not rolled at its bell"),
     }
 }
 

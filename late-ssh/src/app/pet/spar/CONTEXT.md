@@ -57,7 +57,7 @@
 - **How often.** One bout plays at a time (`BOUT_SECS`, the longest one
   can run). A pet rests `REST_SECS` (three hours) after a spar its owner
   started; being challenged costs no rest.
-- **A card is a clock.** Posted, it weighs in for `WEIGH_IN_SECS` (30),
+- **A card is a clock.** Posted, it weighs in for `WEIGH_IN_SECS` (25),
   then shows a beat every `BEAT_SECS` (3), the last as long as the rest,
   then the result (`Bout::scene`). A bout is posted as a `Bill` (both
   pets as they stand, and a seed) and rolled once, at its **bell**, when

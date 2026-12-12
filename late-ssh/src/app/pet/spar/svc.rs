@@ -23,7 +23,7 @@ use uuid::Uuid;
 use crate::app::chat::svc::{ChatService, SendError, Wording};
 use crate::app::pet::spar::state::{
     BOUT_SECS, Bill, Bout, Crowd, Fighter, LONGEST_BOUT_SECS, Opening, REST_SECS, Scene,
-    SparReplay, WEIGH_IN_SECS, simulate,
+    WEIGH_IN_SECS, simulate,
 };
 use crate::app::pet::state::fed_today;
 use crate::app::pet::svc::{Did, PetCommand, PetService};
@@ -221,10 +221,10 @@ pub enum SparCornerLabel {
 }
 
 /// What ringing a bout's bell came to.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Rung {
-    /// Rolled here: the bout as its card plays it from now.
-    Rolled(Box<SparReplay>),
+    /// Rolled here, with the corners as they stood.
+    Rolled,
     /// Rolled before this bell reached it, here or on another replica.
     Already,
 }
@@ -644,7 +644,7 @@ impl SparService {
     async fn ring_counted(&self, spar_id: Uuid) -> bool {
         let span = info_span!("pet.spar.ring", spar_id = %spar_id);
         let (label, rung) = match self.ring(spar_id).instrument(span).await {
-            Ok(Rung::Rolled(_)) => (SparBellLabel::Rolled, true),
+            Ok(Rung::Rolled) => (SparBellLabel::Rolled, true),
             Ok(Rung::Already) => (SparBellLabel::Already, true),
             Err(err) => {
                 tracing::error!(error = ?err, spar_id = %spar_id, "failed to roll a pet spar at its bell");
@@ -661,12 +661,9 @@ impl SparService {
     pub(crate) async fn ring(&self, spar_id: Uuid) -> Result<Rung> {
         let mut client = self.db.get().await?;
         let tx = client.transaction().await?;
-        let rolled = roll_in(&tx, spar_id).await?;
+        let rung = roll_in(&tx, spar_id).await?;
         tx.commit().await.context("committing a pet spar's roll")?;
-        Ok(match rolled {
-            Some(replay) => Rung::Rolled(Box::new(replay)),
-            None => Rung::Already,
-        })
+        Ok(rung)
     }
 
     /// Stand `viewer_id` in `corner` of `spar_id`. Counted and, when it
@@ -778,9 +775,9 @@ impl SparService {
 /// seed on its bill and the corners as they stand, then the rug it moves.
 /// The bout's row is held from here to the end of `tx`, so no pick of a
 /// side lands behind this reading of the corners.
-async fn roll_in(tx: &PooledTransaction<'_>, spar_id: Uuid) -> Result<Option<SparReplay>> {
+async fn roll_in(tx: &PooledTransaction<'_>, spar_id: Uuid) -> Result<Rung> {
     let Some(mut row) = PetSpar::lock_unrolled(tx, spar_id).await? else {
-        return Ok(None);
+        return Ok(Rung::Already);
     };
     let bill: Bill =
         serde_json::from_value(row.replay.take()).context("decoding pet spar bill json")?;
@@ -818,7 +815,7 @@ async fn roll_in(tx: &PooledTransaction<'_>, spar_id: Uuid) -> Result<Option<Spa
             PetRug::defended(tx, row.defender_id, settles_at).await?;
         }
     }
-    Ok(Some(replay))
+    Ok(Rung::Rolled)
 }
 
 /// The text of a spar's chat message: who meets whom and for what.

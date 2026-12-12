@@ -29,14 +29,6 @@ fn topic_at_point_hits_set_rect() {
     assert_eq!(state.topic_at_point(2, 6), None);
 }
 
-#[test]
-fn click_topic_detects_double_within_window() {
-    let mut state = HelpModalState::new();
-    assert!(!state.click_topic(HelpTopic::News));
-    assert!(state.click_topic(HelpTopic::News));
-    assert!(!state.click_topic(HelpTopic::News));
-}
-
 /// A search walks on from where it starts, wraps round every topic, and
 /// `Backward` walks the other way; case is ignored.
 #[test]

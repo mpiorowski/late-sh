@@ -39,7 +39,7 @@ pub const RUG_EDGE: i8 = 3;
 /// Beats before a bout is settled on who holds more rug.
 pub const MAX_BEATS: usize = 12;
 /// Seconds a card stands before its first beat: the room picks corners.
-pub const WEIGH_IN_SECS: i64 = 30;
+pub const WEIGH_IN_SECS: i64 = 25;
 /// Seconds per beat while a bout plays out live on its card.
 pub const BEAT_SECS: i64 = 3;
 /// Seconds from a card being posted to the latest it can show its result.

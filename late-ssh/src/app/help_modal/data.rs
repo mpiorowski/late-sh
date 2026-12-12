@@ -2283,7 +2283,7 @@ fn bonsai_help_lines() -> Vec<String> {
         "  rug bouts         /spar @user: two pets push each other off a rug, played out on one live card in #lounge. The house has one rug:",
         "                    the first winner takes it, /spar alone challenges whoever holds it, and the holder wears a crown on cards",
         "                    and on their profile. Your pet rests three hours after a spar you start. Select the card with j/k: during",
-        "                    the 30 second weigh-in 1 or 2 backs a pet, and Enter plays a finished bout again. A spar counts as play",
+        "                    the 25 second weigh-in 1 or 2 backs a pet, and Enter plays a finished bout again. A spar counts as play",
         "  picking a side    counts: each backer gives their pet +4% to win a tied beat, up to +20% with five in its corner, which is",
         "                    about one more bout won in ten. The card shows what each corner is worth and, once it is over, the beats",
         "                    each corner cheered its pet through. One pick a bout, and it is final",
