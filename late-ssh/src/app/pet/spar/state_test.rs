@@ -4,8 +4,9 @@ use late_core::models::pet_spar::SparCorner;
 use uuid::Uuid;
 
 use super::{
-    BEAT_SECS, BeatResult, Fighter, Finish, MAX_BEATS, Opening, Phase, RUG_EDGE, SparReplay,
-    Stance, WEIGH_IN_SECS, counter_of, favored, read_by, simulate,
+    BEAT_SECS, BeatResult, Bill, Bout, CHEER_PERCENT, CHEER_PERCENT_CAP, Crowd, Fighter, Finish,
+    MAX_BEATS, Opening, Phase, RUG_EDGE, Scene, SparReplay, Stance, WEIGH_IN_SECS, counter_of,
+    favored, read_by, simulate,
 };
 
 /// How many bouts the tests that count outcomes run: enough that a rule
@@ -35,11 +36,22 @@ fn bonded(mut fighter: Fighter, bond_days: i32) -> Fighter {
     fighter
 }
 
-/// (challenger wins, defender wins) over `BOUTS` seeds.
+/// (challenger wins, defender wins) over `BOUTS` seeds, nobody backing
+/// either.
 fn wins(challenger: &Fighter, defender: &Fighter, opening: Opening) -> (u64, u64) {
+    wins_before(challenger, defender, opening, Crowd::default())
+}
+
+/// (challenger wins, defender wins) over `BOUTS` seeds, before `crowd`.
+fn wins_before(
+    challenger: &Fighter,
+    defender: &Fighter,
+    opening: Opening,
+    crowd: Crowd,
+) -> (u64, u64) {
     let mut wins = (0, 0);
     for seed in 1..=BOUTS {
-        match simulate(seed, challenger.clone(), defender.clone(), opening)
+        match simulate(seed, challenger.clone(), defender.clone(), opening, crowd)
             .finish
             .winner()
         {
@@ -80,10 +92,16 @@ fn a_bout_from_a_seed_is_the_same_bout_every_time() {
         form: Form::Young { top: Pick::One },
         ..bonded(fighter("Stout", SparStyle::Stubborn), 14)
     };
-    let replay = simulate(113, mochi.clone(), stout.clone(), Opening::HoldersRug);
+    let replay = simulate(
+        113,
+        mochi.clone(),
+        stout.clone(),
+        Opening::HoldersRug,
+        Crowd::default(),
+    );
     assert_eq!(
         replay,
-        simulate(113, mochi, stout, Opening::HoldersRug),
+        simulate(113, mochi, stout, Opening::HoldersRug, Crowd::default()),
         "the same seed and pets replay the same bout"
     );
     assert_eq!(replay.opening, -1, "the holder starts one step up");
@@ -129,7 +147,13 @@ fn every_bout_stays_on_the_rug_until_one_pet_is_off_it() {
     let a = fighter("a", SparStyle::Scrappy);
     let d = bonded(fighter("d", SparStyle::Sly), 30);
     for seed in 1..=BOUTS {
-        let replay = simulate(seed, a.clone(), d.clone(), Opening::Center);
+        let replay = simulate(
+            seed,
+            a.clone(),
+            d.clone(),
+            Opening::Center,
+            Crowd::default(),
+        );
         assert!((1..=MAX_BEATS).contains(&replay.beats.len()));
         let (last, earlier) = replay.beats.split_last().expect("a bout has a beat");
         for beat in earlier {
@@ -191,7 +215,13 @@ fn a_pet_goes_off_the_rug_only_from_its_edge_so_no_bout_is_over_in_two_beats() {
         fed(fighter("d", SparStyle::Sly)),
     );
     for seed in 1..=BOUTS {
-        let replay = simulate(seed, a.clone(), d.clone(), Opening::Center);
+        let replay = simulate(
+            seed,
+            a.clone(),
+            d.clone(),
+            Opening::Center,
+            Crowd::default(),
+        );
         let mut before = replay.opening;
         for beat in &replay.beats {
             match beat.result {
@@ -232,7 +262,13 @@ fn the_fed_pet_takes_the_first_tied_beat_and_only_that_one() {
     let hungry = fighter("hungry", SparStyle::Stubborn);
     let full = fed(fighter("full", SparStyle::Stubborn));
     for seed in 1..=BOUTS {
-        let replay = simulate(seed, hungry.clone(), full.clone(), Opening::Center);
+        let replay = simulate(
+            seed,
+            hungry.clone(),
+            full.clone(),
+            Opening::Center,
+            Crowd::default(),
+        );
         let mut ties = replay
             .beats
             .iter()
@@ -258,7 +294,7 @@ fn the_fed_pet_takes_the_first_tied_beat_and_only_that_one() {
         );
     }
     // Two fed pets, like two hungry ones, tie as equals.
-    let replay = simulate(7, full.clone(), full, Opening::Center);
+    let replay = simulate(7, full.clone(), full, Opening::Center, Crowd::default());
     assert!(
         replay
             .beats
@@ -272,7 +308,13 @@ fn the_fed_pet_takes_the_first_tied_beat_and_only_that_one() {
 fn a_bonded_pet_holds_on_at_its_edge_at_most_once_a_bout() {
     let stranger = fighter("stranger", SparStyle::Scrappy);
     for seed in 1..=BOUTS {
-        let replay = simulate(seed, stranger.clone(), stranger.clone(), Opening::Center);
+        let replay = simulate(
+            seed,
+            stranger.clone(),
+            stranger.clone(),
+            Opening::Center,
+            Crowd::default(),
+        );
         assert!(
             replay
                 .beats
@@ -285,7 +327,13 @@ fn a_bonded_pet_holds_on_at_its_edge_at_most_once_a_bout() {
     let friend = bonded(fighter("friend", SparStyle::Scrappy), 30);
     let mut saves = 0;
     for seed in 1..=BOUTS {
-        let replay = simulate(seed, stranger.clone(), friend.clone(), Opening::Center);
+        let replay = simulate(
+            seed,
+            stranger.clone(),
+            friend.clone(),
+            Opening::Center,
+            Crowd::default(),
+        );
         let held: Vec<_> = replay
             .beats
             .iter()
@@ -321,7 +369,7 @@ fn the_holder_of_a_rug_is_harder_to_push_off_it() {
 #[test]
 fn a_card_weighs_in_then_shows_a_beat_at_a_time_then_settles() {
     let a = fighter("a", SparStyle::Sly);
-    let replay = simulate(7, a.clone(), a, Opening::Center);
+    let replay = simulate(7, a.clone(), a, Opening::Center, Crowd::default());
     let beats = replay.beats.len();
     let posted = Utc::now();
     let at = |secs: i64| replay.phase(posted, posted + chrono::Duration::seconds(secs));
@@ -340,16 +388,135 @@ fn a_card_weighs_in_then_shows_a_beat_at_a_time_then_settles() {
     assert_eq!(at(end - 1), Phase::Live { shown: beats });
     assert_eq!(at(end), Phase::Settled);
 
-    assert_eq!(replay.rug_at(0), replay.opening);
-    assert_eq!(replay.rug_at(beats), replay.beats[beats - 1].rug);
-
     // A chat card counts the weigh-in down in fives.
     assert_eq!(
-        Phase::WeighIn { secs_left: 13 }.coarse(),
-        Phase::WeighIn { secs_left: 15 }
+        Scene::WeighIn { secs_left: 13 }.coarse(),
+        Scene::WeighIn { secs_left: 15 }
     );
     assert_eq!(
-        Phase::WeighIn { secs_left: 15 }.coarse(),
-        Phase::WeighIn { secs_left: 15 }
+        Scene::WeighIn { secs_left: 15 }.coarse(),
+        Scene::WeighIn { secs_left: 15 }
+    );
+}
+
+/// A bout is rolled at its bell. Until the roll is in, its card has no
+/// beat to show, whatever the clock says.
+#[test]
+fn a_bout_not_rolled_yet_stays_at_its_weigh_in_and_a_rolled_one_shows_its_beats() {
+    let a = fighter("a", SparStyle::Sly);
+    let posted = Utc::now();
+    let after = |secs: i64| posted + chrono::Duration::seconds(secs);
+
+    let billed = Bout::Billed(Bill {
+        challenger: a.clone(),
+        defender: a.clone(),
+        seed: 7,
+    });
+    assert_eq!(
+        billed.scene(posted, after(5)),
+        Scene::WeighIn {
+            secs_left: WEIGH_IN_SECS - 5
+        }
+    );
+    assert_eq!(
+        billed.scene(posted, after(WEIGH_IN_SECS + 2)),
+        Scene::WeighIn { secs_left: 0 },
+        "the bell is due and the roll is not in"
+    );
+
+    let replay = simulate(7, a.clone(), a, Opening::Center, Crowd::default());
+    let rolled = Bout::Rolled(replay.clone());
+    let live = rolled.scene(posted, after(WEIGH_IN_SECS + BEAT_SECS));
+    assert_eq!(
+        live,
+        Scene::Live {
+            replay: &replay,
+            shown: 2
+        }
+    );
+    assert_eq!((live.shown(), live.beat()), (2, Some(&replay.beats[1])));
+    let settled = rolled.scene(posted, after(replay.settles_after()));
+    assert_eq!(settled, Scene::Settled { replay: &replay });
+    assert_eq!(
+        (settled.shown(), settled.beat()),
+        (replay.beats.len(), replay.beats.last())
+    );
+    assert_eq!(rolled.scene(posted, posted).beat(), None);
+}
+
+#[test]
+fn a_corner_cheers_its_pet_through_tied_beats_and_wins_it_more_bouts() {
+    assert_eq!(
+        Crowd::of(1, 2),
+        Crowd {
+            challenger: CHEER_PERCENT,
+            defender: 2 * CHEER_PERCENT
+        }
+    );
+    let full = Crowd::of(40, 0);
+    assert_eq!(
+        full,
+        Crowd {
+            challenger: CHEER_PERCENT_CAP,
+            defender: 0
+        },
+        "a corner is worth so much and no more"
+    );
+
+    let a = fighter("a", SparStyle::Sly);
+    let mut cheered = 0;
+    for seed in 1..=BOUTS {
+        let replay = simulate(seed, a.clone(), a.clone(), Opening::Center, full);
+        assert_eq!(
+            replay.cheered_beats(SparCorner::Defender),
+            0,
+            "seed {seed}: an empty corner cheers nobody through"
+        );
+        let counted = replay.cheered_beats(SparCorner::Challenger);
+        for beat in &replay.beats {
+            assert_eq!(
+                beat.cheered,
+                beat.line.contains("cheered on"),
+                "seed {seed}: the card says so on the beat, and only there"
+            );
+            if !beat.cheered {
+                continue;
+            }
+            cheered += 1;
+            assert_eq!(
+                beat.challenger, beat.defender,
+                "seed {seed}: a corner carries its pet through a tied beat only"
+            );
+            assert_eq!(
+                beat.result.by(),
+                Some(SparCorner::Challenger),
+                "seed {seed}: and only the pet it backs, got {:?}",
+                beat.result
+            );
+        }
+        assert_eq!(
+            counted,
+            replay.beats.iter().filter(|beat| beat.cheered).count(),
+            "seed {seed}: every beat it cheered through is its own"
+        );
+    }
+    assert!(cheered > 0, "a full corner is heard now and then");
+
+    // What a full corner is worth: about a bout in ten, whatever the
+    // styles, and it never makes a bout a sure thing.
+    for other in SparStyle::ALL {
+        let d = fighter("d", other);
+        let (alone, _) = wins(&a, &d, Opening::Center);
+        let (backed, _) = wins_before(&a, &d, Opening::Center, full);
+        let more = (backed - alone) * 100 / BOUTS;
+        assert!(
+            (8..=12).contains(&more),
+            "sly v {other:?}: a full corner wins {more} more bouts in a hundred ({backed} v {alone})"
+        );
+    }
+    let (backed, against) = wins_before(&a, &a, Opening::Center, full);
+    assert!(
+        against * 2 > backed,
+        "and the pet nobody backs still wins its share ({against} v {backed})"
     );
 }

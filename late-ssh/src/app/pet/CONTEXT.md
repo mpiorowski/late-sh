@@ -70,10 +70,10 @@ left it, and glad they are back.
   (`# * & $ !`), and it picks the line a call brings back. Both are gone
   at the day's end. A baby shows the title only (its tail has that cell);
   an egg shows neither. It is looks everywhere but on the rug, where a
-  pet fed today wins the first tied beat (Rug bouts).
+  pet fed today wins the first tied beat (`spar/CONTEXT.md`).
 - **The bond.** The first treat given, toy play (five fetches) or spar
   started of a UTC day is a bond day. Shown in the care box, and it is a
-  pet's chance to hold on at the edge of a rug (below).
+  pet's chance to hold on at the edge of a rug (`spar/CONTEXT.md`).
 - **Restless.** A hatched pet `RESTLESS_DAYS` (3) days together past its
   last play reads `restless` (`Growth::unplayed_days`): it paces with
   `o.O` eyes, never sleeps, and its owner's profile shows it to everyone
@@ -94,69 +94,10 @@ left it, and glad they are back.
   different friends per UTC day. Repeat pats/calls on the same host on the
   same day return friendly answers without duplicating visit rows. House pets
   live with `@bartender` (`Stout`), `@bot` (`Byte`) and `@graybeard` (`Ink`).
-- **Rug bouts** (`spar/`): pet sumo, played on one `LoungeCard` in
-  `#lounge` wherever the `/spar` was typed. Two pets stand on a rug and
-  push; one number says how it is going, where they meet (`rug`, 0 the
-  center, `RUG_EDGE` (3) either way off the rug). The whole rule set, in
-  `spar/state.rs`:
-  - Each beat both pick a stance at once. Shove beats sidestep, sidestep
-    beats brace, brace beats shove; the winner pushes one step, two when
-    it also took the beat before. The second step of a roll stops at the
-    edge: a pet goes off from its edge, by a beat of its own, so no bout
-    from the center is over in two beats.
-  - A pet picks the stance its **style** favors half the time: `scrappy`
-    shoves, `stubborn` braces, `sly` sidesteps. The style is its owner's
-    one decision (`/spar style <style>`, `pet_companions.spar_style`); a
-    pet whose owner never picked fights by its animal's nature (a cat
-    scrappy, a dog stubborn, a bird sly). A card shows both styles, so a
-    style can be read and countered: stubborn reads scrappy, sly reads
-    stubborn, scrappy reads sly, about 57 bouts in 100 against 38.
-  - On the first beat both pick the same stance, a pet fed today takes it
-    from one that was not. That is all a treat does here, whatever its
-    kind.
-  - Once a bout a pet about to go over its edge may hold on: one chance
-    in a hundred per bond day, up to 25.
-  - Off the rug loses. Both still on it after `MAX_BEATS` (12): whoever
-    holds more rug has it, and dead center is a draw.
-  - No stage makes a pet stronger.
-- **The rug.** The house has one (`pet_rug`, a single row): its holder
-  and the challenges they have seen off. The first spar won takes it
-  (`SparStake::Claim`). `/spar` alone, or `/spar @holder`, challenges the
-  holder for it (`Title`): the holder's pet defends from one step up
-  whether or not its owner is there, a win or a draw is a defense, a loss
-  hands the rug over with the count back at zero. Any other spar is a
-  `Friendly` and moves nothing, the holder's own challenges included. A
-  holder whose pet is put away or reset to an egg holds nothing: the
-  next spar is a `Claim`. The holder wears a crown by its name on every
-  spar card it is in and on its owner's profile.
-- **How often.** One bout plays at a time (`BOUT_SECS`, the longest one
-  can run). A pet rests `REST_SECS` (three hours) after a spar its owner
-  started; being challenged costs no rest.
-- **A card is a clock.** Posted, it weighs in for `WEIGH_IN_SECS` (20),
-  then shows a beat every `BEAT_SECS` (3), the last as long as the rest,
-  then the result (`SparReplay::phase`). The bout is rolled once, when it
-  is posted, and every replica plays the stored replay from wall clock
-  with no write per beat.
-- **Picking a side.** During the weigh-in anybody but the two owners
-  backs one pet: with the card selected in chat (`j`/`k`), `1` backs the
-  pet on the left and `2` the one on the right. One pick a person and
-  spar, final (`pet_spar_corners`, a `SparCorner` in code); the card
-  names who backs whom, and once settled who picked the winner. Nothing
-  is staked and nothing is paid.
-- **The card is the fight**, and the only place one is drawn. Seven rows
-  in chat: what
-  it is for, both pets full size where they meet, the rug with a name at
-  each end (a pet pushed off stands over its own name), the beat on
-  screen, who backs whom and the card's keys. The rug is drawn
-  `[  ·  ·  ◆  ·  ·  ]`: a spot for each of the five places the pets can
-  meet on it, and over one of them (or a step past the last) a marker of
-  where they meet now, pointing the way the last push went. A step is up
-  to five columns, fewer on a narrow chat. Enter on a settled card, or a
-  click, plays it again where it hangs, for that session only: the
-  session draws that card with its clock started over
-  (`SparCardState::replay`).
-- **What a spar gives.** It counts as play for the challenger's pet: it
-  settles restlessness and bonds once a day. No chips.
+- **Rug bouts** (`spar/`, with a map of its own in `spar/CONTEXT.md`):
+  pet sumo for the house's one rug, played on a card in `#lounge` the
+  room picks sides on. A spar counts as play for the challenger's pet:
+  it settles restlessness and bonds once a day. No chips.
 - **Free-roaming across the app** (`roam.rs`): stock Home drops the dedicated
   `TileKind::Pet` box (giving `Aquarium` the full top band in `#lounge`), and
   a compact 1-row mini pet strolls smoothly along the bare `─────` dashes of
@@ -222,17 +163,7 @@ ui.rs        the bodies drawn from picked parts, the tile's rows, the
 modal_ui.rs  the care box, its rows flowed to the box's width
 roam.rs      the pet off its tile: on chat's Compose rule with its badge,
              and in the spare top-right corner of other pages
-spar/
-  state.rs   a rug bout, pure: stances, styles, the push, the hold at the
-             edge, how it ends, where a card is on its clock
-  svc.rs     the one writer of spars: who may challenge whom and for what,
-             the roll, the card's message, the rug, corner picks, the
-             owner's style; the cards every session mirrors
-  card.rs    the session's mirror of the cards, the pick of a side, the
-             cards it is playing again, the banners a `/spar` answers
-             with
-  input.rs   the keys of a selected card
-  ui.rs      the card's seven rows
+spar/        rug bouts, a slice of their own: `spar/CONTEXT.md`
 ```
 
 Rows: `pet_companions` (one per user, the growth columns, `looks` (the
@@ -244,14 +175,6 @@ a partial unique index keeps one waiting), `pet_visits`
 (the primary key `(owner_id, visitor_id, day, kind)` is the claim: one
 pat and one call a day per visitor and host). Every data
 operation is in `late-core/src/models/pet.rs`.
-
-Spars: `pet_spars` (one per bout: both owners, the winner, the stored
-`replay`, the `stake`, the rug's holder and their defenses going in,
-`message_id` (the chat line its card hangs on, until that line is
-deleted) and `settles_at` (when the card shows the result)),
-`pet_spar_corners` (the primary key `(spar_id, user_id)` is the one pick),
-`pet_rug` (the one row). Every data operation is in
-`late-core/src/models/pet_spar.rs`.
 
 ---
 
@@ -427,15 +350,6 @@ on the pages with a spare corner.
 - A spar its owner starts is a play, and the one writer stores it:
   `PetService::act_in` is `act` inside the caller's transaction, so the
   play lands with the bout or not at all.
-- A bout is started under `PetSpar::lock_starts`, taken first in the
-  transaction that writes it: the latest bout, the rug and the
-  challenger's rest are read under it, so two bouts never start on one
-  reading, on any replica. The card's chat line is posted while the
-  lock is held and taken back (`ChatService::delete_house_card`) when
-  the bout fails to store.
-- A bout outlives its card. The card is a chat line its challenger may
-  delete; the row then only loses `message_id`, so the record, the rest
-  and the one-bout gate still count it.
 - The bird's beak is the middle cell of its eyes (`face_cells`), so every
   eye string is three cells with the nose in the middle.
 - Every body is seven cells plus one column (the tail, and on the floor
@@ -451,22 +365,6 @@ on the pages with a spare corner.
 - The put-away switch is written from a task of its own: `/pet away` and
   `/pet out` typed back to back are two writes that can land in either
   order.
-- A spar's result is stored when its card is posted and shown when its
-  beat comes. Nothing drawn before then may say it: the message's own
-  text (what a client with no card shows) names who meets whom and never
-  the winner, a card is played again only once settled, and the session
-  reads its record again when a bout settles, not when it starts. The
-  rug's row is written at the post too, so it keeps how it stood before
-  (`held_before`, `defenses_before`) until `moved_at`, when the card
-  shows the result: every reader goes through `PetRug::standing_at`, and
-  none reads `holder_id` bare. The `winner_id` column is ahead of the
-  card for as long as a bout runs, so nothing but the record reads it,
-  and the record counts a bout only from its `settles_at`
-  (`PetSpar::record_for_user` takes the moment it is read at).
-- A corner pick is refused by the insert itself once the weigh-in is over
-  (`PetSpar::pick_corner`), never by a check before it.
-- A new stance, style, stake or way to end a bout adds a variant and
-  breaks every match on it: none has a catch-all.
 
 ---
 
@@ -477,14 +375,9 @@ on the pages with a spare corner.
 `stored`, `refused` or `failed`), `late_ssh_pet_days_total`,
 `late_ssh_pet_stage_ups_total{stage}`,
 `late_ssh_pet_treats_total{kind,beat}`,
-`late_ssh_pet_visits_total{beat}`,
-`late_ssh_pet_spars_total{outcome}` (every `/spar`: the stake of one that
-started, `friendly`, `claim` or `title`, else `refused` or `failed`),
-`late_ssh_pet_spar_corners_total{outcome}` (`picked`, `refused`,
-`failed`), `late_ssh_pet_spar_styles_total{style}`. Failures are logged
-once, in `act_task`, `visit_task` and `visit_by_username_task`, and for
-spars in `start_spar_task`,
-`pick_corner_task`, `sheet_task` and `set_style_task`.
+`late_ssh_pet_visits_total{beat}`. Failures are logged once, in
+`act_task`, `visit_task` and `visit_by_username_task`. The counters of
+rug bouts are in `spar/CONTEXT.md`.
 
 ---
 
@@ -516,22 +409,4 @@ spars in `start_spar_task`,
   and events rows, the egg's badge beside it, a guest a step behind, the
   `came by` count.
 - `late-core/src/models/pet_test.rs`: the rows and their claims.
-- `spar/state_test.rs`: one bout whole, beat by beat, from a seed; the
-  stance triangle; every bout ending on or off the rug as its finish
-  says; a pet going off only from its edge, never in two beats; a style
-  even against itself and read by its counter; a stage changing no bout;
-  the fed pet's first tie; one hold at the edge for a bonded pet; the
-  holder's step up; a card's clock.
-- `spar/svc_test.rs`: the rug from free to claimed, defended, taken,
-  left alone by a friendly, and free again when its holder's pet is put
-  away, each shown only once its card has played; one bout at a time,
-  two started at once included; a pet resting after a spar its owner
-  started, against a real database.
-- `spar/ui_test.rs`: the card whole in its weigh-in, live (never the
-  result ahead of its beat) and settled, the crown by the holder and
-  moving with the rug; a narrow card's shorter steps.
-- `late-core/src/models/pet_spar_test.rs`: the record, and a bout kept
-  off it until its card has shown the result; a bout, its record and its
-  rest outliving a deleted card; a pet's rest, a corner pick and what
-  refuses one, the rug standing as it did until the bout that moved it
-  has been shown.
+- Rug bouts: listed in `spar/CONTEXT.md`.

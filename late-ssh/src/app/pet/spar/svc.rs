@@ -1,18 +1,19 @@
-//! Pet spar service: validates and runs spars against Postgres, posts each
-//! one's `LoungeCard` in the lounge, moves the house's rug, settles the
-//! challenger's play clock, stores the picks of a side and each owner's
-//! style, and fans recent cards to every session through a
-//! `pg_listener`-fed `watch`.
+//! Pet spar service: validates and posts spars against Postgres, each one's
+//! `LoungeCard` in the lounge, rolls each at its bell with the corners as
+//! they stand and moves the house's rug, settles the challenger's play
+//! clock, stores the picks of a side and each owner's style, and fans
+//! recent cards to every session through a `pg_listener`-fed `watch`.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
-use late_core::db::Db;
+use late_core::db::{Db, PooledTransaction};
 use late_core::models::pet::{PetCompanion, SparStyle, Stage};
 use late_core::models::pet_spar::{
-    CornerOutcome, CornerPick, PetRug, PetSpar, PetSparParams, SparCorner, SparRecord, SparStake,
+    CornerOutcome, CornerPick, PetRug, PetSpar, PetSparParams, PetSparRoll, SparCorner, SparRecord,
+    SparStake,
 };
 use late_core::models::user::User;
 use tokio::sync::{mpsc, watch};
@@ -21,7 +22,8 @@ use uuid::Uuid;
 
 use crate::app::chat::svc::{ChatService, SendError, Wording};
 use crate::app::pet::spar::state::{
-    BOUT_SECS, Fighter, Opening, Phase, REST_SECS, SparReplay, WEIGH_IN_SECS, simulate,
+    BOUT_SECS, Bill, Bout, Crowd, Fighter, LONGEST_BOUT_SECS, Opening, REST_SECS, Scene,
+    WEIGH_IN_SECS, simulate,
 };
 use crate::app::pet::state::fed_today;
 use crate::app::pet::svc::{Did, PetCommand, PetService};
@@ -29,6 +31,8 @@ use crate::pg_listener::{Channel, Refresh, Signal, read_until_ok};
 
 /// Maximum recent spar cards held in the process-shared `watch` mirror.
 const SPAR_LOUNGE_CARD_LIMIT: i64 = 64;
+/// How long a bell that failed to roll its bout waits before it rings again.
+const BELL_RETRY: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// One decoded spar card ready for chat rendering.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,7 +47,7 @@ pub struct SparCard {
     pub holder_id: Option<Uuid>,
     /// The holder's defenses going into a `Title` spar; zero for the rest.
     pub holder_defenses: i32,
-    pub replay: SparReplay,
+    pub bout: Bout,
     /// Who stands in which corner, first pick first.
     pub corners: Vec<CornerPick>,
     /// When its clock started: when it was posted, and in a session playing
@@ -52,15 +56,20 @@ pub struct SparCard {
 }
 
 impl SparCard {
-    /// Who holds the rug as this card shows it in `phase`: its holder going
+    /// What this card shows at `now`.
+    pub fn scene(&self, now: DateTime<Utc>) -> Scene<'_> {
+        self.bout.scene(self.created, now)
+    }
+
+    /// Who holds the rug as this card shows it in `scene`: its holder going
     /// in, and once settled, whoever it left holding it.
-    pub fn holder_in(&self, phase: Phase) -> Option<Uuid> {
-        let winner = match phase {
-            Phase::WeighIn { .. } | Phase::Live { .. } => return self.holder_id,
-            Phase::Settled => self.replay.finish.winner(),
+    pub fn holder_in(&self, scene: Scene<'_>) -> Option<Uuid> {
+        let winner = match scene {
+            Scene::WeighIn { .. } | Scene::Live { .. } => return self.holder_id,
+            Scene::Settled { replay } => replay.finish.winner(),
         };
         match (self.stake, winner) {
-            (SparStake::Claim, Some(corner)) => Some(self.replay.fighter(corner).user_id),
+            (SparStake::Claim, Some(corner)) => Some(self.bout.fighter(corner).user_id),
             (SparStake::Title, Some(SparCorner::Challenger)) => Some(self.challenger_id),
             (SparStake::Friendly, Some(_) | None)
             | (SparStake::Claim, None)
@@ -76,6 +85,24 @@ impl SparCard {
             .map(|pick| pick.username.as_str())
             .collect()
     }
+
+    /// What each corner is worth in `scene`: as the corners stand while the
+    /// room still picks, and as the bell found them from the first beat on.
+    pub fn crowd_in(&self, scene: Scene<'_>) -> Crowd {
+        match scene {
+            Scene::WeighIn { .. } => crowd_of(&self.corners),
+            Scene::Live { replay, .. } | Scene::Settled { replay } => replay.crowd,
+        }
+    }
+}
+
+/// What the corners in `picks` are worth to their pets.
+fn crowd_of(picks: &[CornerPick]) -> Crowd {
+    let backers = |corner: SparCorner| picks.iter().filter(|pick| pick.corner == corner).count();
+    Crowd::of(
+        backers(SparCorner::Challenger),
+        backers(SparCorner::Defender),
+    )
 }
 
 /// Process-shared map of recent spar cards keyed by chat message id.
@@ -193,6 +220,23 @@ pub enum SparCornerLabel {
     Failed,
 }
 
+/// What ringing a bout's bell came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Rung {
+    /// Rolled here, with the corners as they stood.
+    Rolled,
+    /// Rolled before this bell reached it, here or on another replica.
+    Already,
+}
+
+/// How a bell settled, for the counter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SparBellLabel {
+    Rolled,
+    Already,
+    Failed,
+}
+
 /// Outcome of a viewer picking a side on a spar's card.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum SparCornerResult {
@@ -211,12 +255,21 @@ pub(crate) struct SparSheet {
     pub(crate) style: SparStyle,
 }
 
+/// A bout posted and not rolled, and when its weigh-in ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Bell {
+    spar_id: Uuid,
+    at: DateTime<Utc>,
+}
+
 #[derive(Clone)]
 pub struct SparService {
     db: Db,
     chat: ChatService,
     cards_tx: Arc<watch::Sender<SparCards>>,
     cards_rx: watch::Receiver<SparCards>,
+    /// The next bell to ring, as the last read of the bouts found it.
+    bell_tx: Arc<watch::Sender<Option<Bell>>>,
 }
 
 impl SparService {
@@ -229,6 +282,7 @@ impl SparService {
             chat,
             cards_tx: Arc::new(cards_tx),
             cards_rx,
+            bell_tx: Arc::new(watch::channel(None).0),
         }
     }
 
@@ -242,12 +296,29 @@ impl SparService {
     ) -> tokio::task::JoinHandle<()> {
         let service = self.clone();
         tokio::spawn(async move {
-            while let Some(signal) = signals.recv().await {
-                match signal {
-                    Signal::Resync | Signal::Notify { .. } => {
-                        read_until_ok(Refresh::PetSpars, || service.refresh_cards()).await;
+            loop {
+                // Every replica rings every bell it knows of: the bout is
+                // rolled by the first, and a replica gone mid weigh-in
+                // leaves no bout waiting.
+                let bell = *service.bell_tx.borrow();
+                let until_bell = match bell {
+                    Some(bell) => (bell.at - Utc::now()).to_std().unwrap_or_default(),
+                    None => std::time::Duration::MAX,
+                };
+                tokio::select! {
+                    signal = signals.recv() => match signal {
+                        Some(Signal::Resync | Signal::Notify { .. }) => {}
+                        None => return,
+                    },
+                    _ = tokio::time::sleep(until_bell) => {
+                        if let Some(bell) = bell
+                            && !service.ring_counted(bell.spar_id).await
+                        {
+                            tokio::time::sleep(BELL_RETRY).await;
+                        }
                     }
                 }
+                read_until_ok(Refresh::PetSpars, || service.refresh_cards()).await;
             }
         })
     }
@@ -255,6 +326,12 @@ impl SparService {
     pub async fn refresh_cards(&self) -> Result<()> {
         let client = self.db.get().await?;
         let rows = PetSpar::recent(&client, SPAR_LOUNGE_CARD_LIMIT).await?;
+        // Newest first, so the last one not rolled is the first to ring.
+        let bell = rows.iter().rfind(|row| !row.rolled).map(|row| Bell {
+            spar_id: row.id,
+            at: row.created + chrono::Duration::seconds(WEIGH_IN_SECS),
+        });
+        self.bell_tx.send_replace(bell);
         let spar_ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
         let mut corners: HashMap<Uuid, Vec<CornerPick>> = HashMap::new();
         for pick in PetSpar::corners(&client, &spar_ids).await? {
@@ -285,8 +362,8 @@ impl SparService {
 
     /// Start a spar between `challenger_id`'s pet and `target`'s, posting
     /// one `LoungeCard` in the lounge. Every way it settles is counted and,
-    /// when it failed, logged here. The bout is rolled from a seed made
-    /// here and stamped with this replica's clock.
+    /// when it failed, logged here. The bout is stamped with this replica's
+    /// clock and carries a seed made here, for its bell to roll it from.
     pub(crate) fn start_spar_task(
         &self,
         challenger_id: Uuid,
@@ -357,9 +434,18 @@ impl SparService {
         // One bout at a time, and none before the last has shown how it
         // ended.
         if let Some(last) = PetSpar::latest(&tx).await? {
-            let elapsed = (now - last).num_seconds();
+            let elapsed = (now - last.created).num_seconds();
             if elapsed < BOUT_SECS {
                 return refused(SparRefusal::RugBusy((BOUT_SECS - elapsed).max(1)));
+            }
+            // Its bell rang long ago. A bout no replica rolled is rolled
+            // now, so the rug read below is the one it left.
+            match last.rolled {
+                true => {}
+                false => {
+                    tracing::warn!(spar_id = %last.id, "rolling a pet spar whose bell nobody rang");
+                    roll_in(&tx, last.id).await?;
+                }
             }
         }
 
@@ -420,11 +506,6 @@ impl SparService {
             Some(rug) if rug.holder_id == target.id => (SparStake::Title, rug.defenses),
             Some(_) => (SparStake::Friendly, 0),
         };
-        let opening = match stake {
-            SparStake::Title => Opening::HoldersRug,
-            SparStake::Friendly | SparStake::Claim => Opening::Center,
-        };
-
         // A pet rests after a spar its owner started.
         if let Some(last) = PetSpar::last_started_by(&tx, challenger_id).await? {
             let elapsed = (now - last).num_seconds();
@@ -457,21 +538,20 @@ impl SparService {
             style: theirs.spar_style(),
         };
 
-        let replay = simulate(seed, challenger, defender, opening);
-        let winner = replay.finish.winner();
-        let replay_json = serde_json::to_value(&replay).context("encoding spar replay")?;
-        // When the card has played: the rug is shown moving then, and the
-        // result is on the record from then.
-        let settles_at = now + chrono::Duration::seconds(replay.settles_after());
+        let bill = Bill {
+            challenger,
+            defender,
+            seed,
+        };
+        let bill_json = serde_json::to_value(&bill).context("encoding spar bill")?;
 
         // The card's message first, so the spar links to it. Its text is
-        // what a client that draws no card shows: who meets whom, never how
-        // it ends, since the card has not shown that yet.
+        // what a client that draws no card shows: who meets whom.
         let message = match self
             .chat
             .send_lounge_message_returning(
                 challenger_id,
-                fallback_line(stake, &replay),
+                fallback_line(stake, &bill),
                 false,
                 Wording::HouseCard,
             )
@@ -482,8 +562,9 @@ impl SparService {
             Err(SendError::Failed(err)) => return Err(err),
         };
 
-        // The bout, the rug it moves and the play it is for the challenger's
-        // pet (it settles restlessness and bonds once a day) land together.
+        // The bout and the play it is for the challenger's pet (it settles
+        // restlessness and bonds once a day) land together. The rug waits
+        // for the bell.
         let stored: Result<(PetSpar, bool)> = async {
             let spar = PetSpar::create(
                 &tx,
@@ -492,28 +573,15 @@ impl SparService {
                     message_id: message.id,
                     challenger_id,
                     defender_id: target.id,
-                    winner_id: winner.map(|corner| replay.fighter(corner).user_id),
-                    replay: &replay_json,
+                    bill: &bill_json,
                     stake,
                     holder_id: rug.map(|rug| rug.holder_id),
                     holder_defenses,
                     created: now,
-                    settles_at,
+                    settles_by: now + chrono::Duration::seconds(LONGEST_BOUT_SECS),
                 },
             )
             .await?;
-            match (stake, winner) {
-                (SparStake::Friendly, Some(_) | None) | (SparStake::Claim, None) => {}
-                (SparStake::Claim, Some(corner)) => {
-                    PetRug::crown(&tx, replay.fighter(corner).user_id, settles_at).await?;
-                }
-                (SparStake::Title, Some(SparCorner::Challenger)) => {
-                    PetRug::crown(&tx, challenger_id, settles_at).await?;
-                }
-                (SparStake::Title, Some(SparCorner::Defender) | None) => {
-                    PetRug::defended(&tx, target.id, settles_at).await?;
-                }
-            }
             let played = PetService::act_in(&tx, challenger_id, PetCommand::Play, today).await?;
             let settled_restless = match played.did {
                 Did::Played { settled, .. } => settled,
@@ -566,9 +634,36 @@ impl SparService {
         }
 
         Ok(SparStartOutcome::Started {
-            card: Box::new(spar_card(spar, message.id, replay, Vec::new())),
+            card: Box::new(spar_card(spar, message.id, Bout::Billed(bill), Vec::new())),
             settled_restless,
         })
+    }
+
+    /// Ring `spar_id`'s bell: `true` unless it failed. Counted and, when it
+    /// failed, logged here.
+    async fn ring_counted(&self, spar_id: Uuid) -> bool {
+        let span = info_span!("pet.spar.ring", spar_id = %spar_id);
+        let (label, rung) = match self.ring(spar_id).instrument(span).await {
+            Ok(Rung::Rolled) => (SparBellLabel::Rolled, true),
+            Ok(Rung::Already) => (SparBellLabel::Already, true),
+            Err(err) => {
+                tracing::error!(error = ?err, spar_id = %spar_id, "failed to roll a pet spar at its bell");
+                (SparBellLabel::Failed, false)
+            }
+        };
+        crate::metrics::record_pet_spar_bell(label);
+        rung
+    }
+
+    /// The bell of `spar_id`: its weigh-in is over, so the bout is rolled
+    /// with the corners as they stand and the rug moves. For a bout whose
+    /// weigh-in has run out; it closes the picks whenever it is called.
+    pub(crate) async fn ring(&self, spar_id: Uuid) -> Result<Rung> {
+        let mut client = self.db.get().await?;
+        let tx = client.transaction().await?;
+        let rung = roll_in(&tx, spar_id).await?;
+        tx.commit().await.context("committing a pet spar's roll")?;
+        Ok(rung)
     }
 
     /// Stand `viewer_id` in `corner` of `spar_id`. Counted and, when it
@@ -676,10 +771,57 @@ impl SparService {
     }
 }
 
+/// Roll `spar_id`'s bout, unless it is rolled already: its beats from the
+/// seed on its bill and the corners as they stand, then the rug it moves.
+/// The bout's row is held from here to the end of `tx`, so no pick of a
+/// side lands behind this reading of the corners.
+async fn roll_in(tx: &PooledTransaction<'_>, spar_id: Uuid) -> Result<Rung> {
+    let Some(mut row) = PetSpar::lock_unrolled(tx, spar_id).await? else {
+        return Ok(Rung::Already);
+    };
+    let bill: Bill =
+        serde_json::from_value(row.replay.take()).context("decoding pet spar bill json")?;
+    let picks = PetSpar::corners(tx, &[spar_id]).await?;
+    let replay = simulate(
+        bill.seed,
+        bill.challenger,
+        bill.defender,
+        Opening::of(row.stake),
+        crowd_of(&picks),
+    );
+    let winner = replay.finish.winner();
+    // When the card has played: the rug is shown moving then, and the
+    // result is on the record from then.
+    let settles_at = row.created + chrono::Duration::seconds(replay.settles_after());
+    PetSpar::roll(
+        tx,
+        spar_id,
+        PetSparRoll {
+            winner_id: winner.map(|corner| replay.fighter(corner).user_id),
+            replay: &serde_json::to_value(&replay).context("encoding spar replay")?,
+            settles_at,
+        },
+    )
+    .await?;
+    match (row.stake, winner) {
+        (SparStake::Friendly, Some(_) | None) | (SparStake::Claim, None) => {}
+        (SparStake::Claim, Some(corner)) => {
+            PetRug::crown(tx, replay.fighter(corner).user_id, settles_at).await?;
+        }
+        (SparStake::Title, Some(SparCorner::Challenger)) => {
+            PetRug::crown(tx, row.challenger_id, settles_at).await?;
+        }
+        (SparStake::Title, Some(SparCorner::Defender) | None) => {
+            PetRug::defended(tx, row.defender_id, settles_at).await?;
+        }
+    }
+    Ok(Rung::Rolled)
+}
+
 /// The text of a spar's chat message: who meets whom and for what.
-fn fallback_line(stake: SparStake, replay: &SparReplay) -> String {
-    let a = &replay.challenger;
-    let d = &replay.defender;
+fn fallback_line(stake: SparStake, bill: &Bill) -> String {
+    let a = &bill.challenger;
+    let d = &bill.defender;
     match stake {
         SparStake::Friendly => format!(
             "⚔ pet spar: {} ({}) meets {} ({}) on the rug",
@@ -697,19 +839,20 @@ fn fallback_line(stake: SparStake, replay: &SparReplay) -> String {
 }
 
 fn decode_card(mut row: PetSpar, message_id: Uuid, corners: Vec<CornerPick>) -> Result<SparCard> {
-    let replay: SparReplay =
-        serde_json::from_value(row.replay.take()).context("decoding pet spar replay json")?;
-    Ok(spar_card(row, message_id, replay, corners))
+    let bout = match row.rolled {
+        false => Bout::Billed(
+            serde_json::from_value(row.replay.take()).context("decoding pet spar bill json")?,
+        ),
+        true => Bout::Rolled(
+            serde_json::from_value(row.replay.take()).context("decoding pet spar replay json")?,
+        ),
+    };
+    Ok(spar_card(row, message_id, bout, corners))
 }
 
-/// The card of a stored spar on the chat line `message_id`, its replay
+/// The card of a stored spar on the chat line `message_id`, its bout
 /// already read.
-fn spar_card(
-    row: PetSpar,
-    message_id: Uuid,
-    replay: SparReplay,
-    corners: Vec<CornerPick>,
-) -> SparCard {
+fn spar_card(row: PetSpar, message_id: Uuid, bout: Bout, corners: Vec<CornerPick>) -> SparCard {
     SparCard {
         id: row.id,
         room_id: row.room_id,
@@ -719,7 +862,7 @@ fn spar_card(
         stake: row.stake,
         holder_id: row.holder_id,
         holder_defenses: row.holder_defenses,
-        replay,
+        bout,
         corners,
         created: row.created,
     }
