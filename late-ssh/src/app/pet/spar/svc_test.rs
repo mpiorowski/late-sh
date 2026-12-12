@@ -2,18 +2,21 @@ use chrono::{DateTime, TimeZone, Utc};
 use late_core::models::chat_room::ChatRoom;
 use late_core::models::chat_room_member::ChatRoomMember;
 use late_core::models::pet::{Form, PetCompanion, PetSpecies};
-use late_core::models::pet_spar::{PetRug, SparCorner, SparStake};
+use late_core::models::pet_spar::{CornerOutcome, PetRug, PetSpar, SparCorner, SparStake};
 use late_core::models::user::User;
 use late_core::test_utils::{TestDb, create_test_user};
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, mpsc};
 use uuid::Uuid;
 
-use super::{SparCard, SparRefusal, SparService, SparStartOutcome, SparTarget};
+use super::{Rung, SparCard, SparRefusal, SparService, SparStartOutcome, SparTarget};
 use crate::app::activity::event::ActivityEvent;
 use crate::app::chat::notifications::svc::NotificationService;
 use crate::app::chat::svc::ChatService;
-use crate::app::pet::spar::state::{BOUT_SECS, Fighter, Opening, REST_SECS, simulate};
+use crate::app::pet::spar::state::{
+    BOUT_SECS, Bout, Crowd, Fighter, Opening, REST_SECS, SparReplay, WEIGH_IN_SECS, simulate,
+};
 use crate::app::pet::svc::{PetCommand, PetService};
+use crate::pg_listener::{PgListener, Signal};
 use crate::test_helpers::new_test_db;
 
 /// A service wired the way `main.rs` wires it, with the chat it posts cards
@@ -83,7 +86,8 @@ async fn fighter(test_db: &TestDb, owner: &User) -> Fighter {
     }
 }
 
-/// A seed whose bout between these two, from `opening`, `winner` wins.
+/// A seed whose bout between these two, from `opening` with nobody backing
+/// either, `winner` wins.
 async fn seed_won_by(
     test_db: &TestDb,
     challenger: &User,
@@ -97,7 +101,7 @@ async fn seed_won_by(
     );
     (1..10_000)
         .find(|seed| {
-            simulate(*seed, a.clone(), d.clone(), opening)
+            simulate(*seed, a.clone(), d.clone(), opening, Crowd::default())
                 .finish
                 .winner()
                 == Some(winner)
@@ -116,9 +120,16 @@ async fn rug(test_db: &TestDb, at: DateTime<Utc>) -> Option<(Uuid, i32)> {
         .map(|standing| (standing.holder_id, standing.defenses))
 }
 
-/// When `card` shows how its bout ended.
-fn shown(card: &SparCard) -> DateTime<Utc> {
-    card.created + chrono::Duration::seconds(card.replay.settles_after())
+/// Ring `card`'s bell: the bout as it rolled, and when the card shows how
+/// it ended.
+async fn rung(svc: &SparService, card: &SparCard) -> (SparReplay, DateTime<Utc>) {
+    match svc.ring(card.id).await.expect("ring") {
+        Rung::Rolled(replay) => {
+            let shown = card.created + chrono::Duration::seconds(replay.settles_after());
+            (*replay, shown)
+        }
+        Rung::Already => panic!("rolled before its bell"),
+    }
 }
 
 fn started(outcome: SparStartOutcome) -> SparCard {
@@ -178,8 +189,13 @@ async fn the_rug_goes_to_the_first_winner_and_moves_only_when_its_holder_is_beat
         (card.stake, card.room_id, card.holder_id),
         (SparStake::Claim, lounge.id, None)
     );
-    assert_eq!(rug(&test_db, shown(&card) - second).await, None);
-    assert_eq!(rug(&test_db, shown(&card)).await, Some((ada.id, 0)));
+    // Posted and not rolled: nothing has moved, and nothing will before
+    // the bell.
+    assert!(matches!(card.bout, Bout::Billed(_)));
+    assert_eq!(rug(&test_db, turn(1)).await, None);
+    let (_, shown) = rung(&svc, &card).await;
+    assert_eq!(rug(&test_db, shown - second).await, None);
+    assert_eq!(rug(&test_db, shown).await, Some((ada.id, 0)));
 
     // One bout at a time, whoever asks.
     let outcome = svc
@@ -216,21 +232,19 @@ async fn the_rug_goes_to_the_first_winner_and_moves_only_when_its_holder_is_beat
             .await
             .expect("spar"),
     );
+    let (replay, shown) = rung(&svc, &card).await;
     assert_eq!(
         (
             card.stake,
             card.defender_id,
             card.holder_id,
             card.holder_defenses,
-            card.replay.opening
+            replay.opening
         ),
         (SparStake::Title, ada.id, Some(ada.id), 0, -1)
     );
-    assert_eq!(
-        rug(&test_db, shown(&card) - second).await,
-        Some((ada.id, 0))
-    );
-    assert_eq!(rug(&test_db, shown(&card)).await, Some((ada.id, 1)));
+    assert_eq!(rug(&test_db, shown - second).await, Some((ada.id, 0)));
+    assert_eq!(rug(&test_db, shown).await, Some((ada.id, 1)));
 
     // A pet rests after a spar its owner started, whoever it would meet.
     let outcome = svc
@@ -257,11 +271,9 @@ async fn the_rug_goes_to_the_first_winner_and_moves_only_when_its_holder_is_beat
             .expect("spar"),
     );
     assert_eq!((card.stake, card.holder_defenses), (SparStake::Title, 1));
-    assert_eq!(
-        rug(&test_db, shown(&card) - second).await,
-        Some((ada.id, 1))
-    );
-    assert_eq!(rug(&test_db, shown(&card)).await, Some((cy.id, 0)));
+    let (_, shown) = rung(&svc, &card).await;
+    assert_eq!(rug(&test_db, shown - second).await, Some((ada.id, 1)));
+    assert_eq!(rug(&test_db, shown).await, Some((cy.id, 0)));
 
     // Rested, bo spars again. A spar the holder is not challenged in moves
     // nothing, whoever wins, and its card still knows whose the rug is.
@@ -275,7 +287,8 @@ async fn the_rug_goes_to_the_first_winner_and_moves_only_when_its_holder_is_beat
         (card.stake, card.holder_id),
         (SparStake::Friendly, Some(cy.id))
     );
-    assert_eq!(rug(&test_db, shown(&card)).await, Some((cy.id, 0)));
+    let (_, shown) = rung(&svc, &card).await;
+    assert_eq!(rug(&test_db, shown).await, Some((cy.id, 0)));
 
     // A holder whose pet is put away holds nothing: the rug is free again.
     {
@@ -291,7 +304,140 @@ async fn the_rug_goes_to_the_first_winner_and_moves_only_when_its_holder_is_beat
             .expect("spar"),
     );
     assert_eq!((card.stake, card.holder_id), (SparStake::Claim, None));
-    assert_eq!(rug(&test_db, shown(&card)).await, Some((bo.id, 0)));
+    let (_, shown) = rung(&svc, &card).await;
+    assert_eq!(rug(&test_db, shown).await, Some((bo.id, 0)));
+}
+
+/// Everybody in a test's lounge, so their pets may be sent to the rug.
+async fn in_the_lounge(test_db: &TestDb, members: &[&User]) {
+    let client = test_db.db.get().await.expect("db client");
+    let lounge = ChatRoom::ensure_lounge(&client).await.expect("lounge");
+    for member in members {
+        ChatRoomMember::join(&client, lounge.id, member.id)
+            .await
+            .expect("join the lounge");
+    }
+}
+
+/// The bout is rolled at its bell with the corners as they stand then:
+/// every backer counts for their pet, and nobody joins a corner after.
+#[tokio::test]
+async fn a_bell_rolls_the_bout_once_with_the_corners_as_they_stand() {
+    let test_db = new_test_db().await;
+    let svc = spar_service(&test_db);
+    let ada = hatched(&test_db, "bell-ada", PetSpecies::Cat).await;
+    let bo = hatched(&test_db, "bell-bo", PetSpecies::Dog).await;
+    in_the_lounge(&test_db, &[&ada, &bo]).await;
+    let mut fans = Vec::new();
+    for name in ["bell-fan-1", "bell-fan-2", "bell-fan-3", "bell-late"] {
+        fans.push(create_test_user(&test_db.db, name).await);
+    }
+
+    // Posted now, so the house's clock has its weigh-in open. A seed as
+    // wide as they come: the bell reads it back off the stored bill.
+    let seed = u64::MAX - 7;
+    let card = started(
+        svc.start_spar(
+            ada.id,
+            &ada.username,
+            SparTarget::User(bo.username.clone()),
+            Utc::now(),
+            seed,
+        )
+        .await
+        .expect("spar"),
+    );
+    for (fan, corner) in [
+        (&fans[0], SparCorner::Challenger),
+        (&fans[1], SparCorner::Challenger),
+        (&fans[2], SparCorner::Defender),
+    ] {
+        assert_eq!(
+            svc.pick_corner(card.id, fan.id, corner)
+                .await
+                .expect("pick"),
+            CornerOutcome::Picked
+        );
+    }
+
+    let (replay, _) = rung(&svc, &card).await;
+    assert_eq!(replay.crowd, Crowd::of(2, 1));
+    assert_eq!(
+        replay,
+        simulate(
+            seed,
+            replay.challenger.clone(),
+            replay.defender.clone(),
+            Opening::Center,
+            Crowd::of(2, 1)
+        ),
+        "the bout its seed gives before that crowd"
+    );
+
+    // The weigh-in's seconds have not run out, and the corners are closed.
+    assert_eq!(
+        svc.pick_corner(card.id, fans[3].id, SparCorner::Defender)
+            .await
+            .expect("pick"),
+        CornerOutcome::Closed
+    );
+    // A second bell, from another replica say, finds it rolled.
+    assert_eq!(svc.ring(card.id).await.expect("ring"), Rung::Already);
+
+    // Every session's card is the rolled bout.
+    svc.refresh_cards().await.expect("refresh");
+    let cards = svc.subscribe_cards().borrow().clone();
+    let shown = cards.get(&card.message_id).expect("the card");
+    assert_eq!(shown.bout, Bout::Rolled(replay));
+    assert_eq!(
+        (
+            shown.corner_names(SparCorner::Challenger),
+            shown.corner_names(SparCorner::Defender)
+        ),
+        (vec!["bell-fan-1", "bell-fan-2"], vec!["bell-fan-3"])
+    );
+}
+
+/// A replica gone mid weigh-in rings no bell. The next spar rolls the bout
+/// left waiting before it reads the rug that bout moved.
+#[tokio::test]
+async fn a_bout_whose_bell_nobody_rang_is_rolled_before_the_next_one_starts() {
+    let test_db = new_test_db().await;
+    let svc = spar_service(&test_db);
+    let ada = hatched(&test_db, "late-ada", PetSpecies::Cat).await;
+    let bo = hatched(&test_db, "late-bo", PetSpecies::Dog).await;
+    let cy = hatched(&test_db, "late-cy", PetSpecies::Bird).await;
+    in_the_lounge(&test_db, &[&ada, &bo, &cy]).await;
+
+    let seed = seed_won_by(&test_db, &ada, &bo, Opening::Center, SparCorner::Challenger).await;
+    let first = started(
+        svc.start_spar(
+            ada.id,
+            &ada.username,
+            SparTarget::User(bo.username.clone()),
+            turn(0),
+            seed,
+        )
+        .await
+        .expect("spar"),
+    );
+
+    // Nobody rang it. A bare /spar finds the rug that bout gave ada.
+    let card = started(
+        svc.start_spar(cy.id, &cy.username, SparTarget::RugHolder, turn(1), 1)
+            .await
+            .expect("spar"),
+    );
+    assert_eq!(
+        (card.stake, card.defender_id, card.holder_id),
+        (SparStake::Title, ada.id, Some(ada.id))
+    );
+    assert_eq!(svc.ring(first.id).await.expect("ring"), Rung::Already);
+    let client = test_db.db.get().await.expect("db client");
+    let record = PetSpar::record_for_user(&client, ada.id, turn(1))
+        .await
+        .expect("record");
+    assert_eq!((record.wins, record.losses, record.draws), (1, 0, 0));
 }
 
 /// Two owners who start a bout in the same moment get one bout between
@@ -333,4 +479,84 @@ async fn two_spars_started_at_once_are_one_bout() {
         .filter(|outcome| matches!(outcome, SparStartOutcome::Refused(SparRefusal::RugBusy(_))))
         .count();
     assert_eq!((started, busy), (1, 1));
+}
+
+/// Wait for `cards` to hold `card` rolled.
+async fn shown_rolled(cards: &mut tokio::sync::watch::Receiver<super::SparCards>, card: &SparCard) {
+    let rolled = |cards: &super::SparCards| {
+        cards
+            .get(&card.message_id)
+            .is_some_and(|shown| matches!(shown.bout, Bout::Rolled(_)))
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(10), cards.wait_for(rolled))
+        .await
+        .expect("the card plays its rolled bout")
+        .expect("the service holds its cards");
+}
+
+/// Nobody presses anything at the bell: the worker every replica runs
+/// rings it when the weigh-in runs out.
+#[tokio::test]
+async fn a_replicas_worker_rings_the_bell_when_the_weigh_in_runs_out() {
+    let test_db = new_test_db().await;
+    let svc = spar_service(&test_db);
+    let ada = hatched(&test_db, "ring-ada", PetSpecies::Cat).await;
+    let bo = hatched(&test_db, "ring-bo", PetSpecies::Dog).await;
+    in_the_lounge(&test_db, &[&ada, &bo]).await;
+    let (signals_tx, signals) = mpsc::unbounded_channel();
+    let _worker = svc.start_notify_worker(signals);
+    let mut cards = svc.subscribe_cards();
+
+    // Posted with a second of its weigh-in left.
+    let posted = Utc::now() - chrono::Duration::seconds(WEIGH_IN_SECS - 1);
+    let card = started(
+        svc.start_spar(
+            ada.id,
+            &ada.username,
+            SparTarget::User(bo.username.clone()),
+            posted,
+            7,
+        )
+        .await
+        .expect("spar"),
+    );
+    assert!(matches!(card.bout, Bout::Billed(_)));
+    // The post's notify, as the listener hands it to the worker.
+    signals_tx.send(Signal::Resync).expect("a running worker");
+
+    shown_rolled(&mut cards, &card).await;
+    assert_eq!(svc.ring(card.id).await.expect("ring"), Rung::Already);
+}
+
+/// The roll is an update of the bout's row, and it tells every replica: one
+/// that did not ring the bell plays the rolled bout too.
+#[tokio::test]
+async fn a_roll_reaches_a_replica_that_did_not_ring_the_bell() {
+    let test_db = new_test_db().await;
+    let ringer = spar_service(&test_db);
+    let other_replica = spar_service(&test_db);
+    let ada = hatched(&test_db, "tell-ada", PetSpecies::Cat).await;
+    let bo = hatched(&test_db, "tell-bo", PetSpecies::Dog).await;
+    in_the_lounge(&test_db, &[&ada, &bo]).await;
+    let mut pg_listener = PgListener::new();
+    let _worker = other_replica.start_notify_worker(pg_listener.subscribe(SparService::CHANNELS));
+    let _listener = pg_listener.start(test_db.db.config().clone());
+    let mut cards = other_replica.subscribe_cards();
+
+    // Posted now: the other replica's own bell is a whole weigh-in away.
+    let card = started(
+        ringer
+            .start_spar(
+                ada.id,
+                &ada.username,
+                SparTarget::User(bo.username.clone()),
+                Utc::now(),
+                7,
+            )
+            .await
+            .expect("spar"),
+    );
+    rung(&ringer, &card).await;
+
+    shown_rolled(&mut cards, &card).await;
 }

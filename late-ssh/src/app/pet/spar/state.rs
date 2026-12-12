@@ -17,13 +17,20 @@
 //! - Once a bout, a pet about to go over its edge may hold on: one chance
 //!   in a hundred per bond day, up to `SAVE_PERCENT_CAP`.
 //! - The holder of a rug defends it from one step up.
+//! - The room backs a pet during the weigh-in. A beat both pets pick the
+//!   same stance on goes to a pet its corner cheers through it:
+//!   `CHEER_PERCENT` chances in a hundred per backer, up to
+//!   `CHEER_PERCENT_CAP`.
+//!
+//! A bout is posted as a `Bill`, who meets whom, and rolled when its
+//! weigh-in ends, with the corners as they stand then.
 //!
 //! No stage or treat kind makes a pet stronger: a baby fed today
 //! meets an elder fed today as an equal.
 
 use chrono::{DateTime, Utc};
 use late_core::models::pet::{Form, PetSpecies, SparStyle, TreatKind};
-use late_core::models::pet_spar::SparCorner;
+use late_core::models::pet_spar::{SparCorner, SparStake};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -32,13 +39,15 @@ pub const RUG_EDGE: i8 = 3;
 /// Beats before a bout is settled on who holds more rug.
 pub const MAX_BEATS: usize = 12;
 /// Seconds a card stands before its first beat: the room picks corners.
-pub const WEIGH_IN_SECS: i64 = 20;
+pub const WEIGH_IN_SECS: i64 = 30;
 /// Seconds per beat while a bout plays out live on its card.
 pub const BEAT_SECS: i64 = 3;
-/// Minimum seconds between two spars: the longest a bout can run, so the
-/// lounge shows one bout at a time and no result is known before its card
-/// has shown it.
-pub const BOUT_SECS: i64 = WEIGH_IN_SECS + BEAT_SECS * MAX_BEATS as i64 + 5;
+/// Seconds from a card being posted to the latest it can show its result.
+pub const LONGEST_BOUT_SECS: i64 = WEIGH_IN_SECS + BEAT_SECS * MAX_BEATS as i64;
+/// Minimum seconds between two spars: the longest a bout can run and a
+/// moment more, so the lounge shows one bout at a time and no result is
+/// known before its card has shown it.
+pub const BOUT_SECS: i64 = LONGEST_BOUT_SECS + 5;
 /// Seconds a pet rests after a spar its owner started.
 pub const REST_SECS: i64 = 3 * 60 * 60;
 
@@ -49,6 +58,12 @@ const FAVOURED_PERCENT: u32 = 50;
 const MOMENTUM_CAP: u8 = 2;
 /// The most an edge save's chance grows to, one percent per bond day.
 const SAVE_PERCENT_CAP: i32 = 25;
+/// How often, in a hundred tied beats, one backer cheers its pet through.
+/// It comes to about two more bouts won in a hundred.
+pub const CHEER_PERCENT: u8 = 4;
+/// The most a corner is worth, however many stand in it: five backers, and
+/// about ten more bouts won in a hundred.
+pub const CHEER_PERCENT_CAP: u8 = 20;
 
 /// Snapshot of one pet at the moment a spar began, stored inside `replay` so
 /// past cards always render the exact pet that fought.
@@ -68,6 +83,46 @@ pub struct Fighter {
 impl Fighter {
     pub fn fed(&self) -> bool {
         self.treat.is_some()
+    }
+}
+
+/// A bout as it is posted: who meets whom, and the seed its bell rolls it
+/// from. Stored on `pet_spars.replay` until the bell.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Bill {
+    pub challenger: Fighter,
+    pub defender: Fighter,
+    pub seed: u64,
+}
+
+/// What each corner is worth to its pet: how often, in a hundred tied
+/// beats, its backers cheer it through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Crowd {
+    pub challenger: u8,
+    pub defender: u8,
+}
+
+/// What a corner of `backers` is worth to its pet: how often, in a hundred
+/// tied beats, they cheer it through.
+pub fn cheer_percent(backers: usize) -> u8 {
+    (backers.saturating_mul(CHEER_PERCENT as usize)).min(CHEER_PERCENT_CAP as usize) as u8
+}
+
+impl Crowd {
+    /// The crowd of this many backers in each corner.
+    pub fn of(challenger_backers: usize, defender_backers: usize) -> Self {
+        Self {
+            challenger: cheer_percent(challenger_backers),
+            defender: cheer_percent(defender_backers),
+        }
+    }
+
+    pub fn percent(self, corner: SparCorner) -> u8 {
+        match corner {
+            SparCorner::Challenger => self.challenger,
+            SparCorner::Defender => self.defender,
+        }
     }
 }
 
@@ -140,6 +195,18 @@ pub enum BeatResult {
     Off { by: SparCorner },
 }
 
+impl BeatResult {
+    /// Who took the beat, if anybody.
+    pub fn by(self) -> Option<SparCorner> {
+        match self {
+            BeatResult::Locked => None,
+            BeatResult::Push { by, .. } | BeatResult::Saved { by } | BeatResult::Off { by } => {
+                Some(by)
+            }
+        }
+    }
+}
+
 /// One resolved beat of a bout.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SparBeat {
@@ -147,6 +214,10 @@ pub struct SparBeat {
     pub challenger: Stance,
     pub defender: Stance,
     pub result: BeatResult,
+    /// The corner of the pet that took this beat cheered it through a tie.
+    /// A beat stored before corners counted was not.
+    #[serde(default)]
+    pub cheered: bool,
     /// Where the pets meet after this beat: positive is the defender pushed
     /// back, negative the challenger. `RUG_EDGE` either way is off the rug.
     pub rug: i8,
@@ -160,6 +231,24 @@ pub enum Opening {
     Center,
     /// The defender holds this rug and starts one step up.
     HoldersRug,
+}
+
+impl Opening {
+    /// Where a spar fought for `stake` opens.
+    pub fn of(stake: SparStake) -> Self {
+        match stake {
+            SparStake::Title => Opening::HoldersRug,
+            SparStake::Friendly | SparStake::Claim => Opening::Center,
+        }
+    }
+
+    /// Where the pets meet, as `SparBeat::rug` counts it.
+    pub fn rug(self) -> i8 {
+        match self {
+            Opening::Center => 0,
+            Opening::HoldersRug => -1,
+        }
+    }
 }
 
 /// How a bout ended.
@@ -193,16 +282,92 @@ pub enum Phase {
     Settled,
 }
 
-impl Phase {
-    /// The phase as a chat card shows it: the weigh-in counted down in
-    /// steps of five seconds, so the rows redraw four times and not twenty.
-    pub fn coarse(self) -> Phase {
+/// A bout as its card holds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Bout {
+    /// Posted and not rolled: the room is picking sides.
+    Billed(Bill),
+    /// Rolled at its bell.
+    Rolled(SparReplay),
+}
+
+impl Bout {
+    pub fn fighter(&self, corner: SparCorner) -> &Fighter {
+        match (self, corner) {
+            (Bout::Billed(bill), SparCorner::Challenger) => &bill.challenger,
+            (Bout::Billed(bill), SparCorner::Defender) => &bill.defender,
+            (Bout::Rolled(replay), corner) => replay.fighter(corner),
+        }
+    }
+
+    /// What a card posted at `created` shows at `now`. A bout whose bell
+    /// has not rolled it yet is still at its weigh-in, whatever the clock
+    /// says.
+    pub fn scene(&self, created: DateTime<Utc>, now: DateTime<Utc>) -> Scene<'_> {
         match self {
-            Phase::WeighIn { secs_left } => Phase::WeighIn {
+            Bout::Billed(_) => Scene::WeighIn {
+                secs_left: (WEIGH_IN_SECS - (now - created).num_seconds()).clamp(0, WEIGH_IN_SECS),
+            },
+            Bout::Rolled(replay) => match replay.phase(created, now) {
+                Phase::WeighIn { secs_left } => Scene::WeighIn { secs_left },
+                Phase::Live { shown } => Scene::Live { replay, shown },
+                Phase::Settled => Scene::Settled { replay },
+            },
+        }
+    }
+}
+
+/// What a card shows at a moment: where it is on its clock, with the rolled
+/// bout from the first beat on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scene<'a> {
+    WeighIn {
+        secs_left: i64,
+    },
+    Live {
+        replay: &'a SparReplay,
+        shown: usize,
+    },
+    Settled {
+        replay: &'a SparReplay,
+    },
+}
+
+impl<'a> Scene<'a> {
+    pub fn phase(self) -> Phase {
+        match self {
+            Scene::WeighIn { secs_left } => Phase::WeighIn { secs_left },
+            Scene::Live { shown, .. } => Phase::Live { shown },
+            Scene::Settled { .. } => Phase::Settled,
+        }
+    }
+
+    /// The scene as a chat card draws it: the weigh-in counted down in
+    /// steps of five seconds, so the rows redraw six times and not thirty.
+    pub fn coarse(self) -> Scene<'a> {
+        match self {
+            Scene::WeighIn { secs_left } => Scene::WeighIn {
                 secs_left: (secs_left + 4) / 5 * 5,
             },
-            Phase::Live { shown } => Phase::Live { shown },
-            Phase::Settled => Phase::Settled,
+            Scene::Live { .. } | Scene::Settled { .. } => self,
+        }
+    }
+
+    /// How many beats are on screen.
+    pub fn shown(self) -> usize {
+        match self {
+            Scene::WeighIn { .. } => 0,
+            Scene::Live { shown, .. } => shown,
+            Scene::Settled { replay } => replay.beats.len(),
+        }
+    }
+
+    /// The beat on screen, once there is one.
+    pub fn beat(self) -> Option<&'a SparBeat> {
+        match self {
+            Scene::WeighIn { .. } => None,
+            Scene::Live { replay, shown } => replay.beats.get(shown - 1),
+            Scene::Settled { replay } => replay.beats.last(),
         }
     }
 }
@@ -214,6 +379,10 @@ pub struct SparReplay {
     pub defender: Fighter,
     /// Where the pets met before the first beat.
     pub opening: i8,
+    /// What each corner was worth at the bell. A bout stored before corners
+    /// counted has none, and none counted in it.
+    #[serde(default)]
+    pub crowd: Crowd,
     pub beats: Vec<SparBeat>,
     pub finish: Finish,
     pub summary: String,
@@ -243,19 +412,19 @@ impl SparReplay {
         WEIGH_IN_SECS + BEAT_SECS * self.beats.len() as i64
     }
 
-    /// Where the pets meet after `shown` beats.
-    pub fn rug_at(&self, shown: usize) -> i8 {
-        match shown.checked_sub(1).and_then(|i| self.beats.get(i)) {
-            Some(beat) => beat.rug,
-            None => self.opening,
-        }
-    }
-
     pub fn fighter(&self, corner: SparCorner) -> &Fighter {
         match corner {
             SparCorner::Challenger => &self.challenger,
             SparCorner::Defender => &self.defender,
         }
+    }
+
+    /// How many beats `corner`'s backers cheered its pet through.
+    pub fn cheered_beats(&self, corner: SparCorner) -> usize {
+        self.beats
+            .iter()
+            .filter(|beat| beat.cheered && beat.result.by() == Some(corner))
+            .count()
     }
 }
 
@@ -302,10 +471,45 @@ fn pick_stance(rng: &mut Rng, style: SparStyle) -> Stance {
     others[rng.below(others.len())]
 }
 
-/// Which corner takes a beat, and whether it was a tie the fed pet took.
+/// Which corner takes a beat, and how.
 enum Taken {
     Nobody,
-    By { corner: SparCorner, pep: bool },
+    By { corner: SparCorner, how: Took },
+}
+
+/// How a pet took a beat.
+#[derive(Clone, Copy)]
+enum Took {
+    /// Its stance beat the other's.
+    Outright,
+    /// Both picked one stance, and the fed pet had it.
+    Fed,
+    /// Both picked one stance, and its corner cheered it through.
+    Cheered,
+}
+
+/// Who a tied beat goes to when a corner cheers its pet through it. It
+/// takes one roll, and none in a bout nobody backs: such a bout is the one
+/// its seed gives with no crowd at all.
+fn cheered(rng: &mut Rng, crowd: Crowd) -> Taken {
+    let (challenger, defender) = (crowd.challenger as usize, crowd.defender as usize);
+    if challenger + defender == 0 {
+        return Taken::Nobody;
+    }
+    let roll = rng.below(100);
+    if roll < challenger {
+        Taken::By {
+            corner: SparCorner::Challenger,
+            how: Took::Cheered,
+        }
+    } else if roll < challenger + defender {
+        Taken::By {
+            corner: SparCorner::Defender,
+            how: Took::Cheered,
+        }
+    } else {
+        Taken::Nobody
+    }
 }
 
 fn index(corner: SparCorner) -> usize {
@@ -316,12 +520,15 @@ fn index(corner: SparCorner) -> usize {
 }
 
 /// Simulate one full bout deterministically from `seed`.
-pub fn simulate(seed: u64, challenger: Fighter, defender: Fighter, opening: Opening) -> SparReplay {
+pub fn simulate(
+    seed: u64,
+    challenger: Fighter,
+    defender: Fighter,
+    opening: Opening,
+    crowd: Crowd,
+) -> SparReplay {
     let mut rng = Rng::new(seed);
-    let opening: i8 = match opening {
-        Opening::Center => 0,
-        Opening::HoldersRug => -1,
-    };
+    let opening = opening.rug();
     let mut rug = opening;
     // Beats in a row each corner has taken, and whether it has held on at
     // its edge already.
@@ -338,34 +545,41 @@ pub fn simulate(seed: u64, challenger: Fighter, defender: Fighter, opening: Open
         let taken = if stance_a.beats() == stance_d {
             Taken::By {
                 corner: SparCorner::Challenger,
-                pep: false,
+                how: Took::Outright,
             }
         } else if stance_d.beats() == stance_a {
             Taken::By {
                 corner: SparCorner::Defender,
-                pep: false,
+                how: Took::Outright,
             }
         } else {
             match (pep_spent, challenger.fed(), defender.fed()) {
                 (false, true, false) => Taken::By {
                     corner: SparCorner::Challenger,
-                    pep: true,
+                    how: Took::Fed,
                 },
                 (false, false, true) => Taken::By {
                     corner: SparCorner::Defender,
-                    pep: true,
+                    how: Took::Fed,
                 },
-                (true, _, _) | (false, true, true) | (false, false, false) => Taken::Nobody,
+                (true, _, _) | (false, true, true) | (false, false, false) => {
+                    cheered(&mut rng, crowd)
+                }
             }
         };
 
-        let (result, line) = match taken {
+        let (result, line, cheered) = match taken {
             Taken::Nobody => {
                 roll = [0, 0];
-                (BeatResult::Locked, locked_line(stance_a))
+                (BeatResult::Locked, locked_line(stance_a), false)
             }
-            Taken::By { corner: by, pep } => {
-                pep_spent |= pep;
+            Taken::By { corner: by, how } => {
+                let (fed, cheered) = match how {
+                    Took::Outright => (false, false),
+                    Took::Fed => (true, false),
+                    Took::Cheered => (false, true),
+                };
+                pep_spent |= fed;
                 let other = by.other();
                 roll[index(by)] += 1;
                 roll[index(other)] = 0;
@@ -386,14 +600,18 @@ pub fn simulate(seed: u64, challenger: Fighter, defender: Fighter, opening: Open
                     SparCorner::Challenger => (&challenger, &defender, stance_a),
                     SparCorner::Defender => (&defender, &challenger, stance_d),
                 };
-                let took = take_line(winner, loser, winner_stance, pep);
+                let took = take_line(winner, loser, winner_stance, how);
                 if next.abs() < RUG_EDGE {
                     rug = next;
                     let tail = match steps {
                         1 => String::new(),
                         _ => format!(", on a roll: {steps} steps"),
                     };
-                    (BeatResult::Push { by, steps }, format!("{took}{tail}"))
+                    (
+                        BeatResult::Push { by, steps },
+                        format!("{took}{tail}"),
+                        cheered,
+                    )
                 } else if !saved[index(other)]
                     && rng.chance(loser.bond_days.clamp(0, SAVE_PERCENT_CAP) as u32)
                 {
@@ -404,6 +622,7 @@ pub fn simulate(seed: u64, challenger: Fighter, defender: Fighter, opening: Open
                     (
                         BeatResult::Saved { by },
                         format!("{took}: {} {hold} at the edge!", loser.name),
+                        cheered,
                     )
                 } else {
                     rug = toward * RUG_EDGE;
@@ -411,6 +630,7 @@ pub fn simulate(seed: u64, challenger: Fighter, defender: Fighter, opening: Open
                     (
                         BeatResult::Off { by },
                         format!("{took}: {} tumbles off the rug!", loser.name),
+                        cheered,
                     )
                 }
             }
@@ -421,6 +641,7 @@ pub fn simulate(seed: u64, challenger: Fighter, defender: Fighter, opening: Open
             challenger: stance_a,
             defender: stance_d,
             result,
+            cheered,
             rug,
             line,
         });
@@ -441,6 +662,7 @@ pub fn simulate(seed: u64, challenger: Fighter, defender: Fighter, opening: Open
         challenger,
         defender,
         opening,
+        crowd,
         beats,
         finish,
         summary,
@@ -456,23 +678,29 @@ fn locked_line(stance: Stance) -> String {
     .to_string()
 }
 
-/// How `winner` took a beat with `stance`. `pep`: both picked `stance`, and
-/// the fed pet had it.
-fn take_line(winner: &Fighter, loser: &Fighter, stance: Stance, pep: bool) -> String {
-    if pep {
-        return format!(
+/// How `winner` took a beat with `stance`.
+fn take_line(winner: &Fighter, loser: &Fighter, stance: Stance, how: Took) -> String {
+    match (how, stance) {
+        (Took::Fed, stance) => format!(
             "both {}: {}, fed today, wins it",
             stance.label(),
             winner.name
-        );
-    }
-    match stance {
-        Stance::Shove => format!(
+        ),
+        (Took::Cheered, stance) => format!(
+            "both {}: {}, cheered on, wins it",
+            stance.label(),
+            winner.name
+        ),
+        (Took::Outright, Stance::Shove) => format!(
             "{} catches {} mid-sidestep and shoves",
             winner.name, loser.name
         ),
-        Stance::Sidestep => format!("{} slips around {}'s brace", winner.name, loser.name),
-        Stance::Brace => format!("{}'s shove bounces off {}'s brace", loser.name, winner.name),
+        (Took::Outright, Stance::Sidestep) => {
+            format!("{} slips around {}'s brace", winner.name, loser.name)
+        }
+        (Took::Outright, Stance::Brace) => {
+            format!("{}'s shove bounces off {}'s brace", loser.name, winner.name)
+        }
     }
 }
 

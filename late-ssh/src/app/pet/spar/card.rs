@@ -18,7 +18,10 @@ use tokio::sync::{mpsc, watch};
 use uuid::Uuid;
 
 use crate::app::common::primitives::Banner;
-use crate::app::pet::spar::state::{Phase, WEIGH_IN_SECS, counter_of, favored, read_by};
+use crate::app::pet::spar::state::{
+    CHEER_PERCENT, CHEER_PERCENT_CAP, Phase, Scene, WEIGH_IN_SECS, cheer_percent, counter_of,
+    favored, read_by,
+};
 use crate::app::pet::spar::svc::{
     SparCard, SparCards, SparCornerResult, SparService, SparSheet, SparStartOutcome, SparTarget,
 };
@@ -133,8 +136,8 @@ impl SparCardState {
         if card.challenger_id == self.viewer_id || card.defender_id == self.viewer_id {
             return Some(Banner::error(OWN_SPAR));
         }
-        match card.replay.phase(card.created, now_utc) {
-            Phase::WeighIn { .. } => {
+        match card.scene(now_utc) {
+            Scene::WeighIn { .. } => {
                 if self.picking.is_none() {
                     self.picking = Some(message_id);
                     self.service.pick_corner_task(
@@ -146,7 +149,7 @@ impl SparCardState {
                 }
                 None
             }
-            Phase::Live { .. } | Phase::Settled => Some(Banner::error(SIDES_PICKED)),
+            Scene::Live { .. } | Scene::Settled { .. } => Some(Banner::error(SIDES_PICKED)),
         }
     }
 
@@ -155,19 +158,19 @@ impl SparCardState {
     /// is no spar card, else what to say.
     pub(crate) fn replay(&mut self, message_id: Uuid, now_utc: DateTime<Utc>) -> Option<Banner> {
         let card = self.house.get(&message_id)?;
-        Some(match card.replay.phase(card.created, now_utc) {
-            Phase::WeighIn { .. } => {
-                let replay = &card.replay;
+        Some(match card.scene(now_utc) {
+            Scene::WeighIn { .. } => {
                 match card.challenger_id == self.viewer_id || card.defender_id == self.viewer_id {
                     true => Banner::success(OWN_SPAR),
                     false => Banner::success(&format!(
-                        "1 backs {}, 2 backs {}.",
-                        replay.challenger.name, replay.defender.name
+                        "1 backs {}, 2 backs {}. Each backer: +{CHEER_PERCENT}% for their pet to win a tied beat.",
+                        card.bout.fighter(SparCorner::Challenger).name,
+                        card.bout.fighter(SparCorner::Defender).name
                     )),
                 }
             }
-            Phase::Live { .. } => Banner::success("Still going: a replay waits for the end."),
-            Phase::Settled => {
+            Scene::Live { .. } => Banner::success("Still going: a replay waits for the end."),
+            Scene::Settled { .. } => {
                 self.replays.insert(
                     message_id,
                     now_utc - chrono::Duration::seconds(WEIGH_IN_SECS),
@@ -209,7 +212,7 @@ impl SparCardState {
         let mut own_bout_settled = false;
         let mut replays_over = Vec::new();
         for (message_id, card) in self.shown.iter() {
-            let phase = card.replay.phase(card.created, now_utc).coarse();
+            let phase = card.scene(now_utc).coarse().phase();
             match phase {
                 Phase::WeighIn { .. } | Phase::Live { .. } => {
                     if self.unsettled.get(message_id) != Some(&phase) {
@@ -262,7 +265,7 @@ impl SparCardState {
                 .picking
                 .take()
                 .and_then(|message_id| self.house.get(&message_id));
-            tick.banner = Some(side_banner(card, result));
+            tick.banner = Some(side_banner(card, self.viewer_id, result));
         }
 
         tick
@@ -276,10 +279,10 @@ fn start_banner(outcome: &SparStartOutcome) -> Banner {
             card,
             settled_restless,
         } => {
-            let replay = &card.replay;
             let mut note = format!(
                 "⚔ {} vs {} in #lounge: first beat in {WEIGH_IN_SECS}s",
-                replay.challenger.name, replay.defender.name
+                card.bout.fighter(SparCorner::Challenger).name,
+                card.bout.fighter(SparCorner::Defender).name
             );
             if *settled_restless {
                 note.push_str(" · settled restlessness");
@@ -307,15 +310,28 @@ const OWN_SPAR: &str = "Your pet is in this one: you are on its side.";
 const SIDES_PICKED: &str = "The weigh-in is over: sides are picked.";
 const SPAR_GONE: &str = "This spar is no longer available.";
 
-/// What a pick of a side on `card` came to.
-fn side_banner(card: Option<&SparCard>, result: SparCornerResult) -> Banner {
+/// What `viewer_id`'s pick of a side on `card` came to. A pick that landed
+/// says what the corner is worth with them in it, whether or not the card
+/// has heard of the pick yet.
+fn side_banner(card: Option<&SparCard>, viewer_id: Uuid, result: SparCornerResult) -> Banner {
     let Some(card) = card else {
         return Banner::error(SPAR_GONE);
     };
-    let pet = |corner: SparCorner| card.replay.fighter(corner).name.as_str();
+    let pet = |corner: SparCorner| card.bout.fighter(corner).name.as_str();
     match result {
         SparCornerResult::Settled { corner, outcome } => match outcome {
-            CornerOutcome::Picked => Banner::success(&format!("You are backing {}!", pet(corner))),
+            CornerOutcome::Picked => {
+                let others = card
+                    .corners
+                    .iter()
+                    .filter(|pick| pick.corner == corner && pick.user_id != viewer_id)
+                    .count();
+                let worth = match cheer_percent(others + 1) {
+                    CHEER_PERCENT_CAP => format!("Its corner is full: +{CHEER_PERCENT_CAP}%."),
+                    percent => format!("Its corner is at +{percent}%."),
+                };
+                Banner::success(&format!("You are backing {}! {worth}", pet(corner)))
+            }
             CornerOutcome::AlreadyPicked(mine) => {
                 Banner::error(&format!("You already back {}.", pet(mine)))
             }
@@ -326,3 +342,7 @@ fn side_banner(card: Option<&SparCard>, result: SparCornerResult) -> Banner {
         SparCornerResult::Failed => Banner::error("Could not pick a side right now."),
     }
 }
+
+#[cfg(test)]
+#[path = "card_test.rs"]
+mod card_test;

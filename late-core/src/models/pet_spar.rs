@@ -82,6 +82,7 @@ pub struct PetSpar {
     pub challenger_id: Uuid,
     pub defender_id: Uuid,
     pub winner_id: Option<Uuid>,
+    /// Until the bell, who meets whom; from then, the bout beat by beat.
     pub replay: Value,
     pub stake: SparStake,
     /// Who held the rug when it was posted, whatever it was fought for.
@@ -89,26 +90,39 @@ pub struct PetSpar {
     /// The holder's defenses going into a `Title` spar; zero for the rest.
     pub holder_defenses: i32,
     pub created: DateTime<Utc>,
+    /// Whether its bell has rolled it. Until then it has no winner, `replay`
+    /// is its bill, and nothing reads a result off it.
+    pub rolled: bool,
     /// When its card shows how it ended: nothing read from this row says the
-    /// result before then.
+    /// result before then. Until the roll, the latest that can be.
     pub settles_at: DateTime<Utc>,
 }
 
-/// What `PetSpar::create` stores.
+/// What `PetSpar::create` stores: a bout posted and not rolled yet.
 #[derive(Debug, Clone)]
 pub struct PetSparParams<'a> {
     pub room_id: Uuid,
     pub message_id: Uuid,
     pub challenger_id: Uuid,
     pub defender_id: Uuid,
-    pub winner_id: Option<Uuid>,
-    pub replay: &'a Value,
+    /// Who meets whom, as the weigh-in shows them.
+    pub bill: &'a Value,
     pub stake: SparStake,
     pub holder_id: Option<Uuid>,
     pub holder_defenses: i32,
     /// When the card was posted: the start of its weigh-in, and the clock
     /// every replica plays its beats from.
     pub created: DateTime<Utc>,
+    /// The latest the card can show how the bout ended. The roll stores
+    /// when it does.
+    pub settles_by: DateTime<Utc>,
+}
+
+/// What `PetSpar::roll` stores: how a bout came out at its bell.
+#[derive(Debug, Clone)]
+pub struct PetSparRoll<'a> {
+    pub winner_id: Option<Uuid>,
+    pub replay: &'a Value,
     /// When the card shows how the bout ended.
     pub settles_at: DateTime<Utc>,
 }
@@ -160,6 +174,7 @@ impl From<Row> for PetSpar {
             holder_id: row.get("holder_id"),
             holder_defenses: row.get("holder_defenses"),
             created: row.get("created"),
+            rolled: row.get("rolled"),
             settles_at: row.get("settles_at"),
         }
     }
@@ -181,31 +196,64 @@ impl PetSpar {
         Ok(())
     }
 
-    /// Insert a new pet spar linked to its house-card chat message.
+    /// Insert a new pet spar linked to its house-card chat message. It is
+    /// not rolled: it has no winner and no beats until its bell.
     pub async fn create(client: &impl GenericClient, params: PetSparParams<'_>) -> Result<Self> {
         let row = client
             .query_one(
                 "INSERT INTO pet_spars
-                     (room_id, message_id, challenger_id, defender_id, winner_id, replay,
-                      stake, holder_id, holder_defenses, created, settles_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                     (room_id, message_id, challenger_id, defender_id, replay,
+                      stake, holder_id, holder_defenses, created, settles_at, rolled)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, FALSE)
                  RETURNING *",
                 &[
                     &params.room_id,
                     &params.message_id,
                     &params.challenger_id,
                     &params.defender_id,
-                    &params.winner_id,
-                    params.replay,
+                    params.bill,
                     &params.stake.as_str(),
                     &params.holder_id,
                     &params.holder_defenses,
                     &params.created,
-                    &params.settles_at,
+                    &params.settles_by,
                 ],
             )
             .await
             .context("inserting pet spar")?;
+        Ok(Self::from(row))
+    }
+
+    /// `spar_id`'s row while it is not rolled, held until this transaction
+    /// ends: no pick of a side lands behind the one that rolls it, and
+    /// nobody else rolls it. `None` once it is rolled, or gone.
+    pub async fn lock_unrolled(client: &impl GenericClient, spar_id: Uuid) -> Result<Option<Self>> {
+        let row = client
+            .query_opt(
+                "SELECT * FROM pet_spars WHERE id = $1 AND NOT rolled FOR UPDATE",
+                &[&spar_id],
+            )
+            .await
+            .context("locking a pet spar for its roll")?;
+        Ok(row.map(Self::from))
+    }
+
+    /// Store how `spar_id` came out. For the holder of `lock_unrolled`.
+    pub async fn roll(
+        client: &impl GenericClient,
+        spar_id: Uuid,
+        roll: PetSparRoll<'_>,
+    ) -> Result<Self> {
+        let row = client
+            .query_one(
+                "UPDATE pet_spars
+                 SET winner_id = $2, replay = $3, settles_at = $4, rolled = TRUE
+                 WHERE id = $1 AND NOT rolled
+                 RETURNING *",
+                &[&spar_id, &roll.winner_id, roll.replay, &roll.settles_at],
+            )
+            .await
+            .context("storing a pet spar's roll")?;
         Ok(Self::from(row))
     }
 
@@ -221,16 +269,13 @@ impl PetSpar {
         Ok(rows.into_iter().map(Self::from).collect())
     }
 
-    /// When the latest spar was posted, anybody's: one bout plays at a time.
-    pub async fn latest(client: &impl GenericClient) -> Result<Option<DateTime<Utc>>> {
+    /// The latest spar posted, anybody's: one bout plays at a time.
+    pub async fn latest(client: &impl GenericClient) -> Result<Option<Self>> {
         let row = client
-            .query_opt(
-                "SELECT created FROM pet_spars ORDER BY created DESC LIMIT 1",
-                &[],
-            )
+            .query_opt("SELECT * FROM pet_spars ORDER BY created DESC LIMIT 1", &[])
             .await
             .context("reading the latest pet spar")?;
-        Ok(row.map(|r| r.get("created")))
+        Ok(row.map(Self::from))
     }
 
     /// When `challenger_id` last started a spar: their pet rests from then.
@@ -249,9 +294,11 @@ impl PetSpar {
         Ok(row.map(|r| r.get("created")))
     }
 
-    /// Stand `user_id` in `corner` of `spar_id`, while its weigh-in (the
-    /// first `weigh_in_secs` after it was posted) is open. One pick per
-    /// viewer and spar, final. The pets' own owners stand nowhere.
+    /// Stand `user_id` in `corner` of `spar_id`, while its weigh-in is open:
+    /// the first `weigh_in_secs` after it was posted, and not once it is
+    /// rolled. The row is held for the insert, so a pick either lands before
+    /// the roll reads the corners or is refused. One pick per viewer and
+    /// spar, final. The pets' own owners stand nowhere.
     pub async fn pick_corner(
         client: &impl GenericClient,
         spar_id: Uuid,
@@ -265,7 +312,9 @@ impl PetSpar {
                  SELECT s.id, $2::uuid, $3::text FROM pet_spars s
                  WHERE s.id = $1
                    AND s.challenger_id <> $2 AND s.defender_id <> $2
+                   AND NOT s.rolled
                    AND current_timestamp < s.created + make_interval(secs => $4::float8)
+                 FOR SHARE OF s
                  ON CONFLICT DO NOTHING",
                 &[
                     &spar_id,
@@ -339,8 +388,8 @@ impl PetSpar {
     }
 
     /// Lifetime spar win/loss/draw totals for `user_id`, as the house has
-    /// been shown them at `now`: a bout whose card is still playing is not
-    /// counted yet.
+    /// been shown them at `now`: a bout not rolled yet, or whose card is
+    /// still playing, is not counted.
     pub async fn record_for_user(
         client: &impl GenericClient,
         user_id: Uuid,
@@ -353,7 +402,8 @@ impl PetSpar {
                     COUNT(*) FILTER (WHERE winner_id IS NOT NULL AND winner_id <> $1) AS losses,
                     COUNT(*) FILTER (WHERE winner_id IS NULL) AS draws
                  FROM pet_spars
-                 WHERE (challenger_id = $1 OR defender_id = $1) AND settles_at <= $2",
+                 WHERE (challenger_id = $1 OR defender_id = $1)
+                   AND rolled AND settles_at <= $2",
                 &[&user_id, &now],
             )
             .await
@@ -373,9 +423,9 @@ pub struct RugStanding {
     pub defenses: i32,
 }
 
-/// The house's one rug. Its row is written when a bout is posted, so it also
-/// keeps how the rug stood before that bout, until the bout's card has shown
-/// how it ended.
+/// The house's one rug. Its row is written when a bout is rolled, at its
+/// bell, so it also keeps how the rug stood before that bout, until the
+/// bout's card has shown how it ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PetRug {
     pub holder_id: Uuid,

@@ -62,15 +62,16 @@ Blackjack hand, a Poker pot, a round of Tron or Ssnake).
 
 ### Backing a corner with chips
 
-A pick of a side is free today: a name on the card. The designed next step
+A pick of a side is free today: a name on the card and a small edge for
+the pet on tied beats (`CHEER_PERCENT`). The designed next step
 is a stake on it, against the house, at odds read off the pure bout
 (`spar::state::simulate` run a thousand times for the two pets as they
 stand at the weigh-in) less a house cut, so the chips burned are a sink
 and never a faucet (`AUDIENCE.md`, the deflated economy). Held back until
 the free picks say whether anybody stands in a corner
 (`late_ssh_pet_spar_corners_total`). What it adds that nothing here has:
-a write after the bout ends, to settle the stakes, where today every
-spar is written once when it is posted.
+a write after the bout ends, to settle the stakes, where today a spar's
+last write is its roll at the bell.
 
 ### The rug outside its card
 

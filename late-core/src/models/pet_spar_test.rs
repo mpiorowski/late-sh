@@ -6,7 +6,7 @@ use crate::db::Db;
 use crate::models::chat_message::{ChatMessage, ChatMessageParams};
 use crate::models::chat_room::ChatRoom;
 use crate::models::pet_spar::{
-    CornerOutcome, PetRug, PetSpar, PetSparParams, SparCorner, SparRecord, SparStake,
+    CornerOutcome, PetRug, PetSpar, PetSparParams, PetSparRoll, SparCorner, SparRecord, SparStake,
 };
 use crate::test_utils::{create_test_user, test_db};
 
@@ -21,12 +21,12 @@ fn all_shown() -> chrono::DateTime<Utc> {
     Utc::now() + chrono::Duration::seconds(SETTLE_SECS)
 }
 
-async fn spar(
+/// A bout posted just now and not rolled: its weigh-in is open.
+async fn posted(
     db: &Db,
     room_id: Uuid,
     challenger_id: Uuid,
     defender_id: Uuid,
-    winner_id: Option<Uuid>,
     stake: SparStake,
 ) -> PetSpar {
     let client = db.get().await.expect("db client");
@@ -48,17 +48,45 @@ async fn spar(
             message_id: message.id,
             challenger_id,
             defender_id,
-            winner_id,
-            replay: &json!({"beats": []}),
+            bill: &json!({"seed": 1}),
             stake,
             holder_id: None,
             holder_defenses: 0,
             created,
-            settles_at: created + chrono::Duration::seconds(SETTLE_SECS),
+            settles_by: created + chrono::Duration::seconds(SETTLE_SECS),
         },
     )
     .await
     .expect("create spar")
+}
+
+/// Roll `bout` at its bell, `winner_id` winning it.
+async fn rolled(db: &Db, bout: &PetSpar, winner_id: Option<Uuid>) -> PetSpar {
+    let client = db.get().await.expect("db client");
+    PetSpar::roll(
+        &client,
+        bout.id,
+        PetSparRoll {
+            winner_id,
+            replay: &json!({"beats": []}),
+            settles_at: bout.settles_at,
+        },
+    )
+    .await
+    .expect("roll spar")
+}
+
+/// A bout posted and rolled, `winner_id` winning it.
+async fn spar(
+    db: &Db,
+    room_id: Uuid,
+    challenger_id: Uuid,
+    defender_id: Uuid,
+    winner_id: Option<Uuid>,
+    stake: SparStake,
+) -> PetSpar {
+    let bout = posted(db, room_id, challenger_id, defender_id, stake).await;
+    rolled(db, &bout, winner_id).await
 }
 
 #[tokio::test]
@@ -112,8 +140,8 @@ async fn record_counts_wins_losses_and_draws_from_both_corners() {
     assert_eq!(PetSpar::recent(&client, 10).await.unwrap().len(), 3);
 }
 
-/// The winner is stored when a bout is posted, before its card has played:
-/// the record says nothing of it until the card has.
+/// The winner is stored at the bell, before the card has played a beat: the
+/// record says nothing of it until the card has shown it.
 #[tokio::test]
 async fn a_bout_is_not_on_the_record_until_its_card_has_shown_the_result() {
     let test_db = test_db().await;
@@ -131,7 +159,8 @@ async fn a_bout_is_not_on_the_record_until_its_card_has_shown_the_result() {
     )
     .await;
 
-    let still_playing = bout.settles_at - chrono::Duration::seconds(1);
+    let settles_at = bout.settles_at;
+    let still_playing = settles_at - chrono::Duration::seconds(1);
     assert_eq!(
         PetSpar::record_for_user(&client, a.id, still_playing)
             .await
@@ -143,7 +172,7 @@ async fn a_bout_is_not_on_the_record_until_its_card_has_shown_the_result() {
         }
     );
     assert_eq!(
-        PetSpar::record_for_user(&client, a.id, bout.settles_at)
+        PetSpar::record_for_user(&client, a.id, settles_at)
             .await
             .unwrap(),
         SparRecord {
@@ -226,7 +255,7 @@ async fn a_pet_rests_from_the_last_spar_its_owner_started_not_one_it_was_challen
     );
     assert_eq!(
         PetSpar::latest(&client).await.unwrap(),
-        Some(second.created),
+        Some(second),
         "one bout at a time, whoever started it"
     );
 }
@@ -240,15 +269,7 @@ async fn a_corner_pick_is_final_and_only_for_onlookers_during_the_weigh_in() {
     let fan = create_test_user(&test_db.db, "spar-corner-fan").await;
     let late = create_test_user(&test_db.db, "spar-corner-late").await;
     let room = ChatRoom::ensure_lounge(&client).await.expect("lounge");
-    let bout = spar(
-        &test_db.db,
-        room.id,
-        a.id,
-        b.id,
-        Some(a.id),
-        SparStake::Claim,
-    )
-    .await;
+    let bout = posted(&test_db.db, room.id, a.id, b.id, SparStake::Claim).await;
 
     assert_eq!(
         PetSpar::pick_corner(
@@ -311,6 +332,90 @@ async fn a_corner_pick_is_final_and_only_for_onlookers_during_the_weigh_in() {
     assert_eq!(corners[0].user_id, fan.id);
     assert_eq!(corners[0].username, fan.username);
     assert_eq!(corners[0].corner, SparCorner::Defender);
+}
+
+/// A bout is posted with no result and rolled once, at its bell. The roll
+/// closes the corners, whatever the clock says, so the corners it read are
+/// the ones that stand.
+#[tokio::test]
+async fn a_bout_has_no_result_until_its_one_roll_which_closes_the_corners() {
+    let test_db = test_db().await;
+    let mut client = test_db.db.get().await.expect("db client");
+    let a = create_test_user(&test_db.db, "spar-roll-a").await;
+    let b = create_test_user(&test_db.db, "spar-roll-b").await;
+    let late = create_test_user(&test_db.db, "spar-roll-late").await;
+    let room = ChatRoom::ensure_lounge(&client).await.expect("lounge");
+    let bout = posted(&test_db.db, room.id, a.id, b.id, SparStake::Friendly).await;
+
+    assert_eq!((bout.winner_id, bout.rolled), (None, false));
+    assert_eq!(
+        PetSpar::record_for_user(&client, a.id, all_shown())
+            .await
+            .unwrap(),
+        SparRecord {
+            wins: 0,
+            losses: 0,
+            draws: 0
+        },
+        "a bout not rolled is no draw"
+    );
+
+    // It settles sooner than the latest it could have.
+    let settles_at = bout.settles_at - chrono::Duration::seconds(9);
+    let tx = client.transaction().await.expect("transaction");
+    assert_eq!(
+        PetSpar::lock_unrolled(&tx, bout.id).await.unwrap(),
+        Some(bout.clone())
+    );
+    let stored = PetSpar::roll(
+        &tx,
+        bout.id,
+        PetSparRoll {
+            winner_id: Some(b.id),
+            replay: &json!({"beats": []}),
+            settles_at,
+        },
+    )
+    .await
+    .unwrap();
+    tx.commit().await.expect("commit");
+    assert_eq!(
+        stored,
+        PetSpar {
+            winner_id: Some(b.id),
+            replay: json!({"beats": []}),
+            rolled: true,
+            settles_at,
+            ..bout.clone()
+        }
+    );
+
+    assert_eq!(
+        PetSpar::lock_unrolled(&client, bout.id).await.unwrap(),
+        None
+    );
+    assert_eq!(
+        PetSpar::pick_corner(
+            &client,
+            bout.id,
+            late.id,
+            SparCorner::Challenger,
+            WEIGH_IN_SECS
+        )
+        .await
+        .unwrap(),
+        CornerOutcome::Closed
+    );
+    assert_eq!(
+        PetSpar::record_for_user(&client, a.id, settles_at)
+            .await
+            .unwrap(),
+        SparRecord {
+            wins: 0,
+            losses: 1,
+            draws: 0
+        }
+    );
 }
 
 #[tokio::test]
