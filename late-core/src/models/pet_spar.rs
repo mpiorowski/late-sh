@@ -13,7 +13,7 @@ pub const PET_SPARS_CHANGED_CHANNEL: &str = "pet_spars_changed";
 /// What a spar is fought for. Closed: the database checks `pet_spars.stake`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SparStake {
-    /// Nothing: the rug is somebody else's, or the holder started it.
+    /// Nothing: the rug's holder is not in the bout.
     Friendly,
     /// A rug nobody holds: the winner takes it.
     Claim,
@@ -93,6 +93,8 @@ pub struct PetSpar {
     /// Whether its bell has rolled it. Until then it has no winner, `replay`
     /// is its bill, and nothing reads a result off it.
     pub rolled: bool,
+    /// Whether its stakes are settled: paid once, after `settles_at`.
+    pub paid: bool,
     /// When its card shows how it ended: nothing read from this row says the
     /// result before then. Until the roll, the latest that can be.
     pub settles_at: DateTime<Utc>,
@@ -105,6 +107,9 @@ pub struct PetSparParams<'a> {
     pub message_id: Uuid,
     pub challenger_id: Uuid,
     pub defender_id: Uuid,
+    /// Whose owner started it: either corner's, since the rug's holder
+    /// stands in the defender's corner of a bout they start.
+    pub started_by: Uuid,
     /// Who meets whom, as the weigh-in shows them.
     pub bill: &'a Value,
     pub stake: SparStake,
@@ -142,6 +147,9 @@ pub struct CornerPick {
     pub user_id: Uuid,
     pub username: String,
     pub corner: SparCorner,
+    /// The chips the pick cost: nothing for one made before picks were
+    /// stakes.
+    pub stake: i64,
 }
 
 /// Outcome of a viewer picking a corner.
@@ -175,6 +183,7 @@ impl From<Row> for PetSpar {
             holder_defenses: row.get("holder_defenses"),
             created: row.get("created"),
             rolled: row.get("rolled"),
+            paid: row.get("paid"),
             settles_at: row.get("settles_at"),
         }
     }
@@ -183,7 +192,7 @@ impl From<Row> for PetSpar {
 impl PetSpar {
     /// Wait for every other bout being started, until this transaction
     /// ends. Taken first by the one that starts a bout, so what it then
-    /// reads (the latest bout, the challenger's rest, the rug) is what
+    /// reads (the latest bout, the starter's rest, the rug) is what
     /// stands when it writes: two bouts never start on one reading.
     pub async fn lock_starts(client: &impl GenericClient) -> Result<()> {
         client
@@ -203,8 +212,9 @@ impl PetSpar {
             .query_one(
                 "INSERT INTO pet_spars
                      (room_id, message_id, challenger_id, defender_id, replay,
-                      stake, holder_id, holder_defenses, created, settles_at, rolled)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, FALSE)
+                      stake, holder_id, holder_defenses, created, settles_at, rolled,
+                      started_by)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, FALSE, $11)
                  RETURNING *",
                 &[
                     &params.room_id,
@@ -217,6 +227,7 @@ impl PetSpar {
                     &params.holder_defenses,
                     &params.created,
                     &params.settles_by,
+                    &params.started_by,
                 ],
             )
             .await
@@ -278,38 +289,88 @@ impl PetSpar {
         Ok(row.map(Self::from))
     }
 
-    /// When `challenger_id` last started a spar: their pet rests from then.
+    /// When `user_id` last started a spar: their pet rests from then. A
+    /// bout that names no starter was started by its challenger.
     pub async fn last_started_by(
         client: &impl GenericClient,
-        challenger_id: Uuid,
+        user_id: Uuid,
     ) -> Result<Option<DateTime<Utc>>> {
         let row = client
             .query_opt(
-                "SELECT created FROM pet_spars WHERE challenger_id = $1
+                "SELECT created FROM pet_spars
+                 WHERE COALESCE(started_by, challenger_id) = $1
                  ORDER BY created DESC LIMIT 1",
-                &[&challenger_id],
+                &[&user_id],
             )
             .await
-            .context("reading a challenger's latest pet spar")?;
+            .context("reading the latest pet spar a user started")?;
         Ok(row.map(|r| r.get("created")))
+    }
+
+    /// `spar_id`'s row once its card has shown how it ended (`now`) while
+    /// its stakes are not settled, held until this transaction ends: one
+    /// caller pays them. `None` before then, once they are paid, or gone.
+    pub async fn lock_unpaid(
+        client: &impl GenericClient,
+        spar_id: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<Option<Self>> {
+        let row = client
+            .query_opt(
+                "SELECT * FROM pet_spars
+                 WHERE id = $1 AND rolled AND NOT paid AND settles_at <= $2
+                 FOR UPDATE",
+                &[&spar_id, &now],
+            )
+            .await
+            .context("locking a pet spar whose stakes are not settled")?;
+        Ok(row.map(Self::from))
+    }
+
+    /// The bout whose stakes have waited longest to be settled: rolled and
+    /// not paid, however many bouts have been posted since.
+    pub async fn oldest_unpaid(client: &impl GenericClient) -> Result<Option<Self>> {
+        let row = client
+            .query_opt(
+                "SELECT * FROM pet_spars WHERE rolled AND NOT paid
+                 ORDER BY settles_at LIMIT 1",
+                &[],
+            )
+            .await
+            .context("reading the oldest pet spar whose stakes are not settled")?;
+        Ok(row.map(Self::from))
+    }
+
+    /// `spar_id`'s stakes are settled.
+    pub async fn mark_paid(client: &impl GenericClient, spar_id: Uuid) -> Result<()> {
+        client
+            .execute(
+                "UPDATE pet_spars SET paid = TRUE WHERE id = $1",
+                &[&spar_id],
+            )
+            .await
+            .context("marking a pet spar's stakes settled")?;
+        Ok(())
     }
 
     /// Stand `user_id` in `corner` of `spar_id`, while its weigh-in is open:
     /// the first `weigh_in_secs` after it was posted, and not once it is
     /// rolled. The row is held for the insert, so a pick either lands before
     /// the roll reads the corners or is refused. One pick per viewer and
-    /// spar, final. The pets' own owners stand nowhere.
+    /// spar, final. The pets' own owners stand nowhere. `stake` is what
+    /// the pick cost its viewer, for the caller to take with it.
     pub async fn pick_corner(
         client: &impl GenericClient,
         spar_id: Uuid,
         user_id: Uuid,
         corner: SparCorner,
         weigh_in_secs: i64,
+        stake: i64,
     ) -> Result<CornerOutcome> {
         let inserted = client
             .execute(
-                "INSERT INTO pet_spar_corners (spar_id, user_id, corner)
-                 SELECT s.id, $2::uuid, $3::text FROM pet_spars s
+                "INSERT INTO pet_spar_corners (spar_id, user_id, corner, stake)
+                 SELECT s.id, $2::uuid, $3::text, $5::bigint FROM pet_spars s
                  WHERE s.id = $1
                    AND s.challenger_id <> $2 AND s.defender_id <> $2
                    AND NOT s.rolled
@@ -321,6 +382,7 @@ impl PetSpar {
                     &user_id,
                     &corner.as_str(),
                     &(weigh_in_secs as f64),
+                    &stake,
                 ],
             )
             .await
@@ -363,7 +425,7 @@ impl PetSpar {
     ) -> Result<Vec<CornerPick>> {
         let rows = client
             .query(
-                "SELECT c.spar_id, c.user_id, u.username, c.corner
+                "SELECT c.spar_id, c.user_id, u.username, c.corner, c.stake
                  FROM pet_spar_corners c
                  JOIN users u ON u.id = c.user_id
                  WHERE c.spar_id = ANY($1)
@@ -382,6 +444,7 @@ impl PetSpar {
                     username: row.get("username"),
                     corner: SparCorner::parse(&corner)
                         .expect("pet spar corner is checked by the database"),
+                    stake: row.get("stake"),
                 }
             })
             .collect())

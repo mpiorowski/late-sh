@@ -193,6 +193,8 @@ fn earning_exclusions_and_reason_uniqueness() {
             "blackjack_payout",
             "poker_bet",
             "poker_payout",
+            "pet_spar_stake",
+            "pet_spar_payout",
             "floor_restore",
             "chip_gift_sent",
             "chip_gift_received",

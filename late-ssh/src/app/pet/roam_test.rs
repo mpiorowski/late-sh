@@ -181,13 +181,13 @@ async fn a_pet_that_came_calling_walks_the_rule_a_step_behind_its_host() {
 
     let (row, pet, badge) = compose_row(&state);
     let cells: Vec<char> = row.chars().collect();
-    // A baby dog's mini is its ears either side of its eyes, a blank
-    // each side: seven cells ending where the host's begin.
-    let guest: String = cells[usize::from(pet.x) - 7..usize::from(pet.x)]
+    // A baby dog's mini is the eye row of its drawing and its tail, a
+    // blank each side: nine cells ending where the host's begin.
+    let guest: String = cells[usize::from(pet.x) - 9..usize::from(pet.x)]
         .iter()
         .collect();
     assert!(
-        guest.starts_with(" u") && guest.ends_with("u "),
+        guest.starts_with(" (") && guest.contains(") ") && guest.ends_with(' '),
         "the guest right behind the host: {guest:?} in {row}"
     );
     assert!(row.contains("Compose (press i)"), "{row}");

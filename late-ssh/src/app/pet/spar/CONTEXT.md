@@ -46,17 +46,21 @@
   - No stage makes a pet stronger.
 - **The rug.** The house has one (`pet_rug`, a single row): its holder
   and the challenges they have seen off. The first spar won takes it
-  (`SparStake::Claim`). `/spar` alone, or `/spar @holder`, challenges the
-  holder for it (`Title`): the holder's pet defends from one step up
-  whether or not its owner is there, a win or a draw is a defense, a loss
-  hands the rug over with the count back at zero. Any other spar is a
-  `Friendly` and moves nothing, the holder's own challenges included. A
+  (`SparStake::Claim`). Any bout the holder is in is for it (`Title`),
+  whoever started it: `/spar` alone, `/spar @holder`, or the holder's own
+  `/spar @user`. The holder stands in the defender's corner either way,
+  so a bout's corners say who goes for the rug and `started_by` says who
+  started it. The holder's pet defends from one step up whether or not
+  its owner is there, a win or a draw is a defense, a loss hands the rug
+  over with the count back at zero. A spar the holder is not in is a
+  `Friendly` and moves nothing. A
   holder whose pet is put away or reset to an egg holds nothing: the
   next spar is a `Claim`. The holder wears a crown by its name on every
   spar card it is in and on its owner's profile.
 - **How often.** One bout plays at a time (`BOUT_SECS`, the longest one
   can run). A pet rests `REST_SECS` (three hours) after a spar its owner
-  started; being challenged costs no rest.
+  started (`pet_spars.started_by`, the challenger where it is not
+  named); being challenged costs no rest.
 - **A card is a clock.** Posted, it weighs in for `WEIGH_IN_SECS` (25),
   then shows a beat every `BEAT_SECS` (3), the last as long as the rest,
   then the result (`Bout::scene`). A bout is posted as a `Bill` (both
@@ -71,14 +75,27 @@
   spar, final (`pet_spar_corners`, a `SparCorner` in code). A pick
   counts: every backer makes their pet likelier to take a tied beat
   (the rule above, a `Crowd` in code). While the room picks, the card
-  says what each corner has come to by its key (`1 backs Mochi (+8%)`,
-  `(+20%, full)` at five) and, with nobody standing anywhere, what a
-  backer is worth; from the first beat it names who backs whom with
-  what each corner was worth at the bell, and once settled who picked
-  the winner and the beats each corner cheered its pet through (`cheers
-  won Mochi 2 beats and Stout 1 beat`, from `SparBeat::cheered`). A pick
-  that lands answers with what the corner is worth with the picker in it
-  (`side_banner`). Nothing is staked and nothing is paid.
+  says what each corner has come to by its key, then the stake (`j/k,
+  then 1 Mochi (+8%) · 2 Stout · bet 1,000 to win 2,000`, `(+20%, full)`
+  at five) and, with nobody standing anywhere, what a backer is worth,
+  the names last since they are what a narrow card cuts; from
+  the first beat it names who backs whom with what each corner was worth
+  at the bell, and once settled who won chips and the beats each corner
+  cheered its pet through (`cheers won Mochi 2 beats and Stout 1 beat`,
+  from `SparBeat::cheered`). A pick that lands answers with its stake and
+  what the corner is worth with the picker in it (`side_banner`).
+- **A pick is a stake.** It costs `STAKE_CHIPS` (1,000), taken with the
+  pick in one transaction or not at all (`SparService::pick_corner`,
+  `ChipMove::PetSparStake`, which may drain a balance to zero): a viewer
+  short of it is told so and stands nowhere. Once the card has shown
+  how the bout ended, a pick of the winner is paid `PAYOUT_TIMES` (2)
+  its stake, a draw returns every stake and a lost stake is gone
+  (`state::pays`, `ChipMove::PetSparPayout`); whoever a lost stake left
+  under the chip floor is topped back up in the same payout, as after a
+  lost round at a house table. The house pays at fixed odds whatever the styles say, so
+  backing the stronger style mints chips: about 190 a stake at 57 bouts
+  won in 100 against 38, more with a full corner. No cap, by decision.
+  Neither move counts for Top Chips.
 - **The card is the fight**, and the only place one is drawn. Seven rows
   in chat: what
   it is for, both pets full size where they meet, the rug with a name at
@@ -91,8 +108,9 @@
   click, plays it again where it hangs, for that session only: the
   session draws that card with its clock started over
   (`SparCardState::replay`).
-- **What a spar gives.** It counts as play for the challenger's pet: it
-  settles restlessness and bonds once a day. No chips.
+- **What a spar gives.** It counts as play for its starter's pet: it
+  settles restlessness and bonds once a day. It costs its owners no
+  chips; only a pick of a side is a stake.
 
 ---
 
@@ -113,13 +131,16 @@ input.rs   the keys of a selected card
 ui.rs      the card's seven rows
 ```
 
-Spars: `pet_spars` (one per bout: both owners, the `stake`, the rug's
+Spars: `pet_spars` (one per bout: both owners by corner, `started_by`
+(null on a bout from before the column: its challenger), the `stake`, the rug's
 holder and their defenses going in, `message_id` (the chat line its card
 hangs on, until that line is deleted); `rolled` says whether its bell
 has rung: until then `replay` is the bill, `winner_id` is null and
 `settles_at` (when the card shows the result) is the latest that can
 be, and the roll stores the bout, the winner and the moment),
-`pet_spar_corners` (the primary key `(spar_id, user_id)` is the one pick),
+`pet_spar_corners` (the primary key `(spar_id, user_id)` is the one
+pick, `stake` what it cost; `pet_spars.paid` says a bout's stakes are
+settled),
 `pet_rug` (the one row). Every data operation is in
 `late-core/src/models/pet_spar.rs`.
 
@@ -129,13 +150,24 @@ be, and the roll stores the bout, the winner and the moment),
 
 - A bout is started under `PetSpar::lock_starts`, taken first in the
   transaction that writes it: the latest bout, the rug and the
-  challenger's rest are read under it, so two bouts never start on one
+  starter's rest are read under it, so two bouts never start on one
   reading, on any replica. The card's chat line is posted while the
   lock is held and taken back (`ChatService::delete_house_card`) when
   the bout fails to store.
-- A bout outlives its card. The card is a chat line its challenger may
+- A bout outlives its card. The card is a chat line its starter may
   delete; the row then only loses `message_id`, so the record, the rest
   and the one-bout gate still count it.
+- Stakes are paid once, after the card has played, by whoever gets
+  there first: the worker's second chore, due at `settles_at` for the
+  bout that has waited longest rolled and not `paid`
+  (`PetSpar::oldest_unpaid`, a read of its own, so no number of newer
+  cards hides a payout). `SparService::pay` takes the bout's row
+  (`PetSpar::lock_unpaid`, which finds nothing before `settles_at`),
+  credits each stake, tops a loser back up to the chip floor and marks
+  the bout paid in one transaction, so a balance never says a result its
+  card has not shown, a second replica pays nothing, and a payout that
+  fails is tried again whole. A pick with no stake (one made through a replica
+  of the build before stakes) pays nothing.
 - A bout is rolled once, at its bell, by whoever gets there first. Every
   replica rings every bell it knows of (`start_notify_worker`, from the
   bouts its last read found not rolled), so a replica gone mid weigh-in
@@ -157,10 +189,11 @@ be, and the roll stores the bout, the winner and the moment),
   (`held_before`, `defenses_before`) until `moved_at`, when the card
   shows the result: every reader goes through `PetRug::standing_at`, and
   none reads `holder_id` bare. The `winner_id` column is ahead of the
-  card for as long as a bout runs, so nothing but the record reads it,
-  and the record counts a bout only from its `settles_at`
-  (`PetSpar::record_for_user` takes the moment it is read at), and only
-  once it is rolled: a bout waiting for its bell is no draw.
+  card for as long as a bout runs, so nothing but the record and the
+  payout read it, each only from its `settles_at`
+  (`PetSpar::record_for_user` takes the moment it is read at,
+  `PetSpar::lock_unpaid` too), and only once it is rolled: a bout waiting
+  for its bell is no draw.
 - A corner pick is refused by the insert itself once the weigh-in is over
   or the bout is rolled (`PetSpar::pick_corner`), never by a check
   before it.
@@ -177,9 +210,12 @@ started, `friendly`, `claim` or `title`, else `refused` or `failed`),
 `late_ssh_pet_spar_corners_total{outcome}` (`picked`, `refused`,
 `failed`), `late_ssh_pet_spar_bells_total{outcome}` (every bell a
 replica rings: `rolled` by it, `already` rolled by another, `failed`),
+`late_ssh_pet_spar_payouts_total{outcome}` (every payout a replica
+tries: `paid` by it, `already`, `failed`),
 `late_ssh_pet_spar_styles_total{style}`. Failures are logged once, in
-`start_spar_task`, `ring_counted`, `pick_corner_task`, `sheet_task` and
-`set_style_task`.
+`start_spar_task`, `ring_counted`, `pay_counted`, `pick_corner_task`,
+`sheet_task` and `set_style_task`. Spans: `pet.spar.start_task`,
+`pet.spar.ring`, `pet.spar.pay`, `pet.spar.pick_corner_task`.
 
 ---
 
@@ -201,7 +237,11 @@ replica rings: `rolled` by it, `already` rolled by another, `failed`),
   replica's worker ringing the bell when the weigh-in runs out, and the
   roll reaching a replica that did not ring it; a bout nobody rang
   rolled before the next starts; a pet resting after a spar its owner
-  started, against a real database.
+  started; a pick as a stake taken with it, refused to a viewer short
+  of it, paid double to the winner's backers once and only after the
+  card has played, and the worker paying it; a holder who starts a bout
+  standing in the defender's corner
+  and losing the rug to the pet that beats it, against a real database.
 - `ui_test.rs`: the card whole in its weigh-in, live (never the
   result ahead of its beat) and settled, the crown by the holder and
   moving with the rug; what a backer and each corner is worth, and the

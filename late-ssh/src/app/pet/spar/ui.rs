@@ -9,10 +9,10 @@ use ratatui::{
     text::{Line, Span},
 };
 
-use crate::app::common::{text_layout, theme};
+use crate::app::common::{primitives::thousands, text_layout, theme};
 use crate::app::pet::spar::state::{
-    BeatResult, CHEER_PERCENT, CHEER_PERCENT_CAP, Fighter, Finish, Opening, RUG_EDGE, Scene,
-    SparReplay, read_by,
+    BeatResult, CHEER_PERCENT, CHEER_PERCENT_CAP, Fighter, Finish, Opening, PAYOUT_TIMES, RUG_EDGE,
+    STAKE_CHIPS, Scene, SparReplay, read_by,
 };
 use crate::app::pet::spar::svc::{SparCard, defenses_label};
 use crate::app::pet::ui::{Portrait, portrait_lines};
@@ -104,22 +104,30 @@ pub(crate) fn lounge_card_lines(
     ));
 
     // While the room picks: the keys first, each with what that corner is
-    // worth, then who stands where. After the bell: who backs whom.
+    // worth, then the stake and what it wins, then who stands where, which
+    // is what a narrow card cuts. After the bell: who backs whom.
     let key = |k: &'static str| Span::styled(k, Style::default().fg(theme::AMBER_DIM()));
     let mut footer = vec![Span::styled("  ", faint())];
     match scene {
         Scene::WeighIn { .. } => {
             let crowd = card.crowd_in(scene);
             footer.extend([
-                Span::styled("j/k to select, then ", faint()),
+                Span::styled("j/k, then ", faint()),
                 key("1"),
-                Span::styled(format!(" backs {}", a.name), faint()),
+                Span::styled(format!(" {}", a.name), faint()),
                 Span::styled(worth_label(crowd.challenger), ok()),
                 Span::styled(" · ", faint()),
                 key("2"),
-                Span::styled(format!(" backs {}", d.name), faint()),
+                Span::styled(format!(" {}", d.name), faint()),
                 Span::styled(worth_label(crowd.defender), ok()),
-                Span::styled(" · ", faint()),
+                Span::styled(
+                    format!(
+                        " · bet {} to win {} · ",
+                        thousands(STAKE_CHIPS),
+                        thousands(STAKE_CHIPS * PAYOUT_TIMES)
+                    ),
+                    faint(),
+                ),
             ]);
             footer.extend(backer_spans(card, scene));
         }
@@ -353,15 +361,12 @@ fn cheers_label(replay: &SparReplay) -> Option<String> {
 /// Who backs which pet. While the room picks, the names by their pet, or
 /// what a backer is worth when there is none yet; from the first beat,
 /// what each corner was worth at the bell too; once settled, who picked
-/// the winner.
+/// the winner and what they won, or on a draw whose stake came back.
 fn backer_spans(card: &SparCard, scene: Scene<'_>) -> Vec<Span<'static>> {
     let names = |corner: SparCorner| card.corner_names(corner).join(", ");
     let crowd = card.crowd_in(scene);
     let (lead, nobody) = match scene {
-        Scene::WeighIn { .. } => (
-            "",
-            format!("each backer: +{CHEER_PERCENT}% to win a tied beat"),
-        ),
+        Scene::WeighIn { .. } => ("", format!("each backer: +{CHEER_PERCENT}% on tied beats")),
         Scene::Live { .. } => ("backing ", "nobody picked a side".to_string()),
         Scene::Settled { replay } => match replay.finish.winner() {
             Some(winner) => {
@@ -369,12 +374,15 @@ fn backer_spans(card: &SparCard, scene: Scene<'_>) -> Vec<Span<'static>> {
                 return match picked.is_empty() {
                     true => vec![Span::styled("nobody picked the winner", faint())],
                     false => vec![
-                        Span::styled("picked the winner: ", faint()),
+                        Span::styled(
+                            format!("won {} chips: ", thousands(STAKE_CHIPS * PAYOUT_TIMES)),
+                            faint(),
+                        ),
                         Span::styled(picked, ok()),
                     ],
                 };
             }
-            None => ("backing ", "nobody picked a side".to_string()),
+            None => ("stake back: ", "nobody picked a side".to_string()),
         },
     };
     let side = |corner: SparCorner| {

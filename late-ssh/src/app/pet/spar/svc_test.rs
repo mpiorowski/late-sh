@@ -1,6 +1,7 @@
 use chrono::{DateTime, TimeZone, Utc};
 use late_core::models::chat_room::ChatRoom;
 use late_core::models::chat_room_member::ChatRoomMember;
+use late_core::models::chips::{CHIP_FLOOR, ChipMove, UserChips};
 use late_core::models::pet::{Form, PetCompanion, PetSpecies};
 use late_core::models::pet_spar::{CornerOutcome, PetRug, PetSpar, SparCorner, SparStake};
 use late_core::models::user::User;
@@ -8,12 +9,13 @@ use late_core::test_utils::{TestDb, create_test_user};
 use tokio::sync::{broadcast, mpsc};
 use uuid::Uuid;
 
-use super::{Rung, SparCard, SparRefusal, SparService, SparStartOutcome, SparTarget};
+use super::{Paid, Rung, SparCard, SparRefusal, SparService, SparStartOutcome, SparTarget, Staked};
 use crate::app::activity::event::ActivityEvent;
 use crate::app::chat::notifications::svc::NotificationService;
 use crate::app::chat::svc::ChatService;
 use crate::app::pet::spar::state::{
-    BOUT_SECS, Bout, Crowd, Fighter, Opening, REST_SECS, SparReplay, WEIGH_IN_SECS, simulate,
+    BOUT_SECS, Bout, Crowd, Fighter, LONGEST_BOUT_SECS, Opening, REST_SECS, STAKE_CHIPS,
+    SparReplay, WEIGH_IN_SECS, simulate,
 };
 use crate::app::pet::svc::{PetCommand, PetService};
 use crate::pg_listener::{PgListener, Signal};
@@ -311,6 +313,75 @@ async fn the_rug_goes_to_the_first_winner_and_moves_only_when_its_holder_is_beat
     assert_eq!(rug(&test_db, shown).await, Some((bo.id, 0)));
 }
 
+/// A pet that beats the rug's holder takes the rug, whoever started the
+/// bout: a holder who challenges another pet stands in the defender's
+/// corner of a bout for the rug, and rests as the one who started it.
+#[tokio::test]
+async fn a_pet_that_beats_the_rugs_holder_takes_the_rug_whoever_started_the_bout() {
+    let test_db = new_test_db().await;
+    let svc = spar_service(&test_db);
+    let ada = hatched(&test_db, "own-ada", PetSpecies::Cat).await;
+    let bo = hatched(&test_db, "own-bo", PetSpecies::Dog).await;
+    in_the_lounge(&test_db, &[&ada, &bo]).await;
+    let user = |name: &str| SparTarget::User(name.to_string());
+
+    let seed = seed_won_by(&test_db, &ada, &bo, Opening::Center, SparCorner::Challenger).await;
+    let card = started(
+        svc.start_spar(ada.id, &ada.username, user(&bo.username), turn(0), seed)
+            .await
+            .expect("spar"),
+    );
+    let (_, shown) = rung(&svc, &card).await;
+    assert_eq!(rug(&test_db, shown).await, Some((ada.id, 0)));
+
+    // The holder challenges bo: the rug is on the line, and bo wins it.
+    let seed = seed_won_by(
+        &test_db,
+        &bo,
+        &ada,
+        Opening::HoldersRug,
+        SparCorner::Challenger,
+    )
+    .await;
+    let card = started(
+        svc.start_spar(ada.id, &ada.username, user(&bo.username), rested(1), seed)
+            .await
+            .expect("spar"),
+    );
+    let (replay, shown) = rung(&svc, &card).await;
+    assert_eq!(
+        (
+            card.stake,
+            card.challenger_id,
+            card.defender_id,
+            card.holder_id,
+            replay.opening
+        ),
+        (SparStake::Title, bo.id, ada.id, Some(ada.id), -1)
+    );
+    assert_eq!(rug(&test_db, shown).await, Some((bo.id, 0)));
+
+    // ada started it, so ada's pet is the one that rests.
+    let next = rested(1) + chrono::Duration::seconds(BOUT_SECS + 1);
+    let outcome = svc
+        .start_spar(ada.id, &ada.username, user(&bo.username), next, 1)
+        .await
+        .expect("spar");
+    assert_eq!(
+        refused(outcome),
+        SparRefusal::Resting(REST_SECS - (BOUT_SECS + 1))
+    );
+    let card = started(
+        svc.start_spar(bo.id, &bo.username, user(&ada.username), next, 1)
+            .await
+            .expect("spar"),
+    );
+    assert_eq!(
+        (card.stake, card.defender_id, card.holder_id),
+        (SparStake::Title, bo.id, Some(bo.id))
+    );
+}
+
 /// Everybody in a test's lounge, so their pets may be sent to the rug.
 async fn in_the_lounge(test_db: &TestDb, members: &[&User]) {
     let client = test_db.db.get().await.expect("db client");
@@ -359,7 +430,7 @@ async fn a_bell_rolls_the_bout_once_with_the_corners_as_they_stand() {
             svc.pick_corner(card.id, fan.id, corner)
                 .await
                 .expect("pick"),
-            CornerOutcome::Picked
+            Staked::Outcome(CornerOutcome::Picked)
         );
     }
 
@@ -382,7 +453,7 @@ async fn a_bell_rolls_the_bout_once_with_the_corners_as_they_stand() {
         svc.pick_corner(card.id, fans[3].id, SparCorner::Defender)
             .await
             .expect("pick"),
-        CornerOutcome::Closed
+        Staked::Outcome(CornerOutcome::Closed)
     );
     // A second bell, from another replica say, finds it rolled.
     assert_eq!(svc.ring(card.id).await.expect("ring"), Rung::Already);
@@ -482,6 +553,167 @@ async fn two_spars_started_at_once_are_one_bout() {
         .filter(|outcome| matches!(outcome, SparStartOutcome::Refused(SparRefusal::RugBusy(_))))
         .count();
     assert_eq!((started, busy), (1, 1));
+}
+
+/// The chips `user` holds.
+async fn chips(test_db: &TestDb, user: &User) -> i64 {
+    let client = test_db.db.get().await.expect("db client");
+    UserChips::ensure(&client, user.id)
+        .await
+        .expect("chips")
+        .balance
+}
+
+/// A pick of a side is a stake: taken with the pick or not at all, paid
+/// back double to a pick of the winner once the card has shown the result,
+/// and paid once.
+#[tokio::test]
+async fn a_pick_is_a_stake_paid_double_for_the_winner_once_the_card_has_played() {
+    let test_db = new_test_db().await;
+    let svc = spar_service(&test_db);
+    let ada = hatched(&test_db, "stake-ada", PetSpecies::Cat).await;
+    let bo = hatched(&test_db, "stake-bo", PetSpecies::Dog).await;
+    in_the_lounge(&test_db, &[&ada, &bo]).await;
+    let right = create_test_user(&test_db.db, "stake-right").await;
+    let wrong = create_test_user(&test_db.db, "stake-wrong").await;
+    let broke = create_test_user(&test_db.db, "stake-broke").await;
+    assert_eq!(chips(&test_db, &broke).await, STAKE_CHIPS);
+    {
+        let client = test_db.db.get().await.expect("db client");
+        UserChips::apply(
+            &**client,
+            broke.id,
+            ChipMove::ShopPurchase,
+            1,
+            "a test's sku",
+        )
+        .await
+        .expect("spend")
+        .expect("a chip to spend");
+    }
+
+    // A bout ada wins with one backer in each corner.
+    let (a, d) = (fighter(&test_db, &ada).await, fighter(&test_db, &bo).await);
+    let seed = (1..10_000)
+        .find(|seed| {
+            simulate(
+                *seed,
+                a.clone(),
+                d.clone(),
+                Opening::Center,
+                Crowd::of(1, 1),
+            )
+            .finish
+            .winner()
+                == Some(SparCorner::Challenger)
+        })
+        .expect("a seed the challenger wins");
+    let card = started(
+        svc.start_spar(
+            ada.id,
+            &ada.username,
+            SparTarget::User(bo.username.clone()),
+            Utc::now(),
+            seed,
+        )
+        .await
+        .expect("spar"),
+    );
+
+    for (fan, corner) in [
+        (&right, SparCorner::Challenger),
+        (&wrong, SparCorner::Defender),
+    ] {
+        assert_eq!(
+            svc.pick_corner(card.id, fan.id, corner)
+                .await
+                .expect("pick"),
+            Staked::Outcome(CornerOutcome::Picked)
+        );
+        assert_eq!(chips(&test_db, fan).await, 0, "the stake is taken");
+    }
+    // Short of the stake: no pick, and nothing taken.
+    assert_eq!(
+        svc.pick_corner(card.id, broke.id, SparCorner::Challenger)
+            .await
+            .expect("pick"),
+        Staked::Broke
+    );
+    assert_eq!(chips(&test_db, &broke).await, STAKE_CHIPS - 1);
+
+    let (replay, shown) = rung(&svc, &card).await;
+    assert_eq!(
+        replay.crowd,
+        Crowd::of(1, 1),
+        "the broke viewer backs nobody"
+    );
+    assert_eq!(replay.finish.winner(), Some(SparCorner::Challenger));
+
+    // Nothing is paid while the card still plays: a balance says no result
+    // before the card does.
+    let second = chrono::Duration::seconds(1);
+    assert_eq!(
+        svc.pay(card.id, shown - second).await.expect("pay"),
+        Paid::Already
+    );
+    assert_eq!(chips(&test_db, &right).await, 0);
+
+    assert_eq!(svc.pay(card.id, shown).await.expect("pay"), Paid::Settled);
+    assert_eq!(chips(&test_db, &right).await, STAKE_CHIPS * 2);
+    assert_eq!(
+        chips(&test_db, &wrong).await,
+        CHIP_FLOOR,
+        "a lost stake is gone, and its owner is back on the floor"
+    );
+
+    // A second payout, from another replica say, pays nothing more.
+    assert_eq!(svc.pay(card.id, shown).await.expect("pay"), Paid::Already);
+    assert_eq!(chips(&test_db, &right).await, STAKE_CHIPS * 2);
+}
+
+/// Nobody settles a bout by hand: the worker every replica runs rings the
+/// bell and then pays the stakes, as each falls due.
+#[tokio::test]
+async fn a_replicas_worker_settles_the_stakes_once_the_card_has_played() {
+    let test_db = new_test_db().await;
+    let svc = spar_service(&test_db);
+    let ada = hatched(&test_db, "paid-ada", PetSpecies::Cat).await;
+    let bo = hatched(&test_db, "paid-bo", PetSpecies::Dog).await;
+    in_the_lounge(&test_db, &[&ada, &bo]).await;
+    let (signals_tx, signals) = mpsc::unbounded_channel();
+    let _worker = svc.start_notify_worker(signals);
+
+    // Posted long enough ago that its card has played out.
+    let posted = Utc::now() - chrono::Duration::seconds(LONGEST_BOUT_SECS + 1);
+    let card = started(
+        svc.start_spar(
+            ada.id,
+            &ada.username,
+            SparTarget::User(bo.username.clone()),
+            posted,
+            7,
+        )
+        .await
+        .expect("spar"),
+    );
+    signals_tx.send(Signal::Resync).expect("a running worker");
+
+    let db = test_db.db.clone();
+    crate::test_helpers::wait_until(
+        || {
+            let db = db.clone();
+            async move {
+                let client = db.get().await.expect("db client");
+                PetSpar::recent(&client, 1)
+                    .await
+                    .expect("read the bout")
+                    .iter()
+                    .any(|row| row.id == card.id && row.rolled && row.paid)
+            }
+        },
+        "the bout is rolled and its stakes settled",
+    )
+    .await;
 }
 
 /// Wait for `cards` to hold `card` rolled.

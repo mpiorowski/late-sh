@@ -7,7 +7,7 @@
 //! for the box goes on under its own value column, never past the border,
 //! and the box is as tall as its rows.
 
-use late_core::models::pet::{Form, PetSpecies, Stage, VisitKind};
+use late_core::models::pet::{Form, PetSpecies, SparStyle, Stage, VisitKind};
 use ratatui::{
     Frame,
     layout::{Constraint, Flex, Layout, Rect},
@@ -17,11 +17,14 @@ use ratatui::{
 };
 
 use super::session::PetState;
-use super::spar::state::{counter_of, favored, read_by};
+use super::spar::state::{
+    CHEER_PERCENT, CHEER_PERCENT_CAP, PAYOUT_TIMES, STAKE_CHIPS, counter_of, favored, read_by,
+    save_percent,
+};
 use super::spar::svc::SparSheet;
 use super::state::{FETCHES_A_PLAY, Need, hatch_wait, treat_wait};
 use super::ui::{Neighbours, PetView, draw_pet_box, guest_label, pick_name, still_rows};
-use crate::app::common::{text_layout::clip_spans, theme};
+use crate::app::common::{primitives::thousands, text_layout::clip_spans, theme};
 
 const MODAL_WIDTH: u16 = 88;
 /// The pen's rows where the terminal has them.
@@ -329,40 +332,8 @@ fn care_lines(state: &PetState, spar_sheet: Option<SparSheet>, width: usize) -> 
         }
     }
 
-    // Its rug bouts, once the sheet is read: the style it fights in and the
-    // styles that one is strong and weak against, whether today's treat
-    // gives it the first tied beat, and its record.
     if hatched && let Some(sheet) = spar_sheet {
-        let fed = match state.fed_today() {
-            Some(_) => "fed today: takes the first tie",
-            None => "not fed today",
-        };
-        rows.extend(flow(
-            "spar",
-            vec![
-                part(vec![
-                    glow(sheet.style.as_str()),
-                    text(&format!(" (favors the {})", favored(sheet.style).label())),
-                ]),
-                part(vec![text(&format!(
-                    "strong vs {}",
-                    read_by(sheet.style).as_str()
-                ))]),
-                part(vec![text(&format!(
-                    "weak vs {}",
-                    counter_of(sheet.style).as_str()
-                ))]),
-                part(vec![text(fed)]),
-                part(vec![text(&format!(
-                    "{}W · {}L · {}D",
-                    sheet.record.wins, sheet.record.losses, sheet.record.draws
-                ))]),
-                part(vec![faint(
-                    "/spar · /spar @user · /spar style scrappy|stubborn|sly",
-                )]),
-            ],
-            width,
-        ));
+        rows.extend(spar_lines(state, sheet, width));
     }
 
     // The commands that change what it is, for a pet that is something.
@@ -382,6 +353,102 @@ fn care_lines(state: &PetState, spar_sheet: Option<SparSheet>, width: usize) -> 
         ));
     }
 
+    rows
+}
+
+/// Its rug bouts, once the sheet is read: its style and record, every
+/// style with the stance it likes and the styles it beats and loses to
+/// (its own row marked), what gives a pet a boost with how each is come
+/// by, and the commands.
+fn spar_lines(state: &PetState, sheet: SparSheet, width: usize) -> Vec<Line<'static>> {
+    let mut rows = flow(
+        "spar",
+        vec![
+            part(vec![glow(sheet.style.as_str())]),
+            part(vec![text(&format!(
+                "{}W · {}L · {}D",
+                sheet.record.wins, sheet.record.losses, sheet.record.draws
+            ))]),
+            part(vec![text("a style beats another about 57 bouts in 100")]),
+        ],
+        width,
+    );
+    for style in SparStyle::ALL {
+        let (mark, name): (&str, fn(&str) -> Span<'static>) = match style == sheet.style {
+            true => ("▸ ", glow),
+            false => ("  ", text),
+        };
+        rows.extend(flow(
+            "",
+            vec![part(vec![
+                name(&format!("{mark}{:<10}", style.as_str())),
+                text(&format!(
+                    "{:<19}",
+                    format!("likes to {}", favored(style).label())
+                )),
+                text(&format!(
+                    "{:<17}",
+                    format!("beats {}", read_by(style).as_str())
+                )),
+                text(&format!("loses to {}", counter_of(style).as_str())),
+            ])],
+            width,
+        ));
+    }
+
+    let (fed, treat) = match state.fed_today() {
+        Some(_) => (
+            "fed today: takes the first tied beat",
+            "a win in any game gives a treat",
+        ),
+        None => (
+            "not fed: a treat takes the first tied beat",
+            "a win in any game gives one",
+        ),
+    };
+    let bond = state.growth().bond_days;
+    rows.extend(flow(
+        "boost",
+        vec![part(vec![text(fed)]), part(vec![text(treat)])],
+        width,
+    ));
+    rows.extend(flow(
+        "",
+        vec![
+            part(vec![text(&format!(
+                "bond {bond}: {} in 100 to hold on once at the edge",
+                save_percent(bond)
+            ))]),
+            part(vec![text("feed, play or spar daily")]),
+        ],
+        width,
+    ));
+    rows.extend(flow(
+        "",
+        vec![
+            part(vec![text(&format!(
+                "each backer: +{CHEER_PERCENT}% on tied beats, up to +{CHEER_PERCENT_CAP}%"
+            ))]),
+            part(vec![text(&format!(
+                "bet {} chips, win {}",
+                thousands(STAKE_CHIPS),
+                thousands(STAKE_CHIPS * PAYOUT_TIMES)
+            ))]),
+        ],
+        width,
+    ));
+    rows.extend(flow(
+        "start",
+        vec![
+            part(vec![
+                faint("/spar"),
+                text(": the rug's holder (starts ahead)"),
+            ]),
+            part(vec![faint("/spar @user")]),
+            part(vec![faint("/spar style <style>")]),
+        ],
+        width,
+    ));
     rows
 }
 

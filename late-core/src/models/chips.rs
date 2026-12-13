@@ -147,6 +147,13 @@ chip_moves!(
     /// The flat bonus for the first pet feeding of the day. `source_ref` is
     /// the UTC date it was paid for, which is also what makes it daily.
     PetFed,
+    /// The stake of a pick of a side in a rug bout. May drain the balance
+    /// to zero (a lost stake restores the floor afterwards). `source_ref`
+    /// is the spar id.
+    PetSparStake,
+    /// A rug bout's stake coming back: double for a pick of the winner,
+    /// the stake itself on a draw. `source_ref` is the spar id.
+    PetSparPayout,
     /// The flat bonus for the first aquarium feeding of the day. Same
     /// `source_ref` story as [`ChipMove::PetFed`].
     AquariumFed,
@@ -155,8 +162,8 @@ chip_moves!(
     PetPetted,
     /// Post-settlement top-up back to [`CHIP_FLOOR`]. Has its own write path
     /// ([`UserChips::restore_floor`]), never goes through [`UserChips::apply`].
-    /// `source_ref` is the round or hand id whose settlement emptied the
-    /// balance, so the top-up sits next to the bet that caused it.
+    /// `source_ref` is the round, hand or rug bout id whose settlement
+    /// emptied the balance, so the top-up sits next to the bet that caused it.
     FloorRestore,
     /// Chips handed to another player with `/gift`. `source_ref` is the
     /// recipient's user id.
@@ -317,6 +324,8 @@ impl ChipMove {
             Self::PetFed => "pet_fed",
             Self::AquariumFed => "aquarium_fed",
             Self::PetPetted => "pet_petted",
+            Self::PetSparStake => "pet_spar_stake",
+            Self::PetSparPayout => "pet_spar_payout",
             Self::FloorRestore => "floor_restore",
             Self::GiftSent => "chip_gift_sent",
             Self::GiftReceived => "chip_gift_received",
@@ -386,6 +395,7 @@ impl ChipMove {
             Self::SsnakeArenaEarned | Self::SsnakeArenaLost => "ssnake_visits",
             Self::BonsaiWatered => "bonsai_trees",
             Self::PetFed | Self::PetPetted => "pet_companions",
+            Self::PetSparStake | Self::PetSparPayout => "pet_spars",
             Self::AquariumFed => "user_aquarium_care",
             Self::GildSent | Self::GildReceived => "chat_message_gilds",
             Self::CrownTaken => "crown_reigns",
@@ -440,6 +450,7 @@ impl ChipMove {
             }
             Self::BlackjackPayout
             | Self::PokerPayout
+            | Self::PetSparPayout
             | Self::BonsaiWatered
             | Self::PetFed
             | Self::AquariumFed
@@ -488,9 +499,11 @@ impl ChipMove {
             | Self::OldSignalSlain
             | Self::ReferralReward
             | Self::ReferralWelcome => ChipDirection::Credit,
-            Self::BlackjackBet | Self::PokerBet | Self::ShopPurchase | Self::SsnakeArenaLost => {
-                ChipDirection::Debit { floor: 0 }
-            }
+            Self::BlackjackBet
+            | Self::PokerBet
+            | Self::PetSparStake
+            | Self::ShopPurchase
+            | Self::SsnakeArenaLost => ChipDirection::Debit { floor: 0 },
             Self::GiftSent
             | Self::GildSent
             | Self::PotTicket
@@ -516,7 +529,9 @@ impl ChipMove {
     /// decide the board. Monthly prizes stay out, every one, today's
     /// gallery prize and any added later: a prize is the result of a
     /// month's board, never an earning on Top Chips, and one first place
-    /// would decide the next month. Gilds received stay in: a gild
+    /// would decide the next month. Rug bout payouts stay out: the house
+    /// pays them at fixed odds, so backing the stronger style mints chips
+    /// with no cap. Gilds received stay in: a gild
     /// burns a third on the way, so it cannot funnel for free, and it is
     /// paid for a message other people rated. The pot stays in: the house
     /// mints it. Admin grants never reach the ledger at all
@@ -529,6 +544,8 @@ impl ChipMove {
             | Self::BlackjackPayout
             | Self::PokerBet
             | Self::PokerPayout
+            | Self::PetSparStake
+            | Self::PetSparPayout
             | Self::FloorRestore
             | Self::GiftSent
             | Self::GiftReceived
@@ -835,7 +852,8 @@ impl UserChips {
     }
 
     /// Top the balance back up to [`CHIP_FLOOR`] after a losing house-table
-    /// settlement. `source_ref` is the round or hand id that emptied it.
+    /// or rug bout settlement. `source_ref` is the round, hand or rug bout
+    /// id that emptied it.
     pub async fn restore_floor(client: &Client, user_id: Uuid, source_ref: &str) -> Result<Self> {
         ensure!(
             !source_ref.is_empty(),

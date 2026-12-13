@@ -39,7 +39,7 @@ use crate::app::door::zork::protocol::{Action as ZorkAction, Edition as ZorkEdit
 use crate::app::games::chips::svc::{GiftDrinkRefusal, RoundRefusal};
 use crate::app::leaderboard::svc::AwardAnnouncementOutcome;
 use crate::app::lobby::daily::svc::{DailyWinPayout, PoolShotOutcome, SnapshotRowError};
-use crate::app::pet::spar::svc::{SparBellLabel, SparCornerLabel, SparStartLabel};
+use crate::app::pet::spar::svc::{SparBellLabel, SparCornerLabel, SparPayoutLabel, SparStartLabel};
 use crate::app::pet::svc::{PetAction, PetActionResult, TreatBeat, VisitBeat};
 use crate::app::pot::svc::{PotRefusal, PotReminderOutcome};
 use crate::app::presence::svc::PulseSampleOutcome;
@@ -923,7 +923,7 @@ mod inner {
     use super::{NewsCardOutcome, NewsSaveOutcome, XMediaLookup};
     use super::{PetAction, PetActionResult, TreatBeat, VisitBeat};
     use super::{PollOutcome, PolledFeed};
-    use super::{SparBellLabel, SparCornerLabel, SparStartLabel};
+    use super::{SparBellLabel, SparCornerLabel, SparPayoutLabel, SparStartLabel};
     use super::{Tenure, Tutorial};
     use super::{
         ZorkAction, ZorkCatalogueRead, ZorkEdition, ZorkSessionEnd, ZorkSuggestion,
@@ -1445,6 +1445,26 @@ mod inner {
                 .u64_counter("late_ssh_pet_spar_bells_total")
                 .with_description(
                     "Bells rung on a pet spar by this replica, by how they settled (it rolled the bout, another replica already had, failed)",
+                )
+                .build()
+        })
+    }
+
+    fn pet_spar_payout_label(outcome: SparPayoutLabel) -> &'static str {
+        match outcome {
+            SparPayoutLabel::Paid => "paid",
+            SparPayoutLabel::Already => "already",
+            SparPayoutLabel::Failed => "failed",
+        }
+    }
+
+    fn pet_spar_payouts_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_pet_spar_payouts_total")
+                .with_description(
+                    "Pet spar stake payouts tried by this replica, by how they settled (it paid the stakes, another replica already had, failed)",
                 )
                 .build()
         })
@@ -4119,6 +4139,13 @@ mod inner {
         );
     }
 
+    pub fn record_pet_spar_payout(outcome: SparPayoutLabel) {
+        pet_spar_payouts_total().add(
+            1,
+            &[KeyValue::new("outcome", pet_spar_payout_label(outcome))],
+        );
+    }
+
     pub fn record_pet_spar_bell(outcome: SparBellLabel) {
         pet_spar_bells_total().add(1, &[KeyValue::new("outcome", pet_spar_bell_label(outcome))]);
     }
@@ -5258,7 +5285,7 @@ mod inner {
     use super::{NewsCardOutcome, NewsSaveOutcome, XMediaLookup};
     use super::{PetAction, PetActionResult, TreatBeat, VisitBeat};
     use super::{PollOutcome, PolledFeed};
-    use super::{SparBellLabel, SparCornerLabel, SparStartLabel};
+    use super::{SparBellLabel, SparCornerLabel, SparPayoutLabel, SparStartLabel};
     use super::{Tenure, Tutorial};
     use super::{
         ZorkAction, ZorkCatalogueRead, ZorkEdition, ZorkSessionEnd, ZorkSuggestion,
@@ -5397,6 +5424,7 @@ mod inner {
     pub fn record_pet_visit(_beat: VisitBeat) {}
     pub fn record_pet_spar(_outcome: SparStartLabel) {}
     pub fn record_pet_spar_corner(_outcome: SparCornerLabel) {}
+    pub fn record_pet_spar_payout(_outcome: SparPayoutLabel) {}
     pub fn record_pet_spar_bell(_outcome: SparBellLabel) {}
     pub fn record_pet_spar_style(_style: late_core::models::pet::SparStyle) {}
     pub fn record_round_bought(_patrons: i64, _chips: i64) {}

@@ -158,10 +158,11 @@ async fn a_restless_pet_is_told_how_many_fetches_settle_it() {
     );
 }
 
-/// The spar row says how the pet fights and which styles that is strong and
-/// weak against, so the triangle is read where the style is.
+/// The spar rows are the whole of the tactics: every style with what it
+/// beats and loses to (the pet's own marked), what gives a pet a boost and
+/// how each is come by, and the commands.
 #[tokio::test]
-async fn the_spar_row_says_which_styles_the_pets_own_beats_and_loses_to() {
+async fn the_spar_rows_say_which_style_beats_which_and_what_gives_a_pet_a_boost() {
     let test_db = new_test_db().await;
     let user = create_test_user(&test_db.db, "pet-modal-spar").await;
     let svc = PetService::new(
@@ -187,9 +188,14 @@ async fn the_spar_row_says_which_styles_the_pets_own_beats_and_loses_to() {
         .join(" ");
 
     for shown in [
-        "spar sly (favors the sidestep) · strong vs stubborn · weak vs scrappy",
-        "not fed today · 1W · 1L · 0D",
-        "/spar · /spar @user · /spar style scrappy|stubborn|sly",
+        "spar sly · 1W · 1L · 0D · a style beats another about 57 bouts in 100",
+        "scrappy likes to shove beats sly loses to stubborn",
+        "stubborn likes to brace beats scrappy loses to sly",
+        "▸ sly likes to sidestep beats stubborn loses to scrappy",
+        "boost not fed: a treat takes the first tied beat · a win in any game gives one",
+        "bond 0: 0 in 100 to hold on once at the edge · feed, play or spar daily",
+        "each backer: +4% on tied beats, up to +20% · bet 1,000 chips, win 2,000",
+        "start /spar: the rug's holder (starts ahead) · /spar @user · /spar style <style>",
     ] {
         assert!(text.contains(shown), "shows {shown:?}:\n{text}");
     }
@@ -232,7 +238,7 @@ async fn a_short_terminal_shrinks_the_pen_before_it_cuts_a_care_row() {
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ");
-    for shown in ["/spar style scrappy|stubborn|sly", "q close", "└"] {
+    for shown in ["/spar style <style>", "q close", "└"] {
         assert!(text.contains(shown), "shows {shown:?}:\n{text}");
     }
 }

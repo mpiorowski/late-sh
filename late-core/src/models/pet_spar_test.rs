@@ -12,6 +12,8 @@ use crate::test_utils::{create_test_user, test_db};
 
 /// How long a weigh-in is in these tests: the service owns the real number.
 const WEIGH_IN_SECS: i64 = 20;
+/// What a pick costs in these tests.
+const STAKE: i64 = 1_000;
 
 /// How long after it is posted a test's bout shows its result.
 const SETTLE_SECS: i64 = 60;
@@ -48,6 +50,7 @@ async fn posted(
             message_id: message.id,
             challenger_id,
             defender_id,
+            started_by: challenger_id,
             bill: &json!({"seed": 1}),
             stake,
             holder_id: None,
@@ -271,7 +274,8 @@ async fn a_corner_pick_is_final_and_only_for_onlookers_during_the_weigh_in() {
             bout.id,
             fan.id,
             SparCorner::Defender,
-            WEIGH_IN_SECS
+            WEIGH_IN_SECS,
+            STAKE
         )
         .await
         .unwrap(),
@@ -283,7 +287,8 @@ async fn a_corner_pick_is_final_and_only_for_onlookers_during_the_weigh_in() {
             bout.id,
             fan.id,
             SparCorner::Challenger,
-            WEIGH_IN_SECS
+            WEIGH_IN_SECS,
+            STAKE
         )
         .await
         .unwrap(),
@@ -295,7 +300,8 @@ async fn a_corner_pick_is_final_and_only_for_onlookers_during_the_weigh_in() {
             bout.id,
             a.id,
             SparCorner::Challenger,
-            WEIGH_IN_SECS
+            WEIGH_IN_SECS,
+            STAKE
         )
         .await
         .unwrap(),
@@ -303,7 +309,7 @@ async fn a_corner_pick_is_final_and_only_for_onlookers_during_the_weigh_in() {
     );
     // A weigh-in of no length is one that is already over.
     assert_eq!(
-        PetSpar::pick_corner(&client, bout.id, late.id, SparCorner::Challenger, 0)
+        PetSpar::pick_corner(&client, bout.id, late.id, SparCorner::Challenger, 0, STAKE)
             .await
             .unwrap(),
         CornerOutcome::Closed
@@ -314,7 +320,8 @@ async fn a_corner_pick_is_final_and_only_for_onlookers_during_the_weigh_in() {
             Uuid::now_v7(),
             fan.id,
             SparCorner::Challenger,
-            WEIGH_IN_SECS
+            WEIGH_IN_SECS,
+            STAKE
         )
         .await
         .unwrap(),
@@ -394,7 +401,8 @@ async fn a_bout_has_no_result_until_its_one_roll_which_closes_the_corners() {
             bout.id,
             late.id,
             SparCorner::Challenger,
-            WEIGH_IN_SECS
+            WEIGH_IN_SECS,
+            STAKE
         )
         .await
         .unwrap(),
@@ -446,4 +454,44 @@ async fn the_rug_stands_as_it_did_until_the_bout_that_moved_it_has_been_shown() 
     let rug = PetRug::find(&**client).await.unwrap().expect("rug");
     assert_eq!(standing(&rug, shown(4)), Some((a.id, 2)));
     assert_eq!(standing(&rug, shown(5)), Some((b.id, 0)));
+}
+
+/// Stakes are found by a read of their own, never through the recent
+/// cards: the bout that has waited longest is the next to pay, and one not
+/// rolled has nothing to pay yet.
+#[tokio::test]
+async fn the_oldest_bout_rolled_and_not_paid_is_the_next_to_settle() {
+    let test_db = test_db().await;
+    let client = test_db.db.get().await.expect("db client");
+    let a = create_test_user(&test_db.db, "spar-unpaid-a").await;
+    let b = create_test_user(&test_db.db, "spar-unpaid-b").await;
+    let room = ChatRoom::ensure_lounge(&client).await.expect("lounge");
+    let rolled = |winner_id| {
+        spar(
+            &test_db.db,
+            room.id,
+            a.id,
+            b.id,
+            winner_id,
+            SparStake::Friendly,
+        )
+    };
+    let unpaid = || async {
+        PetSpar::oldest_unpaid(&client)
+            .await
+            .expect("oldest unpaid")
+            .map(|bout| bout.id)
+    };
+    assert_eq!(unpaid().await, None);
+
+    let first = rolled(Some(a.id)).await;
+    let second = rolled(None).await;
+    let waiting = posted(&test_db.db, room.id, a.id, b.id, SparStake::Friendly).await;
+    assert_eq!(unpaid().await, Some(first.id));
+
+    PetSpar::mark_paid(&client, first.id).await.expect("paid");
+    assert_eq!(unpaid().await, Some(second.id));
+
+    PetSpar::mark_paid(&client, second.id).await.expect("paid");
+    assert_eq!(unpaid().await, None, "{} is not rolled", waiting.id);
 }

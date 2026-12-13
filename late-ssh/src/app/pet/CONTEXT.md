@@ -96,12 +96,15 @@ left it, and glad they are back.
   live with `@bartender` (`Stout`), `@bot` (`Byte`) and `@graybeard` (`Ink`).
 - **Rug bouts** (`spar/`, with a map of its own in `spar/CONTEXT.md`):
   pet sumo for the house's one rug, played on a card in `#lounge` the
-  room picks sides on. A spar counts as play for the challenger's pet:
-  it settles restlessness and bonds once a day. No chips.
+  room picks sides on. A spar counts as play for the pet of whoever
+  started it: it settles restlessness and bonds once a day. It costs its
+  owners no chips; a pick of a side is a 1,000 chip stake.
 - **Free-roaming across the app** (`roam.rs`): stock Home drops the dedicated
   `TileKind::Pet` box (giving `Aquarium` the full top band in `#lounge`), and
   a compact 1-row mini pet strolls smoothly along the bare `─────` dashes of
-  the `── Compose ──` rule in chat (zero messages or events text eaten). A
+  the `── Compose ──` rule in chat (zero messages or events text eaten):
+  the row of its own drawing that holds its eyes, with its tail
+  (`ui::mini_line`), and a small shell for an egg. A
   pet that came calling walks the rule a step behind it for as long as it
   stays (the latest, when several are staying), and one badge at the rule's
   right end says what is waiting: `egg! [p]`, else `treat! [p]`, else
@@ -114,9 +117,10 @@ left it, and glad they are back.
 - **Bigger interactive Care Modal** (`modal_ui.rs`): 88 cols wide with a
   10-row pen supporting up to 3 visiting guests (`GUESTS_SHOWN = 3`) that hop
   excitedly when toys are thrown, `g` to pat guests right inside your pen, and
-  a `spar` row with the style it fights in, the styles that one is strong
-  and weak against, whether today's treat gives it the first tie, and its
-  lifetime record.
+  the `spar` rows: its style and lifetime record, every style with the
+  stance it likes and the styles it beats and loses to (its own marked),
+  a `boost` list of what helps a pet on the rug and how each is come by
+  (today's treat, the bond, backers), and the commands.
 - **A call is a stay.** The caller's pet is its host's guest for
   `STAY_MINUTES` (60) from the call: drawn in the host's box, care box
   and profile as it looks now, named `owner's Name`. It never leaves its
@@ -396,12 +400,12 @@ rug bouts are in `spar/CONTEXT.md`.
   the door clock, five fetches settling a restless pet, snapshot ordering, the portrait, a stay from the call
   to the end of its hour.
 - `modal_ui_test.rs`: long care rows wrap under their label inside the
-  care box, a restless pet's play row, the spar row naming the styles
-  the pet's own beats and loses to.
+  care box, a restless pet's play row, the spar rows naming which style
+  beats which and what gives a pet a boost.
 - `ui_test.rs`: both drawings of every part of every species, whole;
   the eight elders a species; the eight columns; what the care box
   offers; guests in the box and beside a portrait; poses and the frame
-  gate.
+  gate; the mini pet as the eye row of its drawing.
 - `input_test.rs`: the care box through a rendered app, `w` as a pat, the hatch pick,
   the grow pick, a guest in the care box and on the tile, the `/pet`
   and `/petname` words and what each order does.
