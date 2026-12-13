@@ -281,6 +281,9 @@ pub(crate) fn parse_spar_order(words: &str) -> Option<Order> {
         [] => Some(Order::Spar {
             target: SparTarget::RugHolder,
         }),
+        // `style` alone is somebody asking how a style is set, not a
+        // member: the usage answers, and a member named that is `@style`.
+        [word] if word.eq_ignore_ascii_case("style") => None,
         [target] => Some(Order::Spar {
             target: SparTarget::User(member_name(target)?),
         }),

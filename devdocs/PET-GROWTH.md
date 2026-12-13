@@ -137,7 +137,9 @@ looks it on its profile, and a treat does nothing on the rug. Not built.
   next day's until it is given.
 - **The treat is today's title.** Puzzle "the bookish", Arcade "the
   quick", Match "the cunning", Table "the lucky", Door "the brave", with
-  its glyph carried, until the UTC day ends. Nothing is kept from it.
+  its glyph carried, until the UTC day ends. The day goes by the first
+  treat eaten in it, and on a rug that treat is the pet's style
+  (`late-ssh/src/app/pet/spar/CONTEXT.md`). Nothing is kept from it.
 - **No hats, no collars.** Nothing is worn.
 - **The reset is two steps**: `/pet reset` says what goes, `/pet reset
   yes` does it. It keeps the name, the day's pat and a waiting treat.

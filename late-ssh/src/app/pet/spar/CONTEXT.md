@@ -23,19 +23,20 @@
     it also took the beat before. The second step of a roll stops at the
     edge: a pet goes off from its edge, by a beat of its own, so no bout
     from the center is over in two beats.
-  - A pet's **style** is the treat it ate today (`style_of`,
-    `Fighter::style`), so it is earned, never typed: the day's first win
-    picks the treat, and the style holds until the UTC day ends. The
+  - A pet's **style** is the first treat it ate today (`style_of`,
+    `Fighter::style`, read by `PetCompanion::last_fed`): the stance it
+    favors. It is earned, never typed, and it holds until the UTC day
+    ends: a second treat eaten that day, one that waited from the day
+    before, changes neither the title nor the style. The
     three treats most often earned each have a stance of their own
     (`the brave`, a door, shoves; `the bookish`, a puzzle board, braces;
     `the quick`, a score run, sidesteps), so any style is one of them
     away; `the lucky` (a table) shoves too and `the cunning` (a match)
     sidesteps. A pet with a style picks its stance `FAVOURED_PERCENT`
     (55) times in a hundred; one not fed today has no style and picks
-    evenly. A card shows both, so a style can be read and countered: the
-    brace reads the shove, the sidestep the brace, the shove the
-    sidestep, about 63 bouts in 100 against 32. No style reads a pet
-    with none.
+    evenly. A card shows both, so a style can be read and countered: a
+    style reads the stance its own beats (`Stance::beats`), about 63
+    bouts in 100 against 32. No style reads a pet with none.
   - On the first beat both pick the same stance, a pet fed today takes it
     from one that was not: about 61 bouts in 100 against 33, as much as
     reading a style is worth.
@@ -201,9 +202,10 @@ settled),
   of the build before stakes) pays nothing.
 - A stored bout carries a `style` on each fighter that nothing here
   reads (`svc::stored_bout`): a replica of the build before a style came
-  from the treat cannot decode a bout without it. `SparStyle` keeps the
-  names those bouts carry, and `pet_companions.spar_style`, an owner's
-  pick from that time, is read and written by nothing.
+  from the treat cannot decode a bout without it, so each is written
+  that build's name for its stance (`Scrappy`, `Stubborn`, `Sly`).
+  `pet_companions.spar_style`, an owner's pick from that time, is read
+  and written by nothing.
 - Two flags say a bout is settled: `paid` for the picks and
   `challenger_paid` for the challenger's own stake. A replica of the
   build before the challenger's stake sets `paid` alone, so a bout it

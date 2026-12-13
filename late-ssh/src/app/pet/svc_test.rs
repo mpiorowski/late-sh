@@ -386,7 +386,9 @@ async fn one_treat_a_day_from_any_game_waits_alone_and_bonds_once_a_day() {
     );
 
     // A treat left in the pouch refuses the next day's; given late, it
-    // makes room, and the second one eaten that day bonds nothing more.
+    // makes room, and the second one eaten that day bonds nothing more and
+    // names nothing: the day goes by its first, so a pet's title and its
+    // style on a rug cannot be changed once the day has one.
     let (next, later) = (day(3), day(4));
     assert_eq!(
         did(&svc, user_id, PetCommand::Earn(TreatKind::Arcade), next).await,
@@ -420,10 +422,10 @@ async fn one_treat_a_day_from_any_game_waits_alone_and_bonds_once_a_day() {
     assert_eq!(
         pet.fed,
         Some(Fed {
-            kind: TreatKind::Door,
+            kind: TreatKind::Arcade,
             on: later
         }),
-        "the last one eaten names it"
+        "the first one eaten that day names it"
     );
 }
 

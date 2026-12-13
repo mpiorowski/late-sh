@@ -478,27 +478,6 @@ impl TreatKind {
     }
 }
 
-/// The stance a pet favors in a rug bout, given by the treat it ate that
-/// day. Each beats one and loses to one
-/// (`late-ssh/src/app/pet/spar/state.rs` has the triangle and the treats).
-/// Serialize only: a stored bout still carries one on each fighter, by these
-/// names, for replicas of the build before a style came from the treat, and
-/// nothing reads it back. `pet_companions.spar_style`, an owner's pick from
-/// that time, is read and written by nothing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub enum SparStyle {
-    /// Favours the shove.
-    Scrappy,
-    /// Favours the brace.
-    Stubborn,
-    /// Favours the sidestep.
-    Sly,
-}
-
-impl SparStyle {
-    pub const ALL: [SparStyle; 3] = [SparStyle::Scrappy, SparStyle::Stubborn, SparStyle::Sly];
-}
-
 /// How someone else came to a pet. Closed: the database checks
 /// `pet_visits.kind`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -542,8 +521,9 @@ pub struct PetGrowthWrite {
     pub played_day: i32,
 }
 
-/// The last treat the pet was given, and the UTC day it ate it. The day it
-/// names is the day the pet goes by the treat's title.
+/// The treat that names the last UTC day the pet was fed, the first it ate
+/// that day, and the day. On that day the pet goes by the treat's title
+/// and, on a rug, fights in its style.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Fed {
     pub kind: TreatKind,
@@ -937,18 +917,21 @@ impl PetCompanion {
         Ok(waiting.map(|row| treat_kind(&row)))
     }
 
-    /// The last treat the owner gave, and the day it was eaten.
+    /// The treat that names the last day the owner fed it: the first eaten
+    /// that day. A treat that waited from the day before is eaten before
+    /// the day's own can be earned, so of two it is the one earned earlier,
+    /// and a second feeding changes nothing the day goes by.
     pub async fn last_fed(client: &impl GenericClient, user_id: Uuid) -> Result<Option<Fed>> {
         let fed = client
             .query_opt(
                 "SELECT kind, given_on FROM pet_treats
                  WHERE user_id = $1 AND given_on IS NOT NULL
-                 ORDER BY given_on DESC, earned_on DESC
+                 ORDER BY given_on DESC, earned_on ASC
                  LIMIT 1",
                 &[&user_id],
             )
             .await
-            .context("reading the last pet treat given")?;
+            .context("reading the pet treat of the last day fed")?;
         Ok(fed.map(|row| Fed {
             kind: treat_kind(&row),
             on: row.get("given_on"),

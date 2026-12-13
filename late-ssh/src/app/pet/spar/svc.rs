@@ -13,7 +13,7 @@ use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use late_core::db::{Db, PooledTransaction};
 use late_core::models::chips::{ChipMove, UserChips};
-use late_core::models::pet::{PetCompanion, SparStyle, Stage};
+use late_core::models::pet::{PetCompanion, Stage};
 use late_core::models::pet_spar::{
     CornerOutcome, CornerPick, PetRug, PetSpar, PetSparParams, PetSparRoll, SparCorner, SparRecord,
     SparStake,
@@ -27,7 +27,7 @@ use crate::app::chat::svc::{ChatService, SendError, Wording};
 use crate::app::common::primitives::thousands;
 use crate::app::pet::spar::state::{
     BOUT_SECS, Bill, Bout, Crowd, Fighter, LONGEST_BOUT_SECS, Opening, PAYOUT_TIMES, REST_SECS,
-    STAKE_CHIPS, Scene, TitlePay, WEIGH_IN_SECS, pays, simulate, title_pays,
+    STAKE_CHIPS, Scene, Stance, TitlePay, WEIGH_IN_SECS, pays, simulate, title_pays,
 };
 use crate::app::pet::state::fed_today;
 use crate::app::pet::svc::{Did, PetCommand, PetService};
@@ -995,9 +995,9 @@ impl SparService {
 
 /// `bout` (a bill or a replay) as it is stored. A replica of the build
 /// before a style came from the treat reads a `style` on each fighter, and
-/// can neither draw nor roll a bout without one: each is written its own,
-/// and an unfed pet, which that build has no word for, a shove. Nothing
-/// here reads it back (`Fighter::style`).
+/// can neither draw nor roll a bout without one: each is written that
+/// build's name for its stance, and an unfed pet, which that build has no
+/// word for, the shove's. Nothing here reads it back (`Fighter::style`).
 fn stored_bout(
     bout: &impl serde::Serialize,
     challenger: &Fighter,
@@ -1006,10 +1006,11 @@ fn stored_bout(
     let mut json = serde_json::to_value(bout).context("encoding a pet spar bout")?;
     for (corner, fighter) in [("challenger", challenger), ("defender", defender)] {
         let style = match fighter.style() {
-            Some(style) => style,
-            None => SparStyle::Scrappy,
+            Some(Stance::Shove) | None => "Scrappy",
+            Some(Stance::Brace) => "Stubborn",
+            Some(Stance::Sidestep) => "Sly",
         };
-        json[corner]["style"] = serde_json::to_value(style).context("encoding a pet spar style")?;
+        json[corner]["style"] = serde_json::Value::from(style);
     }
     Ok(json)
 }

@@ -64,13 +64,15 @@ left it, and glad they are back.
   treat today (`devdocs/PET-GROWTH.md`). At most one waits in the pouch, and while one waits no other is
   earned; an egg can earn but not eat. Lateania's mob kills are not wins:
   its minutes earn a door treat.
-- **The treat shows today.** The last treat eaten (`Fed`), if eaten this
-  UTC day, is a title after the name (the bookish, the quick, the
+- **The treat shows today.** The first treat eaten in a UTC day (`Fed`)
+  names the day: a title after the name (the bookish, the quick, the
   cunning, the lucky, the brave) and a glyph carried beside the feet
-  (`# * & $ !`), and it picks the line a call brings back. Both are gone
-  at the day's end. A baby shows the title only (its tail has that cell);
-  an egg shows neither. It is looks everywhere but on the rug, where a
-  pet fed today wins the first tied beat (`spar/CONTEXT.md`).
+  (`# * & $ !`), and it picks the line a call brings back. A second
+  treat eaten that day, one that waited from the day before, changes
+  none of it. Both are gone at the day's end. A baby shows the title
+  only (its tail has that cell); an egg shows neither. On the rug it is
+  the pet's style, and a pet fed today wins the first tied beat
+  (`spar/CONTEXT.md`).
 - **The bond.** The first treat given, toy play (five fetches) or spar
   started of a UTC day is a bond day. Shown in the care box, and it is a
   pet's chance to hold on at the edge of a rug (`spar/CONTEXT.md`).
@@ -195,7 +197,7 @@ mirror that never decides.
   and locks the row (`SELECT ... FOR UPDATE`), refuses a pet put away,
   runs one `Growth` rule or one claim, stores, `pg_notify`s `pet_changed`
   in the same transaction, and returns the whole `PetSnapshot` (row,
-  pouch, the last treat eaten, unseen visitors, the guests staying and
+  pouch, the treat that names the day, unseen visitors, the guests staying and
   where this pet is staying itself).
 - **The row decides, never the session.** Every claim (the day, a treat,
   a bond day, the pat's chips, a visit) is a write on the locked row or an

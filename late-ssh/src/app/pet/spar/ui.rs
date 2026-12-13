@@ -12,7 +12,7 @@ use ratatui::{
 use crate::app::common::{primitives::thousands, text_layout, theme};
 use crate::app::pet::spar::state::{
     BeatResult, CHEER_PERCENT, CHEER_PERCENT_CAP, Fighter, Finish, Opening, PAYOUT_TIMES, RUG_EDGE,
-    STAKE_CHIPS, Scene, SparReplay, TitlePay, favored, read_by, style_of, title_pays,
+    STAKE_CHIPS, Scene, SparReplay, TitlePay, style_of, title_pays,
 };
 use crate::app::pet::spar::svc::{SparCard, defenses_label};
 use crate::app::pet::ui::{Portrait, portrait_lines};
@@ -318,10 +318,10 @@ fn settled_label(card: &SparCard, replay: &SparReplay) -> String {
 /// when either pet has none.
 fn style_edge(a: &Fighter, d: &Fighter) -> String {
     match (a.style(), d.style()) {
-        (Some(ours), Some(theirs)) if read_by(ours) == theirs => {
+        (Some(ours), Some(theirs)) if ours.beats() == theirs => {
             format!(" · {}'s style has the edge", a.name)
         }
-        (Some(ours), Some(theirs)) if read_by(theirs) == ours => {
+        (Some(ours), Some(theirs)) if theirs.beats() == ours => {
             format!(" · {}'s style has the edge", d.name)
         }
         (Some(_), Some(_)) | (Some(_), None) | (None, Some(_)) | (None, None) => String::new(),
@@ -363,7 +363,7 @@ fn fighter_tags(fighter: &Fighter) -> String {
         Some(kind) => format!(
             "{} ({})",
             kind.title().trim_start_matches("the "),
-            favored(style_of(kind)).label()
+            style_of(kind).label()
         ),
         None => "not fed (no style)".to_string(),
     }

@@ -293,7 +293,7 @@ fn the_words_after_pet_are_an_order_or_nothing() {
 }
 
 #[test]
-fn the_words_after_spar_are_the_holder_a_member_or_a_style() {
+fn the_words_after_spar_are_the_holder_or_a_member() {
     assert_eq!(
         parse_spar_order(""),
         Some(Order::Spar {
@@ -309,10 +309,17 @@ fn the_words_after_spar_are_the_holder_a_member_or_a_style() {
             "{member:?}"
         );
     }
-    // A style is the day's treat, not a word to type.
-    for nothing in ["@", "style sly", "@mat now"] {
+    // A style is the day's treat, not a word to type: the usage says so,
+    // and a member who goes by the word is still `@style`.
+    for nothing in ["@", "style", "Style", "style sly", "@mat now"] {
         assert_eq!(parse_spar_order(nothing), None, "{nothing:?}");
     }
+    assert_eq!(
+        parse_spar_order("@style"),
+        Some(Order::Spar {
+            target: SparTarget::User("style".to_string()),
+        })
+    );
 }
 
 #[test]

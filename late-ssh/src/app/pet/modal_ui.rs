@@ -7,7 +7,7 @@
 //! for the box goes on under its own value column, never past the border,
 //! and the box is as tall as its rows.
 
-use late_core::models::pet::{Form, PetSpecies, SparStyle, Stage, TreatKind, VisitKind};
+use late_core::models::pet::{Form, PetSpecies, Stage, TreatKind, VisitKind};
 use ratatui::{
     Frame,
     layout::{Constraint, Flex, Layout, Rect},
@@ -18,7 +18,7 @@ use ratatui::{
 
 use super::session::PetState;
 use super::spar::state::{
-    CHEER_PERCENT, CHEER_PERCENT_CAP, DEFENSE_CHIPS, PAYOUT_TIMES, STAKE_CHIPS, favored, read_by,
+    CHEER_PERCENT, CHEER_PERCENT_CAP, DEFENSE_CHIPS, PAYOUT_TIMES, STAKE_CHIPS, Stance,
     save_percent, style_of,
 };
 use super::spar::svc::{SparSheet, defenses_label};
@@ -374,7 +374,7 @@ fn spar_lines(state: &PetState, sheet: SparSheet, width: usize) -> Vec<Line<'sta
             Some(kind) => glow(&format!(
                 "{}: likes to {}",
                 kind.title(),
-                favored(style_of(kind)).label()
+                style_of(kind).label()
             )),
             None => text("no style: not fed today"),
         }]),
@@ -390,15 +390,15 @@ fn spar_lines(state: &PetState, sheet: SparSheet, width: usize) -> Vec<Line<'sta
         ))]));
     }
     let mut rows = flow("spar", standing, width);
-    for style in SparStyle::ALL {
-        let (mark, name): (&str, fn(&str) -> Span<'static>) = match Some(style) == own {
+    for stance in Stance::ALL {
+        let (mark, name): (&str, fn(&str) -> Span<'static>) = match Some(stance) == own {
             true => ("▸ ", glow),
             false => ("  ", text),
         };
         // The treats that fight this way, each by the title it gives.
         let treats: Vec<String> = TreatKind::ALL
             .into_iter()
-            .filter(|kind| style_of(*kind) == style)
+            .filter(|kind| style_of(*kind) == stance)
             .map(|kind| {
                 format!(
                     "{} ({})",
@@ -410,9 +410,9 @@ fn spar_lines(state: &PetState, sheet: SparSheet, width: usize) -> Vec<Line<'sta
         rows.extend(flow(
             "",
             vec![part(vec![
-                name(&format!("{mark}{:<10}", favored(style).label())),
+                name(&format!("{mark}{:<10}", stance.label())),
                 text(&format!("{:<33}", treats.join(", "))),
-                text(&format!("beats {}", favored(read_by(style)).label())),
+                text(&format!("beats {}", stance.beats().label())),
             ])],
             width,
         ));
