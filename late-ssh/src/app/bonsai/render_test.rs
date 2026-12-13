@@ -348,3 +348,28 @@ fn a_roomy_tile_centers_the_whole_canvas() {
         .collect();
     assert_eq!(tree_rows, &expected[..]);
 }
+
+/// A click takes the cell's own branch, reaches the nearest one from empty
+/// canvas close by, and picks nothing on the trunk's root, the pot, or
+/// empty canvas further out.
+#[test]
+fn a_click_picks_the_branch_under_it_or_the_nearest_one() {
+    let state = state_with_branches(vec![
+        branch(1, None, (0, 0), (0, 1)),
+        branch(2, Some(1), (0, 1), (0, 2)),
+        branch(3, Some(2), (0, 2), (1, 3)),
+        branch(4, Some(3), (1, 3), (2, 4)),
+    ]);
+    let at = |x: isize, y: isize| {
+        branch_at(
+            &state,
+            CANVAS_WIDTH as isize / 2 + x,
+            CANVAS_HEIGHT as isize - 2 - y,
+        )
+    };
+
+    assert_eq!((at(0, 2), at(1, 3), at(2, 4)), (Some(2), Some(3), Some(4)));
+    assert_eq!((at(4, 4), at(2, 5)), (Some(4), Some(4)), "close by");
+    assert_eq!((at(5, 4), at(2, 6)), (None, None), "out of reach");
+    assert_eq!((at(0, 0), at(0, -1)), (None, None), "the root and the pot");
+}

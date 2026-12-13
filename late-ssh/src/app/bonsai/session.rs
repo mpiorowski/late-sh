@@ -3,10 +3,13 @@
 //! here decides anything. A key press becomes a command; the tree on screen
 //! moves when the service's answer (or another session's change) arrives.
 
+use std::cell::Cell;
+
 use late_core::models::{bonsai::Tree, bonsai_decay_protection::BonsaiDecayProtection};
 use tokio::sync::{broadcast, mpsc};
 use uuid::Uuid;
 
+use crate::app::bonsai::modal_ui::CanvasHit;
 use crate::app::bonsai::state::{BonsaiAction, BonsaiCommand, BonsaiState};
 use crate::app::bonsai::svc::{BonsaiOutcome, BonsaiService};
 
@@ -14,6 +17,9 @@ pub(crate) struct BonsaiSession {
     /// The mirror. Only the selection cursor and `message` are this
     /// session's own; everything else is a copy of the row.
     pub tree: BonsaiState,
+    /// Where the care modal last drew the canvas, for reading a click back
+    /// to a branch. Set by every modal frame.
+    pub canvas_hit: Cell<Option<CanvasHit>>,
     user_id: Uuid,
     svc: BonsaiService,
     /// An action is out and its answer has not been drained yet.
@@ -29,6 +35,7 @@ impl BonsaiSession {
         let changes_rx = svc.subscribe_changes();
         Self {
             tree,
+            canvas_hit: Cell::new(None),
             user_id,
             svc,
             action_in_flight: false,
@@ -81,8 +88,9 @@ impl BonsaiSession {
                     selected_branch_id,
                 } => {
                     self.action_in_flight = false;
+                    let spot = self.tree.cursor_spot();
                     self.install(tree, decay_protection);
-                    self.tree.select_or_keep(selected_branch_id);
+                    self.tree.select_or_keep(selected_branch_id, spot);
                     self.tree.message = message;
                 }
                 BonsaiOutcome::Reloaded {
@@ -120,9 +128,10 @@ impl BonsaiSession {
             return;
         }
         let selected_branch_id = self.tree.selected_branch_id;
+        let spot = self.tree.cursor_spot();
         let message = self.tree.message.take();
         self.tree = BonsaiState::view_only(tree, decay_protection);
-        self.tree.select_or_keep(selected_branch_id);
+        self.tree.select_or_keep(selected_branch_id, spot);
         self.tree.message = message;
     }
 }

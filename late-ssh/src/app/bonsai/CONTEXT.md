@@ -70,7 +70,7 @@ Persistence (the replica rule applied: truth lives in Postgres):
 Session state:
 - `App::bonsai` is a `BonsaiSession` (`session.rs`): `tree`, a `BonsaiState` used as a render mirror, plus the channels. `w` on Home opens the care modal (`open_bonsai_modal_globally`) when not composing, whether or not a bonsai tile is on the page; no other page answers it; `Ctrl+B` does nothing.
 - A key press never changes the mirror's tree. `modal_input.rs` calls `BonsaiSession::request(BonsaiAction)`, which sends the action with the branch under this session's cursor; one action is out at a time, and a press made while its answer is pending is dropped (every `act_task` holds a pooled connection while it waits for the row lock, so key repeat must not queue one per press). The mirror moves when `BonsaiSession::tick` (called from `App::tick`) drains the answer. The care modal rides `HOT_TICK`, so the answer shows within a frame or two of the commit.
-- The selection cursor and `message` are the only per-session state. Tab and the wheel move the cursor in memory and write nothing. The row's `selected_branch_id` is whatever the last action stored; a branch command names its branch (`BonsaiCommand::Branch { branch_id, .. }`), so an action lands on the branch the acting session was looking at. When that branch is gone (another session pruned it), the action is refused with "Selected branch vanished"; it never falls back to the row's stored cursor.
+- The selection cursor, `message` and `canvas_hit` (where the last frame drew the modal's canvas) are the only per-session state. Tab, the wheel and a click move the cursor in memory and write nothing. Tab and the wheel walk live tips; a click picks any live branch but the root segment. When a newer tree is installed, a mid-branch pick stays while its branch lives, and a cursor that stood on a tip only stays on a tip (`select_or_keep`, `CursorSpot`), so a tip that grew is never silently a bigger cut. The row's `selected_branch_id` is whatever the last action stored; a branch command names its branch (`BonsaiCommand::Branch { branch_id, .. }`), so an action lands on the branch the acting session was looking at. When that branch is gone (another session pruned it), the action is refused with "Selected branch vanished"; it never falls back to the row's stored cursor.
 - Cross-session and cross-replica freshness: `BonsaiService::start_notify_worker` (fed by the process listener, `pg_listener.rs`) turns `bonsai_changed` payloads (the owner's user id) into a process-local `broadcast<Uuid>`. A session that sees its own id asks for `reload_task`; a lagged receiver reloads too. `BonsaiSession::install` drops a tree whose `state_revision` is older than the mirror's, because a reload and an action answer race and can arrive out of order.
 - A change committed while the process listener is reconnecting is not replayed (bonsai does nothing on a resync): an idle second session's mirror lags until its owner's next action or change, both of which carry the stored tree. No action is ever decided from the mirror, so a lagging mirror is a display issue only.
 - A failed bootstrap load draws `BonsaiState::fallback` (revision -1, "Bonsai is still loading"); the first answer or change notice replaces it. It cannot write anything: no mirror can.
@@ -78,7 +78,7 @@ Session state:
 - The Bonsai Decay Shield (`bonsai_decay_shield_two_weeks`, a `bonsai_consumable`) is read fresh by the service for every settle; the mirror's copy is refreshed from the shop snapshot on tick. `simulate_day` skips the stress and vigor cost on a covered day.
 
 Rendering:
-- One plotter, `plot_tree`, puts the graph's cells (branches, then leaf pads, a pad drawn whether or not a shoot has budded out of it) into a grid with the trunk base above the last row at the center column. `render_ascii` adds the pot and is the true render; `canvas_lines` is that at `CANVAS_WIDTH` x `CANVAS_HEIGHT`, which the Home bonsai tile at half the canvas width or more (cut evenly around the trunk when the tile is smaller), the care modal (with selection highlighting, `center_lines` leading it inside the wider frame) and the share snippet draw 1:1. The growth rules keep every tip (and its leaf pad reach) inside the canvas, so the modal never cuts anything off.
+- One plotter, `plot_tree`, puts the graph's cells (branches, then leaf pads, a pad drawn whether or not a shoot has budded out of it) into a grid with the trunk base above the last row at the center column. `render_ascii` adds the pot and is the true render; `canvas_lines` is that at `CANVAS_WIDTH` x `CANVAS_HEIGHT`, which the Home bonsai tile at half the canvas width or more (cut evenly around the trunk when the tile is smaller), the care modal (with the selection highlighted: every cell `x` would remove, so a tip alone or a mid-branch pick with all that grows out of it; `center_lines` leading it inside the wider frame) and the share snippet draw 1:1. The growth rules keep every tip (and its leaf pad reach) inside the canvas, so the modal never cuts anything off.
 - The profile's bonsai section draws the true canvas, never the preview: `canvas_lines_in` renders it at its one size, centered in a wider space and cut evenly on both sides around the trunk in a narrower one. Never scaled.
 - A Home bonsai tile narrower than half the canvas (`draw_bonsai_inline`) draws `render_preview_lines`: the true canvas fitted by `render_fitted_ascii` into a block the size of the area, less the footer row, kept to an odd width so the trunk stays over the middle of the pot. `PREVIEW_WIDTH` 21 by `PREVIEW_HEIGHT` 13 is the smallest block, below which nothing draws. It never invents anything. When the tree fits, it is the modal's own glyphs, trimmed around the trunk. When it does not, one integer scale factor is applied to both axes so the block keeps the modal's proportions (a wide tree comes out squat, never tall and thin); bare rows (structure only, no foliage, nothing mid-pinch) are dropped from the pot upward, the trunk base always kept, only as far as needed to stop the height forcing a larger factor than the width already does. A preview cell that gathered one sample keeps that sample's glyph; several samples resolve to the dominant kind, foliage as density glyphs (`@` / `*` / `#` by count), structure as its commonest glyph. The preview pot is `[=====]`.
 - The modal, Home's bonsai tile, and the profile's bonsai section all apply `apply_sway` off the wall tick and ride the `ANIM_HALF_TICK` tier (the quarter tier once the session has been idle five minutes). The profile modal takes `wall_tick` in `draw`, and `tick.rs` marks it changed on the `anim_half` edge while it shows a tree (`ProfileModalState::bonsai()`).
@@ -181,6 +181,7 @@ w          water or replant if dead
 tab / n    select next live branch
 shift-tab  select previous live branch
 wheel      scroll-select previous/next live branch
+click      select the live branch under the pointer, mid-branch included
 ←↓↑→ / hjkl steer selected tip's future growth
 y / u      steer selected tip up-left / up-right
 x          prune selected branch (free on fresh growth, see section 5)
@@ -192,7 +193,8 @@ q / Esc    close
 ```
 
 Current interaction limitations:
-- Selection is branch-cycle based, not cursor/mouse picking; mouse wheel only cycles selection.
+- A left click only selects, never acts: a cut cannot be undone. `modal_ui.rs::CanvasHit` turns the frame position into a canvas cell, undoing the sway of the frame that was drawn (`sway_offset`, shared with `apply_sway`), and `render.rs::branch_at` picks the branch on that cell, or from empty canvas the nearest live one within two columns or one row. The root segment, deadwood and the pot pick nothing.
+- A branch behind the tips can only be cut: steer, pinch and split refuse it. Tab from there lands on a tip it leads to.
 - Wiring records future growth bias; it does not instantly extend the branch.
 - Pruning the trunk is intentionally blocked in the prototype.
 - If the tree is dead, the first `w` replants and returns; a later `w` waters.
@@ -245,7 +247,6 @@ Important invariant: a huge neglected mess should not automatically be prestigio
 
 - Renderer is functional, not final art.
 - Branch geometry is simple and can create awkward silhouettes.
-- No mouse branch picking.
 - No seasonal cycles, flowering schedule, scar aging, root work, or repot mechanics yet.
 - The budgets, bud rates, and canvas size are first guesses, tuned by feel.
 - Deadwood cannot be selected or cut, so its cells are lost for the life of the tree. A jin-removal action (cut deadwood) is the obvious next care verb.

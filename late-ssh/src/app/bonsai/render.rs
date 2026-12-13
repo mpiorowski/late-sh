@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use ratatui::{
     Frame,
     layout::Rect,
@@ -19,7 +21,7 @@ pub(crate) const PREVIEW_HEIGHT: usize = 13;
 #[derive(Debug, Clone)]
 pub(crate) struct RenderedBonsai {
     pub lines: Vec<String>,
-    pub selected_cells: Vec<(usize, usize)>,
+    pub selected_cells: HashSet<(usize, usize)>,
     pub occupied_cells: usize,
     cell_kinds: Vec<Vec<Option<CellKind>>>,
 }
@@ -112,10 +114,8 @@ pub(crate) fn apply_sway(lines: &mut [Line<'static>], wall_tick: usize) {
     if count < 2 {
         return;
     }
-    let sway_base = (wall_tick as f64 * 0.132).sin(); // ~3s period at 66ms ticks
     for (i, line) in lines.iter_mut().enumerate() {
-        let line_factor = 1.0 - (i as f64 / (count - 1) as f64);
-        let offset = (sway_base * line_factor).round() as i32;
+        let offset = sway_offset(wall_tick, i, count);
         if offset > 0 {
             line.spans.insert(0, Span::raw(" "));
         } else if offset < 0
@@ -125,6 +125,52 @@ pub(crate) fn apply_sway(lines: &mut [Line<'static>], wall_tick: usize) {
             first.content = rest.to_string().into();
         }
     }
+}
+
+/// The columns `apply_sway` shifts line `index` of `count` by at
+/// `wall_tick`. A click on a swayed tree is read back through it.
+pub(crate) fn sway_offset(wall_tick: usize, index: usize, count: usize) -> i32 {
+    let sway_base = (wall_tick as f64 * 0.132).sin(); // ~3s period at 66ms ticks
+    let line_factor = 1.0 - (index as f64 / (count - 1) as f64);
+    (sway_base * line_factor).round() as i32
+}
+
+/// The branch a click on canvas cell (`x`, `y`) picks. A segment is one
+/// cell, so a click on empty canvas takes the nearest live branch within
+/// two columns or one row (a cell is twice as tall as wide), a tip first on
+/// a tie. A click on wood that cannot be picked (the trunk's root, deadwood)
+/// or on the pot picks nothing.
+pub(crate) fn branch_at(state: &BonsaiState, x: isize, y: isize) -> Option<i32> {
+    const REACH: isize = 4; // squared, in half-row units
+
+    let grid = plot_tree(state, CANVAS_WIDTH, CANVAS_HEIGHT);
+    let pot_y = CANVAS_HEIGHT as isize - 1;
+    if y >= pot_y {
+        return None;
+    }
+    let mut nearest: Option<(isize, bool, i32)> = None;
+    for (cell_y, row) in grid.iter().enumerate() {
+        for (cell_x, cell) in row.iter().enumerate() {
+            let Some(id) = cell.and_then(|cell| cell.branch_id) else {
+                continue;
+            };
+            let dx = cell_x as isize - x;
+            let dy = 2 * (cell_y as isize - y);
+            let distance = dx * dx + dy * dy;
+            let pickable = state.is_pickable(id);
+            if distance == 0 {
+                return pickable.then_some(id);
+            }
+            if distance > REACH || !pickable {
+                continue;
+            }
+            let rank = (distance, !state.graph.is_tip(id), id);
+            if nearest.is_none_or(|best| rank < best) {
+                nearest = Some(rank);
+            }
+        }
+    }
+    nearest.map(|(_, _, id)| id)
 }
 
 /// The tree at its one true size: the whole canvas, pot on the last row,
@@ -190,7 +236,7 @@ pub(crate) fn render_ascii(
     if width == 0 || height == 0 {
         return RenderedBonsai {
             lines: Vec::new(),
-            selected_cells: Vec::new(),
+            selected_cells: HashSet::new(),
             occupied_cells: 0,
             cell_kinds: Vec::new(),
         };
@@ -216,12 +262,18 @@ pub(crate) fn render_ascii(
         );
     }
 
-    let mut selected_cells = Vec::new();
-    if show_selection && let Some(selected_id) = state.selected_branch_id {
+    // The highlight is what `x` would take: on a tip that is the tip, and
+    // mid-branch it is everything growing out of it too.
+    let mut selected_cells = HashSet::new();
+    if show_selection {
+        let cut = state.selected_cut();
         for (y, row) in grid.iter().enumerate() {
             for (x, cell) in row.iter().enumerate() {
-                if cell.is_some_and(|cell| cell.branch_id == Some(selected_id)) {
-                    selected_cells.push((x, y));
+                if cell
+                    .and_then(|cell| cell.branch_id)
+                    .is_some_and(|id| cut.contains(&id))
+                {
+                    selected_cells.insert((x, y));
                 }
             }
         }
@@ -509,7 +561,7 @@ fn rendered_from_grid(grid: Vec<Vec<Option<Cell>>>) -> RenderedBonsai {
 
     RenderedBonsai {
         lines,
-        selected_cells: Vec::new(),
+        selected_cells: HashSet::new(),
         occupied_cells,
         cell_kinds,
     }

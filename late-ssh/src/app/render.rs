@@ -274,7 +274,7 @@ struct DrawContext<'a> {
     radio_nudge: Option<&'a str>,
     eq_state: crate::app::audio::viz::EqState,
     clock: &'a str,
-    bonsai: &'a crate::app::bonsai::state::BonsaiState,
+    bonsai: &'a crate::app::bonsai::session::BonsaiSession,
     banner: Option<&'a Banner>,
     is_admin: bool,
     is_moderator: bool,
@@ -485,6 +485,7 @@ impl App {
         self.last_pet_frame.set(None);
         self.home.now_hits.borrow_mut().clear();
         self.own_chat_hit.set(None);
+        self.bonsai.canvas_hit.set(None);
         self.own_chat_undrawn.set(false);
         self.chat.last_composer_rect.set(None);
         self.chat.last_stream_room_drawn.set(None);
@@ -1884,7 +1885,7 @@ impl App {
                         radio_nudge: radio_nudge.as_deref(),
                         eq_state,
                         clock: &clock,
-                        bonsai: &self.bonsai.tree,
+                        bonsai: &self.bonsai,
                         banner: banner.as_ref(),
                         is_admin: self.is_admin,
                         is_moderator: self.is_moderator,
@@ -2346,7 +2347,7 @@ impl App {
                     },
                     now: ctx.home_now.take(),
                     only_labels: &ctx.home_only_labels,
-                    bonsai: ctx.bonsai,
+                    bonsai: &ctx.bonsai.tree,
                     tank: crate::app::hub::aquarium::ui::TankView {
                         state: ctx.aquarium_state,
                         care: ctx.aquarium_care,

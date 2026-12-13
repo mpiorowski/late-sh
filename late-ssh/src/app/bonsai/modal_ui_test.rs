@@ -1,5 +1,7 @@
 use super::*;
+use crate::app::bonsai::render::branch_at;
 use crate::app::bonsai::state::{BonsaiGraph, Branch, BranchStatus};
+use ratatui::{Terminal, backend::TestBackend};
 use uuid::Uuid;
 
 fn state_with_branch_count(count: usize) -> BonsaiState {
@@ -65,4 +67,42 @@ fn the_summary_counts_branches_against_the_cap() {
             ),
         )
     );
+}
+
+/// The tree sways under the pointer, so a click is read back through the
+/// sway of the frame it was aimed at: the crown's glyph picks the crown at
+/// every phase.
+#[test]
+fn a_click_lands_on_the_glyph_it_was_aimed_at_at_every_sway() {
+    let mut state = state_with_branch_count(2);
+    state.graph.branches[1].end_x = 3;
+    state.graph.branches[1].start_x = 3;
+    state.graph.branches[1].start_y = 22;
+    state.graph.branches[1].end_y = 23;
+    let area = Rect::new(4, 2, CANVAS_WIDTH as u16 + 10, CANVAS_HEIGHT as u16 + 1);
+    let mut columns = std::collections::BTreeSet::new();
+
+    for wall_tick in 0..48 {
+        let mut terminal =
+            Terminal::new(TestBackend::new(area.right() + 2, area.bottom() + 2)).expect("terminal");
+        let mut hit = None;
+        terminal
+            .draw(|frame| hit = Some(draw_tree(frame, area, &state, wall_tick)))
+            .expect("draw");
+        let hit = hit.expect("the tree drew");
+        let buffer = terminal.backend().buffer();
+        let row = area.y + CANVAS_HEIGHT as u16 - 2 - 23;
+        let column = (area.x..area.right())
+            .find(|x| buffer[(*x, row)].symbol() != " ")
+            .expect("the crown is on its row");
+        columns.insert(column);
+
+        let (x, y) = hit.canvas_cell(column, row).expect("inside the tree");
+        assert_eq!(
+            (x, y),
+            (CANVAS_WIDTH as isize / 2 + 3, CANVAS_HEIGHT as isize - 25)
+        );
+        assert_eq!(branch_at(&state, x, y), Some(2));
+    }
+    assert_eq!(columns.len(), 3, "the crown swayed both ways");
 }

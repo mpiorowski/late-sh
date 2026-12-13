@@ -761,3 +761,45 @@ fn cutting_a_pinched_shoot_costs_vigor() {
     assert_eq!(state.vigor, 66);
     assert_eq!(state.message.as_deref(), Some("Clean cut: tip removed"));
 }
+
+/// A click can hold the cursor mid-branch, where a cut takes everything past
+/// it. Tab from there steps onto a tip that branch leads to, not onto
+/// whichever tip is first on the tree.
+#[test]
+fn tab_from_mid_branch_lands_on_a_tip_past_it() {
+    let graph = graph_with_two_isolated_tips();
+    let right_1 = graph.child_ids(ROOT_BRANCH_ID)[1];
+    let right_2 = graph.child_ids(right_1)[0];
+    let right_tip = graph.child_ids(right_2)[0];
+    let mut state = state_for_graph(graph, None);
+
+    state.pick_branch(right_1);
+    assert_eq!(state.selected_branch_id, Some(right_1));
+    assert_eq!(
+        state.selected_cut(),
+        BTreeSet::from([right_1, right_2, right_tip])
+    );
+
+    state.cycle_selection(1);
+    assert_eq!(state.selected_branch_id, Some(right_tip));
+}
+
+/// A newer copy of the tree keeps a mid-branch pick, but a cursor that stood
+/// on a tip does not stay behind when that tip grew: the next cut would
+/// take more than was picked.
+#[test]
+fn a_cursor_stays_mid_branch_only_when_it_was_picked_there() {
+    let graph = graph_with_two_isolated_tips();
+    let grown = graph.child_ids(ROOT_BRANCH_ID)[1];
+    let tip = first_editable_tip(&graph);
+    let land = |spot| {
+        let mut state = state_for_graph(graph.clone(), Some(tip));
+        state.select_or_keep(Some(grown), spot);
+        state.selected_branch_id
+    };
+
+    assert_eq!(
+        (land(CursorSpot::MidBranch), land(CursorSpot::Tip)),
+        (Some(grown), Some(tip))
+    );
+}
