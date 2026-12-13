@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use late_core::models::pet::SparStyle;
-use late_core::models::pet_spar::{CornerOutcome, SparCorner};
+use late_core::models::pet_spar::{CornerOutcome, SparCorner, SparStake};
 use tokio::sync::{mpsc, watch};
 use uuid::Uuid;
 
@@ -211,7 +211,7 @@ impl SparCardState {
 
         // Move every card that is not settled along its clock.
         let mut unsettled = HashMap::new();
-        let mut own_bout_settled = false;
+        let mut sheet_moved = false;
         let mut replays_over = Vec::new();
         for (message_id, card) in self.shown.iter() {
             let phase = card.scene(now_utc).coarse().phase();
@@ -230,8 +230,15 @@ impl SparCardState {
                     match self.replays.contains_key(message_id) {
                         true => replays_over.push(*message_id),
                         false => {
-                            own_bout_settled |= card.challenger_id == self.viewer_id
-                                || card.defender_id == self.viewer_id;
+                            // A rug nobody held may have been the viewer's,
+                            // their pet put away: its bout takes it off
+                            // their sheet.
+                            sheet_moved |= card.challenger_id == self.viewer_id
+                                || card.defender_id == self.viewer_id
+                                || match card.stake {
+                                    SparStake::Claim => true,
+                                    SparStake::Friendly | SparStake::Title => false,
+                                };
                         }
                     }
                 }
@@ -244,8 +251,8 @@ impl SparCardState {
             }
             self.show();
         }
-        // The record moves when the house has seen the result, not before.
-        if own_bout_settled {
+        // The sheet moves when the house has seen the result, not before.
+        if sheet_moved {
             self.service
                 .sheet_task(self.viewer_id, self.sheet_tx.clone());
         }
@@ -286,6 +293,14 @@ fn start_banner(outcome: &SparStartOutcome) -> Banner {
                 card.bout.fighter(SparCorner::Challenger).name,
                 card.bout.fighter(SparCorner::Defender).name
             );
+            match card.challenger_stake {
+                0 => {}
+                stake => note.push_str(&format!(
+                    " · {} chips on your pet, {} if it takes the rug",
+                    thousands(stake),
+                    thousands(stake * PAYOUT_TIMES)
+                )),
+            }
             if *settled_restless {
                 note.push_str(" · settled restlessness");
             }

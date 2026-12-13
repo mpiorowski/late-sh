@@ -55,6 +55,7 @@ fn card(bout: Bout, backers: &[(&str, SparCorner)]) -> SparCard {
         stake: SparStake::Title,
         holder_id: Some(defender_id),
         holder_defenses: 2,
+        challenger_stake: 1_000,
         bout,
         corners: backers
             .iter()
@@ -130,7 +131,7 @@ fn a_card_in_its_weigh_in_says_what_is_at_stake_and_how_each_pet_fights() {
             "                 (-.-) ~   (o.o) ~",
             // The crown is by the holder's name.
             "     Mochi [        ·    ◆    ·    ·    ·       ] Stout 👑",
-            "  sly, fed today vs stubborn · Mochi's style has the edge",
+            "  sly, fed today vs stubborn · Mochi's style has the edge · Mochi staked 1,000 chips",
             // The keys first, each with what its corner is worth so far.
             "  j/k, then 1 Mochi (+4%) · 2 Stout (+4%) · bet 1,000 to win 2,000 · Mochi: fan · Stout: ola",
         ]
@@ -169,7 +170,7 @@ fn a_card_not_rolled_yet_says_what_a_backer_is_worth_and_what_each_corner_has() 
     );
     assert_eq!(
         rows[5],
-        "  sly, fed today vs stubborn · Mochi's style has the edge"
+        "  sly, fed today vs stubborn · Mochi's style has the edge · Mochi staked 1,000 chips"
     );
 }
 
@@ -212,7 +213,7 @@ fn a_settled_card_says_where_the_rug_went_and_who_picked_the_winner() {
             "                                     (*.*) ~   (-.-) \\",
             // The crown has changed ends, and the rug has not moved.
             "  👑 Mochi [        ·    ·    ·    ·    ·    ▶  ] Stout",
-            "  Mochi (Mochi_owner) pushed Stout (Stout_owner) off the rug in 7 beats",
+            "  Mochi (Mochi_owner) pushed Stout (Stout_owner) off the rug in 7 beats · Mochi wins 2,000 chips",
             // fan's cheering took Mochi through one tied beat.
             "  won 2,000 chips: fan · cheers won Mochi 1 beat · Enter replay",
         ]

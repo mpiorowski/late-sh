@@ -56,7 +56,10 @@
   `Friendly` and moves nothing. A
   holder whose pet is put away or reset to an egg holds nothing: the
   next spar is a `Claim`. The holder wears a crown by its name on every
-  spar card it is in and on its owner's profile.
+  spar card it is in, on its owner's profile and in its care box
+  (`svc::rug_defenses`, read with the session's spar sheet: when it
+  starts, when a bout its owner is in settles, and when a `Claim`
+  settles, since that may take a rug the viewer's put-away pet held).
 - **How often.** One bout plays at a time (`BOUT_SECS`, the longest one
   can run). A pet rests `REST_SECS` (three hours) after a spar its owner
   started (`pet_spars.started_by`, the challenger where it is not
@@ -96,6 +99,26 @@
   backing the stronger style mints chips: about 190 a stake at 57 bouts
   won in 100 against 38, more with a full corner. No cap, by decision.
   Neither move counts for Top Chips.
+- **A shot at the rug is a stake too.** A bout its challenger starts
+  against the holder (a bare `/spar`, or `/spar @holder`) costs the
+  challenger `STAKE_CHIPS` on their own pet, taken in the transaction
+  that posts the bout or not at all (`pet_spars.challenger_stake`; the
+  bout's id is made first, so the ledger row names it): a starter short
+  of it is refused (`SparRefusal::Broke`) and nothing is posted. Paid
+  with the picks (`state::title_pays`): a challenger who takes the rug
+  gets `PAYOUT_TIMES` the stake; a holder who keeps it, by a win or a
+  draw, gets `DEFENSE_CHIPS` (250) and the stake is gone, the
+  challenger topped back up to the chip floor. The cut is well under
+  the stake so that losing to a friend on purpose costs more than it
+  moves. From a step behind an even challenger takes the rug about 35
+  bouts in 100 and one with the stronger style about 45, so the shot
+  loses chips on average; fed against a holder who is not, with the
+  stronger style, it is about 61 and mints them like a pick does. A
+  free rug (`Claim`), a friendly and a bout the holder starts cost
+  nobody anything. The card says the stake on its text row while the
+  room picks and what it came to once settled
+  (`ui::challenger_stake_note`), and the start's banner says it to the
+  challenger.
 - **The card is the fight**, and the only place one is drawn. Seven rows
   in chat: what
   it is for, both pets full size where they meet, the rug with a name at
@@ -110,7 +133,7 @@
   (`SparCardState::replay`).
 - **What a spar gives.** It counts as play for its starter's pet: it
   settles restlessness and bonds once a day. It costs its owners no
-  chips; only a pick of a side is a stake.
+  chips, but for a challenger's shot at the holder's rug.
 
 ---
 
@@ -121,9 +144,9 @@ state.rs   a rug bout, pure: stances, styles, the push, the hold at the
            edge, the crowd, how it ends, a bout posted (`Bill`) and
            rolled (`SparReplay`), what a card shows on its clock
 svc.rs     the one writer of spars: who may challenge whom and for what,
-           the card's message, the bell that rolls the bout and moves
-           the rug, corner picks, the owner's style; the cards every
-           session mirrors
+           the card's message, a challenger's stake, the bell that
+           rolls the bout and moves the rug, corner picks, the payout,
+           the owner's style and sheet; the cards every session mirrors
 card.rs    the session's mirror of the cards, the pick of a side, the
            cards it is playing again, the banners a `/spar` answers
            with
@@ -159,7 +182,7 @@ settled),
   and the one-bout gate still count it.
 - Stakes are paid once, after the card has played, by whoever gets
   there first: the worker's second chore, due at `settles_at` for the
-  bout that has waited longest rolled and not `paid`
+  bout that has waited longest rolled with a stake not settled
   (`PetSpar::oldest_unpaid`, a read of its own, so no number of newer
   cards hides a payout). `SparService::pay` takes the bout's row
   (`PetSpar::lock_unpaid`, which finds nothing before `settles_at`),
@@ -168,6 +191,13 @@ settled),
   card has not shown, a second replica pays nothing, and a payout that
   fails is tried again whole. A pick with no stake (one made through a replica
   of the build before stakes) pays nothing.
+- Two flags say a bout is settled: `paid` for the picks and
+  `challenger_paid` for the challenger's own stake. A replica of the
+  build before the challenger's stake sets `paid` alone, so a bout it
+  paid still waits (`challenger_stake > 0 AND NOT challenger_paid`), and
+  `pay` then settles the challenger's stake without paying the picks
+  again. A shot at the rug started through such a replica costs nothing
+  and pays nothing.
 - A bout is rolled once, at its bell, by whoever gets there first. Every
   replica rings every bell it knows of (`start_notify_worker`, from the
   bouts its last read found not rolled), so a replica gone mid weigh-in

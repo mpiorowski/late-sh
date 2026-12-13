@@ -18,10 +18,10 @@ use ratatui::{
 
 use super::session::PetState;
 use super::spar::state::{
-    CHEER_PERCENT, CHEER_PERCENT_CAP, PAYOUT_TIMES, STAKE_CHIPS, counter_of, favored, read_by,
-    save_percent,
+    CHEER_PERCENT, CHEER_PERCENT_CAP, DEFENSE_CHIPS, PAYOUT_TIMES, STAKE_CHIPS, counter_of,
+    favored, read_by, save_percent,
 };
-use super::spar::svc::SparSheet;
+use super::spar::svc::{SparSheet, defenses_label};
 use super::state::{FETCHES_A_PLAY, Need, hatch_wait, treat_wait};
 use super::ui::{Neighbours, PetView, draw_pet_box, guest_label, pick_name, still_rows};
 use crate::app::common::{primitives::thousands, text_layout::clip_spans, theme};
@@ -61,9 +61,14 @@ pub(crate) fn draw(
     let popup = centered_rect(width, fixed + pen_rows, area);
     frame.render_widget(Clear, popup);
 
+    // A crown goes by the name of the one that holds the rug.
+    let crown = match spar_sheet.and_then(|sheet| sheet.rug_defenses) {
+        Some(_) => "👑 ",
+        None => "",
+    };
     let title = match state.title() {
-        Some(title) => format!(" {} {title} ", state.display_name()),
-        None => format!(" {} ", state.display_name()),
+        Some(title) => format!(" {crown}{} {title} ", state.display_name()),
+        None => format!(" {crown}{} ", state.display_name()),
     };
     let block = Block::default()
         .title(title)
@@ -356,23 +361,29 @@ fn care_lines(state: &PetState, spar_sheet: Option<SparSheet>, width: usize) -> 
     rows
 }
 
-/// Its rug bouts, once the sheet is read: its style and record, every
-/// style with the stance it likes and the styles it beats and loses to
-/// (its own row marked), what gives a pet a boost with how each is come
-/// by, and the commands.
+/// Its rug bouts, once the sheet is read: its style and record (and the
+/// rug while it holds it), every style with the stance it likes and the
+/// styles it beats and loses to (its own row marked), what gives a pet a
+/// boost with how each is come by, and the commands: a shot at the rug
+/// with what it costs, or for the holder, how the rug is put up.
 fn spar_lines(state: &PetState, sheet: SparSheet, width: usize) -> Vec<Line<'static>> {
-    let mut rows = flow(
-        "spar",
-        vec![
-            part(vec![glow(sheet.style.as_str())]),
-            part(vec![text(&format!(
-                "{}W · {}L · {}D",
-                sheet.record.wins, sheet.record.losses, sheet.record.draws
-            ))]),
-            part(vec![text("a style beats another about 57 bouts in 100")]),
-        ],
-        width,
-    );
+    let mut standing = vec![
+        part(vec![glow(sheet.style.as_str())]),
+        part(vec![text(&format!(
+            "{}W · {}L · {}D",
+            sheet.record.wins, sheet.record.losses, sheet.record.draws
+        ))]),
+    ];
+    if let Some(defenses) = sheet.rug_defenses {
+        standing.push(part(vec![glow(&format!(
+            "holds the rug, {}",
+            defenses_label(defenses)
+        ))]));
+    }
+    standing.push(part(vec![text(
+        "a style beats another about 57 bouts in 100",
+    )]));
+    let mut rows = flow("spar", standing, width);
     for style in SparStyle::ALL {
         let (mark, name): (&str, fn(&str) -> Span<'static>) = match style == sheet.style {
             true => ("▸ ", glow),
@@ -437,18 +448,28 @@ fn spar_lines(state: &PetState, sheet: SparSheet, width: usize) -> Vec<Line<'sta
         ],
         width,
     ));
-    rows.extend(flow(
-        "start",
-        vec![
+    let mut start = match sheet.rug_defenses {
+        // The holder has nobody to challenge: it puts the rug up.
+        Some(_) => vec![
+            part(vec![faint("/spar @user"), text(": puts the rug up")]),
+            part(vec![text(&format!(
+                "a challenger seen off pays {DEFENSE_CHIPS} chips"
+            ))]),
+        ],
+        None => vec![
             part(vec![
                 faint("/spar"),
-                text(": the rug's holder (starts ahead)"),
+                text(&format!(
+                    ": the rug's holder (starts ahead), {} chips to win {}",
+                    thousands(STAKE_CHIPS),
+                    thousands(STAKE_CHIPS * PAYOUT_TIMES)
+                )),
             ]),
             part(vec![faint("/spar @user")]),
-            part(vec![faint("/spar style <style>")]),
         ],
-        width,
-    ));
+    };
+    start.push(part(vec![faint("/spar style <style>")]));
+    rows.extend(flow("start", start, width));
     rows
 }
 

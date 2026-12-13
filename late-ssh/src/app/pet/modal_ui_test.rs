@@ -178,6 +178,7 @@ async fn the_spar_rows_say_which_style_beats_which_and_what_gives_a_pet_a_boost(
             draws: 0,
         },
         style: SparStyle::Sly,
+        rug_defenses: None,
     };
 
     let text = care_box_with(&state, 88, Some(sheet))
@@ -195,10 +196,72 @@ async fn the_spar_rows_say_which_style_beats_which_and_what_gives_a_pet_a_boost(
         "boost not fed: a treat takes the first tied beat · a win in any game gives one",
         "bond 0: 0 in 100 to hold on once at the edge · feed, play or spar daily",
         "each backer: +4% on tied beats, up to +20% · bet 1,000 chips, win 2,000",
-        "start /spar: the rug's holder (starts ahead) · /spar @user · /spar style <style>",
+        "start /spar: the rug's holder (starts ahead), 1,000 chips to win 2,000",
+        "/spar @user · /spar style <style>",
     ] {
         assert!(text.contains(shown), "shows {shown:?}:\n{text}");
     }
+}
+
+/// The pet that holds the rug wears its crown in the care box: by its name
+/// in the title, with its defenses on the spar row. No other pet's box
+/// shows either.
+#[tokio::test]
+async fn the_pet_that_holds_the_rug_wears_a_crown_in_its_care_box() {
+    let test_db = new_test_db().await;
+    let user = create_test_user(&test_db.db, "pet-modal-crown").await;
+    let svc = PetService::new(
+        test_db.db.clone(),
+        tokio::sync::broadcast::channel::<crate::app::activity::event::ActivityEvent>(16).0,
+    );
+    let pet = svc.bootstrap(user.id).await.expect("bootstrap");
+    let state = PetState::new(user.id, svc, Some(pet_grown_to(pet, Form::Baby)));
+    let sheet = |rug_defenses| SparSheet {
+        record: SparRecord {
+            wins: 3,
+            losses: 1,
+            draws: 0,
+        },
+        style: SparStyle::Sly,
+        rug_defenses,
+    };
+    let shown = |sheet| {
+        care_box_with(&state, 88, Some(sheet))
+            .join(" ")
+            .replace('│', " ")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let name = state.display_name();
+
+    let holder = shown(sheet(Some(2)));
+    assert!(
+        holder.contains(&format!("┌ 👑 {name} ")),
+        "a crown by its name:\n{holder}"
+    );
+    assert!(
+        holder.contains("spar sly · 3W · 1L · 0D · holds the rug, 2 defenses"),
+        "its defenses on the spar row:\n{holder}"
+    );
+    assert!(
+        holder.contains("a style beats another about 57 bouts in 100"),
+        "the row flows on:\n{holder}"
+    );
+
+    assert!(
+        holder
+            .contains("start /spar @user: puts the rug up · a challenger seen off pays 250 chips"),
+        "how the holder puts it up:\n{holder}"
+    );
+
+    let other = shown(sheet(None));
+    assert!(
+        other.contains(&format!("┌ {name} ")),
+        "no crown by its name:\n{other}"
+    );
+    assert!(!other.contains('👑'), "no crown:\n{other}");
+    assert!(!other.contains("holds the rug"), "no rug:\n{other}");
 }
 
 /// A terminal too short for the whole box takes rows from the pen, never
@@ -220,6 +283,7 @@ async fn a_short_terminal_shrinks_the_pen_before_it_cuts_a_care_row() {
             draws: 0,
         },
         style: SparStyle::Sly,
+        rug_defenses: None,
     };
     // The box's own rows: its borders and everything between them.
     let boxed = |rows: &[String]| {

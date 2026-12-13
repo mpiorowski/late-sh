@@ -1,9 +1,10 @@
 //! Pet spar service: validates and posts spars against Postgres, each one's
 //! `LoungeCard` in the lounge, rolls each at its bell with the corners as
 //! they stand and moves the house's rug, settles the starter's play clock,
-//! stores the picks of a side with their stakes and pays those once the
-//! card has played, stores each owner's style, and fans recent cards to
-//! every session through a `pg_listener`-fed `watch`.
+//! takes a challenger's stake on a shot at the rug, stores the picks of a
+//! side with their stakes and pays every stake once the card has played,
+//! stores each owner's style, and fans recent cards to every session
+//! through a `pg_listener`-fed `watch`.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -23,9 +24,10 @@ use tracing::{Instrument, info_span};
 use uuid::Uuid;
 
 use crate::app::chat::svc::{ChatService, SendError, Wording};
+use crate::app::common::primitives::thousands;
 use crate::app::pet::spar::state::{
-    BOUT_SECS, Bill, Bout, Crowd, Fighter, LONGEST_BOUT_SECS, Opening, REST_SECS, STAKE_CHIPS,
-    Scene, WEIGH_IN_SECS, pays, simulate,
+    BOUT_SECS, Bill, Bout, Crowd, Fighter, LONGEST_BOUT_SECS, Opening, PAYOUT_TIMES, REST_SECS,
+    STAKE_CHIPS, Scene, TitlePay, WEIGH_IN_SECS, pays, simulate, title_pays,
 };
 use crate::app::pet::state::fed_today;
 use crate::app::pet::svc::{Did, PetCommand, PetService};
@@ -50,6 +52,9 @@ pub struct SparCard {
     pub holder_id: Option<Uuid>,
     /// The holder's defenses going into a `Title` spar; zero for the rest.
     pub holder_defenses: i32,
+    /// What a shot at the holder's rug cost its challenger: nothing for
+    /// every other bout.
+    pub challenger_stake: i64,
     pub bout: Bout,
     /// Who stands in which corner, first pick first.
     pub corners: Vec<CornerPick>,
@@ -151,6 +156,8 @@ pub(crate) enum SparRefusal {
     RugVacant,
     /// A bare `/spar` from the holder: their defenses so far.
     YouHoldRug(i32),
+    /// The starter has not the chips a shot at the holder's rug costs.
+    Broke,
 }
 
 impl SparRefusal {
@@ -183,6 +190,11 @@ impl SparRefusal {
                 "Your pet holds the rug ({}). /spar @user puts it up against their pet.",
                 defenses_label(*defenses)
             ),
+            SparRefusal::Broke => format!(
+                "A shot at the rug costs {} chips, and pays {} if your pet takes it.",
+                thousands(STAKE_CHIPS),
+                thousands(STAKE_CHIPS * PAYOUT_TIMES)
+            ),
         }
     }
 }
@@ -203,6 +215,26 @@ pub(crate) fn defenses_label(defenses: i32) -> String {
         1 => "1 defense".to_string(),
         n => format!("{n} defenses"),
     }
+}
+
+/// The challenges `pet` has seen off, while it holds the rug: the rug as
+/// the house has been shown it at `now`, never ahead of a bout still
+/// playing. An egg holds nothing.
+pub(crate) async fn rug_defenses(
+    client: &impl tokio_postgres::GenericClient,
+    pet: &PetCompanion,
+    now: DateTime<Utc>,
+) -> Result<Option<i32>> {
+    let standing = match (pet.stage(), PetRug::find(client).await?) {
+        (Stage::Egg, _) | (_, None) => None,
+        (Stage::Baby | Stage::Young | Stage::Adult | Stage::Elder, Some(rug)) => {
+            rug.standing_at(now)
+        }
+    };
+    Ok(match standing {
+        Some(standing) if standing.holder_id == pet.user_id => Some(standing.defenses),
+        Some(_) | None => None,
+    })
 }
 
 /// How a `/spar` settled, for the counter.
@@ -278,11 +310,13 @@ pub(crate) enum SparCornerResult {
 }
 
 /// What a session shows of its owner's spars outside a card: the lifetime
-/// record and the style the pet fights in.
+/// record, the style the pet fights in, and the rug while it holds it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct SparSheet {
     pub(crate) record: SparRecord,
     pub(crate) style: SparStyle,
+    /// The challenges it has seen off, while it holds the rug.
+    pub(crate) rug_defenses: Option<i32>,
 }
 
 /// What a bout next waits on a replica for.
@@ -552,22 +586,50 @@ impl SparService {
 
         // The rug is on the line whenever its holder is in the bout: a pet
         // that beats the holder takes it, whoever started the bout. The
-        // holder stands in the defender's corner either way.
-        let (stake, holder_defenses, starts_in) = match &rug {
-            None => (SparStake::Claim, 0, SparCorner::Challenger),
-            Some(rug) if rug.holder_id == target.id => {
-                (SparStake::Title, rug.defenses, SparCorner::Challenger)
-            }
+        // holder stands in the defender's corner either way. A shot at the
+        // holder's rug costs the one who takes it a stake on their own pet.
+        let (stake, holder_defenses, starts_in, challenger_stake) = match &rug {
+            None => (SparStake::Claim, 0, SparCorner::Challenger, 0),
+            Some(rug) if rug.holder_id == target.id => (
+                SparStake::Title,
+                rug.defenses,
+                SparCorner::Challenger,
+                STAKE_CHIPS,
+            ),
             Some(rug) if rug.holder_id == starter_id => {
-                (SparStake::Title, rug.defenses, SparCorner::Defender)
+                (SparStake::Title, rug.defenses, SparCorner::Defender, 0)
             }
-            Some(_) => (SparStake::Friendly, 0, SparCorner::Challenger),
+            Some(_) => (SparStake::Friendly, 0, SparCorner::Challenger, 0),
         };
         // A pet rests after a spar its owner started.
         if let Some(last) = PetSpar::last_started_by(&tx, starter_id).await? {
             let elapsed = (now - last).num_seconds();
             if elapsed < REST_SECS {
                 return refused(SparRefusal::Resting(REST_SECS - elapsed));
+            }
+        }
+
+        // The stake is taken with the bout or not at all: nothing is
+        // posted for a starter short of it, and a bout that fails to store
+        // takes this back with it.
+        let spar_id = Uuid::now_v7();
+        match challenger_stake {
+            0 => {}
+            stake => {
+                // A starter who never held chips starts from the stipend.
+                UserChips::ensure_in(&*tx, starter_id).await?;
+                let staked = UserChips::apply(
+                    &*tx,
+                    starter_id,
+                    ChipMove::PetSparStake,
+                    stake,
+                    &spar_id.to_string(),
+                )
+                .await?;
+                match staked {
+                    Some(_) => {}
+                    None => return refused(SparRefusal::Broke),
+                }
             }
         }
 
@@ -623,13 +685,14 @@ impl SparService {
             Err(SendError::Failed(err)) => return Err(err),
         };
 
-        // The bout and the play it is for the starter's pet (it settles
-        // restlessness and bonds once a day) land together. The rug waits
-        // for the bell.
+        // The bout, the stake its challenger put down and the play it is
+        // for the starter's pet (it settles restlessness and bonds once a
+        // day) land together. The rug waits for the bell.
         let stored: Result<(PetSpar, bool)> = async {
             let spar = PetSpar::create(
                 &tx,
                 PetSparParams {
+                    id: spar_id,
                     room_id: message.room_id,
                     message_id: message.id,
                     challenger_id: bill.challenger.user_id,
@@ -639,6 +702,7 @@ impl SparService {
                     stake,
                     holder_id: rug.map(|rug| rug.holder_id),
                     holder_defenses,
+                    challenger_stake,
                     created: now,
                     settles_by: now + chrono::Duration::seconds(LONGEST_BOUT_SECS),
                 },
@@ -754,9 +818,13 @@ impl SparService {
 
     /// Settle `spar_id`'s stakes once its card has shown how it ended
     /// (`now`): a pick of the winner is paid `PAYOUT_TIMES` its stake, a
-    /// draw returns every stake, a lost stake is gone. Whoever a lost stake
-    /// left under the chip floor is topped back up with it, as after a lost
-    /// round at a house table: all of it lands together or is tried again.
+    /// draw returns every pick's stake, a lost stake is gone. A
+    /// challenger's own stake on a shot at the rug is paid the same when
+    /// they take it, and is gone when the holder keeps it, by a win or a
+    /// draw, the holder paid their cut (`title_pays`). Whoever a lost
+    /// stake left under the chip floor is topped back up with it, as after
+    /// a lost round at a house table: all of it lands together or is tried
+    /// again.
     pub(crate) async fn pay(&self, spar_id: Uuid, now: DateTime<Utc>) -> Result<Paid> {
         let mut client = self.db.get().await?;
         let tx = client.transaction().await?;
@@ -769,7 +837,14 @@ impl SparService {
             Some(_) => Some(SparCorner::Defender),
         };
         let source = spar_id.to_string();
-        for pick in PetSpar::corners(&tx, &[spar_id]).await? {
+        // The picks a replica of the build before this one paid already
+        // are not paid again: it knew nothing of the challenger's stake,
+        // which still waits.
+        let picks = match row.paid {
+            true => Vec::new(),
+            false => PetSpar::corners(&tx, &[spar_id]).await?,
+        };
+        for pick in picks {
             // A pick from before picks were stakes has nothing riding on it.
             if pick.stake == 0 {
                 continue;
@@ -783,6 +858,27 @@ impl SparService {
                         .await?;
                 }
             }
+        }
+        match (row.challenger_paid, row.challenger_stake) {
+            // Settled, or a bout nobody staked a shot at the rug on.
+            (true, _) | (false, 0) => {}
+            (false, stake) => match title_pays(stake, winner) {
+                TitlePay::Challenger(back) => {
+                    UserChips::apply(
+                        &*tx,
+                        row.challenger_id,
+                        ChipMove::PetSparPayout,
+                        back,
+                        &source,
+                    )
+                    .await?;
+                }
+                TitlePay::Holder(cut) => {
+                    UserChips::apply(&*tx, row.defender_id, ChipMove::PetSparPayout, cut, &source)
+                        .await?;
+                    UserChips::restore_floor(tx.client(), row.challenger_id, &source).await?;
+                }
+            },
         }
         PetSpar::mark_paid(&tx, spar_id).await?;
         tx.commit()
@@ -886,15 +982,17 @@ impl SparService {
         });
     }
 
-    /// The record as the house has been shown it: a bout still playing is
-    /// not on it yet.
+    /// The record and the rug as the house has been shown them: a bout
+    /// still playing is not on the sheet yet.
     async fn sheet(&self, user_id: Uuid) -> Result<SparSheet> {
         let client = self.db.get().await?;
+        let now = Utc::now();
         let pet = PetCompanion::ensure(&client, user_id).await?;
-        let record = PetSpar::record_for_user(&client, user_id, Utc::now()).await?;
+        let record = PetSpar::record_for_user(&client, user_id, now).await?;
         Ok(SparSheet {
             record,
             style: pet.spar_style(),
+            rug_defenses: rug_defenses(&**client, &pet, now).await?,
         })
     }
 
@@ -1024,6 +1122,7 @@ fn spar_card(row: PetSpar, message_id: Uuid, bout: Bout, corners: Vec<CornerPick
         stake: row.stake,
         holder_id: row.holder_id,
         holder_defenses: row.holder_defenses,
+        challenger_stake: row.challenger_stake,
         bout,
         corners,
         created: row.created,

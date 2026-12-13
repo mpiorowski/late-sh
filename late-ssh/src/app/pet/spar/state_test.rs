@@ -5,8 +5,8 @@ use uuid::Uuid;
 
 use super::{
     BEAT_SECS, BeatResult, Bill, Bout, CHEER_PERCENT, CHEER_PERCENT_CAP, Crowd, Fighter, Finish,
-    MAX_BEATS, Opening, Phase, RUG_EDGE, STAKE_CHIPS, Scene, SparReplay, Stance, WEIGH_IN_SECS,
-    counter_of, favored, pays, read_by, simulate,
+    MAX_BEATS, Opening, Phase, RUG_EDGE, STAKE_CHIPS, Scene, SparReplay, Stance, TitlePay,
+    WEIGH_IN_SECS, counter_of, favored, pays, read_by, simulate, title_pays,
 };
 
 /// How many bouts the tests that count outcomes run: enough that a rule
@@ -528,4 +528,16 @@ fn a_stake_pays_double_on_the_winner_comes_back_on_a_draw_and_is_gone_on_the_los
     assert_eq!(pays(STAKE_CHIPS, ours, Some(theirs)), 0);
     assert_eq!(pays(STAKE_CHIPS, ours, None), 1_000);
     assert_eq!(pays(STAKE_CHIPS, theirs, Some(theirs)), 2_000);
+}
+
+#[test]
+fn a_shot_at_the_rug_pays_its_challenger_double_or_the_holder_a_cut_for_the_defense() {
+    let (challenger, holder) = (SparCorner::Challenger, SparCorner::Defender);
+    assert_eq!(
+        title_pays(STAKE_CHIPS, Some(challenger)),
+        TitlePay::Challenger(2_000)
+    );
+    assert_eq!(title_pays(STAKE_CHIPS, Some(holder)), TitlePay::Holder(250));
+    // A draw is a defense: the stake does not come back.
+    assert_eq!(title_pays(STAKE_CHIPS, None), TitlePay::Holder(250));
 }

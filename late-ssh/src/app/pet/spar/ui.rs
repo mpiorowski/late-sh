@@ -12,7 +12,7 @@ use ratatui::{
 use crate::app::common::{primitives::thousands, text_layout, theme};
 use crate::app::pet::spar::state::{
     BeatResult, CHEER_PERCENT, CHEER_PERCENT_CAP, Fighter, Finish, Opening, PAYOUT_TIMES, RUG_EDGE,
-    STAKE_CHIPS, Scene, SparReplay, read_by,
+    STAKE_CHIPS, Scene, SparReplay, TitlePay, read_by, title_pays,
 };
 use crate::app::pet::spar::svc::{SparCard, defenses_label};
 use crate::app::pet::ui::{Portrait, portrait_lines};
@@ -51,7 +51,8 @@ fn ok() -> Style {
 /// Render a pet spar's chat card in `width` columns, seven rows:
 /// what it is for and where it stands, both pets where they meet, the rug
 /// with a name at each end, the beat on screen (or who fights how, or how
-/// it ended), and who backs whom with what each corner is worth.
+/// it ended, each with what the challenger staked on a shot at the rug),
+/// and who backs whom with what each corner is worth.
 pub(crate) fn lounge_card_lines(
     card: &SparCard,
     width: usize,
@@ -81,14 +82,16 @@ pub(crate) fn lounge_card_lines(
         width,
     ));
 
-    // The beat on screen, or what there is to know before and after.
+    // The beat on screen, or what there is to know before and after, the
+    // challenger's own stake last.
     let (text, text_style) = match scene {
         Scene::WeighIn { .. } => (
             format!(
-                "{} vs {}{}",
+                "{} vs {}{}{}",
                 fighter_tags(a),
                 fighter_tags(d),
-                style_edge(a, d)
+                style_edge(a, d),
+                challenger_stake_note(card, scene)
             ),
             Style::default().fg(theme::TEXT()),
         ),
@@ -96,7 +99,10 @@ pub(crate) fn lounge_card_lines(
             format!("{shown}. {}", replay.beats[shown - 1].line),
             Style::default().fg(theme::TEXT()),
         ),
-        Scene::Settled { replay } => (replay.summary.clone(), ok()),
+        Scene::Settled { replay } => (
+            format!("{}{}", replay.summary, challenger_stake_note(card, scene)),
+            ok(),
+        ),
     };
     let text = Line::from(Span::styled(
         text_layout::ellipsize(&format!("  {text}"), width),
@@ -316,6 +322,34 @@ fn style_edge(a: &Fighter, d: &Fighter) -> String {
         format!(" · {}'s style has the edge", d.name)
     } else {
         String::new()
+    }
+}
+
+/// What the challenger put on their own pet for a shot at the rug, said
+/// after a row's text: ` · Mochi staked 1,000 chips` while the room picks,
+/// and once settled what it came to, ` · Mochi wins 2,000 chips` or
+/// ` · Stout earns 250 chips`. Nothing for a bout with no such stake.
+fn challenger_stake_note(card: &SparCard, scene: Scene<'_>) -> String {
+    let name = |corner: SparCorner| card.bout.fighter(corner).name.as_str();
+    match (card.challenger_stake, scene) {
+        (0, _) | (_, Scene::Live { .. }) => String::new(),
+        (stake, Scene::WeighIn { .. }) => format!(
+            " · {} staked {} chips",
+            name(SparCorner::Challenger),
+            thousands(stake)
+        ),
+        (stake, Scene::Settled { replay }) => match title_pays(stake, replay.finish.winner()) {
+            TitlePay::Challenger(back) => format!(
+                " · {} wins {} chips",
+                name(SparCorner::Challenger),
+                thousands(back)
+            ),
+            TitlePay::Holder(cut) => format!(
+                " · {} earns {} chips",
+                name(SparCorner::Defender),
+                thousands(cut)
+            ),
+        },
     }
 }
 

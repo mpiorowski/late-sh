@@ -34,6 +34,7 @@ fn card(backers: &[(Uuid, SparCorner)]) -> SparCard {
         stake: SparStake::Friendly,
         holder_id: None,
         holder_defenses: 0,
+        challenger_stake: 0,
         bout: Bout::Billed(Bill {
             challenger,
             defender,

@@ -6,13 +6,12 @@ use late_core::models::pet::{
     Fed, Form, PetCompanion, PetDay, PetGuest, PetMood, PetSpecies, PetStay, PetVisitor, Pick,
     Stage, TreatEarned, TreatKind, VisitKind, stays_since,
 };
-use late_core::models::pet_spar::PetRug;
 use tokio::sync::{broadcast, mpsc};
 use tracing::{Instrument, info_span};
 use uuid::Uuid;
 
 use crate::app::activity::event::ActivityEvent;
-use crate::app::pet::spar::svc::defenses_label;
+use crate::app::pet::spar::svc::{defenses_label, rug_defenses};
 use crate::app::pet::state::{DayCounted, Growth, call_line, fed_today, unsettled};
 use crate::app::pet::ui::Portrait;
 use crate::pg_listener::{Channel, Signal};
@@ -397,18 +396,6 @@ impl PetService {
             ),
         };
         let unplayed_days = Growth::from_row(&row).unplayed_days();
-        // The rug as the house has been shown it, never ahead of a bout
-        // still playing. An egg holds nothing.
-        let standing = match (row.stage(), PetRug::find(client).await?) {
-            (Stage::Egg, _) | (_, None) => None,
-            (Stage::Baby | Stage::Young | Stage::Adult | Stage::Elder, Some(rug)) => {
-                rug.standing_at(now)
-            }
-        };
-        let rug_defenses = match standing {
-            Some(standing) if standing.holder_id == user_id => Some(standing.defenses),
-            Some(_) | None => None,
-        };
         Ok(Some(ProfilePet {
             species: row.species(),
             mood: unsettled(row.mood(), unplayed_days.is_some()),
@@ -418,7 +405,7 @@ impl PetService {
             days_together: row.days_together,
             fed_today,
             guests: PetCompanion::guests_since(client, user_id, stays_since(now)).await?,
-            rug_defenses,
+            rug_defenses: rug_defenses(client, &row, now).await?,
         }))
     }
 

@@ -302,9 +302,13 @@ on the pages with a spare corner.
   rows for the treat, growing (a picker while a pick waits: the three
   babies for a ready egg, the pet drawn two ways for one ready to grow),
   where it is staying while it is out calling (`visiting`), play, its
-  spar style and record, who came by and who is staying now (`here now`), three
+  spar style and record (and `holds the rug, N defenses` with a crown by
+  its name in the title, while it holds the rug), who came by and who is
+  staying now (`here now`), three
   by name and the rest counted, and for a hatched pet the slash
-  commands that change it. A restless pet's play row says why and how
+  commands that change it. The `start` row says what a shot at the rug
+  costs, or for the holder how the rug is put up and what a defense
+  pays. A restless pet's play row says why and how
   many fetches are left. A row too long for the box flows on under
   its own value column (`modal_ui::flow`), so nothing is cut at the
   border, and the box is as tall as its rows. Keys: `w` pet it

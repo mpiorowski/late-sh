@@ -10,6 +10,10 @@ use uuid::Uuid;
 /// cards rather than trusting serialized state in the notify payload.
 pub const PET_SPARS_CHANGED_CHANNEL: &str = "pet_spars_changed";
 
+/// A rolled bout with a stake not settled yet: its backers' picks, or its
+/// challenger's own. The predicate of `pet_spars_unpaid_idx`.
+const UNPAID: &str = "rolled AND (NOT paid OR (challenger_stake > 0 AND NOT challenger_paid))";
+
 /// What a spar is fought for. Closed: the database checks `pet_spars.stake`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SparStake {
@@ -93,8 +97,15 @@ pub struct PetSpar {
     /// Whether its bell has rolled it. Until then it has no winner, `replay`
     /// is its bill, and nothing reads a result off it.
     pub rolled: bool,
-    /// Whether its stakes are settled: paid once, after `settles_at`.
+    /// Whether its backers' stakes are settled: paid once, after
+    /// `settles_at`.
     pub paid: bool,
+    /// What a shot at the holder's rug cost its challenger: nothing for
+    /// every other bout.
+    pub challenger_stake: i64,
+    /// Whether the challenger's stake is settled, apart from `paid`: a
+    /// replica of the build before it marks a bout `paid` without it.
+    pub challenger_paid: bool,
     /// When its card shows how it ended: nothing read from this row says the
     /// result before then. Until the roll, the latest that can be.
     pub settles_at: DateTime<Utc>,
@@ -103,6 +114,9 @@ pub struct PetSpar {
 /// What `PetSpar::create` stores: a bout posted and not rolled yet.
 #[derive(Debug, Clone)]
 pub struct PetSparParams<'a> {
+    /// Made by the caller, so the stake taken for it names it before it
+    /// is stored.
+    pub id: Uuid,
     pub room_id: Uuid,
     pub message_id: Uuid,
     pub challenger_id: Uuid,
@@ -115,6 +129,9 @@ pub struct PetSparParams<'a> {
     pub stake: SparStake,
     pub holder_id: Option<Uuid>,
     pub holder_defenses: i32,
+    /// What the challenger put on their own pet, for the caller to take
+    /// with it.
+    pub challenger_stake: i64,
     /// When the card was posted: the start of its weigh-in, and the clock
     /// every replica plays its beats from.
     pub created: DateTime<Utc>,
@@ -184,6 +201,8 @@ impl From<Row> for PetSpar {
             created: row.get("created"),
             rolled: row.get("rolled"),
             paid: row.get("paid"),
+            challenger_stake: row.get("challenger_stake"),
+            challenger_paid: row.get("challenger_paid"),
             settles_at: row.get("settles_at"),
         }
     }
@@ -213,8 +232,8 @@ impl PetSpar {
                 "INSERT INTO pet_spars
                      (room_id, message_id, challenger_id, defender_id, replay,
                       stake, holder_id, holder_defenses, created, settles_at, rolled,
-                      started_by)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, FALSE, $11)
+                      started_by, id, challenger_stake)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, FALSE, $11, $12, $13)
                  RETURNING *",
                 &[
                     &params.room_id,
@@ -228,6 +247,8 @@ impl PetSpar {
                     &params.created,
                     &params.settles_by,
                     &params.started_by,
+                    &params.id,
+                    &params.challenger_stake,
                 ],
             )
             .await
@@ -308,8 +329,9 @@ impl PetSpar {
     }
 
     /// `spar_id`'s row once its card has shown how it ended (`now`) while
-    /// its stakes are not settled, held until this transaction ends: one
-    /// caller pays them. `None` before then, once they are paid, or gone.
+    /// a stake on it is not settled (`paid` and `challenger_paid` say
+    /// which), held until this transaction ends: one caller pays them.
+    /// `None` before then, once they are paid, or gone.
     pub async fn lock_unpaid(
         client: &impl GenericClient,
         spar_id: Uuid,
@@ -317,9 +339,11 @@ impl PetSpar {
     ) -> Result<Option<Self>> {
         let row = client
             .query_opt(
-                "SELECT * FROM pet_spars
-                 WHERE id = $1 AND rolled AND NOT paid AND settles_at <= $2
-                 FOR UPDATE",
+                &format!(
+                    "SELECT * FROM pet_spars
+                     WHERE id = $1 AND {UNPAID} AND settles_at <= $2
+                     FOR UPDATE"
+                ),
                 &[&spar_id, &now],
             )
             .await
@@ -327,13 +351,12 @@ impl PetSpar {
         Ok(row.map(Self::from))
     }
 
-    /// The bout whose stakes have waited longest to be settled: rolled and
-    /// not paid, however many bouts have been posted since.
+    /// The bout whose stakes have waited longest to be settled: rolled
+    /// with a stake not paid, however many bouts have been posted since.
     pub async fn oldest_unpaid(client: &impl GenericClient) -> Result<Option<Self>> {
         let row = client
             .query_opt(
-                "SELECT * FROM pet_spars WHERE rolled AND NOT paid
-                 ORDER BY settles_at LIMIT 1",
+                &format!("SELECT * FROM pet_spars WHERE {UNPAID} ORDER BY settles_at LIMIT 1"),
                 &[],
             )
             .await
@@ -341,11 +364,11 @@ impl PetSpar {
         Ok(row.map(Self::from))
     }
 
-    /// `spar_id`'s stakes are settled.
+    /// `spar_id`'s stakes are settled: its backers' and its challenger's.
     pub async fn mark_paid(client: &impl GenericClient, spar_id: Uuid) -> Result<()> {
         client
             .execute(
-                "UPDATE pet_spars SET paid = TRUE WHERE id = $1",
+                "UPDATE pet_spars SET paid = TRUE, challenger_paid = TRUE WHERE id = $1",
                 &[&spar_id],
             )
             .await

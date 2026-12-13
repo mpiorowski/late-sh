@@ -155,10 +155,15 @@ impl Stance {
     }
 }
 
-/// The chips a pick of a side costs.
+/// The chips a stake on a pet costs: a backer's pick of a side, and a
+/// challenger's shot at the holder's rug.
 pub const STAKE_CHIPS: i64 = 1_000;
-/// How many times its stake a pick of the winner is paid.
+/// How many times a stake is paid when its pet wins.
 pub const PAYOUT_TIMES: i64 = 2;
+/// What the rug's holder is paid for seeing off a challenger who staked.
+/// Well under the stake, so losing to a friend on purpose costs more than
+/// it moves.
+pub const DEFENSE_CHIPS: i64 = 250;
 
 /// What a `stake` on `corner` pays back once the bout is over: `PAYOUT_TIMES`
 /// over for the winner's corner, the stake itself on a draw, nothing for
@@ -170,6 +175,25 @@ pub fn pays(stake: i64, corner: SparCorner, winner: Option<SparCorner>) -> i64 {
             true => stake * PAYOUT_TIMES,
             false => 0,
         },
+    }
+}
+
+/// Who a challenger's stake on a shot at the rug pays, and what.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TitlePay {
+    /// The challenger took the rug.
+    Challenger(i64),
+    /// The holder kept it: the stake is gone, and this is their cut.
+    Holder(i64),
+}
+
+/// What a challenger's `stake` on a shot at the holder's rug comes to once
+/// the bout is over: `PAYOUT_TIMES` over for a challenger who takes the
+/// rug, and for a holder who keeps it, by a win or a draw, `DEFENSE_CHIPS`.
+pub fn title_pays(stake: i64, winner: Option<SparCorner>) -> TitlePay {
+    match winner {
+        Some(SparCorner::Challenger) => TitlePay::Challenger(stake * PAYOUT_TIMES),
+        Some(SparCorner::Defender) | None => TitlePay::Holder(DEFENSE_CHIPS),
     }
 }
 

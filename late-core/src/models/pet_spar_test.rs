@@ -46,6 +46,7 @@ async fn posted(
     PetSpar::create(
         &client,
         PetSparParams {
+            id: Uuid::now_v7(),
             room_id,
             message_id: message.id,
             challenger_id,
@@ -55,6 +56,7 @@ async fn posted(
             stake,
             holder_id: None,
             holder_defenses: 0,
+            challenger_stake: 0,
             created,
             settles_by: created + chrono::Duration::seconds(SETTLE_SECS),
         },
