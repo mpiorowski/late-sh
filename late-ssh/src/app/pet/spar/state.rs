@@ -10,8 +10,11 @@
 //!   sidestep beats brace, brace beats shove; the winner pushes one step,
 //!   two when it also took the beat before. The second step of a roll
 //!   stops at the edge: a pet goes off from its edge, by a beat of its own.
-//! - A pet picks the stance its style favors half the time. A style is its
-//!   owner's one decision, and it can be read and countered.
+//! - A pet's style is the first treat it ate today (`style_of`): a stance
+//!   it picks `FAVOURED_PERCENT` times in a hundred. A pet not fed today
+//!   has no style and picks evenly. A style is earned by a win and held
+//!   until the day ends, whatever else the pet eats: it can be read and
+//!   countered.
 //! - On the first beat both pick the same stance, a pet fed today takes it
 //!   from one that was not.
 //! - Once a bout, a pet about to go over its edge may hold on: one chance
@@ -25,11 +28,12 @@
 //! A bout is posted as a `Bill`, who meets whom, and rolled when its
 //! weigh-in ends, with the corners as they stand then.
 //!
-//! No stage or treat kind makes a pet stronger: a baby fed today
-//! meets an elder fed today as an equal.
+//! No stage makes a pet stronger, and no treat does by itself: its stance
+//! beats one and loses to one. A baby fed today meets an elder fed today
+//! as an equal.
 
 use chrono::{DateTime, Utc};
-use late_core::models::pet::{Form, PetSpecies, SparStyle, TreatKind};
+use late_core::models::pet::{Form, PetSpecies, TreatKind};
 use late_core::models::pet_spar::{SparCorner, SparStake};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -51,9 +55,10 @@ pub const BOUT_SECS: i64 = LONGEST_BOUT_SECS + 5;
 /// Seconds a pet rests after a spar its owner started.
 pub const REST_SECS: i64 = 3 * 60 * 60;
 
-/// How often, in a hundred beats, a pet picks its favored stance. The other
-/// two share the rest evenly.
-const FAVOURED_PERCENT: u32 = 50;
+/// How often, in a hundred beats, a pet with a style picks its favored
+/// stance. The other two share the rest evenly. At 55 a style beats the
+/// one it reads about 63 bouts in 100 against 32.
+const FAVOURED_PERCENT: u32 = 55;
 /// The most steps one push moves: a pet on a roll pushes harder, to here.
 const MOMENTUM_CAP: u8 = 2;
 /// The most an edge save's chance grows to, one percent per bond day.
@@ -62,7 +67,7 @@ const SAVE_PERCENT_CAP: i32 = 25;
 /// It comes to about two more bouts won in a hundred.
 pub const CHEER_PERCENT: u8 = 4;
 /// The most a corner is worth, however many stand in it: five backers, and
-/// about ten more bouts won in a hundred.
+/// seven to eleven more bouts won in a hundred.
 pub const CHEER_PERCENT_CAP: u8 = 20;
 
 /// Snapshot of one pet at the moment a spar began, stored inside `replay` so
@@ -74,15 +79,20 @@ pub struct Fighter {
     pub name: String,
     pub species: PetSpecies,
     pub form: Form,
-    /// What it ate today, if anything: a fed pet takes the first tied beat.
+    /// The first treat it ate today, if any: its style for the day, and a fed
+    /// pet takes the first tied beat.
     pub treat: Option<TreatKind>,
     pub bond_days: i32,
-    pub style: SparStyle,
 }
 
 impl Fighter {
     pub fn fed(&self) -> bool {
         self.treat.is_some()
+    }
+
+    /// Its style: the stance its treat has it favor today, none unfed.
+    pub fn style(&self) -> Option<Stance> {
+        self.treat.map(style_of)
     }
 }
 
@@ -202,30 +212,16 @@ pub fn save_percent(bond_days: i32) -> u32 {
     bond_days.clamp(0, SAVE_PERCENT_CAP) as u32
 }
 
-/// The stance a style picks half the time.
-pub fn favored(style: SparStyle) -> Stance {
-    match style {
-        SparStyle::Scrappy => Stance::Shove,
-        SparStyle::Stubborn => Stance::Brace,
-        SparStyle::Sly => Stance::Sidestep,
-    }
-}
-
-/// The style that reads `style` and beats it more often than not.
-pub fn counter_of(style: SparStyle) -> SparStyle {
-    match style {
-        SparStyle::Scrappy => SparStyle::Stubborn,
-        SparStyle::Stubborn => SparStyle::Sly,
-        SparStyle::Sly => SparStyle::Scrappy,
-    }
-}
-
-/// The style `style` reads and beats more often than not.
-pub fn read_by(style: SparStyle) -> SparStyle {
-    match style {
-        SparStyle::Scrappy => SparStyle::Sly,
-        SparStyle::Stubborn => SparStyle::Scrappy,
-        SparStyle::Sly => SparStyle::Stubborn,
+/// The style of a pet on the day it ate a treat of `kind`: the stance it
+/// picks more often than the other two. It reads, and beats more often
+/// than not, a pet whose style is the stance its own beats. The three
+/// treats most often earned each have a stance of their own, so any style
+/// is a puzzle board, a score run or a door away.
+pub fn style_of(kind: TreatKind) -> Stance {
+    match kind {
+        TreatKind::Door | TreatKind::Table => Stance::Shove,
+        TreatKind::Puzzle => Stance::Brace,
+        TreatKind::Arcade | TreatKind::Match => Stance::Sidestep,
     }
 }
 
@@ -505,9 +501,12 @@ impl Rng {
     }
 }
 
-/// The stance a pet of `style` picks this beat.
-fn pick_stance(rng: &mut Rng, style: SparStyle) -> Stance {
-    let favorite = favored(style);
+/// The stance a pet of `style` picks this beat: any of them, evenly, for a
+/// pet with none.
+fn pick_stance(rng: &mut Rng, style: Option<Stance>) -> Stance {
+    let Some(favorite) = style else {
+        return Stance::ALL[rng.below(Stance::ALL.len())];
+    };
     if rng.chance(FAVOURED_PERCENT) {
         return favorite;
     }
@@ -586,8 +585,8 @@ pub fn simulate(
 
     let mut beats = Vec::with_capacity(MAX_BEATS);
     for turn in 1..=MAX_BEATS as u8 {
-        let stance_a = pick_stance(&mut rng, challenger.style);
-        let stance_d = pick_stance(&mut rng, defender.style);
+        let stance_a = pick_stance(&mut rng, challenger.style());
+        let stance_d = pick_stance(&mut rng, defender.style());
 
         let taken = if stance_a.beats() == stance_d {
             Taken::By {

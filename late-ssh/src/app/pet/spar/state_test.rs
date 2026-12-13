@@ -1,33 +1,38 @@
 use chrono::Utc;
-use late_core::models::pet::{Form, PetSpecies, Pick, SparStyle, TreatKind};
+use late_core::models::pet::{Form, PetSpecies, Pick, TreatKind};
 use late_core::models::pet_spar::SparCorner;
 use uuid::Uuid;
 
 use super::{
     BEAT_SECS, BeatResult, Bill, Bout, CHEER_PERCENT, CHEER_PERCENT_CAP, Crowd, Fighter, Finish,
     MAX_BEATS, Opening, Phase, RUG_EDGE, STAKE_CHIPS, Scene, SparReplay, Stance, TitlePay,
-    WEIGH_IN_SECS, counter_of, favored, pays, read_by, simulate, title_pays,
+    WEIGH_IN_SECS, pays, simulate, style_of, title_pays,
 };
 
 /// How many bouts the tests that count outcomes run: enough that a rule
 /// which moves the odds shows, and still a few milliseconds.
 const BOUTS: u64 = 4000;
 
-fn fighter(name: &str, style: SparStyle) -> Fighter {
+/// A pet whose style is `style` today: fed a treat that gives it.
+fn fighter(name: &str, style: Stance) -> Fighter {
     Fighter {
         user_id: Uuid::nil(),
         username: format!("{name}_owner"),
         name: name.to_string(),
         species: PetSpecies::Cat,
         form: Form::Baby,
-        treat: None,
+        treat: Some(match style {
+            Stance::Shove => TreatKind::Door,
+            Stance::Brace => TreatKind::Puzzle,
+            Stance::Sidestep => TreatKind::Arcade,
+        }),
         bond_days: 0,
-        style,
     }
 }
 
-fn fed(mut fighter: Fighter) -> Fighter {
-    fighter.treat = Some(TreatKind::Puzzle);
+/// The same pet not fed today: it has no style.
+fn unfed(mut fighter: Fighter) -> Fighter {
+    fighter.treat = None;
     fighter
 }
 
@@ -86,14 +91,14 @@ fn transcript(replay: &SparReplay) -> Vec<String> {
 
 #[test]
 fn a_bout_from_a_seed_is_the_same_bout_every_time() {
-    let mochi = fed(fighter("Mochi", SparStyle::Sly));
+    let mochi = fighter("Mochi", Stance::Sidestep);
     let stout = Fighter {
         species: PetSpecies::Dog,
         form: Form::Young { top: Pick::One },
-        ..bonded(fighter("Stout", SparStyle::Stubborn), 14)
+        ..bonded(fighter("Stout", Stance::Brace), 14)
     };
     let replay = simulate(
-        113,
+        1875,
         mochi.clone(),
         stout.clone(),
         Opening::HoldersRug,
@@ -101,25 +106,27 @@ fn a_bout_from_a_seed_is_the_same_bout_every_time() {
     );
     assert_eq!(
         replay,
-        simulate(113, mochi, stout, Opening::HoldersRug, Crowd::default()),
+        simulate(1875, mochi, stout, Opening::HoldersRug, Crowd::default()),
         "the same seed and pets replay the same bout"
     );
     assert_eq!(replay.opening, -1, "the holder starts one step up");
-    // Every rule in one bout: a roll of two beats pushing two steps, the
-    // fed pet taking the first tie, the bonded pet holding on once, later
-    // ties locked, and a second trip to the edge that ends it.
+    // Most rules in one bout: the quick pet reading the bookish one's
+    // brace, a roll of two beats pushing two steps, ties locked, the
+    // bonded pet holding on once, and a second trip to the edge that ends
+    // it.
     assert_eq!(
         transcript(&replay),
         vec![
             "1. sidestep v brace -> Push { by: Challenger, steps: 1 } @ 0 | Mochi slips around Stout's brace",
             "2. sidestep v brace -> Push { by: Challenger, steps: 2 } @ 2 | Mochi slips around Stout's brace, on a roll: 2 steps",
-            "3. shove v shove -> Saved { by: Challenger } @ 2 | both shove: Mochi, fed today, wins it: Stout scrabbles back at the edge!",
-            "4. sidestep v shove -> Push { by: Defender, steps: 1 } @ 1 | Stout catches Mochi mid-sidestep and shoves",
-            "5. brace v brace -> Locked @ 1 | both brace: a long stare",
-            "6. sidestep v brace -> Push { by: Challenger, steps: 1 } @ 2 | Mochi slips around Stout's brace",
+            "3. sidestep v shove -> Push { by: Defender, steps: 1 } @ 1 | Stout catches Mochi mid-sidestep and shoves",
+            "4. sidestep v sidestep -> Locked @ 1 | both sidestep: they circle",
+            "5. sidestep v brace -> Push { by: Challenger, steps: 1 } @ 2 | Mochi slips around Stout's brace",
+            "6. brace v brace -> Locked @ 2 | both brace: a long stare",
             "7. sidestep v sidestep -> Locked @ 2 | both sidestep: they circle",
-            "8. sidestep v brace -> Off { by: Challenger } @ 3 | Mochi slips around Stout's brace: Stout tumbles off the rug!",
-            "Off(Challenger) | Mochi (Mochi_owner) pushed Stout (Stout_owner) off the rug in 8 beats",
+            "8. sidestep v brace -> Saved { by: Challenger } @ 2 | Mochi slips around Stout's brace: Stout plants its feet at the edge!",
+            "9. sidestep v brace -> Off { by: Challenger } @ 3 | Mochi slips around Stout's brace: Stout tumbles off the rug!",
+            "Off(Challenger) | Mochi (Mochi_owner) pushed Stout (Stout_owner) off the rug in 9 beats",
         ]
     );
 }
@@ -135,17 +142,12 @@ fn every_stance_beats_one_and_loses_to_one() {
         );
         assert_eq!(stance.beats().beats().beats(), stance);
     }
-    // A style's counter favors the stance that beats the style's own.
-    for style in SparStyle::ALL {
-        assert_eq!(favored(counter_of(style)).beats(), favored(style));
-        assert_eq!(counter_of(read_by(style)), style);
-    }
 }
 
 #[test]
 fn every_bout_stays_on_the_rug_until_one_pet_is_off_it() {
-    let a = fighter("a", SparStyle::Scrappy);
-    let d = bonded(fighter("d", SparStyle::Sly), 30);
+    let a = fighter("a", Stance::Shove);
+    let d = bonded(fighter("d", Stance::Sidestep), 30);
     for seed in 1..=BOUTS {
         let replay = simulate(
             seed,
@@ -186,15 +188,16 @@ fn every_bout_stays_on_the_rug_until_one_pet_is_off_it() {
 
 #[test]
 fn a_style_is_even_against_itself_and_loses_to_its_counter() {
-    let sly = fighter("sly", SparStyle::Sly);
+    let sly = fighter("sly", Stance::Sidestep);
     let (a, d) = wins(&sly, &sly, Opening::Center);
     assert!(
         a.abs_diff(d) * 20 < BOUTS,
         "a mirror is even within 5% of the bouts ({a} v {d})"
     );
 
-    for style in SparStyle::ALL {
-        let reader = fighter("reader", counter_of(style));
+    for style in Stance::ALL {
+        // The stance that beats this one: two steps round the triangle.
+        let reader = fighter("reader", style.beats().beats());
         let read = fighter("read", style);
         let (reader_wins, read_wins) = wins(&reader, &read, Opening::Center);
         assert!(
@@ -211,8 +214,8 @@ fn a_style_is_even_against_itself_and_loses_to_its_counter() {
 #[test]
 fn a_pet_goes_off_the_rug_only_from_its_edge_so_no_bout_is_over_in_two_beats() {
     let (a, d) = (
-        fighter("a", SparStyle::Scrappy),
-        fed(fighter("d", SparStyle::Sly)),
+        unfed(fighter("a", Stance::Shove)),
+        fighter("d", Stance::Sidestep),
     );
     for seed in 1..=BOUTS {
         let replay = simulate(
@@ -241,14 +244,14 @@ fn a_pet_goes_off_the_rug_only_from_its_edge_so_no_bout_is_over_in_two_beats() {
 
 #[test]
 fn growing_up_wins_nothing() {
-    let baby = bonded(fighter("baby", SparStyle::Scrappy), 30);
+    let baby = bonded(fighter("baby", Stance::Shove), 30);
     let elder = Fighter {
         form: Form::Elder {
             top: Pick::One,
             feet: Pick::Two,
             face: Pick::One,
         },
-        ..bonded(fighter("elder", SparStyle::Scrappy), 30)
+        ..bonded(fighter("elder", Stance::Shove), 30)
     };
     assert_eq!(
         wins(&baby, &elder, Opening::Center),
@@ -259,8 +262,8 @@ fn growing_up_wins_nothing() {
 
 #[test]
 fn the_fed_pet_takes_the_first_tied_beat_and_only_that_one() {
-    let hungry = fighter("hungry", SparStyle::Stubborn);
-    let full = fed(fighter("full", SparStyle::Stubborn));
+    let hungry = unfed(fighter("hungry", Stance::Brace));
+    let full = fighter("full", Stance::Brace);
     for seed in 1..=BOUTS {
         let replay = simulate(
             seed,
@@ -306,7 +309,7 @@ fn the_fed_pet_takes_the_first_tied_beat_and_only_that_one() {
 
 #[test]
 fn a_bonded_pet_holds_on_at_its_edge_at_most_once_a_bout() {
-    let stranger = fighter("stranger", SparStyle::Scrappy);
+    let stranger = fighter("stranger", Stance::Shove);
     for seed in 1..=BOUTS {
         let replay = simulate(
             seed,
@@ -324,7 +327,7 @@ fn a_bonded_pet_holds_on_at_its_edge_at_most_once_a_bout() {
         );
     }
 
-    let friend = bonded(fighter("friend", SparStyle::Scrappy), 30);
+    let friend = bonded(fighter("friend", Stance::Shove), 30);
     let mut saves = 0;
     for seed in 1..=BOUTS {
         let replay = simulate(
@@ -357,7 +360,7 @@ fn a_bonded_pet_holds_on_at_its_edge_at_most_once_a_bout() {
 
 #[test]
 fn the_holder_of_a_rug_is_harder_to_push_off_it() {
-    let a = fighter("a", SparStyle::Sly);
+    let a = fighter("a", Stance::Sidestep);
     let (_, center) = wins(&a, &a, Opening::Center);
     let (_, holders) = wins(&a, &a, Opening::HoldersRug);
     assert!(
@@ -368,7 +371,7 @@ fn the_holder_of_a_rug_is_harder_to_push_off_it() {
 
 #[test]
 fn a_card_weighs_in_then_shows_a_beat_at_a_time_then_settles() {
-    let a = fighter("a", SparStyle::Sly);
+    let a = fighter("a", Stance::Sidestep);
     let replay = simulate(7, a.clone(), a, Opening::Center, Crowd::default());
     let beats = replay.beats.len();
     let posted = Utc::now();
@@ -403,7 +406,7 @@ fn a_card_weighs_in_then_shows_a_beat_at_a_time_then_settles() {
 /// beat to show, whatever the clock says.
 #[test]
 fn a_bout_not_rolled_yet_stays_at_its_weigh_in_and_a_rolled_one_shows_its_beats() {
-    let a = fighter("a", SparStyle::Sly);
+    let a = fighter("a", Stance::Sidestep);
     let posted = Utc::now();
     let after = |secs: i64| posted + chrono::Duration::seconds(secs);
 
@@ -463,7 +466,7 @@ fn a_corner_cheers_its_pet_through_tied_beats_and_wins_it_more_bouts() {
         "a corner is worth so much and no more"
     );
 
-    let a = fighter("a", SparStyle::Sly);
+    let a = fighter("a", Stance::Sidestep);
     let mut cheered = 0;
     for seed in 1..=BOUTS {
         let replay = simulate(seed, a.clone(), a.clone(), Opening::Center, full);
@@ -502,15 +505,17 @@ fn a_corner_cheers_its_pet_through_tied_beats_and_wins_it_more_bouts() {
     }
     assert!(cheered > 0, "a full corner is heard now and then");
 
-    // What a full corner is worth: about a bout in ten, whatever the
-    // styles, and it never makes a bout a sure thing.
-    for other in SparStyle::ALL {
+    // What a full corner is worth: seven to twelve bouts in a hundred. The
+    // least is for a pet whose style already reads the other's, which
+    // ties less often and has fewer bouts left to win. It never makes a
+    // bout a sure thing.
+    for other in Stance::ALL {
         let d = fighter("d", other);
         let (alone, _) = wins(&a, &d, Opening::Center);
         let (backed, _) = wins_before(&a, &d, Opening::Center, full);
         let more = (backed - alone) * 100 / BOUTS;
         assert!(
-            (8..=12).contains(&more),
+            (7..=12).contains(&more),
             "sly v {other:?}: a full corner wins {more} more bouts in a hundred ({backed} v {alone})"
         );
     }
@@ -540,4 +545,39 @@ fn a_shot_at_the_rug_pays_its_challenger_double_or_the_holder_a_cut_for_the_defe
     assert_eq!(title_pays(STAKE_CHIPS, Some(holder)), TitlePay::Holder(250));
     // A draw is a defense: the stake does not come back.
     assert_eq!(title_pays(STAKE_CHIPS, None), TitlePay::Holder(250));
+}
+
+/// The day's treat is the pet's style. The three treats most often earned
+/// each give a stance of their own, so every style is one of them away, and
+/// a pet not fed has none: no style reads it, and it reads none.
+#[test]
+fn the_days_treat_is_the_style_and_an_unfed_pet_has_none() {
+    let common = [TreatKind::Door, TreatKind::Puzzle, TreatKind::Arcade];
+    assert_eq!(common.map(style_of), Stance::ALL);
+    assert_eq!(style_of(TreatKind::Table), style_of(TreatKind::Door));
+    assert_eq!(style_of(TreatKind::Match), style_of(TreatKind::Arcade));
+    for kind in TreatKind::ALL {
+        let fed = Fighter {
+            treat: Some(kind),
+            ..fighter("fed", Stance::Sidestep)
+        };
+        assert_eq!(fed.style(), Some(style_of(kind)));
+    }
+    let hungry = unfed(fighter("hungry", Stance::Sidestep));
+    assert_eq!(hungry.style(), None);
+
+    // Whatever the fed pet's style, it does as well against a pet with
+    // none: the first tied beat is all it has over it.
+    let against: Vec<u64> = Stance::ALL
+        .into_iter()
+        .map(|style| wins(&fighter("fed", style), &hungry, Opening::Center).0)
+        .collect();
+    let (most, least) = (
+        against.iter().max().expect("three styles"),
+        against.iter().min().expect("three styles"),
+    );
+    assert!(
+        (most - least) * 20 < BOUTS,
+        "no style reads a pet with none ({against:?})"
+    );
 }

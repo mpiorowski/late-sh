@@ -8,6 +8,7 @@ use ratatui::layout::{Position, Rect};
 use tokio::sync::{broadcast, mpsc};
 use uuid::Uuid;
 
+use super::spar::state::style_of;
 use super::state::{self, Growth, Need};
 use super::svc::{
     Did, PET_CHIP_BONUS, PetCommand, PetOutcome, PetService, PetSnapshot, Refusal, Visited,
@@ -521,7 +522,7 @@ impl PetState {
         self.growth.offers()
     }
 
-    /// The treat a hatched pet ate today: its title and what it carries,
+    /// The first treat a hatched pet ate today: its title and what it carries,
     /// until the UTC day ends.
     pub fn fed_today(&self) -> Option<TreatKind> {
         match (self.hatched(), self.today) {
@@ -640,10 +641,21 @@ impl PetState {
         }
     }
 
-    /// What giving a treat says: treats grow it, so how far this one took
-    /// it toward the next stage.
+    /// What giving a treat says: the stance the pet favors in the day's rug
+    /// bouts, which the day's first treat gave it and a second one leaves
+    /// alone, and, since treats grow it, how far this one took it toward
+    /// the next stage.
     pub fn fed_line(&self, kind: TreatKind) -> String {
-        let ate = format!("{} ate the {} treat", self.display_name(), kind.as_str());
+        let (still, style) = match self.fed_today() {
+            Some(first) if first != kind => ("still ", style_of(first)),
+            Some(_) | None => ("", style_of(kind)),
+        };
+        let ate = format!(
+            "{} ate the {} treat ({still}likes to {} today)",
+            self.display_name(),
+            kind.as_str(),
+            style.label()
+        );
         match self.growth.still_needs() {
             Some((_, Need::Treats(0))) => format!("{ate}: it is ready to grow"),
             Some((next, Need::Treats(treats))) => {

@@ -7,7 +7,7 @@
 //! for the box goes on under its own value column, never past the border,
 //! and the box is as tall as its rows.
 
-use late_core::models::pet::{Form, PetSpecies, SparStyle, Stage, VisitKind};
+use late_core::models::pet::{Form, PetSpecies, Stage, TreatKind, VisitKind};
 use ratatui::{
     Frame,
     layout::{Constraint, Flex, Layout, Rect},
@@ -18,8 +18,8 @@ use ratatui::{
 
 use super::session::PetState;
 use super::spar::state::{
-    CHEER_PERCENT, CHEER_PERCENT_CAP, DEFENSE_CHIPS, PAYOUT_TIMES, STAKE_CHIPS, counter_of,
-    favored, read_by, save_percent,
+    CHEER_PERCENT, CHEER_PERCENT_CAP, DEFENSE_CHIPS, PAYOUT_TIMES, STAKE_CHIPS, Stance,
+    save_percent, style_of,
 };
 use super::spar::svc::{SparSheet, defenses_label};
 use super::state::{FETCHES_A_PLAY, Need, hatch_wait, treat_wait};
@@ -361,14 +361,23 @@ fn care_lines(state: &PetState, spar_sheet: Option<SparSheet>, width: usize) -> 
     rows
 }
 
-/// Its rug bouts, once the sheet is read: its style and record (and the
-/// rug while it holds it), every style with the stance it likes and the
-/// styles it beats and loses to (its own row marked), what gives a pet a
-/// boost with how each is come by, and the commands: a shot at the rug
-/// with what it costs, or for the holder, how the rug is put up.
+/// Its rug bouts, once the sheet is read: the style today's treat gave it
+/// and its record (and the rug while it holds it), every stance with the
+/// treats that fight in it and the stance it beats (its own row marked),
+/// what gives a pet a boost with how each is come by, and the commands: a
+/// shot at the rug with what it costs, or for the holder, how the rug is
+/// put up.
 fn spar_lines(state: &PetState, sheet: SparSheet, width: usize) -> Vec<Line<'static>> {
+    let own = state.fed_today().map(style_of);
     let mut standing = vec![
-        part(vec![glow(sheet.style.as_str())]),
+        part(vec![match state.fed_today() {
+            Some(kind) => glow(&format!(
+                "{}: likes to {}",
+                kind.title(),
+                style_of(kind).label()
+            )),
+            None => text("no style: not fed today"),
+        }]),
         part(vec![text(&format!(
             "{}W · {}L · {}D",
             sheet.record.wins, sheet.record.losses, sheet.record.draws
@@ -380,32 +389,42 @@ fn spar_lines(state: &PetState, sheet: SparSheet, width: usize) -> Vec<Line<'sta
             defenses_label(defenses)
         ))]));
     }
-    standing.push(part(vec![text(
-        "a style beats another about 57 bouts in 100",
-    )]));
     let mut rows = flow("spar", standing, width);
-    for style in SparStyle::ALL {
-        let (mark, name): (&str, fn(&str) -> Span<'static>) = match style == sheet.style {
+    for stance in Stance::ALL {
+        let (mark, name): (&str, fn(&str) -> Span<'static>) = match Some(stance) == own {
             true => ("▸ ", glow),
             false => ("  ", text),
         };
+        // The treats that fight this way, each by the title it gives.
+        let treats: Vec<String> = TreatKind::ALL
+            .into_iter()
+            .filter(|kind| style_of(*kind) == stance)
+            .map(|kind| {
+                format!(
+                    "{} ({})",
+                    kind.title().trim_start_matches("the "),
+                    kind.as_str()
+                )
+            })
+            .collect();
         rows.extend(flow(
             "",
             vec![part(vec![
-                name(&format!("{mark}{:<10}", style.as_str())),
-                text(&format!(
-                    "{:<19}",
-                    format!("likes to {}", favored(style).label())
-                )),
-                text(&format!(
-                    "{:<17}",
-                    format!("beats {}", read_by(style).as_str())
-                )),
-                text(&format!("loses to {}", counter_of(style).as_str())),
+                name(&format!("{mark}{:<10}", stance.label())),
+                text(&format!("{:<33}", treats.join(", "))),
+                text(&format!("beats {}", stance.beats().label())),
             ])],
             width,
         ));
     }
+    rows.extend(flow(
+        "",
+        vec![
+            part(vec![text("today's treat is its style")]),
+            part(vec![text("it beats the one it reads 63 bouts in 100")]),
+        ],
+        width,
+    ));
 
     let (fed, treat) = match state.fed_today() {
         Some(_) => (
@@ -448,7 +467,7 @@ fn spar_lines(state: &PetState, sheet: SparSheet, width: usize) -> Vec<Line<'sta
         ],
         width,
     ));
-    let mut start = match sheet.rug_defenses {
+    let start = match sheet.rug_defenses {
         // The holder has nobody to challenge: it puts the rug up.
         Some(_) => vec![
             part(vec![faint("/spar @user"), text(": puts the rug up")]),
@@ -468,7 +487,6 @@ fn spar_lines(state: &PetState, sheet: SparSheet, width: usize) -> Vec<Line<'sta
             part(vec![faint("/spar @user")]),
         ],
     };
-    start.push(part(vec![faint("/spar style <style>")]));
     rows.extend(flow("start", start, width));
     rows
 }

@@ -64,13 +64,15 @@ left it, and glad they are back.
   treat today (`devdocs/PET-GROWTH.md`). At most one waits in the pouch, and while one waits no other is
   earned; an egg can earn but not eat. Lateania's mob kills are not wins:
   its minutes earn a door treat.
-- **The treat shows today.** The last treat eaten (`Fed`), if eaten this
-  UTC day, is a title after the name (the bookish, the quick, the
+- **The treat shows today.** The first treat eaten in a UTC day (`Fed`)
+  names the day: a title after the name (the bookish, the quick, the
   cunning, the lucky, the brave) and a glyph carried beside the feet
-  (`# * & $ !`), and it picks the line a call brings back. Both are gone
-  at the day's end. A baby shows the title only (its tail has that cell);
-  an egg shows neither. It is looks everywhere but on the rug, where a
-  pet fed today wins the first tied beat (`spar/CONTEXT.md`).
+  (`# * & $ !`), and it picks the line a call brings back. A second
+  treat eaten that day, one that waited from the day before, changes
+  none of it. Both are gone at the day's end. A baby shows the title
+  only (its tail has that cell); an egg shows neither. On the rug it is
+  the pet's style, and a pet fed today wins the first tied beat
+  (`spar/CONTEXT.md`).
 - **The bond.** The first treat given, toy play (five fetches) or spar
   started of a UTC day is a bond day. Shown in the care box, and it is a
   pet's chance to hold on at the edge of a rug (`spar/CONTEXT.md`).
@@ -118,8 +120,9 @@ left it, and glad they are back.
 - **Bigger interactive Care Modal** (`modal_ui.rs`): 88 cols wide with a
   10-row pen supporting up to 3 visiting guests (`GUESTS_SHOWN = 3`) that hop
   excitedly when toys are thrown, `g` to pat guests right inside your pen, and
-  the `spar` rows: its style and lifetime record, every style with the
-  stance it likes and the styles it beats and loses to (its own marked),
+  the `spar` rows: the style today's treat gave it and its lifetime
+  record, every stance with the treats that fight in it and the stance
+  it beats (its own marked),
   a `boost` list of what helps a pet on the rug and how each is come by
   (today's treat, the bond, backers), and the commands.
 - **A call is a stay.** The caller's pet is its host's guest for
@@ -146,7 +149,7 @@ left it, and glad they are back.
   nothing. No day is counted, no treat earned, no pat paid, no visitor
   let in. `/pet out` and `/petname` still work, and so do the orders
   that are not about the pet itself: a pat of someone else's pet
-  (`/pet @user`) and `/spar style`. Every other order is refused.
+  (`/pet @user`). Every other order is refused.
 
 ---
 
@@ -194,7 +197,7 @@ mirror that never decides.
   and locks the row (`SELECT ... FOR UPDATE`), refuses a pet put away,
   runs one `Growth` rule or one claim, stores, `pg_notify`s `pet_changed`
   in the same transaction, and returns the whole `PetSnapshot` (row,
-  pouch, the last treat eaten, unseen visitors, the guests staying and
+  pouch, the treat that names the day, unseen visitors, the guests staying and
   where this pet is staying itself).
 - **The row decides, never the session.** Every claim (the day, a treat,
   a bond day, the pat's chips, a visit) is a write on the locked row or an
@@ -405,8 +408,9 @@ rug bouts are in `spar/CONTEXT.md`.
   the door clock, five fetches settling a restless pet, snapshot ordering, the portrait, a stay from the call
   to the end of its hour.
 - `modal_ui_test.rs`: long care rows wrap under their label inside the
-  care box, a restless pet's play row, the spar rows naming which style
-  beats which and what gives a pet a boost.
+  care box, a restless pet's play row, the spar rows naming which stance
+  beats which and what gives a pet a boost, a fed pet's own style marked,
+  the holder's crown.
 - `ui_test.rs`: both drawings of every part of every species, whole;
   the eight elders a species; the eight columns; what the care box
   offers; guests in the box and beside a portrait; poses and the frame

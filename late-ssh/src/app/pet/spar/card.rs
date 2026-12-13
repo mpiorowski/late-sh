@@ -12,7 +12,6 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use late_core::models::pet::SparStyle;
 use late_core::models::pet_spar::{CornerOutcome, SparCorner, SparStake};
 use tokio::sync::{mpsc, watch};
 use uuid::Uuid;
@@ -20,7 +19,7 @@ use uuid::Uuid;
 use crate::app::common::primitives::{Banner, thousands};
 use crate::app::pet::spar::state::{
     CHEER_PERCENT, CHEER_PERCENT_CAP, PAYOUT_TIMES, Phase, STAKE_CHIPS, Scene, WEIGH_IN_SECS,
-    cheer_percent, counter_of, favored, read_by,
+    cheer_percent,
 };
 use crate::app::pet::spar::svc::{
     SparCard, SparCards, SparCornerResult, SparService, SparSheet, SparStartOutcome, SparTarget,
@@ -32,7 +31,7 @@ pub(crate) struct SparTick {
     /// The set of cards or a card's phase changed: chat rows should redraw.
     pub(crate) cards_changed: bool,
     /// What this session's owner is told: how a `/spar` they sent settled,
-    /// the style they stored, the answer to a pick of a side.
+    /// the answer to a pick of a side.
     pub(crate) banner: Option<Banner>,
 }
 
@@ -54,13 +53,11 @@ pub(crate) struct SparCardState {
     start_rx: mpsc::UnboundedReceiver<SparStartOutcome>,
     sheet_tx: mpsc::UnboundedSender<SparSheet>,
     sheet_rx: mpsc::UnboundedReceiver<SparSheet>,
-    style_tx: mpsc::UnboundedSender<SparSheet>,
-    style_rx: mpsc::UnboundedReceiver<SparSheet>,
     /// The card a pick of a side is out for and unanswered, by message.
     picking: Option<Uuid>,
     side_tx: mpsc::UnboundedSender<SparCornerResult>,
     side_rx: mpsc::UnboundedReceiver<SparCornerResult>,
-    /// The owner's record and style, once read.
+    /// The owner's record and rug, once read.
     sheet: Option<SparSheet>,
 }
 
@@ -70,7 +67,6 @@ impl SparCardState {
         let house = cards_rx.borrow().clone();
         let (start_tx, start_rx) = mpsc::unbounded_channel();
         let (sheet_tx, sheet_rx) = mpsc::unbounded_channel();
-        let (style_tx, style_rx) = mpsc::unbounded_channel();
         let (side_tx, side_rx) = mpsc::unbounded_channel();
         service.sheet_task(viewer_id, sheet_tx.clone());
         Self {
@@ -85,8 +81,6 @@ impl SparCardState {
             start_rx,
             sheet_tx,
             sheet_rx,
-            style_tx,
-            style_rx,
             picking: None,
             side_tx,
             side_rx,
@@ -103,7 +97,7 @@ impl SparCardState {
         self.shown.get(&message_id)
     }
 
-    /// The owner's record and style, once read.
+    /// The owner's record and rug, once read.
     pub(crate) fn sheet(&self) -> Option<SparSheet> {
         self.sheet
     }
@@ -115,11 +109,6 @@ impl SparCardState {
             target,
             self.start_tx.clone(),
         );
-    }
-
-    pub(crate) fn set_style(&self, style: SparStyle) {
-        self.service
-            .set_style_task(self.viewer_id, style, self.style_tx.clone());
     }
 
     /// Back the pet in `corner` of the bout on `message_id`'s card, while
@@ -264,10 +253,6 @@ impl SparCardState {
         while let Ok(sheet) = self.sheet_rx.try_recv() {
             self.sheet = Some(sheet);
         }
-        while let Ok(sheet) = self.style_rx.try_recv() {
-            self.sheet = Some(sheet);
-            tick.banner = Some(style_banner(sheet.style));
-        }
 
         while let Ok(result) = self.side_rx.try_recv() {
             let card = self
@@ -309,18 +294,6 @@ fn start_banner(outcome: &SparStartOutcome) -> Banner {
         SparStartOutcome::Refused(refusal) => Banner::error(&refusal.message()),
         SparStartOutcome::Failed => Banner::error("Could not start pet spar right now."),
     }
-}
-
-/// The banner for a stored `/spar style`: what the pet favors now, and the
-/// style that reads it.
-fn style_banner(style: SparStyle) -> Banner {
-    Banner::success(&format!(
-        "Your pet fights {} now: it favors the {}. Strong against {} pets, weak against {} ones.",
-        style.as_str(),
-        favored(style).label(),
-        read_by(style).as_str(),
-        counter_of(style).as_str()
-    ))
 }
 
 const OWN_SPAR: &str = "Your pet is in this one: you are on its side.";

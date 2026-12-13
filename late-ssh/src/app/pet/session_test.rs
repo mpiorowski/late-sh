@@ -585,7 +585,7 @@ async fn a_ready_egg_asks_for_the_care_box_then_a_click_pats_and_gives_what_it_e
     .expect("a treat says how far it took the pet");
     assert_eq!(
         banner.message,
-        "dog ate the puzzle treat: young after 4 more treats"
+        "dog ate the puzzle treat (likes to brace today): young after 4 more treats"
     );
     assert_eq!(state.growth().treats_eaten, 1);
     assert!(matches!(

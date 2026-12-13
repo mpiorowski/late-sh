@@ -87,7 +87,6 @@ async fn fighter(test_db: &TestDb, owner: &User) -> Fighter {
         form: Form::Baby,
         treat: None,
         bond_days: pet.bond_days,
-        style: pet.spar_style(),
     }
 }
 

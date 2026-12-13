@@ -182,7 +182,8 @@ pub struct PetSnapshot {
     pub row: PetCompanion,
     /// The treat in the pouch, if one waits.
     pub waiting: Option<TreatKind>,
-    /// The last treat given: the pet's title on the day it names.
+    /// The treat that names the last day it was fed, the first eaten that
+    /// day: the pet's title, and on a rug its style, on that day.
     pub fed: Option<Fed>,
     pub visitors: Vec<PetVisitor>,
     /// The pets that came calling within the last `STAY_MINUTES`, newest
