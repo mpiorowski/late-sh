@@ -83,8 +83,9 @@ late-core/
   ledger sums to its balance. The one exception is the admin `/grant` command
   (`UserChips::admin_grant`): no ledger row by decision. `chip_user_changed`
   comes from `user_chips` triggers. Top Chips ranks credits that count as
-  earnings (no table bets, gifts, stipend, referral payouts or monthly prizes;
-  no debit ever counts): `app/leaderboard/CONTEXT.md`.
+  earnings (no table bets, rug bout stakes or payouts, gifts, stipend, referral
+  payouts or monthly prizes; no debit ever counts):
+  `app/leaderboard/CONTEXT.md`.
 - **`game_payout_claims`.** Reusable claim rows,
   `UNIQUE(user_id, game, payout_kind, period_kind, period_key)`.
   `GamePayout::grant_multi` writes several keys (an event row and a 30-day

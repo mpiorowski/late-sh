@@ -162,8 +162,8 @@ chip_moves!(
     PetPetted,
     /// Post-settlement top-up back to [`CHIP_FLOOR`]. Has its own write path
     /// ([`UserChips::restore_floor`]), never goes through [`UserChips::apply`].
-    /// `source_ref` is the round or hand id whose settlement emptied the
-    /// balance, so the top-up sits next to the bet that caused it.
+    /// `source_ref` is the round, hand or rug bout id whose settlement
+    /// emptied the balance, so the top-up sits next to the bet that caused it.
     FloorRestore,
     /// Chips handed to another player with `/gift`. `source_ref` is the
     /// recipient's user id.
@@ -529,7 +529,9 @@ impl ChipMove {
     /// decide the board. Monthly prizes stay out, every one, today's
     /// gallery prize and any added later: a prize is the result of a
     /// month's board, never an earning on Top Chips, and one first place
-    /// would decide the next month. Gilds received stay in: a gild
+    /// would decide the next month. Rug bout payouts stay out: the house
+    /// pays them at fixed odds, so backing the stronger style mints chips
+    /// with no cap. Gilds received stay in: a gild
     /// burns a third on the way, so it cannot funnel for free, and it is
     /// paid for a message other people rated. The pot stays in: the house
     /// mints it. Admin grants never reach the ledger at all
@@ -850,7 +852,8 @@ impl UserChips {
     }
 
     /// Top the balance back up to [`CHIP_FLOOR`] after a losing house-table
-    /// settlement. `source_ref` is the round or hand id that emptied it.
+    /// or rug bout settlement. `source_ref` is the round, hand or rug bout
+    /// id that emptied it.
     pub async fn restore_floor(client: &Client, user_id: Uuid, source_ref: &str) -> Result<Self> {
         ensure!(
             !source_ref.is_empty(),

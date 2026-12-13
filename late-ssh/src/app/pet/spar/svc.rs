@@ -1,8 +1,9 @@
 //! Pet spar service: validates and posts spars against Postgres, each one's
 //! `LoungeCard` in the lounge, rolls each at its bell with the corners as
-//! they stand and moves the house's rug, settles the challenger's play
-//! clock, stores the picks of a side and each owner's style, and fans
-//! recent cards to every session through a `pg_listener`-fed `watch`.
+//! they stand and moves the house's rug, settles the starter's play clock,
+//! stores the picks of a side with their stakes and pays those once the
+//! card has played, stores each owner's style, and fans recent cards to
+//! every session through a `pg_listener`-fed `watch`.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -32,7 +33,8 @@ use crate::pg_listener::{Channel, Refresh, Signal, read_until_ok};
 
 /// Maximum recent spar cards held in the process-shared `watch` mirror.
 const SPAR_LOUNGE_CARD_LIMIT: i64 = 64;
-/// How long a bell that failed to roll its bout waits before it rings again.
+/// How long a chore that failed (a bell, a payout) waits before it is tried
+/// again.
 const CHORE_RETRY: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// One decoded spar card ready for chat rendering.
@@ -482,7 +484,7 @@ impl SparService {
         let mut client = self.db.get().await?;
         let tx = client.transaction().await?;
         // One bout is started at a time, on any replica: what is read below
-        // (the latest bout, the rug, the challenger's rest) still stands
+        // (the latest bout, the rug, the starter's rest) still stands
         // when this bout is written, and the next start reads this one.
         PetSpar::lock_starts(&tx).await?;
 

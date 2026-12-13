@@ -103,8 +103,9 @@ pub(crate) fn lounge_card_lines(
         text_style,
     ));
 
-    // While the room picks: the keys first, each with what that corner is
-    // worth, then who stands where. After the bell: who backs whom.
+    // While the room picks: the stake and what it wins, the keys, each with
+    // what that corner is worth, then who stands where. After the bell: who
+    // backs whom.
     let key = |k: &'static str| Span::styled(k, Style::default().fg(theme::AMBER_DIM()));
     let mut footer = vec![Span::styled("  ", faint())];
     match scene {
@@ -360,7 +361,7 @@ fn cheers_label(replay: &SparReplay) -> Option<String> {
 /// Who backs which pet. While the room picks, the names by their pet, or
 /// what a backer is worth when there is none yet; from the first beat,
 /// what each corner was worth at the bell too; once settled, who picked
-/// the winner.
+/// the winner and what they won, or on a draw whose stake came back.
 fn backer_spans(card: &SparCard, scene: Scene<'_>) -> Vec<Span<'static>> {
     let names = |corner: SparCorner| card.corner_names(corner).join(", ");
     let crowd = card.crowd_in(scene);

@@ -149,11 +149,11 @@ settled),
 
 - A bout is started under `PetSpar::lock_starts`, taken first in the
   transaction that writes it: the latest bout, the rug and the
-  challenger's rest are read under it, so two bouts never start on one
+  starter's rest are read under it, so two bouts never start on one
   reading, on any replica. The card's chat line is posted while the
   lock is held and taken back (`ChatService::delete_house_card`) when
   the bout fails to store.
-- A bout outlives its card. The card is a chat line its challenger may
+- A bout outlives its card. The card is a chat line its starter may
   delete; the row then only loses `message_id`, so the record, the rest
   and the one-bout gate still count it.
 - Stakes are paid once, after the card has played, by whoever gets
@@ -209,8 +209,8 @@ replica rings: `rolled` by it, `already` rolled by another, `failed`),
 tries: `paid` by it, `already`, `failed`),
 `late_ssh_pet_spar_styles_total{style}`. Failures are logged once, in
 `start_spar_task`, `ring_counted`, `pay_counted`, `pick_corner_task`,
-`sheet_task` and `set_style_task`. Spans: `pet.spar.ring`,
-`pet.spar.pay`.
+`sheet_task` and `set_style_task`. Spans: `pet.spar.start_task`,
+`pet.spar.ring`, `pet.spar.pay`, `pet.spar.pick_corner_task`.
 
 ---
 
