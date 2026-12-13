@@ -10,8 +10,9 @@
 //!
 //! Clicking the roaming pet runs the normal pet click chain (hatch, pat,
 //! treat), right-clicking opens the Care Modal, and clicking its
-//! subtle `egg! [p]` / `treat! [p]` / `2 came by [p]` badge on the Compose
-//! rule opens care or gives the treat. A pet that came calling walks the
+//! `egg! [p]` / `treat! [p]` / `2 came by [p]` badge on the Compose rule
+//! opens care or gives the treat; with nothing waiting the badge is a quiet
+//! `[p]`, the care box's key. A pet that came calling walks the
 //! rule a step behind the owner's for as long as it stays.
 
 use ratatui::{
@@ -65,19 +66,30 @@ pub(crate) fn draw_chat_roamer(frame: &mut Frame, chat_area: Rect, view: &PetVie
     let body = state.body();
     let tick = state.animation_ticks();
 
-    // Reserve space on the far right of the bare rule for any active nudge
-    // badge if both fit: an egg ready to hatch, a treat waiting, or the
-    // pats and calls nobody has looked at yet (the care box marks them
-    // seen, and its `came by` row names them).
+    // Reserve space on the far right of the bare rule for the badge, if
+    // both fit: an egg ready to hatch, a treat waiting, or the pats and
+    // calls nobody has looked at yet (the care box marks them seen, and its
+    // `came by` row names them). With nothing waiting it is the care box's
+    // key alone, drawn as a key, so the pet always says how it is opened.
     let unseen = state.visitors().len();
-    let nudge_spec = if state.ready_to_hatch() {
-        Some((" egg! [p] ".to_string(), false))
+    let loud = Style::default()
+        .fg(theme::AMBER_GLOW())
+        .add_modifier(Modifier::BOLD);
+    let (text, badge_style, is_treat) = if state.ready_to_hatch() {
+        (" egg! [p] ".to_string(), loud, false)
     } else if state.waiting().is_some() {
-        Some((" treat! [p] ".to_string(), true))
+        (" treat! [p] ".to_string(), loud, true)
     } else if unseen > 0 {
-        Some((format!(" {unseen} came by [p] "), false))
+        (format!(" {unseen} came by [p] "), loud, false)
     } else {
-        None
+        (
+            " [p] ".to_string(),
+            // The care box's own key colour.
+            Style::default()
+                .fg(theme::AMBER_DIM())
+                .add_modifier(Modifier::BOLD),
+            false,
+        )
     };
 
     // Compute a preliminary sprite width to know how much bare rule we need.
@@ -95,28 +107,21 @@ pub(crate) fn draw_chat_roamer(frame: &mut Frame, chat_area: Rect, view: &PetVie
     let mut treat_row = None;
     let mut pet_lane_right = usable_right;
 
-    if let Some((text, is_treat)) = nudge_spec {
-        let badge_w = text.chars().count() as u16;
-        // Need 2 dashes between the mini pet lane and the badge.
-        if total_usable >= sprite_w + badge_w + 2 {
-            let badge_x = usable_right.saturating_sub(badge_w);
-            let badge_rect = Rect::new(badge_x, compose_rule_y, badge_w, 1);
-            frame.render_widget(
-                Paragraph::new(Line::from(Span::styled(
-                    text,
-                    Style::default()
-                        .fg(theme::AMBER_GLOW())
-                        .add_modifier(Modifier::BOLD),
-                ))),
-                badge_rect,
-            );
-            if is_treat {
-                treat_row = Some(badge_rect);
-            } else {
-                nudge_row = Some(badge_rect);
-            }
-            pet_lane_right = badge_x.saturating_sub(2);
+    let badge_w = text.chars().count() as u16;
+    // Need 2 dashes between the mini pet lane and the badge.
+    if total_usable >= sprite_w + badge_w + 2 {
+        let badge_x = usable_right.saturating_sub(badge_w);
+        let badge_rect = Rect::new(badge_x, compose_rule_y, badge_w, 1);
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(text, badge_style))),
+            badge_rect,
+        );
+        if is_treat {
+            treat_row = Some(badge_rect);
+        } else {
+            nudge_row = Some(badge_rect);
         }
+        pet_lane_right = badge_x.saturating_sub(2);
     }
 
     // A pet staying with this one walks a step behind it: the latest to

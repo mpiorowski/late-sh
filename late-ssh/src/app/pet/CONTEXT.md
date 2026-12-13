@@ -110,7 +110,8 @@ left it, and glad they are back.
   right end says what is waiting: `egg! [p]`, else `treat! [p]`, else
   `N came by [p]`, the pats and calls not looked at yet
   (`PetState::visitors`), which stays until the care box opens and marks
-  them seen. Meanwhile
+  them seen, else a quiet `[p]` alone, so the pet always says which key
+  opens its care box. Meanwhile
   the full 3-row evolved pet appears in spars, the `p` care box, profiles,
   Arcade, and the top-right spare corner of the Arcade menu, `Games`,
   `Profiles`, `Leaderboard` and `Calendars`, never over a drawn cell. `TileKind::Pet` stays available in `Ctrl+E`.

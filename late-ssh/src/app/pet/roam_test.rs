@@ -191,7 +191,13 @@ async fn a_pet_that_came_calling_walks_the_rule_a_step_behind_its_host() {
         "the guest right behind the host: {guest:?} in {row}"
     );
     assert!(row.contains("Compose (press i)"), "{row}");
-    assert_eq!(badge, None, "a guest alone raises no badge: {row}");
+    // Nothing waits, so the badge is the care box's key alone.
+    assert!(
+        row.contains(" [p] ") && !row.contains('!') && !row.contains("came by"),
+        "a guest alone leaves the badge quiet: {row}"
+    );
+    let badge = badge.expect("the quiet badge is a click on the care box");
+    assert!(badge.x >= pet.right(), "the badge clear of the pet: {row}");
 }
 
 #[tokio::test]
