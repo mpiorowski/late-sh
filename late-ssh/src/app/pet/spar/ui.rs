@@ -12,7 +12,7 @@ use ratatui::{
 use crate::app::common::{primitives::thousands, text_layout, theme};
 use crate::app::pet::spar::state::{
     BeatResult, CHEER_PERCENT, CHEER_PERCENT_CAP, Fighter, Finish, Opening, PAYOUT_TIMES, RUG_EDGE,
-    STAKE_CHIPS, Scene, SparReplay, TitlePay, read_by, title_pays,
+    STAKE_CHIPS, Scene, SparReplay, TitlePay, favored, read_by, style_of, title_pays,
 };
 use crate::app::pet::spar::svc::{SparCard, defenses_label};
 use crate::app::pet::ui::{Portrait, portrait_lines};
@@ -314,14 +314,17 @@ fn settled_label(card: &SparCard, replay: &SparReplay) -> String {
 }
 
 /// Whose style reads the other's, said for a room about to pick a side:
-/// ` · Mochi's style has the edge`. Nothing between two of one style.
+/// ` · Mochi's style has the edge`. Nothing between two of one style, or
+/// when either pet has none.
 fn style_edge(a: &Fighter, d: &Fighter) -> String {
-    if read_by(a.style) == d.style {
-        format!(" · {}'s style has the edge", a.name)
-    } else if read_by(d.style) == a.style {
-        format!(" · {}'s style has the edge", d.name)
-    } else {
-        String::new()
+    match (a.style(), d.style()) {
+        (Some(ours), Some(theirs)) if read_by(ours) == theirs => {
+            format!(" · {}'s style has the edge", a.name)
+        }
+        (Some(ours), Some(theirs)) if read_by(theirs) == ours => {
+            format!(" · {}'s style has the edge", d.name)
+        }
+        (Some(_), Some(_)) | (Some(_), None) | (None, Some(_)) | (None, None) => String::new(),
     }
 }
 
@@ -353,11 +356,16 @@ fn challenger_stake_note(card: &SparCard, scene: Scene<'_>) -> String {
     }
 }
 
-/// `scrappy`, or `scrappy, fed today`.
+/// How a pet fights today: `bookish (brace)`, the title its treat gave it
+/// and the stance that favors, or `not fed (no style)`.
 fn fighter_tags(fighter: &Fighter) -> String {
-    match fighter.fed() {
-        true => format!("{}, fed today", fighter.style.as_str()),
-        false => fighter.style.as_str().to_string(),
+    match fighter.treat {
+        Some(kind) => format!(
+            "{} ({})",
+            kind.title().trim_start_matches("the "),
+            favored(style_of(kind)).label()
+        ),
+        None => "not fed (no style)".to_string(),
     }
 }
 

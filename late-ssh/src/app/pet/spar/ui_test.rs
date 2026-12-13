@@ -1,5 +1,5 @@
 use chrono::{DateTime, TimeZone, Utc};
-use late_core::models::pet::{Form, PetSpecies, SparStyle, TreatKind};
+use late_core::models::pet::{Form, PetSpecies, TreatKind};
 use late_core::models::pet_spar::{CornerPick, SparCorner, SparStake};
 use uuid::Uuid;
 
@@ -13,10 +13,10 @@ fn posted() -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 3, 10, 12, 0, 0).unwrap()
 }
 
-/// Mochi, sly and fed, and Stout, stubborn and bonded: the pets of the bout
+/// Mochi, quick today, and Stout, bookish and bonded: the pets of the bout
 /// `state_test` pins beat by beat.
 fn pets() -> (Fighter, Fighter) {
-    let pet = |name: &str, species, style, treat, bond_days| Fighter {
+    let pet = |name: &str, species, treat, bond_days| Fighter {
         user_id: Uuid::now_v7(),
         username: format!("{name}_owner"),
         name: name.to_string(),
@@ -24,17 +24,10 @@ fn pets() -> (Fighter, Fighter) {
         form: Form::Baby,
         treat,
         bond_days,
-        style,
     };
     (
-        pet(
-            "Mochi",
-            PetSpecies::Cat,
-            SparStyle::Sly,
-            Some(TreatKind::Puzzle),
-            0,
-        ),
-        pet("Stout", PetSpecies::Dog, SparStyle::Stubborn, None, 14),
+        pet("Mochi", PetSpecies::Cat, Some(TreatKind::Arcade), 0),
+        pet("Stout", PetSpecies::Dog, Some(TreatKind::Puzzle), 14),
     )
 }
 
@@ -72,12 +65,12 @@ fn card(bout: Bout, backers: &[(&str, SparCorner)]) -> SparCard {
 }
 
 /// The bout rolled before one backer each: Mochi takes the rug off Stout in
-/// nine beats.
+/// eight beats.
 fn title_card() -> SparCard {
     let (mochi, stout) = pets();
     card(
         Bout::Rolled(simulate(
-            113,
+            1875,
             mochi,
             stout,
             Opening::HoldersRug,
@@ -97,7 +90,7 @@ fn billed_card(backers: &[(&str, SparCorner)]) -> SparCard {
         Bout::Billed(Bill {
             challenger,
             defender,
-            seed: 113,
+            seed: 1875,
         }),
         backers,
     )
@@ -131,7 +124,7 @@ fn a_card_in_its_weigh_in_says_what_is_at_stake_and_how_each_pet_fights() {
             "                 (-.-) ~   (o.o) ~",
             // The crown is by the holder's name.
             "     Mochi [        ·    ◆    ·    ·    ·       ] Stout 👑",
-            "  sly, fed today vs stubborn · Mochi's style has the edge · Mochi staked 1,000 chips",
+            "  quick (sidestep) vs bookish (brace) · Mochi's style has the edge · Mochi staked 1,000 chips",
             // The keys first, each with what its corner is worth so far.
             "  j/k, then 1 Mochi (+4%) · 2 Stout (+4%) · bet 1,000 to win 2,000 · Mochi: fan · Stout: ola",
         ]
@@ -170,7 +163,7 @@ fn a_card_not_rolled_yet_says_what_a_backer_is_worth_and_what_each_corner_has() 
     );
     assert_eq!(
         rows[5],
-        "  sly, fed today vs stubborn · Mochi's style has the edge · Mochi staked 1,000 chips"
+        "  quick (sidestep) vs bookish (brace) · Mochi's style has the edge · Mochi staked 1,000 chips"
     );
 }
 
@@ -182,11 +175,12 @@ fn a_live_card_shows_one_beat_and_never_how_the_bout_ends() {
         [
             "⚔ rug bout · Stout (Stout_owner) holds the rug, 2 defenses · beat 3",
             "",
-            // They meet on the last spot: Stout's back is at its end of the rug.
-            "                                 ^ ^       u u",
-            "                                (*.*) ~   (o.O) /",
-            "     Mochi [        ·    ·    ·    ·    ▶       ] Stout 👑",
-            "  3. both shove: Mochi, fed today, wins it: Stout scrabbles back at the edge!",
+            // Stout has shoved back from the last spot: they meet one
+            // short of it, and the marker points the way the push went.
+            "                            ^ ^       u u",
+            "                           (o.O) ~   (*.*) /",
+            "     Mochi [        ·    ·    ·    ◀    ·       ] Stout 👑",
+            "  3. Stout catches Mochi mid-sidestep and shoves",
             // What each corner was worth when the bell rang.
             "  backing Mochi (+4%): fan · backing Stout (+4%): ola",
         ]
@@ -213,7 +207,7 @@ fn a_settled_card_says_where_the_rug_went_and_who_picked_the_winner() {
             "                                     (*.*) ~   (-.-) \\",
             // The crown has changed ends, and the rug has not moved.
             "  👑 Mochi [        ·    ·    ·    ·    ·    ▶  ] Stout",
-            "  Mochi (Mochi_owner) pushed Stout (Stout_owner) off the rug in 7 beats · Mochi wins 2,000 chips",
+            "  Mochi (Mochi_owner) pushed Stout (Stout_owner) off the rug in 8 beats · Mochi wins 2,000 chips",
             // fan's cheering took Mochi through one tied beat.
             "  won 2,000 chips: fan · cheers won Mochi 1 beat · Enter replay",
         ]
@@ -253,7 +247,7 @@ fn a_settled_card_credits_each_corner_with_the_beats_it_cheered_through() {
             replay.cheered_beats(SparCorner::Challenger),
             replay.cheered_beats(SparCorner::Defender)
         ),
-        (4, 1)
+        (2, 1)
     );
     let settled = replay.settles_after();
     let card = card(
@@ -265,6 +259,6 @@ fn a_settled_card_credits_each_corner_with_the_beats_it_cheered_through() {
     );
     assert_eq!(
         rows(&card, settled)[6],
-        "  won 2,000 chips: fan · cheers won Mochi 4 beats and Stout 1 beat · Enter replay"
+        "  won 2,000 chips: fan · cheers won Mochi 2 beats and Stout 1 beat · Enter replay"
     );
 }

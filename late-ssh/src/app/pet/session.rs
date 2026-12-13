@@ -8,6 +8,7 @@ use ratatui::layout::{Position, Rect};
 use tokio::sync::{broadcast, mpsc};
 use uuid::Uuid;
 
+use super::spar::state::{favored, style_of};
 use super::state::{self, Growth, Need};
 use super::svc::{
     Did, PET_CHIP_BONUS, PetCommand, PetOutcome, PetService, PetSnapshot, Refusal, Visited,
@@ -640,10 +641,16 @@ impl PetState {
         }
     }
 
-    /// What giving a treat says: treats grow it, so how far this one took
-    /// it toward the next stage.
+    /// What giving a treat says: the stance it gives the pet for the day's
+    /// rug bouts, and, since treats grow it, how far this one took it
+    /// toward the next stage.
     pub fn fed_line(&self, kind: TreatKind) -> String {
-        let ate = format!("{} ate the {} treat", self.display_name(), kind.as_str());
+        let ate = format!(
+            "{} ate the {} treat (likes to {} today)",
+            self.display_name(),
+            kind.as_str(),
+            favored(style_of(kind)).label()
+        );
         match self.growth.still_needs() {
             Some((_, Need::Treats(0))) => format!("{ate}: it is ready to grow"),
             Some((next, Need::Treats(treats))) => {

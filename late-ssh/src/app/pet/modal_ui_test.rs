@@ -1,10 +1,10 @@
-use late_core::models::pet::{Form, PetVisitor, Pick, SparStyle, VisitKind};
+use late_core::models::pet::{Fed, Form, PetVisitor, Pick, TreatKind, VisitKind};
 use late_core::models::pet_spar::SparRecord;
 use late_core::test_utils::create_test_user;
 use ratatui::{Terminal, backend::TestBackend, layout::Rect};
 
 use super::draw;
-use crate::app::pet::session::PetState;
+use crate::app::pet::session::{Ambient, PetState, PetTick};
 use crate::app::pet::spar::svc::SparSheet;
 use crate::app::pet::state::RESTLESS_DAYS;
 use crate::app::pet::svc::PetService;
@@ -177,7 +177,6 @@ async fn the_spar_rows_say_which_style_beats_which_and_what_gives_a_pet_a_boost(
             losses: 1,
             draws: 0,
         },
-        style: SparStyle::Sly,
         rug_defenses: None,
     };
 
@@ -189,18 +188,78 @@ async fn the_spar_rows_say_which_style_beats_which_and_what_gives_a_pet_a_boost(
         .join(" ");
 
     for shown in [
-        "spar sly · 1W · 1L · 0D · a style beats another about 57 bouts in 100",
-        "scrappy likes to shove beats sly loses to stubborn",
-        "stubborn likes to brace beats scrappy loses to sly",
-        "▸ sly likes to sidestep beats stubborn loses to scrappy",
+        "spar no style: not fed today · 1W · 1L · 0D",
+        "shove lucky (table), brave (door) beats sidestep",
+        "brace bookish (puzzle) beats shove",
+        "sidestep quick (arcade), cunning (match) beats brace",
+        "today's treat is its style · it beats the one it reads 63 bouts in 100",
         "boost not fed: a treat takes the first tied beat · a win in any game gives one",
         "bond 0: 0 in 100 to hold on once at the edge · feed, play or spar daily",
         "each backer: +4% on tied beats, up to +20% · bet 1,000 chips, win 2,000",
         "start /spar: the rug's holder (starts ahead), 1,000 chips to win 2,000",
-        "/spar @user · /spar style <style>",
+        "/spar @user change /petname <name>",
     ] {
         assert!(text.contains(shown), "shows {shown:?}:\n{text}");
     }
+}
+
+/// A pet's style is the treat it ate today: the care box names it by the
+/// title the treat gave it and marks the stance it favors. No command
+/// changes it.
+#[tokio::test]
+async fn a_fed_pets_care_box_marks_the_style_its_treat_gave_it() {
+    let test_db = new_test_db().await;
+    let user = create_test_user(&test_db.db, "pet-modal-style").await;
+    let svc = PetService::new(
+        test_db.db.clone(),
+        tokio::sync::broadcast::channel::<crate::app::activity::event::ActivityEvent>(16).0,
+    );
+    let today = chrono::Utc::now().date_naive();
+    let mut pet = pet_grown_to(svc.bootstrap(user.id).await.expect("bootstrap"), Form::Baby);
+    pet.fed = Some(Fed {
+        kind: TreatKind::Arcade,
+        on: today,
+    });
+    let mut state = PetState::new(user.id, svc, Some(pet));
+    let now = std::time::Instant::now();
+    state.tick(PetTick {
+        wall_tick: 0,
+        now,
+        ambient: Ambient {
+            last_input: now,
+            music_playing: false,
+        },
+        frame: None,
+        cursor: None,
+        out: true,
+        today,
+        day_age: std::time::Duration::from_secs(3600),
+    });
+    let sheet = SparSheet {
+        record: SparRecord {
+            wins: 0,
+            losses: 0,
+            draws: 0,
+        },
+        rug_defenses: None,
+    };
+
+    let text = care_box_with(&state, 88, Some(sheet))
+        .join(" ")
+        .replace('│', " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+
+    for shown in [
+        "spar the quick: likes to sidestep · 0W · 0L · 0D",
+        "shove lucky (table), brave (door) beats sidestep",
+        "brace bookish (puzzle) beats shove",
+        "▸ sidestep quick (arcade), cunning (match) beats brace",
+    ] {
+        assert!(text.contains(shown), "shows {shown:?}:\n{text}");
+    }
+    assert!(!text.contains("/spar style"), "no style to type:\n{text}");
 }
 
 /// The pet that holds the rug wears its crown in the care box: by its name
@@ -222,7 +281,6 @@ async fn the_pet_that_holds_the_rug_wears_a_crown_in_its_care_box() {
             losses: 1,
             draws: 0,
         },
-        style: SparStyle::Sly,
         rug_defenses,
     };
     let shown = |sheet| {
@@ -241,12 +299,8 @@ async fn the_pet_that_holds_the_rug_wears_a_crown_in_its_care_box() {
         "a crown by its name:\n{holder}"
     );
     assert!(
-        holder.contains("spar sly · 3W · 1L · 0D · holds the rug, 2 defenses"),
+        holder.contains("spar no style: not fed today · 3W · 1L · 0D · holds the rug, 2 defenses"),
         "its defenses on the spar row:\n{holder}"
-    );
-    assert!(
-        holder.contains("a style beats another about 57 bouts in 100"),
-        "the row flows on:\n{holder}"
     );
 
     assert!(
@@ -282,7 +336,6 @@ async fn a_short_terminal_shrinks_the_pen_before_it_cuts_a_care_row() {
             losses: 1,
             draws: 0,
         },
-        style: SparStyle::Sly,
         rug_defenses: None,
     };
     // The box's own rows: its borders and everything between them.
@@ -302,7 +355,7 @@ async fn a_short_terminal_shrinks_the_pen_before_it_cuts_a_care_row() {
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ");
-    for shown in ["/spar style <style>", "q close", "└"] {
+    for shown in ["/spar @user", "/pet reset", "q close", "└"] {
         assert!(text.contains(shown), "shows {shown:?}:\n{text}");
     }
 }

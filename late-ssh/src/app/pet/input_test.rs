@@ -1,6 +1,4 @@
-use late_core::models::pet::{
-    Form, PetCompanion, PetSpecies, Pick, SparStyle, Stage, TreatKind, VisitKind,
-};
+use late_core::models::pet::{Form, PetCompanion, PetSpecies, Pick, Stage, TreatKind, VisitKind};
 use late_core::test_utils::{TestDb, create_test_user};
 
 use super::{
@@ -311,11 +309,8 @@ fn the_words_after_spar_are_the_holder_a_member_or_a_style() {
             "{member:?}"
         );
     }
-    assert_eq!(
-        parse_spar_order("style Sly"),
-        Some(Order::SparStyle(SparStyle::Sly))
-    );
-    for nothing in ["@", "style", "style wild", "@mat now", "style sly please"] {
+    // A style is the day's treat, not a word to type.
+    for nothing in ["@", "style sly", "@mat now"] {
         assert_eq!(parse_spar_order(nothing), None, "{nothing:?}");
     }
 }

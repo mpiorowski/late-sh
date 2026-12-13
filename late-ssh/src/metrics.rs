@@ -1492,16 +1492,6 @@ mod inner {
         })
     }
 
-    fn pet_spar_styles_total() -> &'static Counter<u64> {
-        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
-        METRIC.get_or_init(|| {
-            meter()
-                .u64_counter("late_ssh_pet_spar_styles_total")
-                .with_description("Spar styles picked by an owner, by the style picked")
-                .build()
-        })
-    }
-
     fn round_refusal_label(refusal: RoundRefusal) -> &'static str {
         match refusal {
             RoundRefusal::EmptyHouse => "empty_house",
@@ -4150,10 +4140,6 @@ mod inner {
         pet_spar_bells_total().add(1, &[KeyValue::new("outcome", pet_spar_bell_label(outcome))]);
     }
 
-    pub fn record_pet_spar_style(style: late_core::models::pet::SparStyle) {
-        pet_spar_styles_total().add(1, &[KeyValue::new("style", style.as_str())]);
-    }
-
     /// A settled round. The price is burned whole, and the
     /// drinks are counted separately from the rounds because the interesting
     /// number is how many of them ever get drunk.
@@ -5426,7 +5412,6 @@ mod inner {
     pub fn record_pet_spar_corner(_outcome: SparCornerLabel) {}
     pub fn record_pet_spar_payout(_outcome: SparPayoutLabel) {}
     pub fn record_pet_spar_bell(_outcome: SparBellLabel) {}
-    pub fn record_pet_spar_style(_style: late_core::models::pet::SparStyle) {}
     pub fn record_round_bought(_patrons: i64, _chips: i64) {}
     pub fn record_round_refused(_refusal: RoundRefusal) {}
     pub fn record_gift_drink_bought(_chips: i64) {}

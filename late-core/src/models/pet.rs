@@ -42,9 +42,6 @@ crate::user_scoped_model! {
         // Visits made after this are the ones the owner has not looked at.
         pub visits_seen_at: DateTime<Utc>,
         pub revision: i64,
-        // The style its owner picked for rug bouts, one of [`SparStyle`];
-        // read it through `spar_style`, which answers for a pet with none.
-        pub spar_style: Option<String>,
     }
 }
 
@@ -481,9 +478,12 @@ impl TreatKind {
     }
 }
 
-/// The stance a pet favors in a rug bout. Closed: the database checks
-/// `pet_companions.spar_style` against this list. Each beats one and loses to
-/// one (`late-ssh/src/app/pet/spar/state.rs` has the triangle).
+/// The stance a pet favors in a rug bout, given by the treat it ate that
+/// day. Each beats one and loses to one
+/// (`late-ssh/src/app/pet/spar/state.rs` has the triangle and the treats).
+/// The names are the ones bouts stored before a style came from the treat
+/// carry. `pet_companions.spar_style`, an owner's pick from that time, is
+/// read and written by nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SparStyle {
     /// Favours the shove.
@@ -496,30 +496,6 @@ pub enum SparStyle {
 
 impl SparStyle {
     pub const ALL: [SparStyle; 3] = [SparStyle::Scrappy, SparStyle::Stubborn, SparStyle::Sly];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            SparStyle::Scrappy => "scrappy",
-            SparStyle::Stubborn => "stubborn",
-            SparStyle::Sly => "sly",
-        }
-    }
-
-    pub fn parse(value: &str) -> Option<Self> {
-        SparStyle::ALL
-            .into_iter()
-            .find(|style| style.as_str() == value)
-    }
-
-    /// How an animal fights when its owner never picked a style: a cat
-    /// pounces, a dog digs in, a bird flutters aside.
-    pub fn natural(species: PetSpecies) -> Self {
-        match species {
-            PetSpecies::Cat => SparStyle::Scrappy,
-            PetSpecies::Dog => SparStyle::Stubborn,
-            PetSpecies::Bird => SparStyle::Sly,
-        }
-    }
 }
 
 /// How someone else came to a pet. Closed: the database checks
@@ -761,35 +737,6 @@ impl PetCompanion {
     /// The stage with the drawings picked on the way to it.
     pub fn form(&self) -> Form {
         form_of(&self.stage, &self.looks)
-    }
-
-    /// The style it fights a rug bout in: its owner's pick, or its
-    /// animal's nature when they never made one.
-    pub fn spar_style(&self) -> SparStyle {
-        match self.spar_style.as_deref() {
-            Some(style) => {
-                SparStyle::parse(style).expect("pet spar style is checked by the database")
-            }
-            None => SparStyle::natural(self.species()),
-        }
-    }
-
-    /// The owner's pick of a style. Not growth: it is written on its own,
-    /// without the row lock, and the next bout reads it.
-    pub async fn set_spar_style(
-        client: &impl GenericClient,
-        user_id: Uuid,
-        style: SparStyle,
-    ) -> Result<()> {
-        client
-            .execute(
-                "UPDATE pet_companions SET spar_style = $2, updated = current_timestamp
-                 WHERE user_id = $1",
-                &[&user_id, &style.as_str()],
-            )
-            .await
-            .context("setting the pet's spar style")?;
-        Ok(())
     }
 
     /// Take the owner's row lock for the rest of the transaction. Every

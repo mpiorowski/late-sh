@@ -118,8 +118,9 @@ left it, and glad they are back.
 - **Bigger interactive Care Modal** (`modal_ui.rs`): 88 cols wide with a
   10-row pen supporting up to 3 visiting guests (`GUESTS_SHOWN = 3`) that hop
   excitedly when toys are thrown, `g` to pat guests right inside your pen, and
-  the `spar` rows: its style and lifetime record, every style with the
-  stance it likes and the styles it beats and loses to (its own marked),
+  the `spar` rows: the style today's treat gave it and its lifetime
+  record, every stance with the treats that fight in it and the stance
+  it beats (its own marked),
   a `boost` list of what helps a pet on the rug and how each is come by
   (today's treat, the bond, backers), and the commands.
 - **A call is a stay.** The caller's pet is its host's guest for
@@ -146,7 +147,7 @@ left it, and glad they are back.
   nothing. No day is counted, no treat earned, no pat paid, no visitor
   let in. `/pet out` and `/petname` still work, and so do the orders
   that are not about the pet itself: a pat of someone else's pet
-  (`/pet @user`) and `/spar style`. Every other order is refused.
+  (`/pet @user`). Every other order is refused.
 
 ---
 
@@ -405,8 +406,9 @@ rug bouts are in `spar/CONTEXT.md`.
   the door clock, five fetches settling a restless pet, snapshot ordering, the portrait, a stay from the call
   to the end of its hour.
 - `modal_ui_test.rs`: long care rows wrap under their label inside the
-  care box, a restless pet's play row, the spar rows naming which style
-  beats which and what gives a pet a boost.
+  care box, a restless pet's play row, the spar rows naming which stance
+  beats which and what gives a pet a boost, a fed pet's own style marked,
+  the holder's crown.
 - `ui_test.rs`: both drawings of every part of every species, whole;
   the eight elders a species; the eight columns; what the care box
   offers; guests in the box and beside a portrait; poses and the frame

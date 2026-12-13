@@ -23,24 +23,31 @@
     it also took the beat before. The second step of a roll stops at the
     edge: a pet goes off from its edge, by a beat of its own, so no bout
     from the center is over in two beats.
-  - A pet picks the stance its **style** favors half the time: `scrappy`
-    shoves, `stubborn` braces, `sly` sidesteps. The style is its owner's
-    one decision (`/spar style <style>`, `pet_companions.spar_style`); a
-    pet whose owner never picked fights by its animal's nature (a cat
-    scrappy, a dog stubborn, a bird sly). A card shows both styles, so a
-    style can be read and countered: stubborn reads scrappy, sly reads
-    stubborn, scrappy reads sly, about 57 bouts in 100 against 38.
+  - A pet's **style** is the treat it ate today (`style_of`,
+    `Fighter::style`), so it is earned, never typed: the day's first win
+    picks the treat, and the style holds until the UTC day ends. The
+    three treats most often earned each have a stance of their own
+    (`the brave`, a door, shoves; `the bookish`, a puzzle board, braces;
+    `the quick`, a score run, sidesteps), so any style is one of them
+    away; `the lucky` (a table) shoves too and `the cunning` (a match)
+    sidesteps. A pet with a style picks its stance `FAVOURED_PERCENT`
+    (55) times in a hundred; one not fed today has no style and picks
+    evenly. A card shows both, so a style can be read and countered: the
+    brace reads the shove, the sidestep the brace, the shove the
+    sidestep, about 63 bouts in 100 against 32. No style reads a pet
+    with none.
   - On the first beat both pick the same stance, a pet fed today takes it
-    from one that was not. That is all a treat does here, whatever its
-    kind.
+    from one that was not: about 61 bouts in 100 against 33, as much as
+    reading a style is worth.
   - Once a bout a pet about to go over its edge may hold on: one chance
     in a hundred per bond day, up to 25.
   - A beat both pets pick the same stance on (and the fed pet did not
     take) goes to a pet its corner cheers through it: `CHEER_PERCENT`
     (4) chances in a hundred per backer, up to `CHEER_PERCENT_CAP` (20,
     five backers), each corner on its own. A backer is about two more
-    bouts won in a hundred and a full corner about ten, whatever the
-    styles; a bout nobody backs is the one its seed gives with no crowd.
+    bouts won in a hundred and a full corner seven to eleven, least for
+    a pet whose style already reads the other's; a bout nobody backs is
+    the one its seed gives with no crowd.
   - Off the rug loses. Both still on it after `MAX_BEATS` (12): whoever
     holds more rug has it, and dead center is a draw.
   - No stage makes a pet stronger.
@@ -96,8 +103,8 @@
   (`state::pays`, `ChipMove::PetSparPayout`); whoever a lost stake left
   under the chip floor is topped back up in the same payout, as after a
   lost round at a house table. The house pays at fixed odds whatever the styles say, so
-  backing the stronger style mints chips: about 190 a stake at 57 bouts
-  won in 100 against 38, more with a full corner. No cap, by decision.
+  backing the stronger style mints chips: about 320 a stake at 63 bouts
+  won in 100 against 32, more with a full corner. No cap, by decision.
   Neither move counts for Top Chips.
 - **A shot at the rug is a stake too.** A bout its challenger starts
   against the holder (a bare `/spar`, or `/spar @holder`) costs the
@@ -110,10 +117,11 @@
   draw, gets `DEFENSE_CHIPS` (250) and the stake is gone, the
   challenger topped back up to the chip floor. The cut is well under
   the stake so that losing to a friend on purpose costs more than it
-  moves. From a step behind an even challenger takes the rug about 35
-  bouts in 100 and one with the stronger style about 45, so the shot
-  loses chips on average; fed against a holder who is not, with the
-  stronger style, it is about 61 and mints them like a pick does. A
+  moves. From a step behind a challenger of the holder's own style
+  takes the rug about 36 bouts in 100 and one the holder's style reads
+  about 22, so the shot loses chips; one whose style reads the holder's,
+  or who is fed against a holder who is not, takes it about 52, which
+  about pays for itself. A
   free rug (`Claim`), a friendly and a bout the holder starts cost
   nobody anything. The card says the stake on its text row while the
   room picks and what it came to once settled
@@ -146,7 +154,7 @@ state.rs   a rug bout, pure: stances, styles, the push, the hold at the
 svc.rs     the one writer of spars: who may challenge whom and for what,
            the card's message, a challenger's stake, the bell that
            rolls the bout and moves the rug, corner picks, the payout,
-           the owner's style and sheet; the cards every session mirrors
+           the owner's sheet; the cards every session mirrors
 card.rs    the session's mirror of the cards, the pick of a side, the
            cards it is playing again, the banners a `/spar` answers
            with
@@ -191,6 +199,11 @@ settled),
   card has not shown, a second replica pays nothing, and a payout that
   fails is tried again whole. A pick with no stake (one made through a replica
   of the build before stakes) pays nothing.
+- A stored bout carries a `style` on each fighter that nothing here
+  reads (`svc::stored_bout`): a replica of the build before a style came
+  from the treat cannot decode a bout without it. `SparStyle` keeps the
+  names those bouts carry, and `pet_companions.spar_style`, an owner's
+  pick from that time, is read and written by nothing.
 - Two flags say a bout is settled: `paid` for the picks and
   `challenger_paid` for the challenger's own stake. A replica of the
   build before the challenger's stake sets `paid` alone, so a bout it
@@ -241,10 +254,9 @@ started, `friendly`, `claim` or `title`, else `refused` or `failed`),
 `failed`), `late_ssh_pet_spar_bells_total{outcome}` (every bell a
 replica rings: `rolled` by it, `already` rolled by another, `failed`),
 `late_ssh_pet_spar_payouts_total{outcome}` (every payout a replica
-tries: `paid` by it, `already`, `failed`),
-`late_ssh_pet_spar_styles_total{style}`. Failures are logged once, in
-`start_spar_task`, `ring_counted`, `pay_counted`, `pick_corner_task`,
-`sheet_task` and `set_style_task`. Spans: `pet.spar.start_task`,
+tries: `paid` by it, `already`, `failed`). Failures are logged once, in
+`start_spar_task`, `ring_counted`, `pay_counted`, `pick_corner_task`
+and `sheet_task`. Spans: `pet.spar.start_task`,
 `pet.spar.ring`, `pet.spar.pay`, `pet.spar.pick_corner_task`.
 
 ---
@@ -254,7 +266,8 @@ tries: `paid` by it, `already`, `failed`),
 - `state_test.rs`: one bout whole, beat by beat, from a seed; the
   stance triangle; every bout ending on or off the rug as its finish
   says; a pet going off only from its edge, never in two beats; a style
-  even against itself and read by its counter; a stage changing no bout;
+  even against itself and read by its counter; the day's treat as the
+  style, and none for a pet not fed; a stage changing no bout;
   the fed pet's first tie; one hold at the edge for a bonded pet; the
   holder's step up; a corner cheering only its own pet through only tied
   beats, and what a full one is worth in bouts won; a card's clock, and

@@ -3,7 +3,7 @@
 //! the `/pet` line. Nothing here decides anything about the pet: every
 //! gesture becomes a call on `PetState`, which asks the service.
 
-use late_core::models::pet::{PetSpecies, Pick, SparStyle, VisitKind, normalize_pet_name};
+use late_core::models::pet::{PetSpecies, Pick, VisitKind, normalize_pet_name};
 use ratatui::layout::Position;
 use uuid::Uuid;
 
@@ -193,8 +193,6 @@ pub(crate) enum Order {
     /// holds the rug: a rug bout, played on a card in the lounge wherever
     /// it was typed.
     Spar { target: SparTarget },
-    /// `/spar style <style>`: the stance the pet favors in a bout.
-    SparStyle(SparStyle),
 }
 
 /// What a `/petname` line asks for.
@@ -212,7 +210,7 @@ pub(crate) const ORDER_USAGE: &str =
     "Usage: /pet @user, /pet visit @user, /pet spar @user, /pet cat|dog|bird, away, out, or reset";
 pub(crate) const VISIT_USAGE: &str = "Usage: /visit @user";
 pub(crate) const SPAR_USAGE: &str =
-    "Usage: /spar (the rug's holder), /spar @user, or /spar style scrappy|stubborn|sly";
+    "Usage: /spar (the rug's holder) or /spar @user. Your pet's style is the treat it ate today.";
 
 /// Parse the words after `/pet`. `None` for anything that is not an order.
 #[cfg(test)]
@@ -276,20 +274,13 @@ pub(crate) fn parse_visit_order(words: &str, room_id: Option<Uuid>) -> Option<Or
     Some(Order::VisitUser { target, room_id })
 }
 
-/// Parse the words after `/spar`: nothing (the rug's holder), `@user`, or
-/// `style <style>`.
+/// Parse the words after `/spar`: nothing (the rug's holder) or `@user`.
 pub(crate) fn parse_spar_order(words: &str) -> Option<Order> {
     let parts: Vec<&str> = words.split_whitespace().collect();
     match parts.as_slice() {
         [] => Some(Order::Spar {
             target: SparTarget::RugHolder,
         }),
-        [first, style] if first.eq_ignore_ascii_case("style") => {
-            SparStyle::parse(&style.to_ascii_lowercase()).map(Order::SparStyle)
-        }
-        // `style` with nothing after it is a style left out, not a member:
-        // one named that is `@style`.
-        [word] if word.eq_ignore_ascii_case("style") => None,
         [target] => Some(Order::Spar {
             target: SparTarget::User(member_name(target)?),
         }),
@@ -371,10 +362,6 @@ pub(crate) fn handle_order(app: &mut App, order: Order) -> Option<Banner> {
         }
         (Order::Spar { target }, _) => {
             app.spar_cards.start_spar(app.username.clone(), target);
-            None
-        }
-        (Order::SparStyle(style), _) => {
-            app.spar_cards.set_style(style);
             None
         }
     }

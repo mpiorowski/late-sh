@@ -3,8 +3,8 @@
 //! they stand and moves the house's rug, settles the starter's play clock,
 //! takes a challenger's stake on a shot at the rug, stores the picks of a
 //! side with their stakes and pays every stake once the card has played,
-//! stores each owner's style, and fans recent cards to every session
-//! through a `pg_listener`-fed `watch`.
+//! and fans recent cards to every session through a `pg_listener`-fed
+//! `watch`.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -310,11 +310,10 @@ pub(crate) enum SparCornerResult {
 }
 
 /// What a session shows of its owner's spars outside a card: the lifetime
-/// record, the style the pet fights in, and the rug while it holds it.
+/// record, and the rug while its pet holds it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct SparSheet {
     pub(crate) record: SparRecord,
-    pub(crate) style: SparStyle,
     /// The challenges it has seen off, while it holds the rug.
     pub(crate) rug_defenses: Option<i32>,
 }
@@ -644,7 +643,6 @@ impl SparService {
             form: mine.form(),
             treat: my_fed,
             bond_days: mine.bond_days,
-            style: mine.spar_style(),
         };
         let theirs = Fighter {
             user_id: target.id,
@@ -654,7 +652,6 @@ impl SparService {
             form: theirs.form(),
             treat: their_fed,
             bond_days: theirs.bond_days,
-            style: theirs.spar_style(),
         };
 
         let (challenger, defender) = match starts_in {
@@ -666,7 +663,7 @@ impl SparService {
             defender,
             seed,
         };
-        let bill_json = serde_json::to_value(&bill).context("encoding spar bill")?;
+        let bill_json = stored_bout(&bill, &bill.challenger, &bill.defender)?;
 
         // The card's message first, so the spar links to it. Its text is
         // what a client that draws no card shows: who meets whom.
@@ -991,39 +988,30 @@ impl SparService {
         let record = PetSpar::record_for_user(&client, user_id, now).await?;
         Ok(SparSheet {
             record,
-            style: pet.spar_style(),
             rug_defenses: rug_defenses(&**client, &pet, now).await?,
         })
     }
+}
 
-    /// Store `user_id`'s pick of a style, then answer with the sheet as it
-    /// stands. Counted and, when it failed, logged here.
-    pub(crate) fn set_style_task(
-        &self,
-        user_id: Uuid,
-        style: SparStyle,
-        reply: mpsc::UnboundedSender<SparSheet>,
-    ) {
-        let svc = self.clone();
-        tokio::spawn(async move {
-            match svc.set_style(user_id, style).await {
-                Ok(sheet) => {
-                    crate::metrics::record_pet_spar_style(style);
-                    let _ = reply.send(sheet);
-                }
-                Err(err) => {
-                    tracing::error!(error = ?err, user_id = %user_id, "failed to set pet spar style");
-                }
-            }
-        });
+/// `bout` (a bill or a replay) as it is stored. A replica of the build
+/// before a style came from the treat reads a `style` on each fighter, and
+/// can neither draw nor roll a bout without one: each is written its own,
+/// and an unfed pet, which that build has no word for, a shove. Nothing
+/// here reads it back (`Fighter::style`).
+fn stored_bout(
+    bout: &impl serde::Serialize,
+    challenger: &Fighter,
+    defender: &Fighter,
+) -> Result<serde_json::Value> {
+    let mut json = serde_json::to_value(bout).context("encoding a pet spar bout")?;
+    for (corner, fighter) in [("challenger", challenger), ("defender", defender)] {
+        let style = match fighter.style() {
+            Some(style) => style,
+            None => SparStyle::Scrappy,
+        };
+        json[corner]["style"] = serde_json::to_value(style).context("encoding a pet spar style")?;
     }
-
-    async fn set_style(&self, user_id: Uuid, style: SparStyle) -> Result<SparSheet> {
-        let client = self.db.get().await?;
-        PetCompanion::set_spar_style(&**client, user_id, style).await?;
-        drop(client);
-        self.sheet(user_id).await
-    }
+    Ok(json)
 }
 
 /// Roll `spar_id`'s bout, unless it is rolled already: its beats from the
@@ -1053,7 +1041,7 @@ async fn roll_in(tx: &PooledTransaction<'_>, spar_id: Uuid) -> Result<Rung> {
         spar_id,
         PetSparRoll {
             winner_id: winner.map(|corner| replay.fighter(corner).user_id),
-            replay: &serde_json::to_value(&replay).context("encoding spar replay")?,
+            replay: &stored_bout(&replay, &replay.challenger, &replay.defender)?,
             settles_at,
         },
     )

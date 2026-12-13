@@ -1,5 +1,5 @@
 use chrono::Utc;
-use late_core::models::pet::{Form, PetSpecies, SparStyle};
+use late_core::models::pet::{Form, PetSpecies};
 use late_core::models::pet_spar::{CornerOutcome, CornerPick, SparCorner, SparStake};
 use uuid::Uuid;
 
@@ -16,7 +16,6 @@ fn pet(name: &str) -> Fighter {
         form: Form::Baby,
         treat: None,
         bond_days: 0,
-        style: SparStyle::Sly,
     }
 }
 

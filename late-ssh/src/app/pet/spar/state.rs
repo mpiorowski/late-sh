@@ -10,8 +10,11 @@
 //!   sidestep beats brace, brace beats shove; the winner pushes one step,
 //!   two when it also took the beat before. The second step of a roll
 //!   stops at the edge: a pet goes off from its edge, by a beat of its own.
-//! - A pet picks the stance its style favors half the time. A style is its
-//!   owner's one decision, and it can be read and countered.
+//! - A pet's style is the treat it ate today (`style_of`): it picks the
+//!   stance that style favors `FAVOURED_PERCENT` times in a hundred. A pet
+//!   not fed today has no style and picks evenly. The day's first win
+//!   decides the treat, so a style is earned, and held until the day ends:
+//!   it can be read and countered.
 //! - On the first beat both pick the same stance, a pet fed today takes it
 //!   from one that was not.
 //! - Once a bout, a pet about to go over its edge may hold on: one chance
@@ -51,9 +54,10 @@ pub const BOUT_SECS: i64 = LONGEST_BOUT_SECS + 5;
 /// Seconds a pet rests after a spar its owner started.
 pub const REST_SECS: i64 = 3 * 60 * 60;
 
-/// How often, in a hundred beats, a pet picks its favored stance. The other
-/// two share the rest evenly.
-const FAVOURED_PERCENT: u32 = 50;
+/// How often, in a hundred beats, a pet with a style picks its favored
+/// stance. The other two share the rest evenly. At 55 a style beats the
+/// one it reads about 63 bouts in 100 against 32.
+const FAVOURED_PERCENT: u32 = 55;
 /// The most steps one push moves: a pet on a roll pushes harder, to here.
 const MOMENTUM_CAP: u8 = 2;
 /// The most an edge save's chance grows to, one percent per bond day.
@@ -62,7 +66,7 @@ const SAVE_PERCENT_CAP: i32 = 25;
 /// It comes to about two more bouts won in a hundred.
 pub const CHEER_PERCENT: u8 = 4;
 /// The most a corner is worth, however many stand in it: five backers, and
-/// about ten more bouts won in a hundred.
+/// seven to eleven more bouts won in a hundred.
 pub const CHEER_PERCENT_CAP: u8 = 20;
 
 /// Snapshot of one pet at the moment a spar began, stored inside `replay` so
@@ -74,15 +78,20 @@ pub struct Fighter {
     pub name: String,
     pub species: PetSpecies,
     pub form: Form,
-    /// What it ate today, if anything: a fed pet takes the first tied beat.
+    /// What it ate today, if anything: its style for the day, and a fed
+    /// pet takes the first tied beat.
     pub treat: Option<TreatKind>,
     pub bond_days: i32,
-    pub style: SparStyle,
 }
 
 impl Fighter {
     pub fn fed(&self) -> bool {
         self.treat.is_some()
+    }
+
+    /// The style it fights in: the one its treat gave it, none unfed.
+    pub fn style(&self) -> Option<SparStyle> {
+        self.treat.map(style_of)
     }
 }
 
@@ -202,7 +211,18 @@ pub fn save_percent(bond_days: i32) -> u32 {
     bond_days.clamp(0, SAVE_PERCENT_CAP) as u32
 }
 
-/// The stance a style picks half the time.
+/// The style a pet fights in on the day it ate a treat of `kind`. The three
+/// treats most often earned each have a stance of their own, so any style
+/// is a puzzle board, a score run or a door away.
+pub fn style_of(kind: TreatKind) -> SparStyle {
+    match kind {
+        TreatKind::Door | TreatKind::Table => SparStyle::Scrappy,
+        TreatKind::Puzzle => SparStyle::Stubborn,
+        TreatKind::Arcade | TreatKind::Match => SparStyle::Sly,
+    }
+}
+
+/// The stance a style picks more often than the other two.
 pub fn favored(style: SparStyle) -> Stance {
     match style {
         SparStyle::Scrappy => Stance::Shove,
@@ -505,8 +525,12 @@ impl Rng {
     }
 }
 
-/// The stance a pet of `style` picks this beat.
-fn pick_stance(rng: &mut Rng, style: SparStyle) -> Stance {
+/// The stance a pet of `style` picks this beat: any of them, evenly, for a
+/// pet with none.
+fn pick_stance(rng: &mut Rng, style: Option<SparStyle>) -> Stance {
+    let Some(style) = style else {
+        return Stance::ALL[rng.below(Stance::ALL.len())];
+    };
     let favorite = favored(style);
     if rng.chance(FAVOURED_PERCENT) {
         return favorite;
@@ -586,8 +610,8 @@ pub fn simulate(
 
     let mut beats = Vec::with_capacity(MAX_BEATS);
     for turn in 1..=MAX_BEATS as u8 {
-        let stance_a = pick_stance(&mut rng, challenger.style);
-        let stance_d = pick_stance(&mut rng, defender.style);
+        let stance_a = pick_stance(&mut rng, challenger.style());
+        let stance_d = pick_stance(&mut rng, defender.style());
 
         let taken = if stance_a.beats() == stance_d {
             Taken::By {
