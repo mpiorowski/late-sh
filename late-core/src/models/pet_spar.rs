@@ -13,7 +13,7 @@ pub const PET_SPARS_CHANGED_CHANNEL: &str = "pet_spars_changed";
 /// What a spar is fought for. Closed: the database checks `pet_spars.stake`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SparStake {
-    /// Nothing: the rug is somebody else's, or the holder started it.
+    /// Nothing: the rug's holder is not in the bout.
     Friendly,
     /// A rug nobody holds: the winner takes it.
     Claim,
@@ -192,7 +192,7 @@ impl From<Row> for PetSpar {
 impl PetSpar {
     /// Wait for every other bout being started, until this transaction
     /// ends. Taken first by the one that starts a bout, so what it then
-    /// reads (the latest bout, the challenger's rest, the rug) is what
+    /// reads (the latest bout, the starter's rest, the rug) is what
     /// stands when it writes: two bouts never start on one reading.
     pub async fn lock_starts(client: &impl GenericClient) -> Result<()> {
         client
@@ -324,6 +324,20 @@ impl PetSpar {
             )
             .await
             .context("locking a pet spar whose stakes are not settled")?;
+        Ok(row.map(Self::from))
+    }
+
+    /// The bout whose stakes have waited longest to be settled: rolled and
+    /// not paid, however many bouts have been posted since.
+    pub async fn oldest_unpaid(client: &impl GenericClient) -> Result<Option<Self>> {
+        let row = client
+            .query_opt(
+                "SELECT * FROM pet_spars WHERE rolled AND NOT paid
+                 ORDER BY settles_at LIMIT 1",
+                &[],
+            )
+            .await
+            .context("reading the oldest pet spar whose stakes are not settled")?;
         Ok(row.map(Self::from))
     }
 

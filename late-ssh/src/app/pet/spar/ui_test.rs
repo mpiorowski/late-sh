@@ -132,7 +132,7 @@ fn a_card_in_its_weigh_in_says_what_is_at_stake_and_how_each_pet_fights() {
             "     Mochi [        ·    ◆    ·    ·    ·       ] Stout 👑",
             "  sly, fed today vs stubborn · Mochi's style has the edge",
             // The keys first, each with what its corner is worth so far.
-            "  bet 1,000 chips, win 2,000: j/k, then 1 Mochi (+4%) · 2 Stout (+4%) · Mochi: fan · Stout: ola",
+            "  j/k, then 1 Mochi (+4%) · 2 Stout (+4%) · bet 1,000 to win 2,000 · Mochi: fan · Stout: ola",
         ]
     );
 }
@@ -144,7 +144,7 @@ fn a_card_not_rolled_yet_says_what_a_backer_is_worth_and_what_each_corner_has() 
     let footer = |card: &SparCard, secs: i64| rows(card, secs)[6].clone();
     assert_eq!(
         footer(&billed_card(&[]), 7),
-        "  bet 1,000 chips, win 2,000: j/k, then 1 Mochi · 2 Stout · each backer: +4% on tied beats"
+        "  j/k, then 1 Mochi · 2 Stout · bet 1,000 to win 2,000 · each backer: +4% on tied beats"
     );
 
     let full = billed_card(&[
@@ -158,7 +158,7 @@ fn a_card_not_rolled_yet_says_what_a_backer_is_worth_and_what_each_corner_has() 
     ]);
     assert_eq!(
         footer(&full, 7),
-        "  bet 1,000 chips, win 2,000: j/k, then 1 Mochi (+20%, full) · 2 Stout · Mochi: al, bo, cy, di, ed,…"
+        "  j/k, then 1 Mochi (+20%, full) · 2 Stout · bet 1,000 to win 2,000 · Mochi: al, bo, cy, di, ed, fi"
     );
 
     // Its weigh-in has run out and the roll is not in: no beat is shown.

@@ -142,7 +142,7 @@ pub(crate) enum SparRefusal {
     TargetEgg(String),
     /// A bout is still playing: the seconds until the rug is free.
     RugBusy(i64),
-    /// The challenger's pet rests after the last spar they started: the
+    /// The starter's pet rests after the last spar they started: the
     /// seconds left.
     Resting(i64),
     /// The challenger may not post in the lounge, where every card goes.
@@ -180,7 +180,7 @@ impl SparRefusal {
                 "Nobody holds the rug: /spar @user, and the winner takes it.".to_string()
             }
             SparRefusal::YouHoldRug(defenses) => format!(
-                "Your pet holds the rug ({}). /spar @user is a friendly.",
+                "Your pet holds the rug ({}). /spar @user puts it up against their pet.",
                 defenses_label(*defenses)
             ),
         }
@@ -366,20 +366,19 @@ impl SparService {
     pub async fn refresh_cards(&self) -> Result<()> {
         let client = self.db.get().await?;
         let rows = PetSpar::recent(&client, SPAR_LOUNGE_CARD_LIMIT).await?;
-        // Newest first, so the last one waiting on a chore is the first due.
+        // Newest first, so the last one not rolled is the first to ring.
         let bell = rows.iter().rfind(|row| !row.rolled).map(|row| Due {
             spar_id: row.id,
             at: row.created + chrono::Duration::seconds(WEIGH_IN_SECS),
             chore: Chore::Bell,
         });
-        let payout = rows
-            .iter()
-            .rfind(|row| row.rolled && !row.paid)
-            .map(|row| Due {
-                spar_id: row.id,
-                at: row.settles_at,
-                chore: Chore::Payout,
-            });
+        // Stakes wait by a read of their own, so a payout is never lost
+        // behind newer cards.
+        let payout = PetSpar::oldest_unpaid(&client).await?.map(|row| Due {
+            spar_id: row.id,
+            at: row.settles_at,
+            chore: Chore::Payout,
+        });
         let due = match (bell, payout) {
             (Some(bell), Some(payout)) => Some(match bell.at <= payout.at {
                 true => bell,
@@ -417,21 +416,21 @@ impl SparService {
         Ok(())
     }
 
-    /// Start a spar between `challenger_id`'s pet and `target`'s, posting
+    /// Start a spar between `starter_id`'s pet and `target`'s, posting
     /// one `LoungeCard` in the lounge. Every way it settles is counted and,
     /// when it failed, logged here. The bout is stamped with this replica's
     /// clock and carries a seed made here, for its bell to roll it from.
     pub(crate) fn start_spar_task(
         &self,
-        challenger_id: Uuid,
-        challenger_username: String,
+        starter_id: Uuid,
+        starter_username: String,
         target: SparTarget,
         reply: mpsc::UnboundedSender<SparStartOutcome>,
     ) {
         let svc = self.clone();
         let span = info_span!(
             "pet.spar.start_task",
-            challenger_id = %challenger_id,
+            starter_id = %starter_id,
             target = ?target
         );
         tokio::spawn(
@@ -441,13 +440,7 @@ impl SparService {
                     (raw as u64) ^ ((raw >> 64) as u64)
                 };
                 let outcome = match svc
-                    .start_spar(
-                        challenger_id,
-                        &challenger_username,
-                        target,
-                        Utc::now(),
-                        seed,
-                    )
+                    .start_spar(starter_id, &starter_username, target, Utc::now(), seed)
                     .await
                 {
                     Ok(outcome) => outcome,
@@ -762,8 +755,8 @@ impl SparService {
     /// Settle `spar_id`'s stakes once its card has shown how it ended
     /// (`now`): a pick of the winner is paid `PAYOUT_TIMES` its stake, a
     /// draw returns every stake, a lost stake is gone. Whoever a lost stake
-    /// left under the chip floor is topped back up, as after a lost round
-    /// at a house table.
+    /// left under the chip floor is topped back up with it, as after a lost
+    /// round at a house table: all of it lands together or is tried again.
     pub(crate) async fn pay(&self, spar_id: Uuid, now: DateTime<Utc>) -> Result<Paid> {
         let mut client = self.db.get().await?;
         let tx = client.transaction().await?;
@@ -776,14 +769,15 @@ impl SparService {
             Some(_) => Some(SparCorner::Defender),
         };
         let source = spar_id.to_string();
-        let mut lost = Vec::new();
         for pick in PetSpar::corners(&tx, &[spar_id]).await? {
             // A pick from before picks were stakes has nothing riding on it.
             if pick.stake == 0 {
                 continue;
             }
             match pays(pick.stake, pick.corner, winner) {
-                0 => lost.push(pick.user_id),
+                0 => {
+                    UserChips::restore_floor(tx.client(), pick.user_id, &source).await?;
+                }
                 back => {
                     UserChips::apply(&*tx, pick.user_id, ChipMove::PetSparPayout, back, &source)
                         .await?;
@@ -794,11 +788,6 @@ impl SparService {
         tx.commit()
             .await
             .context("committing a pet spar's payout")?;
-        for user_id in lost {
-            if let Err(err) = UserChips::restore_floor(&client, user_id, &source).await {
-                tracing::warn!(error = ?err, user_id = %user_id, "a lost pet spar stake left its owner under the chip floor");
-            }
-        }
         Ok(Paid::Settled)
     }
 

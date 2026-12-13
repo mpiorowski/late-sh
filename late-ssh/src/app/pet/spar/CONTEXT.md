@@ -75,9 +75,10 @@
   spar, final (`pet_spar_corners`, a `SparCorner` in code). A pick
   counts: every backer makes their pet likelier to take a tied beat
   (the rule above, a `Crowd` in code). While the room picks, the card
-  says the stake and what each corner has come to by its key (`bet
-  1,000 chips, win 2,000: j/k, then 1 Mochi (+8%)`, `(+20%, full)` at
-  five) and, with nobody standing anywhere, what a backer is worth; from
+  says what each corner has come to by its key, then the stake (`j/k,
+  then 1 Mochi (+8%) · 2 Stout · bet 1,000 to win 2,000`, `(+20%, full)`
+  at five) and, with nobody standing anywhere, what a backer is worth,
+  the names last since they are what a narrow card cuts; from
   the first beat it names who backs whom with what each corner was worth
   at the bell, and once settled who won chips and the beats each corner
   cheered its pet through (`cheers won Mochi 2 beats and Stout 1 beat`,
@@ -90,8 +91,8 @@
   how the bout ended, a pick of the winner is paid `PAYOUT_TIMES` (2)
   its stake, a draw returns every stake and a lost stake is gone
   (`state::pays`, `ChipMove::PetSparPayout`); whoever a lost stake left
-  under the chip floor is topped back up, as after a lost round at a
-  house table. The house pays at fixed odds whatever the styles say, so
+  under the chip floor is topped back up in the same payout, as after a
+  lost round at a house table. The house pays at fixed odds whatever the styles say, so
   backing the stronger style mints chips: about 190 a stake at 57 bouts
   won in 100 against 38, more with a full corner. No cap, by decision.
   Neither move counts for Top Chips.
@@ -157,12 +158,15 @@ settled),
   delete; the row then only loses `message_id`, so the record, the rest
   and the one-bout gate still count it.
 - Stakes are paid once, after the card has played, by whoever gets
-  there first: the worker's second chore, due at `settles_at` for a bout
-  rolled and not `paid`. `SparService::pay` takes the bout's row
+  there first: the worker's second chore, due at `settles_at` for the
+  bout that has waited longest rolled and not `paid`
+  (`PetSpar::oldest_unpaid`, a read of its own, so no number of newer
+  cards hides a payout). `SparService::pay` takes the bout's row
   (`PetSpar::lock_unpaid`, which finds nothing before `settles_at`),
-  credits each stake and marks the bout paid in one transaction, so a
-  balance never says a result its card has not shown and a second
-  replica pays nothing. A pick with no stake (one made through a replica
+  credits each stake, tops a loser back up to the chip floor and marks
+  the bout paid in one transaction, so a balance never says a result its
+  card has not shown, a second replica pays nothing, and a payout that
+  fails is tried again whole. A pick with no stake (one made through a replica
   of the build before stakes) pays nothing.
 - A bout is rolled once, at its bell, by whoever gets there first. Every
   replica rings every bell it knows of (`start_notify_worker`, from the
@@ -185,10 +189,11 @@ settled),
   (`held_before`, `defenses_before`) until `moved_at`, when the card
   shows the result: every reader goes through `PetRug::standing_at`, and
   none reads `holder_id` bare. The `winner_id` column is ahead of the
-  card for as long as a bout runs, so nothing but the record reads it,
-  and the record counts a bout only from its `settles_at`
-  (`PetSpar::record_for_user` takes the moment it is read at), and only
-  once it is rolled: a bout waiting for its bell is no draw.
+  card for as long as a bout runs, so nothing but the record and the
+  payout read it, each only from its `settles_at`
+  (`PetSpar::record_for_user` takes the moment it is read at,
+  `PetSpar::lock_unpaid` too), and only once it is rolled: a bout waiting
+  for its bell is no draw.
 - A corner pick is refused by the insert itself once the weigh-in is over
   or the bout is rolled (`PetSpar::pick_corner`), never by a check
   before it.

@@ -455,3 +455,43 @@ async fn the_rug_stands_as_it_did_until_the_bout_that_moved_it_has_been_shown() 
     assert_eq!(standing(&rug, shown(4)), Some((a.id, 2)));
     assert_eq!(standing(&rug, shown(5)), Some((b.id, 0)));
 }
+
+/// Stakes are found by a read of their own, never through the recent
+/// cards: the bout that has waited longest is the next to pay, and one not
+/// rolled has nothing to pay yet.
+#[tokio::test]
+async fn the_oldest_bout_rolled_and_not_paid_is_the_next_to_settle() {
+    let test_db = test_db().await;
+    let client = test_db.db.get().await.expect("db client");
+    let a = create_test_user(&test_db.db, "spar-unpaid-a").await;
+    let b = create_test_user(&test_db.db, "spar-unpaid-b").await;
+    let room = ChatRoom::ensure_lounge(&client).await.expect("lounge");
+    let rolled = |winner_id| {
+        spar(
+            &test_db.db,
+            room.id,
+            a.id,
+            b.id,
+            winner_id,
+            SparStake::Friendly,
+        )
+    };
+    let unpaid = || async {
+        PetSpar::oldest_unpaid(&client)
+            .await
+            .expect("oldest unpaid")
+            .map(|bout| bout.id)
+    };
+    assert_eq!(unpaid().await, None);
+
+    let first = rolled(Some(a.id)).await;
+    let second = rolled(None).await;
+    let waiting = posted(&test_db.db, room.id, a.id, b.id, SparStake::Friendly).await;
+    assert_eq!(unpaid().await, Some(first.id));
+
+    PetSpar::mark_paid(&client, first.id).await.expect("paid");
+    assert_eq!(unpaid().await, Some(second.id));
+
+    PetSpar::mark_paid(&client, second.id).await.expect("paid");
+    assert_eq!(unpaid().await, None, "{} is not rolled", waiting.id);
+}

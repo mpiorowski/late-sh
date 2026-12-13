@@ -14,3 +14,6 @@ ALTER TABLE pet_spar_corners
 -- waits.
 ALTER TABLE pet_spars ADD COLUMN paid BOOLEAN NOT NULL DEFAULT FALSE;
 UPDATE pet_spars SET paid = TRUE WHERE rolled;
+
+-- The bouts waiting to be paid are few, and read on every refresh.
+CREATE INDEX pet_spars_unpaid_idx ON pet_spars (settles_at) WHERE rolled AND NOT paid;

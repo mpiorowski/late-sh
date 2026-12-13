@@ -103,23 +103,16 @@ pub(crate) fn lounge_card_lines(
         text_style,
     ));
 
-    // While the room picks: the stake and what it wins, the keys, each with
-    // what that corner is worth, then who stands where. After the bell: who
-    // backs whom.
+    // While the room picks: the keys first, each with what that corner is
+    // worth, then the stake and what it wins, then who stands where, which
+    // is what a narrow card cuts. After the bell: who backs whom.
     let key = |k: &'static str| Span::styled(k, Style::default().fg(theme::AMBER_DIM()));
     let mut footer = vec![Span::styled("  ", faint())];
     match scene {
         Scene::WeighIn { .. } => {
             let crowd = card.crowd_in(scene);
             footer.extend([
-                Span::styled(
-                    format!(
-                        "bet {} chips, win {}: j/k, then ",
-                        thousands(STAKE_CHIPS),
-                        thousands(STAKE_CHIPS * PAYOUT_TIMES)
-                    ),
-                    faint(),
-                ),
+                Span::styled("j/k, then ", faint()),
                 key("1"),
                 Span::styled(format!(" {}", a.name), faint()),
                 Span::styled(worth_label(crowd.challenger), ok()),
@@ -127,7 +120,14 @@ pub(crate) fn lounge_card_lines(
                 key("2"),
                 Span::styled(format!(" {}", d.name), faint()),
                 Span::styled(worth_label(crowd.defender), ok()),
-                Span::styled(" · ", faint()),
+                Span::styled(
+                    format!(
+                        " · bet {} to win {} · ",
+                        thousands(STAKE_CHIPS),
+                        thousands(STAKE_CHIPS * PAYOUT_TIMES)
+                    ),
+                    faint(),
+                ),
             ]);
             footer.extend(backer_spans(card, scene));
         }
