@@ -63,6 +63,7 @@ fn card(bout: Bout, backers: &[(&str, SparCorner)]) -> SparCard {
                 user_id: Uuid::now_v7(),
                 username: username.to_string(),
                 corner: *corner,
+                stake: 1_000,
             })
             .collect(),
         created: posted(),
@@ -131,7 +132,7 @@ fn a_card_in_its_weigh_in_says_what_is_at_stake_and_how_each_pet_fights() {
             "     Mochi [        ·    ◆    ·    ·    ·       ] Stout 👑",
             "  sly, fed today vs stubborn · Mochi's style has the edge",
             // The keys first, each with what its corner is worth so far.
-            "  j/k to select, then 1 backs Mochi (+4%) · 2 backs Stout (+4%) · Mochi: fan · Stout: ola",
+            "  bet 1,000 chips, win 2,000: j/k, then 1 Mochi (+4%) · 2 Stout (+4%) · Mochi: fan · Stout: ola",
         ]
     );
 }
@@ -143,7 +144,7 @@ fn a_card_not_rolled_yet_says_what_a_backer_is_worth_and_what_each_corner_has() 
     let footer = |card: &SparCard, secs: i64| rows(card, secs)[6].clone();
     assert_eq!(
         footer(&billed_card(&[]), 7),
-        "  j/k to select, then 1 backs Mochi · 2 backs Stout · each backer: +4% to win a tied beat"
+        "  bet 1,000 chips, win 2,000: j/k, then 1 Mochi · 2 Stout · each backer: +4% on tied beats"
     );
 
     let full = billed_card(&[
@@ -157,7 +158,7 @@ fn a_card_not_rolled_yet_says_what_a_backer_is_worth_and_what_each_corner_has() 
     ]);
     assert_eq!(
         footer(&full, 7),
-        "  j/k to select, then 1 backs Mochi (+20%, full) · 2 backs Stout · Mochi: al, bo, cy, di, ed, fi"
+        "  bet 1,000 chips, win 2,000: j/k, then 1 Mochi (+20%, full) · 2 Stout · Mochi: al, bo, cy, di, ed,…"
     );
 
     // Its weigh-in has run out and the roll is not in: no beat is shown.
@@ -213,7 +214,7 @@ fn a_settled_card_says_where_the_rug_went_and_who_picked_the_winner() {
             "  👑 Mochi [        ·    ·    ·    ·    ·    ▶  ] Stout",
             "  Mochi (Mochi_owner) pushed Stout (Stout_owner) off the rug in 7 beats",
             // fan's cheering took Mochi through one tied beat.
-            "  picked the winner: fan · cheers won Mochi 1 beat · Enter replay",
+            "  won 2,000 chips: fan · cheers won Mochi 1 beat · Enter replay",
         ]
     );
 }
@@ -263,6 +264,6 @@ fn a_settled_card_credits_each_corner_with_the_beats_it_cheered_through() {
     );
     assert_eq!(
         rows(&card, settled)[6],
-        "  picked the winner: fan · cheers won Mochi 4 beats and Stout 1 beat · Enter replay"
+        "  won 2,000 chips: fan · cheers won Mochi 4 beats and Stout 1 beat · Enter replay"
     );
 }

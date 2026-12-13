@@ -36,6 +36,8 @@ pub(crate) fn label(mv: ChipMove) -> &'static str {
         ChipMove::PetFed => "pet fed",
         ChipMove::AquariumFed => "aquarium fed",
         ChipMove::PetPetted => "pet petted",
+        ChipMove::PetSparStake => "rug bout stake",
+        ChipMove::PetSparPayout => "rug bout payout",
         ChipMove::FloorRestore => "floor restored",
         ChipMove::GiftSent => "gift sent",
         ChipMove::GiftReceived => "gift received",

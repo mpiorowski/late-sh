@@ -46,6 +46,7 @@ fn card(backers: &[(Uuid, SparCorner)]) -> SparCard {
                 user_id: *user_id,
                 username: "fan".to_string(),
                 corner: *corner,
+                stake: 1_000,
             })
             .collect(),
         created: Utc::now(),
@@ -73,7 +74,7 @@ fn a_pick_that_landed_says_what_the_corner_is_worth_with_the_picker_in_it() {
     // The card has not heard of the pick yet: the picker counts all the same.
     assert_eq!(
         picked(&card(&[]), me, SparCorner::Challenger),
-        "You are backing Mochi! Its corner is at +4%."
+        "You are backing Mochi for 1,000 chips! Its corner is at +4%."
     );
     // It has: the picker counts once, and the other corner not at all.
     let heard = card(&[
@@ -83,7 +84,7 @@ fn a_pick_that_landed_says_what_the_corner_is_worth_with_the_picker_in_it() {
     ]);
     assert_eq!(
         picked(&heard, me, SparCorner::Challenger),
-        "You are backing Mochi! Its corner is at +8%."
+        "You are backing Mochi for 1,000 chips! Its corner is at +8%."
     );
     // The fifth backer fills a corner.
     let crowded = card(&[
@@ -94,6 +95,6 @@ fn a_pick_that_landed_says_what_the_corner_is_worth_with_the_picker_in_it() {
     ]);
     assert_eq!(
         picked(&crowded, me, SparCorner::Defender),
-        "You are backing Stout! Its corner is full: +20%."
+        "You are backing Stout for 1,000 chips! Its corner is full: +20%."
     );
 }

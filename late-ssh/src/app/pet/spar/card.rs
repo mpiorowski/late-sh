@@ -17,10 +17,10 @@ use late_core::models::pet_spar::{CornerOutcome, SparCorner};
 use tokio::sync::{mpsc, watch};
 use uuid::Uuid;
 
-use crate::app::common::primitives::Banner;
+use crate::app::common::primitives::{Banner, thousands};
 use crate::app::pet::spar::state::{
-    CHEER_PERCENT, CHEER_PERCENT_CAP, Phase, Scene, WEIGH_IN_SECS, cheer_percent, counter_of,
-    favored, read_by,
+    CHEER_PERCENT, CHEER_PERCENT_CAP, PAYOUT_TIMES, Phase, STAKE_CHIPS, Scene, WEIGH_IN_SECS,
+    cheer_percent, counter_of, favored, read_by,
 };
 use crate::app::pet::spar::svc::{
     SparCard, SparCards, SparCornerResult, SparService, SparSheet, SparStartOutcome, SparTarget,
@@ -163,9 +163,11 @@ impl SparCardState {
                 match card.challenger_id == self.viewer_id || card.defender_id == self.viewer_id {
                     true => Banner::success(OWN_SPAR),
                     false => Banner::success(&format!(
-                        "1 backs {}, 2 backs {}. Each backer: +{CHEER_PERCENT}% for their pet to win a tied beat.",
+                        "1 backs {}, 2 backs {} for {} chips: {} back if your pet wins, your stake back on a draw. Each backer: +{CHEER_PERCENT}% for their pet to win a tied beat.",
                         card.bout.fighter(SparCorner::Challenger).name,
-                        card.bout.fighter(SparCorner::Defender).name
+                        card.bout.fighter(SparCorner::Defender).name,
+                        thousands(STAKE_CHIPS),
+                        thousands(STAKE_CHIPS * PAYOUT_TIMES)
                     )),
                 }
             }
@@ -330,7 +332,11 @@ fn side_banner(card: Option<&SparCard>, viewer_id: Uuid, result: SparCornerResul
                     CHEER_PERCENT_CAP => format!("Its corner is full: +{CHEER_PERCENT_CAP}%."),
                     percent => format!("Its corner is at +{percent}%."),
                 };
-                Banner::success(&format!("You are backing {}! {worth}", pet(corner)))
+                Banner::success(&format!(
+                    "You are backing {} for {} chips! {worth}",
+                    pet(corner),
+                    thousands(STAKE_CHIPS)
+                ))
             }
             CornerOutcome::AlreadyPicked(mine) => {
                 Banner::error(&format!("You already back {}.", pet(mine)))
@@ -339,6 +345,10 @@ fn side_banner(card: Option<&SparCard>, viewer_id: Uuid, result: SparCornerResul
             CornerOutcome::OwnSpar => Banner::error(OWN_SPAR),
             CornerOutcome::NotFound => Banner::error(SPAR_GONE),
         },
+        SparCornerResult::Broke => Banner::error(&format!(
+            "Backing a pet costs {} chips.",
+            thousands(STAKE_CHIPS)
+        )),
         SparCornerResult::Failed => Banner::error("Could not pick a side right now."),
     }
 }

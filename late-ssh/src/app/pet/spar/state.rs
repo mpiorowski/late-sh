@@ -155,6 +155,29 @@ impl Stance {
     }
 }
 
+/// The chips a pick of a side costs.
+pub const STAKE_CHIPS: i64 = 1_000;
+/// How many times its stake a pick of the winner is paid.
+pub const PAYOUT_TIMES: i64 = 2;
+
+/// What a `stake` on `corner` pays back once the bout is over: `PAYOUT_TIMES`
+/// over for the winner's corner, the stake itself on a draw, nothing for
+/// the loser's.
+pub fn pays(stake: i64, corner: SparCorner, winner: Option<SparCorner>) -> i64 {
+    match winner {
+        None => stake,
+        Some(winner) => match winner == corner {
+            true => stake * PAYOUT_TIMES,
+            false => 0,
+        },
+    }
+}
+
+/// Chances in a hundred that a pet with `bond_days` holds on at its edge.
+pub fn save_percent(bond_days: i32) -> u32 {
+    bond_days.clamp(0, SAVE_PERCENT_CAP) as u32
+}
+
 /// The stance a style picks half the time.
 pub fn favored(style: SparStyle) -> Stance {
     match style {
@@ -612,9 +635,7 @@ pub fn simulate(
                         format!("{took}{tail}"),
                         cheered,
                     )
-                } else if !saved[index(other)]
-                    && rng.chance(loser.bond_days.clamp(0, SAVE_PERCENT_CAP) as u32)
-                {
+                } else if !saved[index(other)] && rng.chance(save_percent(loser.bond_days)) {
                     saved[index(other)] = true;
                     roll = [0, 0];
                     rug = toward * (RUG_EDGE - 1);

@@ -633,42 +633,30 @@ fn art_lines(body: Body, art: PetArt, pad: usize) -> Vec<Line<'static>> {
     ]
 }
 
-/// Compact one-row silhouette for walking directly along the `── Compose ──`
-/// rule in chat (zero rows or text eaten). Padded with one space on each side
-/// so the rule dashes part cleanly around the pet.
-pub(super) fn mini_line(body: Body, art: PetArt, tick: usize) -> (Line<'static>, u16) {
+/// The pet in one row, for walking directly along the `── Compose ──` rule
+/// in chat (zero rows or text eaten): the row of its drawing that holds its
+/// eyes, with the tail beside it, so it is the pet its owner picked. An egg
+/// has no such row and is a small shell. Padded with one space on each
+/// side so the rule dashes part cleanly around the pet.
+pub(super) fn mini_line(body: Body, art: PetArt) -> (Line<'static>, u16) {
     let stage = body.form.stage();
     let color = body_color(body);
-    let tail = match body.carries {
-        Some(kind) if stage != Stage::Egg && stage != Stage::Baby => {
-            carried_glyph(kind).to_string()
-        }
-        _ => art.tail[1].to_string(),
-    };
-    let eyes = art.eyes;
-    let bird_eyes = eyes.replace(['.', '_'], "v");
-    let sprite = match (stage, body.species) {
-        (Stage::Egg, _) => match art.rock {
+    let (_, face, floor) = form_rows(
+        body.species,
+        body.form,
+        art.eyes,
+        mouth(art.mouth, body.species),
+        art.rock,
+    );
+    let tail = art.tail[1];
+    let sprite = match stage {
+        Stage::Egg => match art.rock {
             true => " (') ".to_string(),
             false => " (,) ".to_string(),
         },
-        (Stage::Baby, PetSpecies::Cat) => format!(" ^{eyes}^ "),
-        (Stage::Baby, PetSpecies::Dog) => format!(" u{eyes}u "),
-        (Stage::Baby, PetSpecies::Bird) => format!(" ({bird_eyes}) "),
-        (Stage::Young | Stage::Adult, PetSpecies::Cat) => format!(" (={eyes}=){tail} "),
-        (Stage::Young | Stage::Adult, PetSpecies::Dog) => format!(" U{eyes}U{tail} "),
-        (Stage::Young | Stage::Adult, PetSpecies::Bird) => {
-            let awake = !matches!(body.mood, PetMood::Asleep | PetMood::Sulking);
-            let wing = if awake && (tick / 12).is_multiple_of(2) {
-                '^'
-            } else {
-                'v'
-            };
-            format!(" {wing}({bird_eyes}){wing} ")
-        }
-        (Stage::Elder, PetSpecies::Cat) => format!(" {{={eyes}=}}{tail} "),
-        (Stage::Elder, PetSpecies::Dog) => format!(" {{U{eyes}U}}{tail} "),
-        (Stage::Elder, PetSpecies::Bird) => format!(" /{{{bird_eyes}}}\\ "),
+        // A baby is a head on the floor: its eyes and its tail are there.
+        Stage::Baby => format!(" {}{tail} ", floor.trim_start()),
+        Stage::Young | Stage::Adult | Stage::Elder => format!(" {}{tail} ", face.trim_start()),
     };
     let width = sprite.chars().count() as u16;
     // A rocking egg and a glad pet stand out on the rule.

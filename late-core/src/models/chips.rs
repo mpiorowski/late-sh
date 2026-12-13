@@ -147,6 +147,13 @@ chip_moves!(
     /// The flat bonus for the first pet feeding of the day. `source_ref` is
     /// the UTC date it was paid for, which is also what makes it daily.
     PetFed,
+    /// The stake of a pick of a side in a rug bout. May drain the balance
+    /// to zero (a lost stake restores the floor afterwards). `source_ref`
+    /// is the spar id.
+    PetSparStake,
+    /// A rug bout's stake coming back: double for a pick of the winner,
+    /// the stake itself on a draw. `source_ref` is the spar id.
+    PetSparPayout,
     /// The flat bonus for the first aquarium feeding of the day. Same
     /// `source_ref` story as [`ChipMove::PetFed`].
     AquariumFed,
@@ -317,6 +324,8 @@ impl ChipMove {
             Self::PetFed => "pet_fed",
             Self::AquariumFed => "aquarium_fed",
             Self::PetPetted => "pet_petted",
+            Self::PetSparStake => "pet_spar_stake",
+            Self::PetSparPayout => "pet_spar_payout",
             Self::FloorRestore => "floor_restore",
             Self::GiftSent => "chip_gift_sent",
             Self::GiftReceived => "chip_gift_received",
@@ -386,6 +395,7 @@ impl ChipMove {
             Self::SsnakeArenaEarned | Self::SsnakeArenaLost => "ssnake_visits",
             Self::BonsaiWatered => "bonsai_trees",
             Self::PetFed | Self::PetPetted => "pet_companions",
+            Self::PetSparStake | Self::PetSparPayout => "pet_spars",
             Self::AquariumFed => "user_aquarium_care",
             Self::GildSent | Self::GildReceived => "chat_message_gilds",
             Self::CrownTaken => "crown_reigns",
@@ -440,6 +450,7 @@ impl ChipMove {
             }
             Self::BlackjackPayout
             | Self::PokerPayout
+            | Self::PetSparPayout
             | Self::BonsaiWatered
             | Self::PetFed
             | Self::AquariumFed
@@ -488,9 +499,11 @@ impl ChipMove {
             | Self::OldSignalSlain
             | Self::ReferralReward
             | Self::ReferralWelcome => ChipDirection::Credit,
-            Self::BlackjackBet | Self::PokerBet | Self::ShopPurchase | Self::SsnakeArenaLost => {
-                ChipDirection::Debit { floor: 0 }
-            }
+            Self::BlackjackBet
+            | Self::PokerBet
+            | Self::PetSparStake
+            | Self::ShopPurchase
+            | Self::SsnakeArenaLost => ChipDirection::Debit { floor: 0 },
             Self::GiftSent
             | Self::GildSent
             | Self::PotTicket
@@ -529,6 +542,8 @@ impl ChipMove {
             | Self::BlackjackPayout
             | Self::PokerBet
             | Self::PokerPayout
+            | Self::PetSparStake
+            | Self::PetSparPayout
             | Self::FloorRestore
             | Self::GiftSent
             | Self::GiftReceived

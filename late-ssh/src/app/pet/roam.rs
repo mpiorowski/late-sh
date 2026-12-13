@@ -84,7 +84,7 @@ pub(crate) fn draw_chat_roamer(frame: &mut Frame, chat_area: Rect, view: &PetVie
     let zero_travel = PetTravel { x: 0, y: 0 };
     let pose = PetPose::for_frame(body, Neighbours::default(), None, tick);
     let sample_art = PetArt::at(body, pose, tick, zero_travel);
-    let (_, sprite_w) = mini_line(body, sample_art, tick);
+    let (_, sprite_w) = mini_line(body, sample_art);
 
     let total_usable = usable_right.saturating_sub(usable_left);
     if total_usable < sprite_w {
@@ -133,7 +133,7 @@ pub(crate) fn draw_chat_roamer(frame: &mut Frame, chat_area: Rect, view: &PetVie
             moment: None,
         };
         let pose = PetPose::for_frame(body, Neighbours::default(), None, tick);
-        mini_line(body, PetArt::at(body, pose, tick, zero_travel), tick)
+        mini_line(body, PetArt::at(body, pose, tick, zero_travel))
     });
     let rule_w = pet_lane_right.saturating_sub(usable_left);
     let guest = match guest {
@@ -157,7 +157,7 @@ pub(crate) fn draw_chat_roamer(frame: &mut Frame, chat_area: Rect, view: &PetVie
     };
     let art = PetArt::at(body, pose, tick, travel);
     let home = pet_position(pose, tick, travel);
-    let (line, actual_w) = mini_line(body, art, tick);
+    let (line, actual_w) = mini_line(body, art);
     let draw_x = lane_x + (art.position.0 as u16).min(lane_w.saturating_sub(actual_w));
     let drawn_rect = Rect::new(draw_x, compose_rule_y, actual_w, 1);
     frame.render_widget(Paragraph::new(line), drawn_rect);

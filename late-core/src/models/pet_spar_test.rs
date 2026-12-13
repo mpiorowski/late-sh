@@ -12,6 +12,8 @@ use crate::test_utils::{create_test_user, test_db};
 
 /// How long a weigh-in is in these tests: the service owns the real number.
 const WEIGH_IN_SECS: i64 = 20;
+/// What a pick costs in these tests.
+const STAKE: i64 = 1_000;
 
 /// How long after it is posted a test's bout shows its result.
 const SETTLE_SECS: i64 = 60;
@@ -48,6 +50,7 @@ async fn posted(
             message_id: message.id,
             challenger_id,
             defender_id,
+            started_by: challenger_id,
             bill: &json!({"seed": 1}),
             stake,
             holder_id: None,
@@ -271,7 +274,8 @@ async fn a_corner_pick_is_final_and_only_for_onlookers_during_the_weigh_in() {
             bout.id,
             fan.id,
             SparCorner::Defender,
-            WEIGH_IN_SECS
+            WEIGH_IN_SECS,
+            STAKE
         )
         .await
         .unwrap(),
@@ -283,7 +287,8 @@ async fn a_corner_pick_is_final_and_only_for_onlookers_during_the_weigh_in() {
             bout.id,
             fan.id,
             SparCorner::Challenger,
-            WEIGH_IN_SECS
+            WEIGH_IN_SECS,
+            STAKE
         )
         .await
         .unwrap(),
@@ -295,7 +300,8 @@ async fn a_corner_pick_is_final_and_only_for_onlookers_during_the_weigh_in() {
             bout.id,
             a.id,
             SparCorner::Challenger,
-            WEIGH_IN_SECS
+            WEIGH_IN_SECS,
+            STAKE
         )
         .await
         .unwrap(),
@@ -303,7 +309,7 @@ async fn a_corner_pick_is_final_and_only_for_onlookers_during_the_weigh_in() {
     );
     // A weigh-in of no length is one that is already over.
     assert_eq!(
-        PetSpar::pick_corner(&client, bout.id, late.id, SparCorner::Challenger, 0)
+        PetSpar::pick_corner(&client, bout.id, late.id, SparCorner::Challenger, 0, STAKE)
             .await
             .unwrap(),
         CornerOutcome::Closed
@@ -314,7 +320,8 @@ async fn a_corner_pick_is_final_and_only_for_onlookers_during_the_weigh_in() {
             Uuid::now_v7(),
             fan.id,
             SparCorner::Challenger,
-            WEIGH_IN_SECS
+            WEIGH_IN_SECS,
+            STAKE
         )
         .await
         .unwrap(),
@@ -394,7 +401,8 @@ async fn a_bout_has_no_result_until_its_one_roll_which_closes_the_corners() {
             bout.id,
             late.id,
             SparCorner::Challenger,
-            WEIGH_IN_SECS
+            WEIGH_IN_SECS,
+            STAKE
         )
         .await
         .unwrap(),
