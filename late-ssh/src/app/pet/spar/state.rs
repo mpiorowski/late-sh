@@ -231,15 +231,6 @@ pub fn favored(style: SparStyle) -> Stance {
     }
 }
 
-/// The style that reads `style` and beats it more often than not.
-pub fn counter_of(style: SparStyle) -> SparStyle {
-    match style {
-        SparStyle::Scrappy => SparStyle::Stubborn,
-        SparStyle::Stubborn => SparStyle::Sly,
-        SparStyle::Sly => SparStyle::Scrappy,
-    }
-}
-
 /// The style `style` reads and beats more often than not.
 pub fn read_by(style: SparStyle) -> SparStyle {
     match style {

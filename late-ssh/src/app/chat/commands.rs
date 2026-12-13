@@ -153,7 +153,7 @@ const COMMANDS: &[Command] = &[
     global("shop", "open the shop (badges, effects, companions)"),
     global("shrug", "post ¯\\_(ツ)_/¯"),
     global("slap", "slap someone (/slap @name [with x])"),
-    global("spar", "pet rug bout: the holder, @user or style"),
+    global("spar", "pet rug bout: the holder or @user"),
     global("suggest", "send an idea to #suggestions (/suggest <idea>)"),
     global("summary", "AI catch-up of this room, or /summary 6h"),
     global("tea", "post tea cup"),

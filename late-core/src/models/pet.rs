@@ -481,10 +481,11 @@ impl TreatKind {
 /// The stance a pet favors in a rug bout, given by the treat it ate that
 /// day. Each beats one and loses to one
 /// (`late-ssh/src/app/pet/spar/state.rs` has the triangle and the treats).
-/// The names are the ones bouts stored before a style came from the treat
-/// carry. `pet_companions.spar_style`, an owner's pick from that time, is
-/// read and written by nothing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// Serialize only: a stored bout still carries one on each fighter, by these
+/// names, for replicas of the build before a style came from the treat, and
+/// nothing reads it back. `pet_companions.spar_style`, an owner's pick from
+/// that time, is read and written by nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum SparStyle {
     /// Favours the shove.
     Scrappy,

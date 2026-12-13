@@ -6,12 +6,23 @@ use uuid::Uuid;
 use super::{
     BEAT_SECS, BeatResult, Bill, Bout, CHEER_PERCENT, CHEER_PERCENT_CAP, Crowd, Fighter, Finish,
     MAX_BEATS, Opening, Phase, RUG_EDGE, STAKE_CHIPS, Scene, SparReplay, Stance, TitlePay,
-    WEIGH_IN_SECS, counter_of, favored, pays, read_by, simulate, style_of, title_pays,
+    WEIGH_IN_SECS, favored, pays, read_by, simulate, style_of, title_pays,
 };
 
 /// How many bouts the tests that count outcomes run: enough that a rule
 /// which moves the odds shows, and still a few milliseconds.
 const BOUTS: u64 = 4000;
+
+/// The style that reads `style` and beats it more often than not: written
+/// out here, not derived from `read_by`, so the stance triangle test checks
+/// `read_by` against a table of its own.
+fn counter_of(style: SparStyle) -> SparStyle {
+    match style {
+        SparStyle::Scrappy => SparStyle::Stubborn,
+        SparStyle::Stubborn => SparStyle::Sly,
+        SparStyle::Sly => SparStyle::Scrappy,
+    }
+}
 
 /// A pet that fights in `style` today: fed the treat that gives it.
 fn fighter(name: &str, style: SparStyle) -> Fighter {
