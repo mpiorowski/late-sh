@@ -104,14 +104,18 @@ fn the_board_shows_what_is_given_placed_and_wrong_and_no_digit_nobody_placed() {
             Stitch::Blank(_) => '\u{b7}',
         };
         assert_eq!(glyph, Some(expected), "cell {cell}");
-        // And a click there finds it.
+        // And a click there finds it, unless it is a gap.
+        let found = match quilt.stitch(cell) {
+            Stitch::Hole => None,
+            Stitch::Given(_) | Stitch::Blank(_) => Some(Hit::Cell(cell)),
+        };
         let grid = QuiltGrid {
             size,
             board: Rect::new(3, 2, width, height),
             from: (0, 0),
             map: None,
         };
-        assert_eq!(grid.hit(x + 3, y + 2), Some(Hit::Cell(cell)));
+        assert_eq!(grid.hit(x + 3, y + 2), found, "cell {cell}");
     }
 }
 
