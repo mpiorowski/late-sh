@@ -307,68 +307,66 @@ pub fn lounge_headline(event: &ActivityEvent) -> Option<(Headline, String)> {
                 .iter()
                 .map(|(name, cells)| format!("@{name} {}", thousands(i64::from(*cells))))
                 .collect();
-            // What an open is called on this board.
-            let opens = match &story.field {
-                ClearedField::Minefield => "opens",
-                ClearedField::Mural { .. } => "fills",
-            };
             let most = match top.is_empty() {
                 true => String::new(),
                 false => format!("Most cells: {}. ", top.join(", ")),
             };
             let chips = thousands(story.reward_chips);
+            let moves = story.reward_opens;
             let paid = match story.paid {
-                0 => format!(
-                    "Nobody reached {} {opens} on it, so it paid no chips.",
-                    story.reward_opens
-                ),
-                1 => format!(
-                    "The 1 hand with {} or more {opens} on it gets {chips} chips.",
-                    story.reward_opens
-                ),
-                paid => format!(
-                    "The {paid} hands with {} or more {opens} on it get {chips} chips each.",
-                    story.reward_opens
-                ),
+                0 => format!("Nobody made {moves} moves on it, so no chips this time."),
+                1 => format!("1 player made {moves} or more moves and gets {chips} chips."),
+                paid => {
+                    format!("{paid} players made {moves} or more moves and get {chips} chips each.")
+                }
             };
-            let hands = count(story.hands, "hand", "hands");
+            let players = count(story.hands, "player", "players");
             let cells = count(story.cells, "cell", "cells");
             let (how, last) = match &story.field {
                 ClearedField::Minefield => (
                     format!(
-                        "\u{1F6A9} Minefield board {} is cleared in {}: {hands} opened {cells} \
-                         and hit {}.",
-                        story.number,
+                        "\u{1F6A9} Minefield cleared in {}! {players} opened {cells} and hit {}.",
                         story.took,
                         count(story.craters, "mine", "mines"),
                     ),
-                    "opened",
+                    "opened the last cell",
                 ),
                 // The first line is the one #lounge's title keeps, so it
                 // is the one that says what the picture was.
                 ClearedField::Mural { title } => (
                     format!(
-                        "\u{1F9E9} The mural is whole, and it is: {title}. {hands} filled \
-                         {cells} in {} and left {}.",
+                        "\u{1F9E9} The mural is done, and it's: {title}! {players} filled \
+                         {cells} in {} with {}.",
                         story.took,
-                        count(story.craters, "smudge", "smudges"),
+                        count(story.craters, "mistake", "mistakes"),
                     ),
-                    "filled",
+                    "filled the last cell",
+                ),
+                ClearedField::Quilt => (
+                    format!(
+                        "\u{1F9F5} The quilt is done in {}! {players} placed {} with {}.",
+                        story.took,
+                        count(story.cells, "digit", "digits"),
+                        count(story.craters, "mistake", "mistakes"),
+                    ),
+                    "placed the last digit",
                 ),
             };
-            let next = match story.next {
-                FieldGame::Minefield => "a minefield",
-                FieldGame::Mural => "a mural",
-            };
+            let next: Vec<String> = story
+                .next
+                .iter()
+                .map(|game| format!("the {}", game.title()))
+                .collect();
             Some((
                 Headline::FieldCleared,
                 format!(
-                    "{how}\n{most}@{} {last} the last cell.\n\
-                     {paid} Board {}, {next}, opens {} at {} UTC.",
+                    "{how}\n{most}@{} {last}.\n\
+                     {paid} What's next: {}? Press 2 for the Arcade and vote, it closes {} at \
+                     {} UTC.",
                     event.username,
-                    story.number + 1,
-                    story.next_opens_at.format("%A"),
-                    story.next_opens_at.format("%H:%M"),
+                    next.join(" or "),
+                    story.vote_closes_at.format("%A"),
+                    story.vote_closes_at.format("%H:%M"),
                 ),
             ))
         }
@@ -377,24 +375,31 @@ pub fn lounge_headline(event: &ActivityEvent) -> Option<(Headline, String)> {
         // what it takes to join and what it pays, and where it is. No `@`:
         // nobody is being told anything personally.
         ActivityKind::FieldOpened(story) => {
-            let chips = thousands(story.reward_chips);
-            let body = match story.game {
-                FieldGame::Minefield => format!(
-                    "\u{1F6A9} Minefield board {} is open.\n\
-                     The whole house clears it together, {} opens a day each. Everyone with {} \
-                     or more opens on it gets {chips} chips when it is cleared. Press 2 for the \
-                     Arcade to join.",
-                    story.number, story.daily_opens, story.reward_opens,
-                ),
-                FieldGame::Mural => format!(
+            let what = match story.game {
+                FieldGame::Minefield => {
+                    "\u{1F6A9} A new minefield is open.\n\
+                     Minesweeper on a huge board, and we all clear it together."
+                }
+                FieldGame::Mural => {
                     "\u{1F9E9} A new mural is open, and nobody knows what it is.\n\
-                     The whole house fills in the hidden picture together, {} fills a day each, \
-                     panel by panel like a nonogram. Everyone with {} or more fills on it gets \
-                     {chips} chips when it is whole. Press 2 for the Arcade to join.",
-                    story.daily_opens, story.reward_opens,
-                ),
+                     It's a hidden picture in nonograms, and we all fill it in together."
+                }
+                FieldGame::Quilt => {
+                    "\u{1F9F5} A new quilt is open.\n\
+                     It's a pile of sudokus sewn together at the corners, and we all solve it \
+                     together."
+                }
             };
-            Some((Headline::FieldOpened, body))
+            Some((
+                Headline::FieldOpened,
+                format!(
+                    "{what} You get {} moves a day. Make {} or more before it's done and you get \
+                     {} chips. Press 2 for the Arcade to play.",
+                    story.daily_opens,
+                    story.reward_opens,
+                    thousands(story.reward_chips),
+                ),
+            ))
         }
         // The fall of a world outlives the ticker like a pot draw does: the
         // conqueror is named so they get the notification, and the house

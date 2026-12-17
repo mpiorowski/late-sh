@@ -1,8 +1,13 @@
 use chrono::Utc;
-use late_core::models::{chat_room::ChatRoom, chat_room_member::ChatRoomMember, field::FieldBoard};
+use late_core::models::{
+    chat_room::ChatRoom,
+    chat_room_member::ChatRoomMember,
+    field::{FieldBoard, FieldGame},
+};
 use late_core::test_utils::create_test_user;
 
-use super::board::FieldRules;
+use super::board::{CellView, FieldRules};
+use super::quilt::{self, Digit, Layout};
 use super::svc::FieldService;
 use crate::app::arcade::state::LobbyCard;
 use crate::app::common::primitives::Screen;
@@ -14,6 +19,7 @@ const RULES: FieldRules = FieldRules {
     rows: 6,
     cols: 8,
     mines: 12,
+    quilt: Layout { across: 1, down: 1 },
     daily_opens: 3,
     daily_marks: 2,
     mural_marks: 4,
@@ -73,7 +79,7 @@ async fn the_arcade_card_opens_the_board_and_an_open_puts_it_among_the_backtick_
     assert!(app.arcade.is_playing_game);
     assert_eq!(app.arcade.game_selection, LobbyCard::Field);
     wait_for_render_contains(&mut app, "revealed 0/36").await;
-    wait_for_render_contains(&mut app, "D5: nobody has opened it").await;
+    wait_for_render_contains(&mut app, "D5: still hidden").await;
 
     // One step left, then open: the first open of a board is safe.
     app.handle_input(b"h\r");
@@ -153,4 +159,88 @@ async fn a_board_that_has_not_opened_says_when_it_does_and_takes_no_open() {
     .await;
     assert_eq!(app.field.ration(Utc::now().date_naive()).opens_left, 3);
     assert_eq!(app.field.opens_waiting(Utc::now()), None);
+}
+
+/// Between two boards, as a session meets it: the lobby card says there is
+/// a vote, Space casts one and it shows, and on the quilt it raises a
+/// digit key places a digit instead of turning the page.
+#[tokio::test]
+async fn a_vote_is_cast_from_the_arcade_and_a_digit_lands_on_the_quilt_it_raises() {
+    let test_db = new_test_db().await;
+    let db = &test_db.db;
+    let kira = create_test_user(db, "field-vote-kira").await;
+    let mut client = db.get().await.expect("db client");
+    let lounge = ChatRoom::ensure_lounge(&client)
+        .await
+        .expect("ensure lounge room");
+    ChatRoomMember::join(&client, lounge.id, kira.id)
+        .await
+        .expect("join lounge");
+    let now = Utc::now();
+    let tx = client.transaction().await.expect("tx");
+    let board = FieldBoard::raise_in_tx(&tx, RULES.minefield_params(42), now)
+        .await
+        .expect("raise a board");
+    FieldBoard::clear_in_tx(&tx, board.id, now)
+        .await
+        .expect("clear it");
+    tx.commit().await.expect("commit");
+    let svc = FieldService::new(db.clone(), RULES);
+    svc.refresh().await.expect("refresh");
+    let world = SessionWorld {
+        field_service: Some(svc.clone()),
+        ..SessionWorld::default()
+    };
+    let mut app = make_app_in_world(db.clone(), kira.id, "field-vote-it", world);
+    app.resize(160, 50).expect("resize test terminal");
+    wait_for_render_contains(&mut app, "lounge").await;
+
+    app.set_screen(Screen::Arcade);
+    wait_for_render_contains(&mut app, "0 votes in \u{b7} pick the next board").await;
+    app.handle_input(b"k\r");
+    wait_for_render_contains(&mut app, "What do we play for board 2?").await;
+    app.handle_input(b" ");
+    wait_for_render_contains(&mut app, "your vote").await;
+
+    svc.settle_vote(RULES.next_opening(now))
+        .await
+        .expect("settle")
+        .expect("a board");
+    // It opens at the house hour; a test does not wait for it.
+    client
+        .execute(
+            "UPDATE field_boards SET opens_at = $1 WHERE number = 2",
+            &[&now],
+        )
+        .await
+        .expect("open it now");
+    svc.refresh().await.expect("refresh");
+    wait_for_app(&mut app, "the quilt is up", |app| {
+        app.field.game() == Some(FieldGame::Quilt)
+    })
+    .await;
+    let view = app.field.shown().expect("the quilt");
+    // The first digit nobody can see is taken, in the cursor's first empty
+    // cell to the right or where it stands.
+    let mut cell = app.field.cursor();
+    while view.cell(cell) != CellView::Hidden {
+        cell += 1;
+    }
+    let steps = cell - app.field.cursor();
+    let digit = (1..=9)
+        .filter_map(Digit::new)
+        .find(|digit| quilt::clash(view.size, |at| view.digit(at), cell, *digit).is_none())
+        .expect("every empty cell has a digit");
+    app.handle_input("l".repeat(steps as usize).as_bytes());
+    assert_eq!(app.field.cursor(), cell);
+    app.handle_input(digit.get().to_string().as_bytes());
+    wait_for_app(&mut app, "the digit spent a move", |app| {
+        app.field.ration(now.date_naive()).opens_left < 3
+    })
+    .await;
+    assert_eq!(
+        app.screen,
+        Screen::Arcade,
+        "the digit did not turn the page"
+    );
 }

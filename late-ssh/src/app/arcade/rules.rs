@@ -27,7 +27,7 @@ pub(super) struct Rules {
 }
 
 /// The rules card for `card`. The shared board's numbers are the rules its
-/// service plays by, handed in as `field`, and `game` is which of its two
+/// service plays by, handed in as `field`, and `game` is which of its
 /// games the card is about.
 pub(super) fn rules_for(card: LobbyCard, field: FieldRules, game: Option<FieldGame>) -> Rules {
     match card {

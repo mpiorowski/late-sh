@@ -12,9 +12,13 @@ use ratatui::layout::Rect;
 use tokio::sync::{broadcast, mpsc, watch};
 use uuid::Uuid;
 
-use super::board::{BoardView, CellView, FieldRules, FieldSnapshot, Ration, Size};
+use super::board::{BoardView, CellView, FieldRules, FieldSnapshot, Play, Ration, Size, Stage};
 use super::mural_ui::MuralGrid;
+use super::quilt::Digit;
+use super::quilt_ui::QuiltGrid;
 use super::svc::{FieldEvent, FieldService, MarkIntent, OpenedWhat, PastLoad};
+use super::vote::VoteView;
+use super::vote_ui::Ballot;
 use crate::app::common::primitives::Banner;
 use crate::app::games::mines_grid;
 
@@ -24,6 +28,8 @@ use crate::app::games::mines_grid;
 pub enum Drawn {
     Minefield(Grid),
     Mural(MuralGrid),
+    Quilt(QuiltGrid),
+    Vote(Ballot),
 }
 
 /// What a click on the board landed on.
@@ -31,9 +37,11 @@ pub enum Drawn {
 pub(super) enum Hit {
     /// A cell that can be opened or filled from here.
     Cell(u32),
-    /// Somewhere on the mural's small picture, which only moves the cursor
-    /// there.
+    /// Somewhere on the small board beside a mural or a quilt, which only
+    /// moves the cursor there.
     Map(u32),
+    /// A game on the ballot, by its place on it.
+    Option(usize),
 }
 
 impl Drawn {
@@ -41,6 +49,8 @@ impl Drawn {
         match self {
             Self::Minefield(grid) => grid.cell_at(x, y).map(Hit::Cell),
             Self::Mural(grid) => grid.hit(x, y),
+            Self::Quilt(grid) => grid.hit(x, y),
+            Self::Vote(ballot) => ballot.hit(x, y),
         }
     }
 }
@@ -84,6 +94,14 @@ impl Grid {
     }
 }
 
+/// What the page shows.
+#[derive(Clone, Copy, Debug)]
+pub enum Screen<'a> {
+    Unread,
+    Board(&'a BoardView),
+    Vote(&'a VoteView),
+}
+
 /// What one tick of the field did to the session.
 pub struct FieldTick {
     pub banner: Option<Banner>,
@@ -109,6 +127,9 @@ pub struct FieldState {
     /// A cleared board paged back to. While it is up nothing can be opened.
     past: Option<BoardView>,
     drawn: Cell<Option<Drawn>>,
+    /// The game the cursor is on while the house votes, by its place on
+    /// the ballot.
+    option: usize,
 }
 
 impl FieldState {
@@ -127,6 +148,7 @@ impl FieldState {
             armed: None,
             past: None,
             drawn: Cell::new(None),
+            option: 0,
         }
     }
 
@@ -152,13 +174,40 @@ impl FieldState {
         &self.snapshot
     }
 
-    /// The board the box shows: the one paged back to, else the standing
-    /// one.
-    pub fn shown(&self) -> Option<&BoardView> {
-        self.past.as_ref().or(self.snapshot.board.as_ref())
+    /// What the box shows: the board paged back to, else what the house is
+    /// on.
+    pub fn screen(&self) -> Screen<'_> {
+        match (&self.past, &self.snapshot.stage) {
+            (Some(past), _) => Screen::Board(past),
+            (None, Stage::Board(board)) => Screen::Board(board),
+            (None, Stage::Vote(vote)) => Screen::Vote(vote),
+            (None, Stage::Unread) => Screen::Unread,
+        }
     }
 
-    /// Which game the box shows. `None` until the first read lands.
+    /// The board the box shows, if it shows one.
+    pub fn shown(&self) -> Option<&BoardView> {
+        match self.screen() {
+            Screen::Board(board) => Some(board),
+            Screen::Vote(_) | Screen::Unread => None,
+        }
+    }
+
+    /// The vote, while it is what the box shows.
+    fn voting(&self) -> Option<&VoteView> {
+        match self.screen() {
+            Screen::Vote(vote) => Some(vote),
+            Screen::Board(_) | Screen::Unread => None,
+        }
+    }
+
+    /// The game on the ballot the cursor is on.
+    pub fn option(&self) -> usize {
+        self.option
+    }
+
+    /// Which game the box shows. `None` while the house votes, and until
+    /// the first read lands.
     pub fn game(&self) -> Option<FieldGame> {
         self.shown().map(BoardView::kind)
     }
@@ -166,7 +215,7 @@ impl FieldState {
     /// Which game stands, whatever board the box was left on: what the
     /// lobby and Home call it.
     pub fn standing_game(&self) -> Option<FieldGame> {
-        self.snapshot.board.as_ref().map(BoardView::kind)
+        self.snapshot.board().map(BoardView::kind)
     }
 
     /// The standing board, while it is the one on screen: the only board
@@ -174,7 +223,7 @@ impl FieldState {
     fn playing(&self) -> Option<&BoardView> {
         match self.past {
             Some(_) => None,
-            None => self.snapshot.board.as_ref(),
+            None => self.snapshot.board(),
         }
     }
 
@@ -194,7 +243,7 @@ impl FieldState {
     pub fn opens_waiting(&self, now: DateTime<Utc>) -> Option<u8> {
         let rules = self.rules();
         let today = now.date_naive();
-        if !self.snapshot.board.as_ref()?.is_open(now) {
+        if !self.snapshot.board()?.is_open(now) {
             return None;
         }
         if !self.snapshot.plays(self.user_id, today, rules.lapse_days) {
@@ -214,6 +263,10 @@ impl FieldState {
     /// board it was last on, else the board's middle. Another board is not
     /// where the last one was drawn, so until it is, no click finds a cell.
     fn place_cursor(&mut self) {
+        if let Some(options) = self.voting().map(|vote| vote.options.len()) {
+            self.option = self.option.min(options - 1);
+            self.drawn.set(None);
+        }
         let Some(board) = self.shown() else {
             return;
         };
@@ -227,18 +280,22 @@ impl FieldState {
     }
 
     pub fn move_cursor(&mut self, rows: i32, cols: i32) {
-        let Some(size) = self.shown().map(|board| board.size) else {
-            return;
-        };
-        let (row, col) = size.row_col(self.cursor);
-        let row = (i32::from(row) + rows).clamp(0, i32::from(size.rows) - 1) as u16;
-        let col = (i32::from(col) + cols).clamp(0, i32::from(size.cols) - 1) as u16;
-        self.cursor = size.cell(row, col);
-        self.armed = None;
+        match self.screen() {
+            Screen::Unread => {}
+            Screen::Vote(vote) => {
+                let last = vote.options.len() as i32 - 1;
+                self.option = (self.option as i32 + rows).clamp(0, last) as usize;
+            }
+            Screen::Board(board) => {
+                self.cursor = board.step(self.cursor, rows, cols);
+                self.armed = None;
+            }
+        }
     }
 
-    /// A capital movement key: a whole panel on a mural, a cell on a
-    /// minefield, where the capital is only caps lock.
+    /// A capital movement key: a whole panel on a mural, to the next patch
+    /// on a quilt, a cell on a minefield, where the capital is only caps
+    /// lock.
     pub fn stride(&mut self, rows: i32, cols: i32) {
         let Some(stride) = self.shown().map(BoardView::stride) else {
             return;
@@ -258,37 +315,87 @@ impl FieldState {
         }
     }
 
-    /// Open the cell under the cursor. The service decides everything; a
-    /// cell this session already sees open is not worth asking about.
+    /// Space: open the cell under the cursor, or vote for the game it is
+    /// on. The service decides everything; a cell this session already sees
+    /// open is not worth asking about.
     pub fn open_cursor(&mut self) {
         self.armed = None;
+        if let Some(vote) = self.voting() {
+            let game = vote.options[self.option].game;
+            self.svc.vote_task(self.user_id, vote.after, game);
+            return;
+        }
         let Some(board) = self.playing() else {
             return;
         };
+        match board.kind() {
+            FieldGame::Minefield | FieldGame::Mural => {}
+            // A quilt's move is the digit itself.
+            FieldGame::Quilt => return,
+        }
         match board.cell(self.cursor) {
             // A slip on a mural's finished line is as plain as one on a
             // cell already open.
             CellView::Hidden if board.shows_blank(self.cursor) => {}
-            CellView::Hidden => self.svc.open_task(self.user_id, board.id, self.cursor),
-            CellView::Open { .. } | CellView::Crater { .. } => {}
+            CellView::Hidden => {
+                self.svc
+                    .open_task(self.user_id, board.id, self.cursor, Play::Open);
+            }
+            CellView::Open { .. }
+            | CellView::Crater { .. }
+            | CellView::Given(_)
+            | CellView::Hole => {}
         }
     }
 
+    /// A digit key: place it under the cursor. `false` when the box shows
+    /// no quilt to place it on, and the key is somebody else's.
+    pub fn place_digit(&mut self, digit: Digit) -> bool {
+        if self.game() != Some(FieldGame::Quilt) {
+            return false;
+        }
+        let Some(board) = self.playing() else {
+            return true;
+        };
+        match board.cell(self.cursor) {
+            CellView::Hidden => {
+                self.svc
+                    .open_task(self.user_id, board.id, self.cursor, Play::Place(digit));
+            }
+            CellView::Open { .. }
+            | CellView::Crater { .. }
+            | CellView::Given(_)
+            | CellView::Hole => {}
+        }
+        true
+    }
+
     /// Step the mark on the cell under the cursor: none, a flag, a
-    /// question, none. The step is taken from the mark this session sees.
+    /// question, none. A quilt has no bad cell to flag, only the question.
+    /// The step is taken from the mark this session sees.
     pub fn cycle_mark(&mut self) {
         self.armed = None;
         let Some(board) = self.playing() else {
             return;
         };
         let intent = match board.cell(self.cursor) {
-            CellView::Open { .. } | CellView::Crater { .. } => return,
+            CellView::Open { .. }
+            | CellView::Crater { .. }
+            | CellView::Given(_)
+            | CellView::Hole => return,
             CellView::Hidden if board.shows_blank(self.cursor) => return,
-            CellView::Hidden => match board.mark(self.cursor).map(|mark| mark.kind) {
-                None => MarkIntent::Set(FieldMarkKind::Flag),
-                Some(FieldMarkKind::Flag) => MarkIntent::Set(FieldMarkKind::Question),
-                Some(FieldMarkKind::Question) => MarkIntent::Clear,
-            },
+            CellView::Hidden => {
+                let mark = board.mark(self.cursor).map(|mark| mark.kind);
+                match (mark, board.kind()) {
+                    (None, FieldGame::Minefield | FieldGame::Mural) => {
+                        MarkIntent::Set(FieldMarkKind::Flag)
+                    }
+                    (None, FieldGame::Quilt) | (Some(FieldMarkKind::Flag), _) => {
+                        MarkIntent::Set(FieldMarkKind::Question)
+                    }
+                    (Some(FieldMarkKind::Question), _) => MarkIntent::Clear,
+                }
+            }
         };
         self.svc
             .mark_task(self.user_id, board.id, self.cursor, intent);
@@ -296,12 +403,17 @@ impl FieldState {
 
     /// A left click on the board: the first moves the cursor there, a
     /// second on the same cell opens it, so one slip never spends an open.
+    /// On the ballot one click votes: a vote can be changed.
     pub fn click(&mut self, x: u16, y: u16) -> bool {
         match self.drawn.get().and_then(|drawn| drawn.hit(x, y)) {
             None => return false,
             Some(Hit::Map(cell)) => {
                 self.cursor = cell;
                 self.armed = None;
+            }
+            Some(Hit::Option(option)) => {
+                self.option = option;
+                self.open_cursor();
             }
             Some(Hit::Cell(cell)) if self.armed == Some(cell) && self.cursor == cell => {
                 self.open_cursor();
@@ -326,20 +438,21 @@ impl FieldState {
                 self.cursor = cell;
                 self.cycle_mark();
             }
+            Some(Hit::Option(option)) => self.option = option,
         }
         true
     }
 
     /// Page through the boards: `-1` to the one before the shown board,
-    /// `1` to the one after. Past the last cleared board is the standing
-    /// one again.
+    /// `1` to the one after. Past the last cleared board is what the house
+    /// is on again, a board or the vote on one.
     pub fn page(&mut self, step: i64) {
-        let (Some(shown), Some(standing)) = (
-            self.shown().map(|board| board.number),
-            self.snapshot.board.as_ref().map(|board| board.number),
-        ) else {
-            return;
+        let standing = match &self.snapshot.stage {
+            Stage::Board(board) => board.number,
+            Stage::Vote(vote) => vote.next_number,
+            Stage::Unread => return,
         };
+        let shown = self.past.as_ref().map_or(standing, |past| past.number);
         let target = shown + step;
         if target < 1 {
             return;

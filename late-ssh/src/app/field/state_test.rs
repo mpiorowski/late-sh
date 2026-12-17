@@ -16,6 +16,7 @@ const RULES: FieldRules = FieldRules {
     rows: 6,
     cols: 8,
     mines: 12,
+    quilt: super::quilt::Layout { across: 1, down: 1 },
     daily_opens: 3,
     daily_marks: 2,
     mural_marks: 4,

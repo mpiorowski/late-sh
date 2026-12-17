@@ -15,10 +15,10 @@ use late_core::mural::Picture;
 use late_core::test_utils::create_test_user;
 use uuid::Uuid;
 
-use super::board::{CellView, FieldRules, GameView, Ration, took};
-use super::svc::{
-    Cleared, FieldError, FieldRefusal, FieldService, MarkIntent, Opened, OpenedWhat, RaisedNext,
-};
+use super::board::{BoardView, CellView, FieldRules, GameView, Play, Ration, Stage, took};
+use super::quilt::{Digit, Layout, Quilt, Stitch};
+use super::svc::{FieldError, FieldRefusal, FieldService, MarkIntent, Opened, OpenedWhat, Raised};
+use super::vote::VoteView;
 use crate::app::activity::event::{ClearedField, FieldClearedStory, FieldOpenedStory};
 use crate::app::games::mines;
 use crate::test_helpers::{new_test_db, wait_until};
@@ -29,6 +29,7 @@ const RULES: FieldRules = FieldRules {
     rows: 6,
     cols: 8,
     mines: 12,
+    quilt: Layout { across: 1, down: 1 },
     daily_opens: 3,
     daily_marks: 2,
     mural_marks: 3,
@@ -123,7 +124,7 @@ async fn the_first_open_is_safe_and_a_flood_spends_one_open() {
     let now = Utc::now();
 
     let opened = svc
-        .open_at(kira.id, board.id, FIRST, now)
+        .open_at(kira.id, board.id, FIRST, Play::Open, now)
         .await
         .expect("the first open");
 
@@ -142,7 +143,7 @@ async fn the_first_open_is_safe_and_a_flood_spends_one_open() {
 
     svc.refresh().await.expect("refresh");
     let snapshot = svc.subscribe_snapshot().borrow().clone();
-    let view = snapshot.board.as_ref().expect("a standing board");
+    let view = snapshot.board().expect("a standing board");
     assert_eq!(view.opened(), cells);
     assert_eq!(view.hands.len(), 1);
     assert_eq!(
@@ -167,17 +168,22 @@ async fn the_day_s_opens_run_out_unspent_cells_stay_hidden_and_tomorrow_they_are
     let (svc, board) = raised(db).await;
     let now = Utc::now();
 
-    svc.open_at(kira.id, board.id, FIRST, now).await.expect("1");
+    svc.open_at(kira.id, board.id, FIRST, Play::Open, now)
+        .await
+        .expect("1");
     for _ in 0..2 {
         let cell = next_safe(db, &board).await;
-        svc.open_at(kira.id, board.id, cell, now)
+        svc.open_at(kira.id, board.id, cell, Play::Open, now)
             .await
             .expect("open");
     }
     let fourth = next_safe(db, &board).await;
 
     assert_eq!(
-        refused(svc.open_at(kira.id, board.id, fourth, now).await),
+        refused(
+            svc.open_at(kira.id, board.id, fourth, Play::Open, now)
+                .await
+        ),
         FieldRefusal::RationSpent {
             game: FieldGame::Minefield
         }
@@ -191,7 +197,7 @@ async fn the_day_s_opens_run_out_unspent_cells_stay_hidden_and_tomorrow_they_are
 
     let tomorrow = now + Days::new(1);
     let opened = svc
-        .open_at(kira.id, board.id, fourth, tomorrow)
+        .open_at(kira.id, board.id, fourth, Play::Open, tomorrow)
         .await
         .expect("tomorrow's first open");
     assert_eq!(opened.ration.opens_left, 2);
@@ -205,12 +211,14 @@ async fn a_mine_ends_the_opener_s_day_and_leaves_a_crater_nobody_can_open_again(
     let mo = create_test_user(db, "mo").await;
     let (svc, board) = raised(db).await;
     let now = Utc::now();
-    svc.open_at(kira.id, board.id, FIRST, now).await.expect("1");
+    svc.open_at(kira.id, board.id, FIRST, Play::Open, now)
+        .await
+        .expect("1");
     let (safe, mined) = hidden(db, &board).await;
     let (safe, mine) = (safe[0], mined[0]);
 
     let hit = svc
-        .open_at(kira.id, board.id, mine, now)
+        .open_at(kira.id, board.id, mine, Play::Open, now)
         .await
         .expect("the open lands, on a mine");
     assert_eq!(hit.what, OpenedWhat::Crater);
@@ -225,23 +233,23 @@ async fn a_mine_ends_the_opener_s_day_and_leaves_a_crater_nobody_can_open_again(
 
     // Two of the day's three opens were spent, and the third is gone too.
     assert_eq!(
-        refused(svc.open_at(kira.id, board.id, safe, now).await),
+        refused(svc.open_at(kira.id, board.id, safe, Play::Open, now).await),
         FieldRefusal::CraterToday {
             game: FieldGame::Minefield
         }
     );
     assert_eq!(
-        refused(svc.open_at(mo.id, board.id, mine, now).await),
+        refused(svc.open_at(mo.id, board.id, mine, Play::Open, now).await),
         FieldRefusal::AlreadyOpen
     );
     // The mine cost the board nothing: anyone else plays on.
-    svc.open_at(mo.id, board.id, safe, now)
+    svc.open_at(mo.id, board.id, safe, Play::Open, now)
         .await
         .expect("another hand opens the cell");
 
     svc.refresh().await.expect("refresh");
     let snapshot = svc.subscribe_snapshot().borrow().clone();
-    let view = snapshot.board.as_ref().expect("a standing board");
+    let view = snapshot.board().expect("a standing board");
     assert_eq!(view.cell(mine), CellView::Crater { hand: 0 });
     assert_eq!(view.craters(), 1);
     assert_eq!(view.hands.len(), 2);
@@ -255,6 +263,7 @@ async fn a_mine_ends_the_opener_s_day_and_leaves_a_crater_nobody_can_open_again(
             kira.id,
             board.id,
             next_safe(db, &board).await,
+            Play::Open,
             now + Days::new(1)
         )
         .await
@@ -273,7 +282,9 @@ async fn a_flag_holds_an_open_back_for_free_and_marks_are_capped_a_day() {
     let mo = create_test_user(db, "mo").await;
     let (svc, board) = raised(db).await;
     let now = Utc::now();
-    svc.open_at(kira.id, board.id, FIRST, now).await.expect("1");
+    svc.open_at(kira.id, board.id, FIRST, Play::Open, now)
+        .await
+        .expect("1");
     let (safe, mined) = hidden(db, &board).await;
     let flagged = safe[0];
     let flag = MarkIntent::Set(FieldMarkKind::Flag);
@@ -282,7 +293,10 @@ async fn a_flag_holds_an_open_back_for_free_and_marks_are_capped_a_day() {
         .await
         .expect("flag");
     assert_eq!(
-        refused(svc.open_at(kira.id, board.id, flagged, now).await),
+        refused(
+            svc.open_at(kira.id, board.id, flagged, Play::Open, now)
+                .await
+        ),
         FieldRefusal::Flagged {
             game: FieldGame::Minefield
         }
@@ -300,7 +314,7 @@ async fn a_flag_holds_an_open_back_for_free_and_marks_are_capped_a_day() {
     )
     .await
     .expect("anyone changes a mark");
-    svc.open_at(kira.id, board.id, flagged, now)
+    svc.open_at(kira.id, board.id, flagged, Play::Open, now)
         .await
         .expect("a question does not hold an open back");
     let client = db.get().await.expect("db client");
@@ -336,7 +350,7 @@ async fn a_flag_holds_an_open_back_for_free_and_marks_are_capped_a_day() {
 }
 
 #[tokio::test]
-async fn the_last_safe_cell_clears_the_board_pays_its_hands_and_raises_the_next() {
+async fn the_last_safe_cell_clears_the_board_pays_its_hands_and_opens_the_vote() {
     let test_db = new_test_db().await;
     let db = &test_db.db;
     let kira = create_test_user(db, "kira").await;
@@ -344,9 +358,13 @@ async fn the_last_safe_cell_clears_the_board_pays_its_hands_and_raises_the_next(
     let zed = create_test_user(db, "zed").await;
     let (svc, board) = raised(db).await;
     let now = Utc::now();
-    svc.open_at(mo.id, board.id, FIRST, now).await.expect("1");
+    svc.open_at(mo.id, board.id, FIRST, Play::Open, now)
+        .await
+        .expect("1");
     let mine = hidden(db, &board).await.1[0];
-    svc.open_at(mo.id, board.id, mine, now).await.expect("mine");
+    svc.open_at(mo.id, board.id, mine, Play::Open, now)
+        .await
+        .expect("mine");
 
     // zed opens one cell, a share short; kira the rest, one open a day,
     // so the ration never comes into it.
@@ -359,7 +377,10 @@ async fn the_last_safe_cell_clears_the_board_pays_its_hands_and_raises_the_next(
             _ => kira.id,
         };
         let at = now + Days::new(day);
-        let opened = svc.open_at(hand, board.id, *cell, at).await.expect("open");
+        let opened = svc
+            .open_at(hand, board.id, *cell, Play::Open, at)
+            .await
+            .expect("open");
         assert_eq!(
             opened.cleared.is_some(),
             safe.len() as u32 == opened_cells(&opened)
@@ -380,25 +401,21 @@ async fn the_last_safe_cell_clears_the_board_pays_its_hands_and_raises_the_next(
     top.sort_by_key(|(_, cells)| std::cmp::Reverse(*cells));
     assert_eq!(
         last.cleared,
-        Some(Cleared {
-            // It is the mural's turn, and this pool has no picture.
-            raised: RaisedNext::MinefieldForWantOfAPicture,
-            pictures_left: 0,
-            story: FieldClearedStory {
-                board_id: board.id,
-                number: 1,
-                field: ClearedField::Minefield,
-                took: took(board.opens_at, cleared_at),
-                hands: 3,
-                cells: 36,
-                craters: 1,
-                top,
-                paid: 2,
-                reward_opens: 2,
-                reward_chips: 1_000,
-                next: FieldGame::Minefield,
-                next_opens_at: RULES.next_opening(cleared_at),
-            }
+        Some(FieldClearedStory {
+            board_id: board.id,
+            number: 1,
+            field: ClearedField::Minefield,
+            took: took(board.opens_at, cleared_at),
+            hands: 3,
+            cells: 36,
+            craters: 1,
+            top,
+            paid: 2,
+            reward_opens: 2,
+            reward_chips: 1_000,
+            // No mural: this pool has no picture.
+            next: vec![FieldGame::Quilt],
+            vote_closes_at: RULES.next_opening(cleared_at),
         })
     );
     // Two opens on the board is a share in it, the mine mo hit among them:
@@ -413,24 +430,23 @@ async fn the_last_safe_cell_clears_the_board_pays_its_hands_and_raises_the_next(
             .collect();
         assert_eq!(paid, vec![1_000; share], "{}", user.username);
     }
-    let next = FieldBoard::find_standing(&**client)
-        .await
-        .expect("standing")
-        .expect("a board always stands");
-    assert_eq!((next.number, next.game()), (2, FieldGame::Minefield));
-    assert_ne!(next.id, board.id);
-    // The next board stands at once, and opens at the house hour the day
-    // after the clear.
-    let opens_at = RULES.next_opening(cleared_at);
-    assert_eq!(next.opens_at, opens_at);
-    assert_eq!(
-        opens_at.date_naive(),
-        cleared_at.date_naive() + Days::new(1)
+    assert!(
+        FieldBoard::find_standing(&**client)
+            .await
+            .expect("standing")
+            .is_none(),
+        "nothing stands while the house votes"
     );
+    // The resync does not take it for a database with no board yet.
+    svc.ensure_standing().await.expect("ensure");
+    assert_eq!(voting(&svc).await.next_number, 2);
 
     // A session still looking at the old board is told, not charged.
     assert_eq!(
-        refused(svc.open_at(mo.id, board.id, 0, now + Days::new(400)).await),
+        refused(
+            svc.open_at(mo.id, board.id, 0, Play::Open, now + Days::new(400))
+                .await
+        ),
         FieldRefusal::BoardMoved
     );
     // The cleared board stays on record, as it fell.
@@ -447,6 +463,57 @@ async fn the_last_safe_cell_clears_the_board_pays_its_hands_and_raises_the_next(
         .await
         .expect("totals");
     assert_eq!((totals.boards_cleared, totals.craters), (1, 1));
+}
+
+/// The open vote, as a session reads it.
+async fn voting(svc: &FieldService) -> VoteView {
+    svc.refresh().await.expect("refresh");
+    let snapshot = svc.subscribe_snapshot().borrow().clone();
+    match &snapshot.stage {
+        Stage::Vote(vote) => vote.clone(),
+        other => panic!("the house is not voting: {other:?}"),
+    }
+}
+
+/// The standing board, as a session reads it.
+async fn standing(svc: &FieldService) -> BoardView {
+    svc.refresh().await.expect("refresh");
+    let snapshot = svc.subscribe_snapshot().borrow().clone();
+    snapshot.board().cloned().expect("a standing board")
+}
+
+/// Open every safe cell of a minefield, one a day, and say when it fell.
+async fn clear(
+    db: &Db,
+    svc: &FieldService,
+    board: &FieldBoard,
+    user_id: Uuid,
+    from: DateTime<Utc>,
+) -> DateTime<Utc> {
+    svc.open_at(user_id, board.id, FIRST, Play::Open, from)
+        .await
+        .expect("the first open");
+    let mut now = from;
+    loop {
+        now = now + Days::new(1);
+        let cell = next_safe(db, board).await;
+        let opened = svc
+            .open_at(user_id, board.id, cell, Play::Open, now)
+            .await
+            .expect("open");
+        if opened.cleared.is_some() {
+            return now;
+        }
+    }
+}
+
+async fn add_picture(db: &Db, title: &str) {
+    db.get()
+        .await
+        .expect("db client")
+        .batch_execute(&MuralPicture::insert_sql(title, &little_picture()))
+        .await
+        .expect("add a picture");
 }
 
 fn opened_cells(opened: &Opened) -> u32 {
@@ -466,8 +533,8 @@ async fn two_hands_on_one_cell_open_it_once() {
     let now = Utc::now();
 
     let (first, second) = tokio::join!(
-        svc.open_at(kira.id, board.id, FIRST, now),
-        svc.open_at(mo.id, board.id, FIRST, now),
+        svc.open_at(kira.id, board.id, FIRST, Play::Open, now),
+        svc.open_at(mo.id, board.id, FIRST, Play::Open, now),
     );
 
     let (won, lost) = match (first, second) {
@@ -494,7 +561,7 @@ async fn a_database_with_no_board_gets_its_first_from_the_resync_and_only_one() 
     b.expect("resync");
 
     let snapshot = svc.subscribe_snapshot().borrow().clone();
-    let view = snapshot.board.as_ref().expect("a standing board");
+    let view = snapshot.board().expect("a standing board");
     assert_eq!((view.number, view.left()), (1, 36));
     let client = db.get().await.expect("db client");
     assert!(
@@ -564,7 +631,7 @@ async fn a_refresh_that_started_first_does_not_land_over_a_later_one() {
     second.await.expect("join").expect("the second refresh");
 
     let snapshot = svc.subscribe_snapshot().borrow().clone();
-    let view = snapshot.board.as_ref().expect("a standing board");
+    let view = snapshot.board().expect("a standing board");
     assert_eq!(
         view.mark(FIRST),
         None,
@@ -596,7 +663,10 @@ async fn the_next_board_opens_at_the_house_hour_and_is_told_once() {
     let before = opens_at - chrono::Duration::minutes(1);
 
     assert_eq!(
-        refused(svc.open_at(kira.id, board.id, FIRST, before).await),
+        refused(
+            svc.open_at(kira.id, board.id, FIRST, Play::Open, before)
+                .await
+        ),
         FieldRefusal::NotOpenYet { opens_at }
     );
     match svc
@@ -635,7 +705,7 @@ async fn the_next_board_opens_at_the_house_hour_and_is_told_once() {
         "a board's opening is told once"
     );
 
-    svc.open_at(kira.id, board.id, FIRST, opens_at)
+    svc.open_at(kira.id, board.id, FIRST, Play::Open, opens_at)
         .await
         .expect("the board plays from the house hour");
 }
@@ -652,46 +722,191 @@ fn little_picture() -> Picture {
     Picture::parse(15, 15, &cells).expect("a picture")
 }
 
-/// The two games take turns: a cleared minefield raises a mural on a
-/// picture from the pool. On it a fill lands or smudges, a finished line
-/// costs nobody a day, nothing a session is handed says what the picture
-/// is, and the last fill tells it, pays, and raises a minefield again.
+/// While no board stands the house votes: everybody once, changing their
+/// mind as they like, never on the game just played. At the house hour it
+/// closes, and one board rises on what it picked.
 #[tokio::test]
-async fn a_mural_follows_a_minefield_and_a_minefield_the_mural() {
+async fn the_house_votes_between_two_boards_and_the_winner_rises_once() {
     let test_db = new_test_db().await;
     let db = &test_db.db;
     let kira = create_test_user(db, "kira").await;
     let mo = create_test_user(db, "mo").await;
-    db.get()
-        .await
-        .expect("db client")
-        .batch_execute(&MuralPicture::insert_sql("a small key", &little_picture()))
-        .await
-        .expect("add a picture");
+    let zed = create_test_user(db, "zed").await;
+    add_picture(db, "a small key").await;
     let (svc, board) = raised(db).await;
-    let mut now = Utc::now();
-    svc.open_at(kira.id, board.id, FIRST, now).await.expect("1");
-    let cleared = loop {
-        now = now + Days::new(1);
-        let cell = next_safe(db, &board).await;
-        let opened = svc
-            .open_at(kira.id, board.id, cell, now)
-            .await
-            .expect("open");
-        if let Some(cleared) = opened.cleared {
-            break cleared;
-        }
-    };
     assert_eq!(
-        (cleared.raised, cleared.pictures_left, cleared.story.next),
-        (RaisedNext::Mural, 0, FieldGame::Mural)
+        svc.settle_vote(Utc::now() + Days::new(30))
+            .await
+            .expect("settle"),
+        None,
+        "a board stands, so there is no vote"
     );
+    let now = clear(db, &svc, &board, kira.id, Utc::now()).await;
 
-    let standing = || async {
-        svc.refresh().await.expect("refresh");
-        let snapshot = svc.subscribe_snapshot().borrow().clone();
-        snapshot.board.clone().expect("a standing board")
+    let vote = voting(&svc).await;
+    let games: Vec<FieldGame> = vote.options.iter().map(|option| option.game).collect();
+    assert_eq!(games, [FieldGame::Mural, FieldGame::Quilt]);
+    assert_eq!(vote.closes_at, RULES.next_opening(now));
+
+    for (user, game) in [
+        (&kira, FieldGame::Mural),
+        (&mo, FieldGame::Mural),
+        (&zed, FieldGame::Quilt),
+        (&kira, FieldGame::Quilt),
+    ] {
+        svc.vote_at(user.id, board.id, game, now)
+            .await
+            .expect("vote");
+    }
+    assert!(matches!(
+        svc.vote_at(zed.id, board.id, FieldGame::Minefield, now)
+            .await,
+        Err(FieldError::Failed(_))
+    ));
+    let vote = voting(&svc).await;
+    let counts: Vec<u32> = vote.options.iter().map(|option| option.votes).collect();
+    assert_eq!(counts, [1, 2]);
+    assert_eq!(vote.pick_of(kira.id), Some(FieldGame::Quilt));
+
+    let before = vote.closes_at - chrono::Duration::seconds(1);
+    assert_eq!(svc.settle_vote(before).await.expect("settle"), None);
+    assert!(matches!(
+        svc.vote_at(mo.id, board.id, FieldGame::Quilt, vote.closes_at)
+            .await,
+        Err(FieldError::Refused(FieldRefusal::VoteClosed))
+    ));
+    // Two replicas sweep at once: one of them raises.
+    let late = vote.closes_at + chrono::Duration::seconds(20);
+    let (one, two) = tokio::join!(svc.settle_vote(late), svc.settle_vote(late));
+    let raised: Vec<Raised> = [one, two]
+        .into_iter()
+        .filter_map(|raised| raised.expect("settle"))
+        .collect();
+    assert_eq!(
+        raised,
+        [Raised {
+            number: 2,
+            game: FieldGame::Quilt,
+            votes: 3,
+            pictures_left: 1,
+        }]
+    );
+    let quilt = standing(&svc).await;
+    assert_eq!(quilt.kind(), FieldGame::Quilt);
+    assert_eq!(quilt.opens_at, vote.closes_at);
+    assert!(matches!(
+        svc.vote_at(mo.id, board.id, FieldGame::Mural, now).await,
+        Err(FieldError::Refused(FieldRefusal::VoteClosed))
+    ));
+}
+
+/// A quilt takes a digit in a cell. The right one stays; a wrong one ends
+/// the day and leaves the cell to the next hand, who cannot make the same
+/// mistake; and one anybody can see is taken costs nothing.
+#[tokio::test]
+async fn a_wrong_digit_ends_the_day_and_leaves_the_cell_open() {
+    let test_db = new_test_db().await;
+    let db = &test_db.db;
+    let kira = create_test_user(db, "kira").await;
+    let mo = create_test_user(db, "mo").await;
+    let (svc, board) = raised(db).await;
+    let cleared = clear(db, &svc, &board, kira.id, Utc::now()).await;
+    let now = RULES.next_opening(cleared);
+    svc.settle_vote(now)
+        .await
+        .expect("settle")
+        .expect("a board");
+
+    let client = db.get().await.expect("db client");
+    let row = FieldBoard::find_standing(&**client)
+        .await
+        .expect("read")
+        .expect("a board");
+    let FieldSetup::Quilt { cells } = &row.setup else {
+        panic!("the quilt was the only game left to pick");
     };
+    let view = standing(&svc).await;
+    let answer = Quilt::parse(view.size, cells).expect("parse");
+    let blanks: Vec<(u32, Digit)> = (0..view.size.area())
+        .filter_map(|cell| match answer.stitch(cell) {
+            Stitch::Blank(digit) => Some((cell, digit)),
+            Stitch::Hole | Stitch::Given(_) => None,
+        })
+        .collect();
+    assert_eq!(view.total, blanks.len() as u32);
+    let place = |user: Uuid, cell: u32, digit: Digit, at: DateTime<Utc>| {
+        svc.open_at(user, row.id, cell, Play::Place(digit), at)
+    };
+    let seen = |cell: u32, digit: Digit| {
+        super::quilt::clash(view.size, |cell| view.digit(cell), cell, digit).is_some()
+    };
+    // A cell with a digit in its way, and one that could be wrong.
+    let (cell, right) = blanks[0];
+    let digits = || (1..=9).filter_map(Digit::new);
+    let taken = digits().find(|digit| seen(cell, *digit)).expect("a peer");
+    assert_eq!(
+        refused(place(kira.id, cell, taken, now).await),
+        FieldRefusal::DigitSeen { digit: taken }
+    );
+    let (tricky, wrong) = blanks
+        .iter()
+        .find_map(|(cell, right)| {
+            let wrong = digits().find(|digit| digit != right && !seen(*cell, *digit))?;
+            Some((*cell, wrong))
+        })
+        .expect("a cell with two digits open");
+    assert_eq!(moves_on(db, kira.id, now).await, 0, "nothing was spent");
+
+    let miss = place(mo.id, tricky, wrong, now).await.expect("a move");
+    assert_eq!(miss.what, OpenedWhat::Crater);
+    assert_eq!(miss.ration.opens_left, 0);
+    assert_eq!(
+        refused(place(kira.id, tricky, wrong, now).await),
+        FieldRefusal::DigitTried { digit: wrong }
+    );
+    let after = standing(&svc).await;
+    assert_eq!(after.cell(tricky), CellView::Hidden);
+    assert_eq!(after.misses(tricky)[0].digit, wrong);
+    assert_eq!((after.left(), after.craters()), (view.total, 1));
+
+    // kira places every digit, three a day.
+    let mut last = None;
+    for (index, (cell, digit)) in blanks.iter().enumerate() {
+        let day = now + Days::new(1 + index as u64 / 3);
+        last = Some(place(kira.id, *cell, *digit, day).await.expect("a digit"));
+    }
+    let story = last
+        .and_then(|opened| opened.cleared)
+        .expect("the last one");
+    assert_eq!(story.field, ClearedField::Quilt);
+    assert_eq!(story.next, [FieldGame::Minefield]);
+    assert_eq!((story.craters, story.paid), (1, 1));
+    assert_eq!(view.digit(cell), None);
+    let past = svc.board_by_number(2).await.expect("read").expect("kept");
+    assert_eq!(past.digit(cell), Some(right));
+}
+
+/// On a mural a fill lands or smudges, a finished line
+/// costs nobody a day, nothing a session is handed says what the picture
+/// is, and the last fill tells it, pays and opens the vote.
+#[tokio::test]
+async fn a_mural_is_filled_in_and_says_what_it_was_at_the_end() {
+    let test_db = new_test_db().await;
+    let db = &test_db.db;
+    let kira = create_test_user(db, "kira").await;
+    let mo = create_test_user(db, "mo").await;
+    add_picture(db, "a small key").await;
+    let (svc, board) = raised(db).await;
+    let cleared = clear(db, &svc, &board, kira.id, Utc::now()).await;
+    // Nobody votes and neither game was ever played: the first in line.
+    let raised = svc
+        .settle_vote(RULES.next_opening(cleared))
+        .await
+        .expect("settle")
+        .expect("a board");
+    assert_eq!((raised.game, raised.pictures_left), (FieldGame::Mural, 0));
+    let standing = || standing(&svc);
+
     let mural = standing().await;
     assert_eq!(
         (mural.kind(), mural.number, mural.total),
@@ -704,21 +919,27 @@ async fn a_mural_follows_a_minefield_and_a_minefield_the_mural() {
     assert_eq!(clues[0].rows[..3], [vec![3], vec![1], vec![]]);
 
     let now = mural.opens_at;
-    let opened = svc.open_at(kira.id, mural.id, 0, now).await.expect("fill");
+    let opened = svc
+        .open_at(kira.id, mural.id, 0, Play::Open, now)
+        .await
+        .expect("fill");
     assert_eq!(opened.what, OpenedWhat::Cells(1));
     assert_eq!(opened.ration.opens_left, 2);
 
     // Row three's clue is empty and everybody can see it: a slip there is
     // refused and spends nothing.
     assert_eq!(
-        refused(svc.open_at(kira.id, mural.id, 30, now).await),
+        refused(svc.open_at(kira.id, mural.id, 30, Play::Open, now).await),
         FieldRefusal::NothingThere
     );
     // A blank the clues do not settle yet is a smudge, and the day's end.
-    let smudge = svc.open_at(mo.id, mural.id, 16, now).await.expect("smudge");
+    let smudge = svc
+        .open_at(mo.id, mural.id, 16, Play::Open, now)
+        .await
+        .expect("smudge");
     assert_eq!(smudge.what, OpenedWhat::Crater);
     assert_eq!(
-        refused(svc.open_at(mo.id, mural.id, 1, now).await),
+        refused(svc.open_at(mo.id, mural.id, 1, Play::Open, now).await),
         FieldRefusal::CraterToday {
             game: FieldGame::Mural
         }
@@ -738,7 +959,7 @@ async fn a_mural_follows_a_minefield_and_a_minefield_the_mural() {
         Err(FieldError::Refused(FieldRefusal::MarkCap { marks: 3 }))
     ));
     assert_eq!(
-        refused(svc.open_at(kira.id, mural.id, 1, now).await),
+        refused(svc.open_at(kira.id, mural.id, 1, Play::Open, now).await),
         FieldRefusal::Flagged {
             game: FieldGame::Mural
         }
@@ -748,7 +969,7 @@ async fn a_mural_follows_a_minefield_and_a_minefield_the_mural() {
         .expect("clear it");
 
     for cell in [1, 2] {
-        let opened = svc.open_at(kira.id, mural.id, cell, now).await;
+        let opened = svc.open_at(kira.id, mural.id, cell, Play::Open, now).await;
         assert_eq!(opened.expect("fill").cleared, None);
     }
     // The bar's last cell finished its column, and the cross in it went
@@ -764,41 +985,36 @@ async fn a_mural_follows_a_minefield_and_a_minefield_the_mural() {
     svc.mark_at(kira.id, mural.id, 15, MarkIntent::Clear, now)
         .await
         .expect("clear the wrong one");
-    let spent = refused(svc.open_at(kira.id, mural.id, 15, now).await);
+    let spent = refused(svc.open_at(kira.id, mural.id, 15, Play::Open, now).await);
     assert_eq!(
         spent.message(RULES),
-        "You have used your 3 fills today, back at 00:00 UTC"
+        "You're out of fills today, you get 3 more at 00:00 UTC"
     );
     let tomorrow = now + Days::new(1);
     let last = svc
-        .open_at(kira.id, mural.id, 15, tomorrow)
+        .open_at(kira.id, mural.id, 15, Play::Open, tomorrow)
         .await
         .expect("the last fill");
     assert_eq!(
         last.cleared,
-        Some(Cleared {
-            raised: RaisedNext::Minefield,
-            pictures_left: 0,
-            story: FieldClearedStory {
-                board_id: mural.id,
-                number: 2,
-                field: ClearedField::Mural {
-                    title: "a small key".to_string()
-                },
-                took: "1d".to_string(),
-                hands: 2,
-                cells: 4,
-                craters: 1,
-                top: vec![(kira.username.clone(), 4), (mo.username.clone(), 0)],
-                paid: 1,
-                reward_opens: 2,
-                reward_chips: 1_000,
-                next: FieldGame::Minefield,
-                next_opens_at: RULES.next_opening(tomorrow),
-            }
+        Some(FieldClearedStory {
+            board_id: mural.id,
+            number: 2,
+            field: ClearedField::Mural {
+                title: "a small key".to_string()
+            },
+            took: "1d".to_string(),
+            hands: 2,
+            cells: 4,
+            craters: 1,
+            top: vec![(kira.username.clone(), 4), (mo.username.clone(), 0)],
+            paid: 1,
+            reward_opens: 2,
+            reward_chips: 1_000,
+            next: vec![FieldGame::Quilt, FieldGame::Minefield],
+            vote_closes_at: RULES.next_opening(tomorrow),
         })
     );
-    assert_eq!(standing().await.kind(), FieldGame::Minefield);
     let past = svc
         .board_by_number(2)
         .await

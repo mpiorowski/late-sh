@@ -201,8 +201,8 @@ fn stop_words(app: &App, stop: GameWorkspace) -> (&'static str, String) {
                 });
             ("▶", opponent.unwrap_or_else(|| "your move".to_string()))
         }
-        // The mark is the minefield's own mine, or a filled cell of the
-        // mural. "moves", not "opens": the row
+        // The mark is the minefield's own mine, a filled cell of the mural
+        // or a box of the quilt. "moves", not "opens": the row
         // is read on Home, away from the board that gives the word sense.
         GameWorkspace::Field => {
             let waiting = app.field.opens_waiting(chrono::Utc::now()).unwrap_or(0);
@@ -212,6 +212,7 @@ fn stop_words(app: &App, stop: GameWorkspace) -> (&'static str, String) {
             };
             match app.field.standing_game() {
                 Some(FieldGame::Mural) => ("\u{25a0}", format!("mural {moves}")),
+                Some(FieldGame::Quilt) => ("\u{25a6}", format!("quilt {moves}")),
                 Some(FieldGame::Minefield) | None => ("*", format!("mines {moves}")),
             }
         }

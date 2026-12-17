@@ -1,5 +1,5 @@
-//! The house field: orchestration. Every open and every mark is one
-//! transaction under the standing board's row lock; this module owns
+//! The house field: orchestration. Every move, mark and vote is one
+//! transaction under the field's lock; this module owns
 //! every refusal, every log line, the metrics, the #lounge lines for a
 //! board opening and a board cleared, and the process-shared snapshot
 //! every session draws from. `late_core::models::field` owns the tables,
@@ -10,10 +10,12 @@
 //! session that acted, and the `field_changed` Postgres notify (fired by
 //! triggers) so a write on one replica reaches every other one.
 //!
-//! A board's answer (`board::Spec`: the mine map's seed, a mural's picture)
+//! A board's answer (`board::Spec`: the mine map's seed, a mural's picture,
+//! a quilt's digits)
 //! is read inside the transaction that needs it and dropped with it.
 //! Nothing here hands it out.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -24,8 +26,8 @@ use late_core::{
     models::{
         chips::{ChipMove, UserChips},
         field::{
-            FieldBoard, FieldCell, FieldGame, FieldMark, FieldMarkKind, FieldMove, FieldMoveParams,
-            FieldOutcome, FieldSetup,
+            FieldBoard, FieldCell, FieldGame, FieldMark, FieldMarkKind, FieldMiss, FieldMove,
+            FieldMoveParams, FieldOutcome, FieldSetup, FieldVote,
         },
         mural::MuralPicture,
     },
@@ -46,17 +48,20 @@ use crate::{
 };
 
 use super::board::{
-    Answer, BoardView, FieldRules, FieldSnapshot, Ration, Resolved, Spec, move_words, mural_params,
-    resolve, took,
+    Answer, BoardView, FieldRules, FieldSnapshot, Play, Ration, Resolved, Spec, Stage, move_words,
+    mural_params, quilt_params, resolve, took,
 };
+use super::quilt::{self, Digit, Quilt};
+use super::vote::VoteView;
 
 /// Answers are per-session and short-lived; a session this far behind has
 /// bigger problems than a stale banner.
 const FIELD_EVENT_CAP: usize = 64;
 
-/// How often every replica looks for a standing board that has opened and
-/// was not told to #lounge yet. The claim makes one replica post it; this
-/// is how late after the house hour the headline can be.
+/// How often every replica looks for a vote that has closed and for a
+/// standing board that has opened and was not told to #lounge yet. The lock
+/// makes one replica raise the board and the claim one post it; this is how
+/// late after the house hour either can be.
 const OPENING_SWEEP_INTERVAL: Duration = Duration::from_secs(30);
 
 /// How many of a board's last opens the snapshot carries, for the log and
@@ -80,15 +85,22 @@ pub enum FieldRefusal {
     /// The cell is on a mural's finished line: everybody can see it is
     /// blank, so a slip there does not cost a day.
     NothingThere,
+    /// The digit is already in that cell's row, column or box on a quilt:
+    /// everybody can see it, so it does not cost a day.
+    DigitSeen { digit: Digit },
+    /// Somebody already tried the digit there and it was wrong.
+    DigitTried { digit: Digit },
+    /// The vote the session was looking at has closed.
+    VoteClosed,
     /// Today's moves are spent, wherever they went; `game` is the board's.
     RationSpent { game: FieldGame },
     /// They opened a bad cell today, on a board of this game.
     CraterToday { game: FieldGame },
     /// They already hold today's share of marks on this board.
     MarkCap { marks: u8 },
-    /// The board was raised by a clear and opens at the house hour; until
-    /// then nothing opens or marks. It carries the board's own opening, so
-    /// the banner names the day and the hour that board opens.
+    /// The board stands but opens later; until then nothing opens or marks.
+    /// It carries the board's own opening, so the banner names the day and
+    /// the hour.
     NotOpenYet { opens_at: DateTime<Utc> },
 }
 
@@ -96,31 +108,43 @@ impl FieldRefusal {
     /// Sentence-case banner copy, the one place a refusal is worded.
     pub fn message(self, rules: FieldRules) -> String {
         match self {
-            Self::BoardMoved => "That board was just cleared, a new one is up".to_string(),
-            Self::AlreadyOpen => "Somebody opened that cell first".to_string(),
+            Self::BoardMoved => "That board was just cleared".to_string(),
+            Self::AlreadyOpen => "Somebody got that cell first".to_string(),
             Self::Flagged { game } => match game {
-                FieldGame::Minefield => "That cell is flagged, press f to clear the flag first",
+                FieldGame::Minefield | FieldGame::Quilt => {
+                    "That cell is flagged, press f to clear the flag first"
+                }
                 FieldGame::Mural => "That cell is crossed out, press x to clear it first",
             }
             .to_string(),
-            Self::NothingThere => "That line is finished, nothing more goes there".to_string(),
+            Self::NothingThere => "That line is done, the rest of it is blank".to_string(),
+            Self::DigitSeen { digit } => {
+                format!(
+                    "There's already a {} in its row, column or box",
+                    digit.get()
+                )
+            }
+            Self::DigitTried { digit } => {
+                format!("Somebody tried {} there, it's wrong", digit.get())
+            }
+            Self::VoteClosed => "Voting just closed".to_string(),
             Self::RationSpent { game } => format!(
-                "You have used your {} {} today, back at 00:00 UTC",
+                "You're out of {1} today, you get {0} more at 00:00 UTC",
                 rules.daily_opens,
                 move_words(game).1
             ),
             Self::CraterToday { game } => match game {
-                FieldGame::Minefield => "You hit a mine today, back at 00:00 UTC",
-                FieldGame::Mural => "You smudged the mural today, back at 00:00 UTC",
+                FieldGame::Minefield => "You blew up today, back at 00:00 UTC",
+                FieldGame::Mural => "You filled a wrong cell today, back at 00:00 UTC",
+                FieldGame::Quilt => "You placed a wrong digit today, back at 00:00 UTC",
             }
             .to_string(),
             Self::MarkCap { marks } => {
-                format!("You hold {marks} marks set today, clear one first")
+                format!("You've set {marks} marks today, clear one first")
             }
-            Self::NotOpenYet { opens_at } => format!(
-                "This board opens {} UTC, nothing opens before then",
-                opens_at.format("%A at %H:%M")
-            ),
+            Self::NotOpenYet { opens_at } => {
+                format!("This board opens {} UTC", opens_at.format("%A at %H:%M"))
+            }
         }
     }
 }
@@ -150,35 +174,16 @@ impl From<tokio_postgres::Error> for FieldError {
 pub enum OpenedWhat {
     /// It uncovered this many cells.
     Cells(u32),
-    /// It was a mine, or a blank of the picture.
+    /// It was a mine, a blank of the picture or a wrong digit.
     Crater,
 }
 
-/// Which game the open that cleared a board raised, for the metric.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RaisedNext {
-    Mural,
-    /// A mural was cleared: the minefield's turn.
-    Minefield,
-    /// It was the mural's turn and no picture is left to play.
-    MinefieldForWantOfAPicture,
-}
-
-impl RaisedNext {
-    fn game(self) -> FieldGame {
-        match self {
-            Self::Mural => FieldGame::Mural,
-            Self::Minefield | Self::MinefieldForWantOfAPicture => FieldGame::Minefield,
-        }
-    }
-}
-
-/// What the open that took a board's last cell did besides.
+/// The board a closed vote raised.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Cleared {
-    /// How the board went and who was paid, as #lounge is told it.
-    pub story: FieldClearedStory,
-    pub raised: RaisedNext,
+pub struct Raised {
+    pub number: i64,
+    pub game: FieldGame,
+    pub votes: u32,
     /// Pictures still to be played after this.
     pub pictures_left: i64,
 }
@@ -193,8 +198,9 @@ pub struct Opened {
     pub what: OpenedWhat,
     /// What the opener may still open today, after this.
     pub ration: Ration,
-    /// `Some` when this open took the board's last good cell.
-    pub cleared: Option<Cleared>,
+    /// `Some` when this open took the board's last good cell: how the board
+    /// went and who was paid, as #lounge is told it.
+    pub cleared: Option<FieldClearedStory>,
 }
 
 impl Opened {
@@ -207,26 +213,31 @@ impl Opened {
             left => format!("{left} {many} left today"),
         };
         match (&self.cleared, self.what, self.game) {
-            (Some(cleared), _, FieldGame::Minefield) => format!(
-                "You opened the last cell: board {} is cleared",
-                cleared.story.number
-            ),
+            (Some(_), _, FieldGame::Minefield) => {
+                "You opened the last cell, the minefield is cleared!".to_string()
+            }
             (Some(_), _, FieldGame::Mural) => {
-                "You filled the last cell: the mural is whole".to_string()
+                "You filled the last cell, the mural is done!".to_string()
+            }
+            (Some(_), _, FieldGame::Quilt) => {
+                "You placed the last digit, the quilt is done!".to_string()
             }
             (None, OpenedWhat::Cells(1), FieldGame::Minefield) => format!("Opened 1 cell, {left}"),
             (None, OpenedWhat::Cells(cells), FieldGame::Minefield) => {
                 format!("Opened {cells} cells, {left}")
             }
             (None, OpenedWhat::Cells(_), FieldGame::Mural) => {
-                format!("Part of the picture, {left}")
+                format!("That's part of the picture, {left}")
             }
+            (None, OpenedWhat::Cells(_), FieldGame::Quilt) => format!("That's right, {left}"),
             (None, OpenedWhat::Crater, FieldGame::Minefield) => {
-                "A mine. Your day on the minefield is over, back at 00:00 UTC".to_string()
+                "Boom, that was a mine. You're out until 00:00 UTC".to_string()
             }
             (None, OpenedWhat::Crater, FieldGame::Mural) => {
-                "A smudge, that cell is blank. Your day on the mural is over, back at 00:00 UTC"
-                    .to_string()
+                "Wrong, that cell is blank. You're out until 00:00 UTC".to_string()
+            }
+            (None, OpenedWhat::Crater, FieldGame::Quilt) => {
+                "Wrong digit. You're out until 00:00 UTC".to_string()
             }
         }
     }
@@ -255,6 +266,14 @@ pub enum MarkResult {
 pub enum OpenResult {
     Opened,
     Crater,
+    Refused(FieldRefusal),
+    Failed,
+}
+
+/// How a vote ended, for the metric.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VoteResult {
+    Cast(FieldGame),
     Refused(FieldRefusal),
     Failed,
 }
@@ -382,23 +401,23 @@ impl FieldService {
     }
 
     /// The seed and the reconnect catch-up: raise the first board on a
-    /// database that has none, then read the standing one.
+    /// database that has none, then read the field.
     pub async fn resync(&self) -> Result<()> {
         self.ensure_standing().await?;
         self.refresh().await
     }
 
-    /// Raise a board when none stands. Only ever the first one: every
-    /// board after it is raised by the open that cleared the last. Every
-    /// replica may call it; the lock makes one of them raise.
+    /// Raise the first board, a minefield, when there has never been one:
+    /// every board after it is raised by a vote. Every replica may call it;
+    /// the lock makes one of them raise.
     pub(super) async fn ensure_standing(&self) -> Result<()> {
         let mut client = self.db.get().await?;
         let tx = client.transaction().await?;
-        match FieldBoard::lock_standing(&tx).await? {
-            Some(_) => {}
-            None => {
-                // The first board opens at once: there is no clear to wait
-                // a day after.
+        let standing = FieldBoard::lock_standing(&tx).await?;
+        match (standing, FieldBoard::find_last_cleared(&*tx).await?) {
+            (Some(_), _) | (None, Some(_)) => {}
+            (None, None) => {
+                // It opens at once: there is no vote to wait for.
                 let board = FieldBoard::raise_in_tx(
                     &tx,
                     self.rules.minefield_params(OsRng.next_u64()),
@@ -412,7 +431,8 @@ impl FieldService {
         Ok(())
     }
 
-    /// Re-read the standing board and publish it. One repeatable-read
+    /// Re-read the field and publish it: the standing board, or the vote
+    /// that follows the last one. One repeatable-read
     /// transaction, so every cell's opener is among the hands read beside
     /// it, and one refresh at a time, so a later call publishes a later
     /// read.
@@ -425,9 +445,12 @@ impl FieldService {
             .read_only(true)
             .start()
             .await?;
-        let board = match FieldBoard::find_standing(&*tx).await? {
-            Some(board) => Some(read_board(&tx, &board).await?),
-            None => None,
+        let stage = match FieldBoard::find_standing(&*tx).await? {
+            Some(board) => Stage::Board(Box::new(read_board(&tx, &board).await?)),
+            None => match FieldBoard::find_last_cleared(&*tx).await? {
+                Some(cleared) => Stage::Vote(self.read_vote(&tx, &cleared).await?),
+                None => Stage::Unread,
+            },
         };
         // Every day somebody could still be waited on for: each session
         // holds an account's latest day against its own clock, for the
@@ -436,7 +459,7 @@ impl FieldService {
         let days = FieldMove::days_since(&*tx, since).await?;
         tx.commit().await?;
         self.snapshot_tx
-            .send_replace(Arc::new(FieldSnapshot::new(board, days)));
+            .send_replace(Arc::new(FieldSnapshot::new(stage, days)));
         Ok(())
     }
 
@@ -449,18 +472,21 @@ impl FieldService {
         }
     }
 
-    /// Open a cell. Fire-and-forget: the key returns at once and the
+    /// Play on a cell. Fire-and-forget: the key returns at once and the
     /// banner arrives with the answer.
     ///
     /// This is the orchestration layer: every refusal, every failure and
     /// the metrics are decided here, and [`Self::open_at`] below does
     /// nothing but the transaction.
-    pub fn open_task(&self, user_id: Uuid, board_id: Uuid, cell: u32) {
+    pub fn open_task(&self, user_id: Uuid, board_id: Uuid, cell: u32, play: Play) {
         let service = self.clone();
         let span = info_span!("field.open", user_id = %user_id, board_id = %board_id, cell);
         tokio::spawn(
             async move {
-                match service.open_at(user_id, board_id, cell, Utc::now()).await {
+                match service
+                    .open_at(user_id, board_id, cell, play, Utc::now())
+                    .await
+                {
                     Ok(opened) => {
                         match opened.what {
                             OpenedWhat::Cells(cells) => {
@@ -471,15 +497,13 @@ impl FieldService {
                         }
                         if let Some(cleared) = &opened.cleared {
                             metrics::record_field_board_cleared(opened.game);
-                            metrics::record_field_rewards_paid(cleared.story.paid);
-                            metrics::record_field_board_raised(cleared.raised);
+                            metrics::record_field_rewards_paid(cleared.paid);
                             tracing::info!(
-                                number = cleared.story.number + 1,
-                                game = cleared.raised.game().as_str(),
-                                pictures_left = cleared.pictures_left,
-                                "raised the next field board"
+                                number = cleared.number,
+                                game = opened.game.as_str(),
+                                "a field board was cleared"
                             );
-                            service.announce_cleared(user_id, cleared.story.clone());
+                            service.announce_cleared(user_id, cleared.clone());
                         }
                         // The opener's replica reads the board now, so
                         // the answer and what it changed land together;
@@ -511,8 +535,8 @@ impl FieldService {
     /// The open transaction: lock the standing board, resolve the open
     /// against what is uncovered, claim the ration with the move row,
     /// write the cells, and when that was the last good cell clear the
-    /// board and raise the next. Every early return drops the
-    /// transaction, which rolls it back, so a refusal spends nothing.
+    /// board, which opens the vote on the next. Every early return drops
+    /// the transaction, which rolls it back, so a refusal spends nothing.
     ///
     /// The ration is asked last, after the open is resolved, and its
     /// refusal says nothing about the cell: somebody out of opens learns
@@ -522,6 +546,7 @@ impl FieldService {
         user_id: Uuid,
         board_id: Uuid,
         cell: u32,
+        play: Play,
         now: DateTime<Utc>,
     ) -> Result<Opened, FieldError> {
         let today = now.date_naive();
@@ -535,7 +560,9 @@ impl FieldService {
         let cell_id = cell as i32;
 
         let uncovered_cells = FieldCell::list(&*tx, board.id).await?;
-        let mut uncovered = vec![false; spec.size.area() as usize];
+        let mut uncovered: Vec<bool> = (0..spec.size.area())
+            .map(|cell| spec.is_fixed(cell))
+            .collect();
         for open in &uncovered_cells {
             uncovered[open.cell as usize] = true;
         }
@@ -558,7 +585,32 @@ impl FieldService {
             return Err(FieldError::Refused(FieldRefusal::NothingThere));
         }
 
-        let resolved = resolve(&spec, &uncovered, cell);
+        let digit = match (&spec.answer, play) {
+            (Answer::Quilt(quilt), Play::Place(digit)) => {
+                let placed: HashMap<u32, Digit> = uncovered_cells
+                    .iter()
+                    .filter_map(|open| Some((open.cell as u32, Digit::new(open.adjacent as u8)?)))
+                    .collect();
+                let shown = |cell| match quilt.stitch(cell) {
+                    quilt::Stitch::Given(digit) => Some(digit),
+                    quilt::Stitch::Hole | quilt::Stitch::Blank(_) => placed.get(&cell).copied(),
+                };
+                if quilt::clash(spec.size, shown, cell, digit).is_some() {
+                    return Err(FieldError::Refused(FieldRefusal::DigitSeen { digit }));
+                }
+                let tried = FieldMiss::list(&*tx, board.id)
+                    .await?
+                    .iter()
+                    .any(|miss| miss.cell == cell_id && miss.digit == i16::from(digit.get()));
+                if tried {
+                    return Err(FieldError::Refused(FieldRefusal::DigitTried { digit }));
+                }
+                Some(i16::from(digit.get()))
+            }
+            (Answer::Minefield(_) | Answer::Mural(_) | Answer::Quilt(_), _) => None,
+        };
+
+        let resolved = resolve(&spec, &uncovered, cell, play)?;
         let (outcome, cells, adjacent): (FieldOutcome, Vec<i32>, Vec<i16>) = match &resolved {
             Resolved::Opened(opened) => (
                 FieldOutcome::Opened,
@@ -569,6 +621,8 @@ impl FieldService {
                     .collect(),
             ),
             Resolved::Crater => (FieldOutcome::Crater, vec![cell_id], vec![0]),
+            // The cell still wants its digit, so it stays open to everyone.
+            Resolved::Miss => (FieldOutcome::Crater, vec![], vec![]),
         };
         let good_opened = match outcome {
             FieldOutcome::Opened => cells.len() as u32,
@@ -579,6 +633,7 @@ impl FieldService {
             board_id: board.id,
             user_id,
             cell: cell_id,
+            digit,
             outcome,
             cells: good_opened as i32,
             day: today,
@@ -601,7 +656,8 @@ impl FieldService {
             FieldSetup::Minefield {
                 safe_cell: Some(_), ..
             }
-            | FieldSetup::Mural { .. } => {}
+            | FieldSetup::Mural { .. }
+            | FieldSetup::Quilt { .. } => {}
         }
         FieldCell::insert_in_tx(
             &tx,
@@ -633,8 +689,6 @@ impl FieldService {
         let cleared = match good_before + good_opened == spec.total() {
             false => None,
             true => {
-                // Always exactly one standing board: the next rises in the
-                // transaction that cleared this one.
                 if FieldBoard::clear_in_tx(&tx, board.id, now).await?.is_none() {
                     return Err(anyhow::anyhow!(
                         "field board {} was cleared under its own lock",
@@ -661,9 +715,6 @@ impl FieldService {
                     .await?;
                     paid += 1;
                 }
-                // The next board stands from now, so a session always has
-                // one to look at, and opens at the house hour tomorrow.
-                let (next, raised) = self.raise_next(&tx, board.game(), now).await?;
                 let mut top: Vec<(String, u32)> = hands
                     .iter()
                     .filter_map(|hand| Some((hand.username.clone()?, hand.cells as u32)))
@@ -671,7 +722,12 @@ impl FieldService {
                 // Stable: hands level on cells stay in the order they joined.
                 top.sort_by_key(|(_, cells)| std::cmp::Reverse(*cells));
                 top.truncate(TOP_HANDS);
-                let story = FieldClearedStory {
+                // With no board standing, the house is voting.
+                let Some(board) = FieldBoard::find_last_cleared(&*tx).await? else {
+                    return Err(anyhow::anyhow!("no field board reads as cleared").into());
+                };
+                let vote = self.read_vote(&tx, &board).await?;
+                Some(FieldClearedStory {
                     board_id: board.id,
                     number: board.number,
                     field: match &spec.answer {
@@ -679,6 +735,7 @@ impl FieldService {
                         Answer::Mural(picture) => ClearedField::Mural {
                             title: picture.title.clone(),
                         },
+                        Answer::Quilt(_) => ClearedField::Quilt,
                     },
                     took: took(board.opens_at, now),
                     hands: hands.len() as u32,
@@ -688,13 +745,8 @@ impl FieldService {
                     paid,
                     reward_opens: self.rules.reward_opens,
                     reward_chips: self.rules.reward_chips,
-                    next: next.game(),
-                    next_opens_at: next.opens_at,
-                };
-                Some(Cleared {
-                    story,
-                    raised,
-                    pictures_left: MuralPicture::count_unplayed(&*tx).await?,
+                    next: vote.options.iter().map(|option| option.game).collect(),
+                    vote_closes_at: vote.closes_at,
                 })
             }
         };
@@ -712,25 +764,129 @@ impl FieldService {
         })
     }
 
-    /// Raise the board after the one `cleared`: the two games take turns.
-    /// A mural takes a picture nobody has played; with none left the
-    /// minefield stands in, so a board always rises.
-    async fn raise_next(
+    /// The vote that follows `cleared`, as it stands.
+    async fn read_vote(&self, tx: &Transaction<'_>, cleared: &FieldBoard) -> Result<VoteView> {
+        let cleared_at = cleared
+            .cleared_at
+            .with_context(|| format!("field board {} is not cleared", cleared.number))?;
+        Ok(VoteView::build(
+            cleared,
+            self.rules.next_opening(cleared_at),
+            &FieldBoard::last_numbers(tx).await?,
+            MuralPicture::count_unplayed(tx).await? > 0,
+            &FieldVote::list(tx, cleared.id).await?,
+        ))
+    }
+
+    /// Vote for what follows the cleared board `after`, or change a vote.
+    /// Fire-and-forget like a mark: one that lands says so by showing up in
+    /// the count.
+    pub fn vote_task(&self, user_id: Uuid, after: Uuid, game: FieldGame) {
+        let service = self.clone();
+        let span =
+            info_span!("field.vote", user_id = %user_id, after = %after, game = game.as_str());
+        tokio::spawn(
+            async move {
+                match service.vote_at(user_id, after, game, Utc::now()).await {
+                    Ok(()) => {
+                        metrics::record_field_vote(VoteResult::Cast(game));
+                        service.refresh_after_write().await;
+                    }
+                    Err(FieldError::Refused(refusal)) => {
+                        metrics::record_field_vote(VoteResult::Refused(refusal));
+                        let _ = service
+                            .evt_tx
+                            .send(FieldEvent::Refused { user_id, refusal });
+                    }
+                    Err(FieldError::Failed(error)) => {
+                        metrics::record_field_vote(VoteResult::Failed);
+                        late_core::error_span!(
+                            "field_vote_failed",
+                            error = ?error,
+                            "failed to cast a field vote"
+                        );
+                        let _ = service.evt_tx.send(FieldEvent::Failed { user_id });
+                    }
+                }
+            }
+            .instrument(span),
+        );
+    }
+
+    /// The vote transaction, under the field's lock so none lands after the
+    /// count in [`Self::settle_vote`].
+    pub(super) async fn vote_at(
         &self,
-        tx: &Transaction<'_>,
-        cleared: FieldGame,
+        user_id: Uuid,
+        after: Uuid,
+        game: FieldGame,
         now: DateTime<Utc>,
-    ) -> Result<(FieldBoard, RaisedNext)> {
-        let minefield = || self.rules.minefield_params(OsRng.next_u64());
-        let (params, raised) = match cleared {
-            FieldGame::Mural => (minefield(), RaisedNext::Minefield),
-            FieldGame::Minefield => match MuralPicture::draw_unplayed_in_tx(tx).await? {
-                Some(picture) => (mural_params(&picture), RaisedNext::Mural),
-                None => (minefield(), RaisedNext::MinefieldForWantOfAPicture),
-            },
+    ) -> Result<(), FieldError> {
+        let mut client = self.db.get().await?;
+        let tx = client.transaction().await?;
+        let standing = FieldBoard::lock_standing(&tx).await?;
+        let cleared = match (standing, FieldBoard::find_last_cleared(&*tx).await?) {
+            (None, Some(cleared)) if cleared.id == after => cleared,
+            (Some(_), _) | (None, _) => return Err(FieldError::Refused(FieldRefusal::VoteClosed)),
         };
-        let board = FieldBoard::raise_in_tx(tx, params, self.rules.next_opening(now)).await?;
-        Ok((board, raised))
+        let vote = self.read_vote(&tx, &cleared).await?;
+        if !vote.is_open(now) {
+            return Err(FieldError::Refused(FieldRefusal::VoteClosed));
+        }
+        if !vote.options.iter().any(|option| option.game == game) {
+            return Err(anyhow::anyhow!("{} is not on the ballot", game.as_str()).into());
+        }
+        FieldVote::cast_in_tx(&tx, cleared.id, user_id, game).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Count a vote that has closed by `now` and raise the board it picked,
+    /// open from the hour the vote closed. `None` when no vote is due.
+    /// Every replica may call it; the lock makes one of them raise.
+    pub(super) async fn settle_vote(&self, now: DateTime<Utc>) -> Result<Option<Raised>> {
+        let mut client = self.db.get().await?;
+        // Read before locking: nearly every sweep finds nothing to do.
+        if FieldBoard::find_standing(&**client).await?.is_some() {
+            return Ok(None);
+        }
+        let tx = client.transaction().await?;
+        let standing = FieldBoard::lock_standing(&tx).await?;
+        let cleared = match (standing, FieldBoard::find_last_cleared(&*tx).await?) {
+            (None, Some(cleared)) => cleared,
+            (Some(_), _) | (None, None) => return Ok(None),
+        };
+        let vote = self.read_vote(&tx, &cleared).await?;
+        if vote.is_open(now) {
+            return Ok(None);
+        }
+        let params = match vote.winner() {
+            FieldGame::Minefield => self.rules.minefield_params(OsRng.next_u64()),
+            FieldGame::Mural => {
+                let picture = MuralPicture::draw_unplayed_in_tx(&tx)
+                    .await?
+                    .context("the mural won the vote with no picture to play")?;
+                mural_params(&picture)
+            }
+            FieldGame::Quilt => {
+                let (layout, seed) = (self.rules.quilt, OsRng.next_u64());
+                // The lock is held through it. Nobody waits on it: no board
+                // stands and the vote is closed.
+                let quilt = tokio::task::spawn_blocking(move || Quilt::sew(layout, seed))
+                    .await
+                    .context("sewing a quilt")??;
+                quilt_params(&quilt)
+            }
+        };
+        let board = FieldBoard::raise_in_tx(&tx, params, vote.closes_at).await?;
+        let pictures_left = MuralPicture::count_unplayed(&*tx).await?;
+        tx.commit().await?;
+        Ok(Some(Raised {
+            number: board.number,
+            game: board.game(),
+            votes: vote.votes(),
+            pictures_left,
+        }))
     }
 
     /// Set or clear a cell's mark. Fire-and-forget like an open; a mark
@@ -880,15 +1036,37 @@ impl FieldService {
         }
     }
 
-    /// The opening's one background loop: tell #lounge of a board that
-    /// has opened. Every replica runs it; the claim in
-    /// [`Self::claim_opening`] is what makes one of them post. The first
+    /// The one background loop: raise the board a closed vote picked, then
+    /// tell #lounge of a board that has opened. Every replica runs it; the
+    /// lock in [`Self::settle_vote`] makes one of them raise and the claim
+    /// in [`Self::claim_opening`] one of them post. The first
     /// sweep is at start, so a board that opened while no replica was up,
     /// or before this was built, is told as soon as one is.
     pub fn start_opening_task(&self) -> tokio::task::JoinHandle<()> {
         let service = self.clone();
         tokio::spawn(async move {
             loop {
+                match service.settle_vote(Utc::now()).await {
+                    Ok(None) => {}
+                    Ok(Some(raised)) => {
+                        metrics::record_field_board_raised(raised.game);
+                        tracing::info!(
+                            number = raised.number,
+                            game = raised.game.as_str(),
+                            votes = raised.votes,
+                            pictures_left = raised.pictures_left,
+                            "raised the field board the vote picked"
+                        );
+                    }
+                    Err(error) => {
+                        metrics::record_field_opening(OpeningOutcome::Failed);
+                        late_core::error_span!(
+                            "field_vote_settle_failed",
+                            error = ?error,
+                            "failed to raise the field board a vote picked"
+                        );
+                    }
+                }
                 match service.claim_opening(Utc::now()).await {
                     Ok(None) => {}
                     Ok(Some(opened)) => {
@@ -951,9 +1129,8 @@ async fn lock_board(
     now: DateTime<Utc>,
 ) -> Result<FieldBoard, FieldError> {
     let Some(board) = FieldBoard::lock_standing(tx).await? else {
-        // The resync raises the first board and every clear raises the
-        // next, so a session can only ask while one stands.
-        return Err(anyhow::anyhow!("no field board stands").into());
+        // It was cleared a moment ago and the house is voting.
+        return Err(FieldError::Refused(FieldRefusal::BoardMoved));
     };
     match (board.id == board_id, now >= board.opens_at) {
         (true, true) => Ok(board),
@@ -973,18 +1150,18 @@ fn good_cells(spec: &Spec, uncovered: &[FieldCell]) -> Vec<bool> {
     good
 }
 
-/// A board with its answer, the picture read from the pool when it is a
-/// mural.
+/// A board with its answer, a mural's picture read from the pool.
 async fn read_spec(tx: &Transaction<'_>, board: &FieldBoard) -> Result<Spec> {
-    match board.setup {
+    match &board.setup {
         FieldSetup::Minefield {
             mines,
             seed,
             safe_cell,
-        } => Spec::minefield(board, mines, seed, safe_cell),
+        } => Spec::minefield(board, *mines, *seed, *safe_cell),
         FieldSetup::Mural { picture_id } => {
-            Ok(Spec::mural(MuralPicture::get(tx, picture_id).await?))
+            Ok(Spec::mural(MuralPicture::get(tx, *picture_id).await?))
         }
+        FieldSetup::Quilt { cells } => Spec::quilt(board, cells),
     }
 }
 
@@ -995,6 +1172,7 @@ async fn read_board(tx: &Transaction<'_>, board: &FieldBoard) -> Result<BoardVie
     let hands = FieldMove::hands(tx, board.id).await?;
     let log = FieldMove::recent(tx, board.id, LOG_ROWS).await?;
     let marks = FieldMark::list(tx, board.id).await?;
-    BoardView::build(board, &spec, &cells, hands, log, marks)
+    let misses = FieldMiss::list(tx, board.id).await?;
+    BoardView::build(board, &spec, &cells, hands, log, marks, &misses)
         .with_context(|| format!("reading field board {}", board.number))
 }

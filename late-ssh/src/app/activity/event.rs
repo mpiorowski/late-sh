@@ -24,9 +24,10 @@ pub enum ClearedField {
     Mural {
         title: String,
     },
+    Quilt,
 }
 
-/// A cleared shared board, minefield or mural, as #lounge is told it: the
+/// A cleared shared board as #lounge is told it: the
 /// numbers the headline lists, read by the open that cleared it in that
 /// open's transaction (`app/field/svc.rs`).
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -40,7 +41,7 @@ pub struct FieldClearedStory {
     pub hands: u32,
     /// Cells opened or filled: all there were.
     pub cells: u32,
-    /// Mines hit or smudges made on the way.
+    /// Mines hit, or wrong cells and digits, on the way.
     pub craters: u32,
     /// The named hands that opened the most cells, most first, three at
     /// most, each with its cells.
@@ -49,9 +50,10 @@ pub struct FieldClearedStory {
     pub paid: u32,
     pub reward_opens: u32,
     pub reward_chips: i64,
-    /// The board raised by the clear: its game, and when it opens.
-    pub next: FieldGame,
-    pub next_opens_at: DateTime<Utc>,
+    /// The games the house can now vote for, and when that closes and the
+    /// winner opens.
+    pub next: Vec<FieldGame>,
+    pub vote_closes_at: DateTime<Utc>,
 }
 
 /// A shared board opening, as #lounge is told it: the board is in play,
@@ -63,7 +65,7 @@ pub struct FieldOpenedStory {
     pub board_id: Uuid,
     pub number: i64,
     pub game: FieldGame,
-    /// Opens or fills each person gets a UTC day.
+    /// Moves each person gets a UTC day.
     pub daily_opens: u32,
     /// The opens on a board that take a share when it falls, and the share.
     pub reward_opens: u32,
@@ -1011,6 +1013,10 @@ impl ActivityEvent {
             ),
             ClearedField::Mural { title } => format!(
                 "filled the last cell of the mural, {} hands' work: {title}",
+                story.hands
+            ),
+            ClearedField::Quilt => format!(
+                "placed the last digit of the quilt, {} hands' work",
                 story.hands
             ),
         };

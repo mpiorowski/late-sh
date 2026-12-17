@@ -1741,7 +1741,9 @@ impl App {
                 (false, _) => Place::Whole,
                 (true, LobbyCard::Field) => match self.field.game() {
                     Some(FieldGame::Mural) => Place::Mural,
-                    Some(FieldGame::Minefield) | None => Place::Minefield,
+                    Some(FieldGame::Quilt) => Place::Quilt,
+                    Some(FieldGame::Minefield) => Place::Minefield,
+                    None => Place::BoardVote,
                 },
                 (true, LobbyCard::Game(game)) => {
                     Place::Game(crate::app::arcade::ui::game_for_selection(game))

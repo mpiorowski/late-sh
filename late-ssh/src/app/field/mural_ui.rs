@@ -1,7 +1,7 @@
 //! The Mural on the Arcade page: the panel under the cursor as a nonogram
 //! with its clues, and beside it the whole picture in small with the hands
 //! under it, as far as the page has the room. `ui.rs` draws the frame
-//! around it, the status row and the banners, shared with the minefield.
+//! around it, the status row and the banners, shared with the other games.
 
 use late_core::models::field::FieldMarkKind;
 use late_core::mural::{PANEL_SIDE, PanelClues};
@@ -376,6 +376,8 @@ fn cell_look(board: &BoardView, at: Place, blank: bool) -> (&'static str, Style)
             Some(FieldMarkKind::Question) => (" ? ", Style::default().fg(theme::AMBER())),
             None => (" \u{b7} ", Style::default().fg(theme::TEXT_FAINT())),
         },
+        // Only a quilt has these.
+        CellView::Given(_) | CellView::Hole => ("   ", Style::default()),
     }
 }
 
@@ -430,7 +432,7 @@ fn ink(cell: CellView) -> Option<Color> {
     match cell {
         CellView::Open { .. } => Some(theme::AMBER_GLOW()),
         CellView::Crater { .. } => Some(CRATER),
-        CellView::Hidden => None,
+        CellView::Hidden | CellView::Given(_) | CellView::Hole => None,
     }
 }
 
@@ -466,7 +468,8 @@ fn braille(lit: impl Fn(u16, u16) -> bool) -> char {
 
 /// The picture for Home's `now` card, `cols` by `rows` characters of
 /// braille: a dot is lit once a third of the cells under it are filled, so
-/// the picture comes through there as it does on the page.
+/// the picture comes through there as it does on the page. A quilt's is the
+/// same, every digit on show counting as filled.
 pub(super) fn card_lines(board: &BoardView, cols: u16, rows: u16) -> Vec<Line<'static>> {
     let size = board.size;
     let (dots_across, dots_down) = (cols * 2, rows * 4);
@@ -475,9 +478,13 @@ pub(super) fn card_lines(board: &BoardView, cols: u16, rows: u16) -> Vec<Line<'s
         let (row, col) = size.row_col(cell);
         let dot = usize::from(row * dots_down / size.rows) * usize::from(dots_across)
             + usize::from(col * dots_across / size.cols);
-        cells[dot].1 += 1;
-        if matches!(board.cell(cell), CellView::Open { .. }) {
-            cells[dot].0 += 1;
+        match board.cell(cell) {
+            CellView::Hole => {}
+            CellView::Hidden | CellView::Crater { .. } => cells[dot].1 += 1,
+            CellView::Open { .. } | CellView::Given(_) => {
+                cells[dot].0 += 1;
+                cells[dot].1 += 1;
+            }
         }
     }
     let lit = |row: u16, col: u16| {
