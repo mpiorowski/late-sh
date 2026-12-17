@@ -10,13 +10,13 @@ use ratatui::{
     layout::Rect,
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Paragraph},
+    widgets::Paragraph,
 };
 
 use super::board::{BoardView, CellView, Size};
 use super::mural::{DoneLines, Place, panel_letter};
 use super::state::Hit;
-use super::ui::{CRATER, FieldView, SIDE_COLS, SIDE_GAP, scroll, side_lines};
+use super::ui::{CRATER, FieldView, HANDS_MIN_ROWS, SIDE_COLS, SIDE_GAP, draw_map, scroll};
 use crate::app::arcade::ui::centered_rect;
 use crate::app::common::theme;
 
@@ -28,8 +28,6 @@ const GUIDE_EVERY: u16 = 5;
 const CELLS_WIDE: u16 = PANEL_SIDE * CELL_COLS + (PANEL_SIDE - 1) / GUIDE_EVERY;
 /// Columns a row's clue takes a run.
 const CLUE_COLS: usize = 3;
-/// The fewest rows worth giving the hands under the picture.
-const HANDS_MIN_ROWS: u16 = 6;
 
 /// Where the mural was last drawn, so a click finds its cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -179,26 +177,11 @@ pub(super) fn draw(
             width: w,
             height: h,
         };
-        let border = Block::default()
-            .borders(Borders::ALL)
-            .border_style(Style::default().fg(theme::BORDER_DIM()));
-        let inner = border.inner(outer);
-        frame.render_widget(border, outer);
-        frame.render_widget(Paragraph::new(map_lines(board, zoom, place.panel)), inner);
-        if block.height > h + HANDS_MIN_ROWS {
-            let under = Rect {
-                x: outer.x,
-                y: outer.y + h + 1,
-                width: SIDE_COLS,
-                height: block.height - h - 1,
-            };
-            let me = board.hand_of(view.state.user_id());
-            frame.render_widget(
-                Paragraph::new(side_lines(board, me, under.height, view.now)),
-                under,
-            );
+        let lines = map_lines(board, zoom, place.panel);
+        Map {
+            area: draw_map(frame, view, board, outer, block.height, lines),
+            zoom,
         }
-        Map { area: inner, zoom }
     });
 
     MuralGrid {

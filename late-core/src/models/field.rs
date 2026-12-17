@@ -2,9 +2,9 @@
 //! a mural or a quilt, and the vote on which is next.
 //!
 //! This module owns every read and write of `field_boards`, `field_moves`,
-//! `field_cells`, `field_marks` and `field_votes`. It stores what happened and holds the
-//! rules a query can hold (one standing board, the daily ration, the mark
-//! cap, a cell opening once); what an open uncovers is the
+//! `field_cells`, `field_marks` and `field_votes`. It stores what happened
+//! and holds the rules a query can hold (one standing board, the daily
+//! ration, the mark cap, a cell opening once); what an open uncovers is the
 //! service's (`late-ssh/src/app/field`), which rebuilds a minefield's mine
 //! map from its seed and never writes it down, and reads a mural's picture
 //! from the pool (`models/mural.rs`) and a quilt's digits from its row.
@@ -15,7 +15,7 @@ use tokio_postgres::{GenericClient, Row, Transaction};
 use uuid::Uuid;
 
 /// Cross-process refresh channel, fired by triggers on every table here
-/// (migration 295). Empty payload: every replica re-reads the board.
+/// (migrations 295 and 310). Empty payload: every replica re-reads the board.
 pub const FIELD_CHANGED_CHANNEL: &str = "field_changed";
 
 /// Which game a board is.
@@ -176,8 +176,8 @@ pub struct FieldBoard {
     pub setup: FieldSetup,
     pub status: FieldStatus,
     pub created: DateTime<Utc>,
-    /// When the board takes its first open. A board raised by a clear
-    /// stands locked until the next day's house hour.
+    /// When the board takes its first open. A vote's winner is raised with
+    /// the hour the vote closed, the first board with the moment it rose.
     pub opens_at: DateTime<Utc>,
     /// When #lounge was told it is open; `None` until a replica claims it.
     pub announced_at: Option<DateTime<Utc>>,
@@ -469,7 +469,7 @@ pub struct FieldMove;
 
 impl FieldMove {
     /// Write one open, refusing in the query when the opener has spent
-    /// today's ration or already hit a mine today. `None` means the ration
+    /// today's ration or already slipped today. `None` means the ration
     /// said no and nothing was written; `Some` is the move's id.
     ///
     /// The ration is per account per UTC day across every board, held by
@@ -720,8 +720,8 @@ impl FieldVote {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FieldCell {
     pub cell: i32,
-    /// The number the cell shows, a quilt's its digit. 0 on a crater and on
-    /// a mural.
+    /// The number the cell shows: a minefield's count of mines around it, a
+    /// quilt's digit. 0 on a crater and on a mural.
     pub adjacent: i16,
     pub crater: bool,
     /// `None` when the opener's account is gone.

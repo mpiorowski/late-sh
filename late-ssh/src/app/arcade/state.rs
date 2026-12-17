@@ -7,8 +7,8 @@ use crate::app::field::state::FieldState;
 /// the Arcade matches on it with no wildcard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LobbyCard {
-    /// The one board the whole house plays, the minefield or the mural by
-    /// turns (`app/field`).
+    /// The one board the whole house plays, the game it voted for
+    /// (`app/field`).
     Field,
     /// A game of the late-core rosters.
     Game(ArcadeGame),

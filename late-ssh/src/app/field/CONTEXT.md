@@ -187,11 +187,11 @@ Every open is one transaction (`FieldService::open_at`):
    looking at a board cleared since is refused (`BoardMoved`): its cell
    number means another cell now. Before the board's `opens_at` every
    open and mark is refused (`NotOpenYet`).
-2. Refuse a cell already uncovered or flagged, and a digit that is on show
-   or was tried there.
-3. Read the answer (`read_spec`: the mine map rebuilt from the seed and
-   `safe_cell`, the picture, or the quilt), refuse a fill on a mural's finished line,
-   resolve the move (`board::resolve`), drop the answer.
+2. Read the answer (`read_spec`: the mine map rebuilt from the seed and
+   `safe_cell`, the picture, or the quilt).
+3. Refuse a cell already uncovered or flagged, a fill on a mural's finished
+   line, and a digit that is on show or was tried there. Resolve the move
+   (`board::resolve`), drop the answer.
 4. `FieldMove::claim_in_tx`: the insert's `WHERE` refuses when the day's
    opens are spent or the day already holds a crater. The ration is asked
    last and its refusal says nothing about the cell, so somebody out of
@@ -199,8 +199,8 @@ Every open is one transaction (`FieldService::open_at`):
 5. Write the cells (the primary key is the second guard against a cell
    uncovered twice), clear their marks and those on the blanks the move
    settled (`Spec::settled`), set `safe_cell` on a first open.
-6. When that was the last safe cell, or the picture's last: `clear_in_tx`, pay every hand with
-   `reward_opens` opens on the board (`ChipMove::FieldCleared`, the board's
+6. When that was the last safe cell, the picture's last or the quilt's last
+   digit: `clear_in_tx`, pay every hand with `reward_opens` opens on the board (`ChipMove::FieldCleared`, the board's
    id as its `source_ref`). No board stands after it, so the vote is open.
    The payout rides the guarded status change, so a board pays exactly once.
 
@@ -338,8 +338,7 @@ wider tile puts a second blank column after the picture.
 The picture is the standing board in small (`picture_lines`). A mural's is
 the same 8 by 4 characters of braille, a dot lit once a third of the cells
 under it are filled, and a quilt's the same with given digits counting. A
-minefield's is 8 columns by
-4 rows, so a character of the house's board is a block twelve cells wide
+minefield's is 8 columns by 4 rows, so a character of the house's board is a block twelve cells wide
 and seven tall. A block still all hidden is solid, as a hidden cell is on the
 board; partly open it thins (`▓▒░`), all open it is gone, and a block
 somebody hit a mine in is a `*`. The card is drawn whole or not at all
@@ -470,4 +469,7 @@ more. With none left the mural is off the ballot.
 
 Code older than migration 309 cannot read a mural's row, so the first
 pictures go into a database once every pod on that code is gone: with the
-pool empty no mural is on the ballot.
+pool empty no mural is on the ballot. Code older than migration 310 cannot
+read a quilt's row either, and raises the next board itself on a clear: a
+quilt rises no sooner than the closing hour the day after a clear, by when a
+deploy's old pods are gone, and a board raised under an open vote ends it.

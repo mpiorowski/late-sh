@@ -10,13 +10,13 @@ use ratatui::{
     layout::{Position, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Paragraph},
+    widgets::Paragraph,
 };
 
 use super::board::{BoardView, CellView, Size};
 use super::quilt::{self, BOX_SIDE, PATCH_SIDE, patch_letter};
 use super::state::Hit;
-use super::ui::{CRATER, FieldView, SIDE_COLS, SIDE_GAP, scroll, side_lines};
+use super::ui::{CRATER, FieldView, HANDS_MIN_ROWS, SIDE_COLS, SIDE_GAP, draw_map, scroll};
 use crate::app::arcade::ui::centered_rect;
 use crate::app::common::theme;
 
@@ -28,8 +28,6 @@ const BOX_ROWS: u16 = 4;
 const MAP_BOX_COLS: u16 = 2;
 /// Two patches across: the least the board keeps beside the small quilt.
 const BOARD_MIN_COLS: u16 = 6 * BOX_COLS + 1;
-/// The fewest rows worth giving the hands under the small quilt.
-const HANDS_MIN_ROWS: u16 = 6;
 
 /// Where the quilt was last drawn, so a click finds its cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,10 +59,10 @@ fn digit_at(size: Size, cell: u32) -> (u16, u16) {
 impl QuiltGrid {
     pub(super) fn hit(self, x: u16, y: u16) -> Option<Hit> {
         let at = Position { x, y };
-        let (size, row, col) = (self.size, y, x);
+        let size = self.size;
         if self.board.contains(at) {
-            let col = col - self.board.x + self.from.0;
-            let row = row - self.board.y + self.from.1;
+            let col = x - self.board.x + self.from.0;
+            let row = y - self.board.y + self.from.1;
             // The guides are not cells.
             let in_col = (col % BOX_COLS).checked_sub(1)?;
             let in_row = (row % BOX_ROWS).checked_sub(1)?;
@@ -139,26 +137,8 @@ pub(super) fn draw(
             width: map_w,
             height: map_h,
         };
-        let border = Block::default()
-            .borders(Borders::ALL)
-            .border_style(Style::default().fg(theme::BORDER_DIM()));
-        let inner = border.inner(outer);
-        frame.render_widget(border, outer);
-        frame.render_widget(Paragraph::new(map_lines(board, cursor)), inner);
-        if block.height > map_h + HANDS_MIN_ROWS {
-            let under = Rect {
-                x: outer.x,
-                y: outer.y + map_h + 1,
-                width: SIDE_COLS,
-                height: block.height - map_h - 1,
-            };
-            let me = board.hand_of(view.state.user_id());
-            frame.render_widget(
-                Paragraph::new(side_lines(board, me, under.height, view.now)),
-                under,
-            );
-        }
-        inner
+        let lines = map_lines(board, cursor);
+        draw_map(frame, view, board, outer, block.height, lines)
     });
 
     QuiltGrid {
@@ -177,6 +157,8 @@ struct Look<'a> {
     patches: Vec<((u16, u16), bool)>,
     /// The cells the cursor's digit has to differ from.
     peers: Vec<u32>,
+    /// The cursor's digit: every cell showing it is green.
+    same: Option<quilt::Digit>,
 }
 
 /// The `window` of the whole drawing, a line a row.
@@ -193,6 +175,7 @@ pub(super) fn board_lines(board: &BoardView, cursor: u32, window: Rect) -> Vec<L
             .map(|(patch, (top, left))| ((top / BOX_SIDE, left / BOX_SIDE), here.contains(&patch)))
             .collect(),
         peers: quilt::peers(board.size, cursor),
+        same: board.digit(cursor),
     };
     (window.y..window.bottom())
         .map(|y| {
@@ -345,9 +328,8 @@ impl Look<'_> {
     }
 
     fn digit(&self, cell: u32) -> (char, Style) {
-        let same = self.board.digit(self.cursor);
         let shown = |digit: quilt::Digit, style: Style| {
-            let style = match same == Some(digit) {
+            let style = match self.same == Some(digit) {
                 true => Style::default()
                     .fg(theme::SUCCESS())
                     .add_modifier(Modifier::BOLD),

@@ -639,11 +639,11 @@ async fn a_refresh_that_started_first_does_not_land_over_a_later_one() {
     );
 }
 
-/// A board raised by a clear stands locked until the house hour the day
-/// after: nothing opens or marks on it before then, its opening is claimed
-/// for #lounge once it comes, by one claim, and then it plays.
+/// A board raised to open later stands locked until its hour: nothing opens
+/// or marks on it before then, its opening is claimed for #lounge once it
+/// comes, by one claim, and then it plays.
 #[tokio::test]
-async fn the_next_board_opens_at_the_house_hour_and_is_told_once() {
+async fn a_board_raised_to_open_later_opens_at_its_hour_and_is_told_once() {
     let test_db = new_test_db().await;
     let db = &test_db.db;
     let kira = create_test_user(db, "kira").await;

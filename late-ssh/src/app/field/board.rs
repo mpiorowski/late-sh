@@ -63,8 +63,8 @@ pub struct FieldRules {
     pub reward_chips: i64,
     /// Opens on a board, mines hit among them, that earn a share in it.
     pub reward_opens: u32,
-    /// The UTC time of day a board raised by a clear opens, the day after
-    /// the clear (`FieldRules::next_opening`).
+    /// The UTC time of day the vote after a clear closes and the board it
+    /// picks opens, the day after the clear (`FieldRules::next_opening`).
     pub opens_time: NaiveTime,
 }
 

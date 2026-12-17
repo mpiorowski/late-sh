@@ -108,7 +108,7 @@ async fn the_arcade_card_opens_the_board_and_an_open_puts_it_among_the_backtick_
     wait_for_render_contains(&mut app, "1 player \u{b7} 2 opens left").await;
 }
 
-/// A board raised by a clear and not open yet, as a session meets it: the
+/// A board raised to open later and not open yet, as a session meets it: the
 /// lobby card counts down to it, the board says when it opens, a key on it
 /// spends nothing and says why, and it is nobody's backtick stop.
 #[tokio::test]

@@ -14,7 +14,7 @@ use ratatui::{
     layout::{Alignment, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::Paragraph,
+    widgets::{Block, Borders, Paragraph},
 };
 
 use super::board::{
@@ -46,6 +46,9 @@ pub(super) const CRATER: Color = Color::Rgb(180, 56, 48);
 /// The hands and the log, beside the board when the page has the room.
 pub(super) const SIDE_COLS: u16 = 32;
 pub(super) const SIDE_GAP: u16 = 3;
+/// The fewest rows worth giving the hands under a mural's or a quilt's
+/// small board.
+pub(super) const HANDS_MIN_ROWS: u16 = 6;
 /// The fewest cells across a board wider than the page keeps beside them;
 /// a page with less room than that gives the board all of it.
 const SIDE_MIN_CELLS: u16 = 16;
@@ -607,10 +610,7 @@ pub(super) fn side_lines(
         ]));
     }
     if board.hands.is_empty() {
-        lines.push(Line::from(Span::styled(
-            "nobody yet, go first".to_string(),
-            dim,
-        )));
+        lines.push(Line::from(Span::styled("nobody yet, go first", dim)));
     }
     lines.push(Line::default());
     lines.push(Line::from(Span::styled("latest", heading)));
@@ -630,6 +630,39 @@ pub(super) fn side_lines(
         ]));
     }
     lines
+}
+
+/// A mural's or a quilt's small board in its border at `outer`, and under
+/// it the hands while a block `block_h` tall leaves them more than
+/// `HANDS_MIN_ROWS`. Where the small board's own characters landed.
+pub(super) fn draw_map(
+    frame: &mut Frame,
+    view: &FieldView<'_>,
+    board: &BoardView,
+    outer: Rect,
+    block_h: u16,
+    lines: Vec<Line<'static>>,
+) -> Rect {
+    let border = Block::default()
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(theme::BORDER_DIM()));
+    let inner = border.inner(outer);
+    frame.render_widget(border, outer);
+    frame.render_widget(Paragraph::new(lines), inner);
+    if block_h > outer.height + HANDS_MIN_ROWS {
+        let under = Rect {
+            x: outer.x,
+            y: outer.y + outer.height + 1,
+            width: SIDE_COLS,
+            height: block_h - outer.height - 1,
+        };
+        let me = board.hand_of(view.state.user_id());
+        frame.render_widget(
+            Paragraph::new(side_lines(board, me, under.height, view.now)),
+            under,
+        );
+    }
+    inner
 }
 
 // ── Home's now tile ──
