@@ -1370,8 +1370,9 @@ impl App {
                     // once, so a full tank never looks like a broken streak.
                     ActivityKind::AquariumFryNoRoom if user_id == self.user_id => {
                         Some(crate::app::common::primitives::Banner::info(&format!(
-                            "Your streak hatched no fry: you already own {} fish",
-                            late_core::models::marketplace::AQUARIUM_MAX_FISH
+                            "Your streak hatched no fry: {} fish in the tank, or {} owned of its kind, is the most",
+                            late_core::models::marketplace::AQUARIUM_MAX_FISH,
+                            late_core::models::marketplace::AQUARIUM_MAX_OWNED_PER_SPECIES
                         )))
                     }
                     // A second device of yours connecting settled a death.

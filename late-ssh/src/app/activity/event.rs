@@ -282,8 +282,8 @@ pub enum ActivityKind {
     },
     /// The owner cut the sprout.
     AquariumSproutCut,
-    /// A sprout left a week withered: the owner already owns the cap of
-    /// plants, so nothing grew. Settled at login or on the day edge.
+    /// A sprout left a week withered: the tank had no room for another
+    /// plant, so nothing grew. Settled at login or on the day edge.
     AquariumSproutWithered,
     /// The first pet of the UTC day cleared the DB chip gate.
     PetPetted,

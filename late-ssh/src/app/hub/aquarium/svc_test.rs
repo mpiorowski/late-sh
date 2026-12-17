@@ -394,11 +394,11 @@ async fn a_sprout_comes_up_every_two_weeks_and_roots_unless_it_is_cut() {
     assert_eq!(plant_counts(&test_db.db, user.id).await, (1, 1));
 }
 
-/// The owned caps stop what the tank grows on its own: at twenty plants a
-/// sprout left alone withers instead of rooting, and at twenty fish the
-/// fourteenth feed pays its chips but hatches nothing.
+/// The caps stop what the tank grows on its own: with twenty plants in
+/// the water a sprout left alone withers instead of rooting, and with
+/// twenty fish in it the fourteenth feed pays its chips but hatches nothing.
 #[tokio::test]
-async fn at_twenty_owned_a_sprout_withers_and_no_fry_is_born() {
+async fn at_the_caps_a_sprout_withers_and_no_fry_is_born() {
     let test_db = new_test_db().await;
     let user = create_test_user(&test_db.db, "aquarium-svc-owned-cap").await;
     stock_tank(&test_db.db, user.id).await;
@@ -418,14 +418,29 @@ async fn at_twenty_owned_a_sprout_withers_and_no_fry_is_born() {
             .await
             .expect("plant purchase");
     }
-    // The fry and two clownfish are three; seventeen more make twenty.
+    // The fry and two clownfish are three; seventeen more make twenty, and
+    // all of them swim.
     for _ in 0..AQUARIUM_MAX_FISH - 3 {
         purchase_durable_item_by_sku(&mut client, user.id, "aquarium_fish_clownfish")
             .await
             .expect("fish purchase");
     }
-    assert_eq!(plant_counts(&test_db.db, user.id).await, (20, 0));
-    assert_eq!(clownfish_counts(&test_db.db, user.id).await, (19, 2));
+    for (sku, delta) in [
+        ("aquarium_fish_clownfish", AQUARIUM_MAX_FISH - 3),
+        ("aquarium_fish_fry", 1),
+        ("aquarium_plant_seatuft", AQUARIUM_MAX_PLANTS),
+    ] {
+        late_core::models::marketplace::adjust_aquarium_active_by_sku(
+            &mut client,
+            user.id,
+            sku,
+            delta,
+        )
+        .await
+        .expect("fill the water");
+    }
+    assert_eq!(plant_counts(&test_db.db, user.id).await, (20, 20));
+    assert_eq!(clownfish_counts(&test_db.db, user.id).await, (19, 19));
 
     // A sprout past its week finds no room and withers.
     client
@@ -444,7 +459,7 @@ async fn at_twenty_owned_a_sprout_withers_and_no_fry_is_born() {
         None,
         "the floor is bare"
     );
-    assert_eq!(plant_counts(&test_db.db, user.id).await, (20, 0));
+    assert_eq!(plant_counts(&test_db.db, user.id).await, (20, 20));
     let event = timeout(Duration::from_secs(2), rx.recv())
         .await
         .expect("activity in time")
@@ -477,7 +492,7 @@ async fn at_twenty_owned_a_sprout_withers_and_no_fry_is_born() {
         Some("fry"),
         "still the welcome fry"
     );
-    assert_eq!(clownfish_counts(&test_db.db, user.id).await, (19, 2));
+    assert_eq!(clownfish_counts(&test_db.db, user.id).await, (19, 19));
     assert_eq!(
         UserChips::ensure(&client, user.id)
             .await
