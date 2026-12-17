@@ -805,9 +805,9 @@ Live, in order of evidence behind them:
   only door shape that holds people (`devdocs/DOOR-CANDIDATES.md`); as a
   Home tile it would sit where people already are.
 - **The shared board** (`late-ssh/src/app/field/CONTEXT.md`), built and
-  unmeasured: one board the whole house clears together, a minefield and a
-  hidden picture (the mural) by turns, 10 moves per person per day, the
-  first card of the Arcade. Somebody who
+  unmeasured: one board the whole house clears together, a minefield, a
+  hidden picture (the mural) or joined sudokus (the quilt), 10 moves per
+  person per day and a vote on the next one, the first card of the Arcade. Somebody who
   has opened a cell gets the board in small on Home's `now` tile each day
   while opens are left, for three days after their last. A Home tile of the board was
   tried first and made the page too busy.
@@ -817,7 +817,7 @@ Live, in order of evidence behind them:
   or more opens on it when it falls: a faucet a little over a weekly quest's 750,
   taken knowingly against the deflated economy above, because a week's
   shared work with nothing at the end read as unfinished. What would
-  say it worked, read from `field_moves`, the two games apart: distinct people who open a cell
+  say it worked, read from `field_moves`, each game apart: distinct people who open a cell
   in a week against the week's distinct daily winners (more opens from
   the same people is not the win); the share of those people outside the
   20 busiest chat authors; first-day accounts that open a cell, and their

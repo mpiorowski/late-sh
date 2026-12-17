@@ -217,7 +217,7 @@ otherwise.
 | `lobby/house` | House tables: poker, blackjack, Asterion, Tron, Super Snake |
 | `workspace` | The backtick cycle across live games |
 | `pot` | The weekly pot |
-| `field` | The shared board: one the whole house clears together, a few moves a day each, a minefield and a mural (a hidden picture in nonogram panels) by turns; the first card of the Arcade, and a backtick stop while it holds moves for a player. The pictures are in the database, never the repo (`scripts/murals.sh`) |
+| `field` | The shared board: one the whole house clears together, a few moves a day each, a minefield, a mural (a hidden picture in nonogram panels) or a quilt (sudokus joined at the corners), with a vote on the next one in between; the first card of the Arcade, and a backtick stop while it holds moves for a player. The pictures are in the database, never the repo (`scripts/murals.sh`) |
 | `referral` | Invites and their payouts |
 | `calendar` | The events board |
 | `clubhouse` | The tavern: crowd, seating, bubbles, the tour, the floor plan |

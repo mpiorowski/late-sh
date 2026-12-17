@@ -2,8 +2,9 @@
 //! the Arcade page, its rules, and the card Home's `now` tile draws while
 //! the board waits on the viewer. The minefield is the Arcade's Minesweeper
 //! to look at, drawn through the same grid (`games/mines_grid.rs`) inside
-//! the same game frame; the mural's panel and picture are `mural_ui.rs`'s.
-//! What both have beside them is here: whose hands are on the board, what
+//! the same game frame; the mural is `mural_ui.rs`'s, the quilt
+//! `quilt_ui.rs`'s and the vote between two boards `vote_ui.rs`'s. What
+//! every board has beside it is here: whose hands are on the board, what
 //! just happened, and who opened the cell under the cursor.
 
 use chrono::{DateTime, NaiveDate, Utc};
@@ -13,14 +14,15 @@ use ratatui::{
     layout::{Alignment, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::Paragraph,
+    widgets::{Block, Borders, Paragraph},
 };
 
 use super::board::{
-    BoardView, CellView, FieldRules, GameView, LogLine, LogWhat, Ration, move_words, took,
+    BoardView, CellView, FieldRules, GameView, LogLine, LogWhat, Ration, Stage, move_words, took,
 };
-use super::mural_ui;
-use super::state::{Drawn, FieldState, Grid};
+use super::state::{Drawn, FieldState, Grid, Screen};
+use super::vote::VoteView;
+use super::{mural_ui, quilt_ui, vote_ui};
 use crate::app::arcade::ui::{
     GameBottomBar, OverlayAnchor, centered_rect, draw_game_frame, draw_game_overlay_anchored,
     keys_line, status_line, tip_line,
@@ -30,10 +32,14 @@ use crate::app::games::mines_grid::{self, CellLook, FlagLook};
 
 /// The card's and the page's name: the game the board is, which changes
 /// from one board to the next, so it is read and never a constant.
-pub(crate) fn title(game: Option<FieldGame>) -> &'static str {
-    match game {
-        Some(game) => game.title(),
-        None => "Shared Board",
+pub(crate) fn title(screen: Screen<'_>) -> &'static str {
+    match screen {
+        Screen::Unread => "Shared Board",
+        Screen::Board(board) => board.kind().title(),
+        Screen::Vote(vote) => match vote.decided() {
+            Some(_) => "Next Board",
+            None => "Vote",
+        },
     }
 }
 
@@ -42,6 +48,9 @@ pub(super) const CRATER: Color = Color::Rgb(180, 56, 48);
 /// The hands and the log, beside the board when the page has the room.
 pub(super) const SIDE_COLS: u16 = 32;
 pub(super) const SIDE_GAP: u16 = 3;
+/// The fewest rows worth giving the hands under a mural's or a quilt's
+/// small board.
+pub(super) const HANDS_MIN_ROWS: u16 = 6;
 /// The fewest cells across a board wider than the page keeps beside them;
 /// a page with less room than that gives the board all of it.
 const SIDE_MIN_CELLS: u16 = 16;
@@ -79,8 +88,10 @@ fn plural(count: u32, one: &str, many: &str) -> String {
 /// card, like every Arcade game.
 pub(crate) fn card_status(view: &FieldView<'_>) -> Vec<Span<'static>> {
     let dim = Style::default().fg(theme::TEXT_DIM());
-    let Some(board) = view.state.snapshot().board.as_ref() else {
-        return vec![Span::styled("Setting up the board", dim)];
+    let board = match &view.state.snapshot().stage {
+        Stage::Board(board) => board,
+        Stage::Vote(vote) => return vote_status(view, vote),
+        Stage::Unread => return vec![Span::styled("Setting up the board", dim)],
     };
     if !board.is_open(view.now) {
         return vec![
@@ -96,8 +107,9 @@ pub(crate) fn card_status(view: &FieldView<'_>) -> Vec<Span<'static>> {
     let today = match (ration.crater, ration.opens_left) {
         (true, _) => Span::styled(
             match board.kind() {
-                FieldGame::Minefield => "hit a mine, back tomorrow",
-                FieldGame::Mural => "made a smudge, back tomorrow",
+                FieldGame::Minefield => "you blew up, back tomorrow",
+                FieldGame::Mural => "wrong cell, back tomorrow",
+                FieldGame::Quilt => "wrong digit, back tomorrow",
             },
             dim,
         ),
@@ -119,6 +131,44 @@ pub(crate) fn card_status(view: &FieldView<'_>) -> Vec<Span<'static>> {
         ),
         today,
     ]
+}
+
+/// The card while the house votes: how many have, what the viewer picked
+/// and when it closes.
+fn vote_status(view: &FieldView<'_>, vote: &VoteView) -> Vec<Span<'static>> {
+    let dim = Style::default().fg(theme::TEXT_DIM());
+    if let Some(game) = vote.decided() {
+        return vec![
+            Span::styled(format!("the {} is next", game.title()), dim),
+            Span::styled(
+                format!(" \u{b7} opens in {}", took(view.now, vote.closes_at)),
+                Style::default().fg(theme::AMBER()),
+            ),
+        ];
+    }
+    vec![
+        Span::styled(
+            format!("{} in \u{b7} ", plural(vote.votes(), "vote", "votes")),
+            dim,
+        ),
+        match vote.pick_of(view.state.user_id()) {
+            Some(game) => Span::styled(format!("you picked the {}", game.title()), dim),
+            None => Span::styled("pick the next board", Style::default().fg(theme::SUCCESS())),
+        },
+        Span::styled(
+            format!(" \u{b7} closes in {}", took(view.now, vote.closes_at)),
+            Style::default().fg(theme::AMBER()),
+        ),
+    ]
+}
+
+/// What the lobby says over the card: how the shared board works, and that
+/// the next one is everybody's to pick.
+pub(crate) fn card_heading(rules: FieldRules) -> String {
+    format!(
+        "Same board for all of us, {} moves each a day. You vote on the next one.",
+        rules.daily_opens
+    )
 }
 
 // ── The board ──
@@ -196,29 +246,56 @@ pub(crate) fn draw_board(
 ) {
     let state = view.state;
     let rules = state.rules();
-    let Some(board) = state.shown() else {
-        state.set_drawn(None);
-        let bottom = GameBottomBar {
-            status: Line::default(),
-            keys: keys_line(vec![("!", "rules"), ("Esc", "exit")]),
-            tip: None,
-        };
-        let board_area = draw_game_frame(frame, area, title(None), bottom, show_bottom_bar);
-        frame.render_widget(
-            Paragraph::new("Setting up the board.")
-                .alignment(Alignment::Center)
-                .style(Style::default().fg(theme::TEXT_DIM())),
-            centered_rect(board_area, board_area.width, 1),
-        );
-        return;
+    let board = match state.screen() {
+        Screen::Board(board) => board,
+        Screen::Vote(vote) => {
+            let mut keys = match vote.decided() {
+                Some(_) => vec![],
+                None => vec![("j/k", "move"), ("Space", "vote")],
+            };
+            keys.extend([
+                ("[ ]", "past boards"),
+                ("!", "rules"),
+                ("`", "hop"),
+                ("Esc", "exit"),
+            ]);
+            let bottom = GameBottomBar {
+                status: Line::default(),
+                keys: keys_line(keys),
+                tip: None,
+            };
+            let name = title(state.screen());
+            let vote_area = draw_game_frame(frame, area, name, bottom, show_bottom_bar);
+            state.set_drawn(Some(Drawn::Vote(vote_ui::draw(
+                frame, vote_area, view, vote,
+            ))));
+            return;
+        }
+        Screen::Unread => {
+            state.set_drawn(None);
+            let bottom = GameBottomBar {
+                status: Line::default(),
+                keys: keys_line(vec![("!", "rules"), ("Esc", "exit")]),
+                tip: None,
+            };
+            let name = title(state.screen());
+            let board_area = draw_game_frame(frame, area, name, bottom, show_bottom_bar);
+            frame.render_widget(
+                Paragraph::new("Setting up the board.")
+                    .alignment(Alignment::Center)
+                    .style(Style::default().fg(theme::TEXT_DIM())),
+                centered_rect(board_area, board_area.width, 1),
+            );
+            return;
+        }
     };
 
     // `[` and `]` page through the cleared boards, once there is one.
-    let any_cleared = state
-        .snapshot()
-        .board
-        .as_ref()
-        .is_some_and(|standing| standing.number > 1);
+    let any_cleared = match &state.snapshot().stage {
+        Stage::Board(standing) => standing.number > 1,
+        Stage::Vote(_) => true,
+        Stage::Unread => false,
+    };
     let mut keys = match board.kind() {
         FieldGame::Minefield => vec![("h/j/k/l", "move"), ("Space", "open"), ("f", "flag")],
         FieldGame::Mural => vec![
@@ -226,6 +303,12 @@ pub(crate) fn draw_board(
             ("HJKL", "panel"),
             ("Space", "fill"),
             ("x", "cross"),
+        ],
+        FieldGame::Quilt => vec![
+            ("hjkl", "move"),
+            ("HJKL", "jump"),
+            ("1-9", "place"),
+            ("x", "stuck?"),
         ],
     };
     keys.push(("g", "latest"));
@@ -246,6 +329,7 @@ pub(crate) fn draw_board(
         GameView::Mural { clues, .. } => {
             Drawn::Mural(mural_ui::draw(frame, board_area, view, board, clues))
         }
+        GameView::Quilt { .. } => Drawn::Quilt(quilt_ui::draw(frame, board_area, view, board)),
     }));
 
     match board.cleared_at {
@@ -256,7 +340,9 @@ pub(crate) fn draw_board(
                 GameView::Mural {
                     title: Some(title), ..
                 } => title.to_uppercase(),
-                GameView::Mural { title: None, .. } | GameView::Minefield { .. } => {
+                GameView::Mural { title: None, .. }
+                | GameView::Minefield { .. }
+                | GameView::Quilt { .. } => {
                     format!("BOARD {} CLEARED", board.number)
                 }
             },
@@ -268,8 +354,8 @@ pub(crate) fn draw_board(
             theme::SUCCESS(),
             OverlayAnchor::Top,
         ),
-        // A board raised by a clear stands locked until the house hour:
-        // drawn whole, every cell hidden, under the time it opens.
+        // A board that opens later is drawn whole, every cell hidden, under
+        // the time it does.
         None if !board.is_open(view.now) => draw_game_overlay_anchored(
             frame,
             board_area,
@@ -374,7 +460,14 @@ fn status_segments(
             segments.extend([
                 ("filled", progress, theme::TEXT_BRIGHT()),
                 hands,
-                ("smudges", board.craters().to_string(), CRATER),
+                ("wrong", board.craters().to_string(), CRATER),
+            ]);
+        }
+        GameView::Quilt { .. } => {
+            segments.extend([
+                ("placed", progress, theme::TEXT_BRIGHT()),
+                hands,
+                ("wrong", board.craters().to_string(), CRATER),
             ]);
         }
     }
@@ -382,7 +475,7 @@ fn status_segments(
     // A cleared board is only looked at: nobody has opens on it.
     if board.cleared_at.is_none() {
         segments.push(match ration.crater {
-            true => (opens, "day over".to_string(), CRATER),
+            true => (opens, "back tomorrow".to_string(), CRATER),
             false => (
                 opens,
                 format!("{}/{}", ration.opens_left, rules.daily_opens),
@@ -411,50 +504,61 @@ pub(super) fn cell_look(board: &BoardView, cell: u32) -> CellLook {
             Some(FieldMarkKind::Question) => CellLook::Question,
             None => CellLook::Hidden { dots: false },
         },
+        // Only a quilt has these.
+        CellView::Given(_) | CellView::Hole => CellLook::Hidden { dots: false },
     }
 }
 
 /// What the cursor is on and whose it is: `C7: opened by kira`.
 pub(super) fn cell_story(board: &BoardView, cursor: u32) -> String {
     let game = board.kind();
-    let said = match (board.cell(cursor), game) {
-        (CellView::Open { hand, .. }, FieldGame::Minefield) => {
-            format!("opened by {}", board.hands[hand].name)
-        }
-        (CellView::Open { hand, .. }, FieldGame::Mural) => {
-            format!("filled by {}", board.hands[hand].name)
-        }
-        (CellView::Crater { hand }, FieldGame::Minefield) => {
-            format!("{} hit a mine here", board.hands[hand].name)
-        }
-        (CellView::Crater { hand }, FieldGame::Mural) => {
-            format!("{} made a smudge here, it is blank", board.hands[hand].name)
-        }
-        (CellView::Hidden, FieldGame::Mural) if board.shows_blank(cursor) => {
-            "blank, its line is finished".to_string()
-        }
-        (CellView::Hidden, FieldGame::Minefield | FieldGame::Mural) => {
-            match (board.mark(cursor), board.cleared_at) {
-                (Some(mark), _) => match (mark.kind, game) {
-                    (FieldMarkKind::Flag, FieldGame::Minefield) => {
-                        format!("{} says a mine is here", mark.name)
-                    }
-                    (FieldMarkKind::Flag, FieldGame::Mural) => {
-                        format!("{} says this is blank", mark.name)
-                    }
-                    (FieldMarkKind::Question, FieldGame::Minefield | FieldGame::Mural) => {
-                        format!("{} is not sure about this one", mark.name)
-                    }
-                },
-                (None, Some(_)) => "a mine nobody hit".to_string(),
-                (None, None) => match game {
-                    FieldGame::Minefield => "nobody has opened it".to_string(),
-                    FieldGame::Mural => "nobody has settled it".to_string(),
-                },
+    let name = |hand: usize| &board.hands[hand].name;
+    let said = match board.cell(cursor) {
+        CellView::Open { hand, .. } => match game {
+            FieldGame::Minefield => format!("opened by {}", name(hand)),
+            FieldGame::Mural => format!("filled by {}", name(hand)),
+            FieldGame::Quilt => format!("placed by {}", name(hand)),
+        },
+        CellView::Crater { hand } => match game {
+            FieldGame::Minefield => format!("{} blew up here", name(hand)),
+            FieldGame::Mural | FieldGame::Quilt => {
+                format!("{} filled it, but it's blank", name(hand))
             }
-        }
+        },
+        CellView::Given(_) => "it was here from the start".to_string(),
+        CellView::Hole => "nothing goes here".to_string(),
+        CellView::Hidden if board.shows_blank(cursor) => "blank, its line is done".to_string(),
+        CellView::Hidden => match (board.mark(cursor), board.cleared_at, game) {
+            (Some(mark), _, _) => match (mark.kind, game) {
+                (FieldMarkKind::Flag, FieldGame::Minefield | FieldGame::Quilt) => {
+                    format!("{} says it's a mine", mark.name)
+                }
+                (FieldMarkKind::Flag, FieldGame::Mural) => {
+                    format!("{} says it's blank", mark.name)
+                }
+                (FieldMarkKind::Question, _) => format!("{} is stuck here", mark.name),
+            },
+            (None, _, FieldGame::Quilt) => misses_story(board, cursor),
+            (None, Some(_), FieldGame::Minefield | FieldGame::Mural) => {
+                "a mine nobody hit".to_string()
+            }
+            (None, None, FieldGame::Minefield | FieldGame::Mural) => "still hidden".to_string(),
+        },
     };
     format!("{}: {said}", board.cell_name(cursor))
+}
+
+/// What has been tried on a quilt's empty cell: `not 7 (kira), not 3 (mo)`.
+fn misses_story(board: &BoardView, cell: u32) -> String {
+    let misses = board.misses(cell);
+    if misses.is_empty() {
+        return "still empty".to_string();
+    }
+    misses
+        .iter()
+        .map(|miss| format!("not {} ({})", miss.digit.get(), board.hands[miss.hand].name))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// What one line of the log says, without its age: who, the cell, and
@@ -469,12 +573,11 @@ fn log_text(line: &LogLine, board: &BoardView) -> String {
     }
 }
 
-/// What a hand's slip wears beside its name: the mine it hit, or the
-/// smudge it left.
+/// What a hand's slip wears beside its name: the mine it hit, or a cross.
 fn slip_mark(game: FieldGame) -> &'static str {
     match game {
         FieldGame::Minefield => "*",
-        FieldGame::Mural => "\u{2715}",
+        FieldGame::Mural | FieldGame::Quilt => "\u{2715}",
     }
 }
 
@@ -523,10 +626,7 @@ pub(super) fn side_lines(
         ]));
     }
     if board.hands.is_empty() {
-        lines.push(Line::from(Span::styled(
-            format!("nobody yet, {} a cell", move_words(board.kind()).0),
-            dim,
-        )));
+        lines.push(Line::from(Span::styled("nobody yet, go first", dim)));
     }
     lines.push(Line::default());
     lines.push(Line::from(Span::styled("latest", heading)));
@@ -546,6 +646,39 @@ pub(super) fn side_lines(
         ]));
     }
     lines
+}
+
+/// A mural's or a quilt's small board in its border at `outer`, and under
+/// it the hands while a block `block_h` tall leaves them more than
+/// `HANDS_MIN_ROWS`. Where the small board's own characters landed.
+pub(super) fn draw_map(
+    frame: &mut Frame,
+    view: &FieldView<'_>,
+    board: &BoardView,
+    outer: Rect,
+    block_h: u16,
+    lines: Vec<Line<'static>>,
+) -> Rect {
+    let border = Block::default()
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(theme::BORDER_DIM()));
+    let inner = border.inner(outer);
+    frame.render_widget(border, outer);
+    frame.render_widget(Paragraph::new(lines), inner);
+    if block_h > outer.height + HANDS_MIN_ROWS {
+        let under = Rect {
+            x: outer.x,
+            y: outer.y + outer.height + 1,
+            width: SIDE_COLS,
+            height: block_h - outer.height - 1,
+        };
+        let me = board.hand_of(view.state.user_id());
+        frame.render_widget(
+            Paragraph::new(side_lines(board, me, under.height, view.now)),
+            under,
+        );
+    }
+    inner
 }
 
 // ── Home's now tile ──
@@ -577,7 +710,7 @@ pub struct NowCard {
 /// The card, while the board waits on the viewer (`opens_waiting`).
 pub(crate) fn now_card(view: &FieldView<'_>) -> Option<NowCard> {
     let moves = view.state.opens_waiting(view.now)?;
-    let board = view.state.snapshot().board.as_ref()?;
+    let board = view.state.snapshot().board()?;
     Some(NowCard {
         game: board.kind(),
         picture: picture_lines(board),
@@ -644,12 +777,12 @@ impl NowCard {
 /// The board in small, as it looks from across the room: what is still
 /// hidden is solid, as it is on the board, thinning where a block of cells
 /// is partly open and gone where it is all open, with a `*` where somebody
-/// hit a mine. A mural is the other way round: what is filled is drawn, so
-/// the picture comes up out of nothing.
+/// hit a mine. A mural and a quilt are the other way round: what is filled
+/// is drawn, so it comes up out of nothing.
 pub(super) fn picture_lines(board: &BoardView) -> Vec<Line<'static>> {
     match board.kind() {
         FieldGame::Minefield => {}
-        FieldGame::Mural => {
+        FieldGame::Mural | FieldGame::Quilt => {
             return mural_ui::card_lines(board, NOW_PICTURE_COLS, NOW_PICTURE_ROWS);
         }
     }
@@ -670,7 +803,7 @@ pub(super) fn picture_lines(board: &BoardView) -> Vec<Line<'static>> {
                             total += 1;
                             match board.cell(size.cell(row, col)) {
                                 CellView::Hidden => hidden += 1,
-                                CellView::Open { .. } => {}
+                                CellView::Open { .. } | CellView::Given(_) | CellView::Hole => {}
                                 CellView::Crater { .. } => crater = true,
                             }
                         }
@@ -705,56 +838,66 @@ fn picture_span(hidden: u32, total: u32, crater: bool) -> Span<'static> {
 // ── The rules card ──
 
 /// The body of the `!` card for the board on show, every number read from
-/// the rules the service plays by. Before the first read there is no game
-/// to explain, only what both share.
+/// the rules the service plays by. With no board on show there is only what
+/// they all share.
 pub(crate) fn rules_lines(rules: FieldRules, game: Option<FieldGame>) -> Vec<Line<'static>> {
     let opens_at = rules.opens_time.format("%H:%M");
     let chips = crate::app::common::primitives::thousands(rules.reward_chips);
-    let turns = format!(
-        "The minefield and the mural take turns, as long as there is a new picture for the mural. The next board opens the day after one falls, at {opens_at} UTC, and #lounge hears which it is."
-    );
-    let waits = format!(
-        "Once you have played a board, Home's now tile holds your moves each day and the backtick goes there, until you have been away {} days.",
-        rules.lapse_days
-    );
-    let game = match game {
+    let moves = rules.daily_opens;
+    let own = match game {
         None => vec![],
         Some(FieldGame::Minefield) => vec![
             format!(
-                "One Minesweeper board for the whole house, {} by {} with {} mines. Everyone opens cells on the same board until every safe one is open.",
+                "Minesweeper, {} by {} with {} mines, and we all play on the same board.",
                 rules.cols, rules.rows, rules.mines,
             ),
             format!(
-                "You have {} opens a UTC day. An open that floods a clear patch is still one. Open a mine and your day is over, and the crater keeps your name. The first open of a board is never a mine.",
-                rules.daily_opens
+                "You get {moves} opens a day. Opening a whole empty patch counts as one. Hit a mine and you're out until 00:00 UTC. The very first open is always safe."
             ),
             format!(
-                "A flag tells everyone a mine is there and blocks an open until it is cleared; a second press turns it into a guess. Marks cost nothing, up to {} a day.",
+                "f puts a flag for everyone to see, and nobody can open a flagged cell until the flag is gone. Press it again for a question mark. Free, {} a day.",
                 rules.daily_marks
-            ),
-            format!(
-                "When the last safe cell is opened, everyone with {} or more opens on that board, mines hit included, gets {chips} chips, and #lounge hears who opened the most.",
-                rules.reward_opens,
             ),
         ],
         Some(FieldGame::Mural) => vec![
-            "One hidden picture for the whole house, and nobody knows what it is. It is cut into panels, each a nonogram of its own: a number is a run of filled cells in that row or column, the runs in order with at least one blank between them. Every panel can be worked out, none needs a guess.".to_string(),
+            "One big hidden picture, cut into panels. Each panel is a nonogram: the numbers are the runs of filled cells in that row or column, in order, with a gap between them. You never have to guess.".to_string(),
             format!(
-                "You have {} fills a UTC day. Fill a cell the picture leaves blank and your day is over, and the smudge keeps your name. Once a line has all its cells the rest of it is blank, and nothing there can cost you.",
-                rules.daily_opens
+                "You get {moves} fills a day. Fill a cell that should be blank and you're out until 00:00 UTC. Once a line has all its cells you can't go wrong on it."
             ),
             format!(
-                "Cross out a cell to tell everyone it is blank, which blocks a fill until it is cleared; a second press turns it into a question. Marks cost nothing, up to {} a day.",
+                "x crosses out a cell you know is blank, and everyone sees it. Press it again for a question mark. Free, {} a day.",
                 rules.mural_marks
             ),
+        ],
+        Some(FieldGame::Quilt) => vec![
             format!(
-                "When the last cell is filled, everyone with {} or more fills on it, smudges included, gets {chips} chips, and #lounge hears what it was.",
-                rules.reward_opens,
+                "{} sudokus sewn together at the corners. Each one is a normal sudoku: 1 to 9 once in every row, column and box. A box two of them share has to work in both.",
+                rules.quilt.patches()
+            ),
+            format!(
+                "You get {moves} digits a day. Place a wrong one and you're out until 00:00 UTC. You never have to guess, and a digit that's already in the row, column or box won't go in, so that slip is free."
+            ),
+            format!(
+                "A red cross means somebody tried a wrong digit there, and the line under the board says which. x leaves a question mark if you're stuck. Free, {} a day.",
+                rules.daily_marks
             ),
         ],
     };
+    let shared = [
+        format!(
+            "When a board is done, everyone who made {} or more moves on it gets {chips} chips, wrong ones count too.",
+            rules.reward_opens,
+        ),
+        format!(
+            "Then we vote on the next one. It can't be the game we just played. Voting closes the next day at {opens_at} UTC and the winner opens right then. A tie goes to the game we haven't seen the longest."
+        ),
+        format!(
+            "Once you've played, Home shows your moves each day and ` takes you there. Stay away {} days and it stops.",
+            rules.lapse_days
+        ),
+    ];
     let mut lines = Vec::new();
-    for text in game.into_iter().chain([turns, waits]) {
+    for text in own.into_iter().chain(shared) {
         if !lines.is_empty() {
             lines.push(Line::default());
         }

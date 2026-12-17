@@ -110,6 +110,7 @@ fn fixture(cleared: bool) -> (BoardView, Uuid, Uuid) {
             username: "mo".to_string(),
             day: NaiveDate::from_ymd_opt(2026, 12, 3).unwrap(),
         }],
+        &[],
     )
     .expect("view");
     (view, kira, mo)
@@ -120,9 +121,9 @@ fn the_cursor_line_says_whose_cell_it_is() {
     let (board, _, _) = fixture(false);
 
     assert_eq!(cell_story(&board, 3), "A4: opened by kira");
-    assert_eq!(cell_story(&board, 15), "B8: mo hit a mine here");
-    assert_eq!(cell_story(&board, 20), "C5: mo says a mine is here");
-    assert_eq!(cell_story(&board, 31), "D8: nobody has opened it");
+    assert_eq!(cell_story(&board, 15), "B8: mo blew up here");
+    assert_eq!(cell_story(&board, 20), "C5: mo says it's a mine");
+    assert_eq!(cell_story(&board, 31), "D8: still hidden");
 }
 
 #[test]

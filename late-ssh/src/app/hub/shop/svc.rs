@@ -16,14 +16,15 @@ use late_core::{
         chips::UserChips,
         marketplace::{
             AQUARIUM_CONSUMABLE_ITEM_KIND, AQUARIUM_FISH_ITEM_KIND, AQUARIUM_MAX_FISH,
-            AQUARIUM_MAX_PLANTS, AQUARIUM_PLANT_ITEM_KIND, AQUARIUM_SHIELD_SKU,
-            BONSAI_CONSUMABLE_ITEM_KIND, BONSAI_DECAY_SHIELD_SKU, CHAT_BADGE_SLOT,
-            CHAT_CONSUMABLE_ITEM_KIND, CHAT_FLAG_SLOT, COMPANION_CONSUMABLE_ITEM_KIND,
-            MarketplaceItem, PurchaseResult, PurchaseStatus, PurchaseWithEffectResult,
-            TankActiveStatus, TankStockKind, ULTIMATE_SPELL_KIND, USERNAME_EFFECT_ITEM_KIND,
-            UserPurchase, adjust_aquarium_active_by_sku, is_sprout_row, is_welcome_fish,
-            purchase_item_by_sku_with_chat_effect, purchase_item_by_sku_with_custom_title,
-            purchase_item_by_sku_with_username_effect, rental_duration_secs,
+            AQUARIUM_MAX_OWNED_PER_SPECIES, AQUARIUM_MAX_PLANTS, AQUARIUM_PLANT_ITEM_KIND,
+            AQUARIUM_SHIELD_SKU, BONSAI_CONSUMABLE_ITEM_KIND, BONSAI_DECAY_SHIELD_SKU,
+            CHAT_BADGE_SLOT, CHAT_CONSUMABLE_ITEM_KIND, CHAT_FLAG_SLOT,
+            COMPANION_CONSUMABLE_ITEM_KIND, MarketplaceItem, PurchaseResult, PurchaseStatus,
+            PurchaseWithEffectResult, TankActiveStatus, TankStockKind, ULTIMATE_SPELL_KIND,
+            USERNAME_EFFECT_ITEM_KIND, UserPurchase, adjust_aquarium_active_by_sku, is_sprout_row,
+            is_welcome_fish, purchase_item_by_sku_with_chat_effect,
+            purchase_item_by_sku_with_custom_title, purchase_item_by_sku_with_username_effect,
+            rental_duration_secs,
         },
         milestone::{MILESTONE_BADGE_ITEM_KIND, MilestoneBadge},
         rental::{
@@ -911,18 +912,10 @@ impl ShopService {
                     )
                 }
                 PurchaseStatus::OwnedCapReached => {
-                    match TankStockKind::of(&result.item.item_kind) {
-                        Some(TankStockKind::Plant) => {
-                            format!(
-                                "You already own {AQUARIUM_MAX_PLANTS} plants, in the tank or parked"
-                            )
-                        }
-                        Some(TankStockKind::Fish) | None => {
-                            format!(
-                                "You already own {AQUARIUM_MAX_FISH} fish, in the tank or parked"
-                            )
-                        }
-                    }
+                    format!(
+                        "You already own {AQUARIUM_MAX_OWNED_PER_SPECIES} {}, the most of one kind",
+                        result.item.name
+                    )
                 }
             },
         };

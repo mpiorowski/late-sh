@@ -7,8 +7,8 @@ use late_core::models::field::{
 use uuid::Uuid;
 
 use super::board::{
-    BoardView, CellView, FieldRules, FieldSnapshot, GONE_NAME, LogWhat, Ration, Resolved, Size,
-    Spec, resolve,
+    BoardView, CellView, FieldRules, FieldSnapshot, GONE_NAME, LogWhat, Play, Ration, Resolved,
+    Size, Spec, Stage, resolve,
 };
 
 fn board(rows: i16, cols: i16, mines: i32, safe_cell: Option<i32>) -> (FieldBoard, Result<Spec>) {
@@ -41,7 +41,8 @@ fn the_first_open_of_a_board_is_never_a_mine_wherever_it_lands() {
     let spec = board(6, 8, 12, None).1.expect("spec");
     let hidden = vec![false; spec.size.area() as usize];
     for cell in 0..spec.size.area() {
-        let Resolved::Opened(opened) = resolve(&spec, &hidden, cell) else {
+        let Resolved::Opened(opened) = resolve(&spec, &hidden, cell, Play::Open).expect("resolve")
+        else {
             panic!("the first open at {cell} was a mine");
         };
         assert_eq!(opened[0].0, cell, "the opened cell leads");
@@ -61,7 +62,8 @@ fn opening_every_cell_in_turn_uncovers_each_safe_cell_once_and_finds_every_mine(
         if uncovered[cell as usize] {
             continue;
         }
-        match resolve(&spec, &uncovered, cell) {
+        match resolve(&spec, &uncovered, cell, Play::Open).expect("resolve") {
+            Resolved::Miss => panic!("a minefield takes no digit"),
             Resolved::Crater => craters += 1,
             Resolved::Opened(opened) => {
                 for (opened_cell, adjacent) in opened {
@@ -123,7 +125,7 @@ fn the_ration_is_the_day_s_opens_less_the_spent_and_a_mine_takes_the_rest() {
 fn a_snapshot_read_yesterday_gives_a_full_ration_today() {
     let user_id = Uuid::now_v7();
     let snapshot = FieldSnapshot::new(
-        None,
+        Stage::Unread,
         vec![FieldUserDay {
             user_id,
             day: day(1),
@@ -208,6 +210,7 @@ fn a_board_reads_as_who_opened_what_with_no_mine_in_it() {
             username: "mo".to_string(),
             day: day(1),
         }],
+        &[],
     )
     .expect("view");
 
@@ -266,8 +269,8 @@ fn the_next_board_opens_at_the_house_hour_the_day_after_the_clear() {
 fn a_board_is_open_from_its_opening_on() {
     let (mut row, spec) = board(4, 6, 5, None);
     row.opens_at = Utc.with_ymd_and_hms(2026, 12, 4, 20, 0, 0).unwrap();
-    let view =
-        BoardView::build(&row, &spec.expect("spec"), &[], vec![], vec![], vec![]).expect("view");
+    let view = BoardView::build(&row, &spec.expect("spec"), &[], vec![], vec![], vec![], &[])
+        .expect("view");
     assert!(!view.is_open(row.opens_at - chrono::Duration::seconds(1)));
     assert!(view.is_open(row.opens_at));
 }

@@ -1,7 +1,7 @@
 //! The Mural on the Arcade page: the panel under the cursor as a nonogram
 //! with its clues, and beside it the whole picture in small with the hands
 //! under it, as far as the page has the room. `ui.rs` draws the frame
-//! around it, the status row and the banners, shared with the minefield.
+//! around it, the status row and the banners, shared with the other games.
 
 use late_core::models::field::FieldMarkKind;
 use late_core::mural::{PANEL_SIDE, PanelClues};
@@ -10,13 +10,13 @@ use ratatui::{
     layout::Rect,
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Paragraph},
+    widgets::Paragraph,
 };
 
 use super::board::{BoardView, CellView, Size};
 use super::mural::{DoneLines, Place, panel_letter};
 use super::state::Hit;
-use super::ui::{CRATER, FieldView, SIDE_COLS, SIDE_GAP, scroll, side_lines};
+use super::ui::{CRATER, FieldView, HANDS_MIN_ROWS, SIDE_COLS, SIDE_GAP, draw_map, scroll};
 use crate::app::arcade::ui::centered_rect;
 use crate::app::common::theme;
 
@@ -28,8 +28,6 @@ const GUIDE_EVERY: u16 = 5;
 const CELLS_WIDE: u16 = PANEL_SIDE * CELL_COLS + (PANEL_SIDE - 1) / GUIDE_EVERY;
 /// Columns a row's clue takes a run.
 const CLUE_COLS: usize = 3;
-/// The fewest rows worth giving the hands under the picture.
-const HANDS_MIN_ROWS: u16 = 6;
 
 /// Where the mural was last drawn, so a click finds its cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -179,26 +177,11 @@ pub(super) fn draw(
             width: w,
             height: h,
         };
-        let border = Block::default()
-            .borders(Borders::ALL)
-            .border_style(Style::default().fg(theme::BORDER_DIM()));
-        let inner = border.inner(outer);
-        frame.render_widget(border, outer);
-        frame.render_widget(Paragraph::new(map_lines(board, zoom, place.panel)), inner);
-        if block.height > h + HANDS_MIN_ROWS {
-            let under = Rect {
-                x: outer.x,
-                y: outer.y + h + 1,
-                width: SIDE_COLS,
-                height: block.height - h - 1,
-            };
-            let me = board.hand_of(view.state.user_id());
-            frame.render_widget(
-                Paragraph::new(side_lines(board, me, under.height, view.now)),
-                under,
-            );
+        let lines = map_lines(board, zoom, place.panel);
+        Map {
+            area: draw_map(frame, view, board, outer, block.height, lines),
+            zoom,
         }
-        Map { area: inner, zoom }
     });
 
     MuralGrid {
@@ -376,6 +359,8 @@ fn cell_look(board: &BoardView, at: Place, blank: bool) -> (&'static str, Style)
             Some(FieldMarkKind::Question) => (" ? ", Style::default().fg(theme::AMBER())),
             None => (" \u{b7} ", Style::default().fg(theme::TEXT_FAINT())),
         },
+        // Only a quilt has these.
+        CellView::Given(_) | CellView::Hole => ("   ", Style::default()),
     }
 }
 
@@ -430,7 +415,7 @@ fn ink(cell: CellView) -> Option<Color> {
     match cell {
         CellView::Open { .. } => Some(theme::AMBER_GLOW()),
         CellView::Crater { .. } => Some(CRATER),
-        CellView::Hidden => None,
+        CellView::Hidden | CellView::Given(_) | CellView::Hole => None,
     }
 }
 
@@ -466,7 +451,8 @@ fn braille(lit: impl Fn(u16, u16) -> bool) -> char {
 
 /// The picture for Home's `now` card, `cols` by `rows` characters of
 /// braille: a dot is lit once a third of the cells under it are filled, so
-/// the picture comes through there as it does on the page.
+/// the picture comes through there as it does on the page. A quilt's is the
+/// same, every digit on show counting as filled.
 pub(super) fn card_lines(board: &BoardView, cols: u16, rows: u16) -> Vec<Line<'static>> {
     let size = board.size;
     let (dots_across, dots_down) = (cols * 2, rows * 4);
@@ -475,9 +461,13 @@ pub(super) fn card_lines(board: &BoardView, cols: u16, rows: u16) -> Vec<Line<'s
         let (row, col) = size.row_col(cell);
         let dot = usize::from(row * dots_down / size.rows) * usize::from(dots_across)
             + usize::from(col * dots_across / size.cols);
-        cells[dot].1 += 1;
-        if matches!(board.cell(cell), CellView::Open { .. }) {
-            cells[dot].0 += 1;
+        match board.cell(cell) {
+            CellView::Hole => {}
+            CellView::Hidden | CellView::Crater { .. } => cells[dot].1 += 1,
+            CellView::Open { .. } | CellView::Given(_) => {
+                cells[dot].0 += 1;
+                cells[dot].1 += 1;
+            }
         }
     }
     let lit = |row: u16, col: u16| {

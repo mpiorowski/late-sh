@@ -95,6 +95,7 @@ fn fixture() -> BoardView {
             username: "kira".to_string(),
             day: at().date_naive(),
         }],
+        &[],
     )
     .expect("view")
 }
@@ -134,11 +135,11 @@ fn the_cursor_line_names_the_panel_and_who_did_what() {
     assert_eq!(cell_story(&board, 5), "A 1,6: filled by kira");
     assert_eq!(
         cell_story(&board, 36),
-        "A 2,7: kira made a smudge here, it is blank"
+        "A 2,7: kira filled it, but it's blank"
     );
-    assert_eq!(cell_story(&board, 6), "A 1,7: nobody has settled it");
-    assert_eq!(cell_story(&board, 60), "A 3,1: blank, its line is finished");
-    assert_eq!(cell_story(&board, 80), "B 3,6: nobody has settled it");
+    assert_eq!(cell_story(&board, 6), "A 1,7: still hidden");
+    assert_eq!(cell_story(&board, 60), "A 3,1: blank, its line is done");
+    assert_eq!(cell_story(&board, 80), "B 3,6: still hidden");
 }
 
 /// The picture in small shows what is filled and nothing of what is not.

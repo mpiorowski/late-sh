@@ -2,9 +2,11 @@
 //! The Arcade routes them here (`arcade/input.rs`) and keeps the keys
 //! every board shares: `q` and Esc, `!`, the backtick. The movement, open
 //! and flag keys are the Arcade's Minesweeper's, and `x` marks as it does
-//! in the Arcade's Nonograms, on either game. Nothing here decides
+//! in the Arcade's Nonograms, on every game; `1` to `9` place a digit on a
+//! quilt, as they do in its Sudoku. Nothing here decides
 //! anything about the board: every gesture is a call on `FieldState`.
 
+use super::quilt::Digit;
 use super::state::FieldState;
 use crate::app::input::{MouseButton, MouseEvent, MouseEventKind};
 
@@ -23,6 +25,12 @@ pub(crate) fn handle_key(field: &mut FieldState, byte: u8) -> bool {
         b'g' | b'G' => field.jump_to_latest(),
         b'[' => field.page(-1),
         b']' => field.page(1),
+        b'1'..=b'9' => {
+            return match Digit::new(byte - b'0') {
+                Some(digit) => field.place_digit(digit),
+                None => false,
+            };
+        }
         _ => return false,
     }
     true

@@ -3,7 +3,8 @@
 //! with its answer and `resolve` what one open does to it, `BoardView` is a
 //! board without the answer, `FieldSnapshot` is what every session draws
 //! from, and `Ration` is what one person may still do today. What only the
-//! Mural does is in `mural.rs`.
+//! Mural does is in `mural.rs`, only the Quilt in `quilt.rs`, and the vote
+//! between two boards in `vote.rs`.
 
 use std::collections::HashMap;
 
@@ -11,13 +12,15 @@ use anyhow::{Result, bail};
 use chrono::{DateTime, Days, NaiveDate, NaiveTime, Utc};
 use late_core::models::field::{
     FieldBoard, FieldBoardParams, FieldCell, FieldDayUse, FieldGame, FieldGameParams, FieldHand,
-    FieldLogRow, FieldMark, FieldMarkKind, FieldOutcome, FieldUserDay,
+    FieldLogRow, FieldMark, FieldMarkKind, FieldMiss, FieldOutcome, FieldUserDay,
 };
 use late_core::models::mural::MuralPicture;
 use late_core::mural::{PANEL_SIDE, PanelClues};
 use uuid::Uuid;
 
 use super::mural::{DoneLines, Place};
+use super::quilt::{self, Digit, Layout, Quilt, Stitch};
+use super::vote::VoteView;
 use crate::app::games::{mines, mines_grid};
 
 /// The most rows a minefield may have: each wears one letter, `A` to `Z`.
@@ -33,7 +36,7 @@ const _: () = assert!(
 );
 
 /// The dials: how big the next minefield is and what one person may do in a
-/// UTC day, on either game. A mural is as big as its picture. The service
+/// UTC day, on any game. A mural is as big as its picture. The service
 /// is built with one (`FieldRules::HOUSE` in `main.rs`), so a test plays a
 /// board it can reason about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,10 +44,13 @@ pub struct FieldRules {
     pub rows: u16,
     pub cols: u16,
     pub mines: u32,
-    /// Opens per person per UTC day: cells opened on a minefield (a flood
-    /// is one), cells filled on a mural.
+    /// The patches of the next quilt.
+    pub quilt: Layout,
+    /// Moves per person per UTC day: cells opened on a minefield (a flood
+    /// is one), cells filled on a mural, digits placed on a quilt.
     pub daily_opens: u8,
-    /// Marks one person may have set today on a standing minefield.
+    /// Marks one person may have set today on a standing minefield or
+    /// quilt.
     pub daily_marks: u8,
     /// The same on a standing mural, where crossing out the blanks is how
     /// it is worked out.
@@ -57,16 +63,17 @@ pub struct FieldRules {
     pub reward_chips: i64,
     /// Opens on a board, mines hit among them, that earn a share in it.
     pub reward_opens: u32,
-    /// The UTC time of day a board raised by a clear opens, the day after
-    /// the clear (`FieldRules::next_opening`).
+    /// The UTC time of day the vote after a clear closes and the board it
+    /// picks opens, the day after the clear (`FieldRules::next_opening`).
     pub opens_time: NaiveTime,
 }
 
 impl FieldRules {
     /// The house's minefield: 96 by 26 with 520 mines, expert Minesweeper's
     /// density on five times its area, sized to take 20 people on ten
-    /// opens a day about a week (`CONTEXT.md` section 3). Ten marks a day
-    /// on it and sixty on a mural, three days away before it stops waiting,
+    /// opens a day about a week (`CONTEXT.md` section 3). A quilt of 23
+    /// patches, some 1,200 digits, for about as long. Ten marks a day on
+    /// either and sixty on a mural, three days away before it stops waiting,
     /// 1,000 chips to every hand with more than five opens on a board when
     /// it falls, and the next board opening at 20:00 UTC the day after,
     /// evening in Europe and the middle of the day in the Americas.
@@ -74,6 +81,7 @@ impl FieldRules {
         rows: 26,
         cols: 96,
         mines: 520,
+        quilt: Layout { across: 5, down: 3 },
         daily_opens: 10,
         daily_marks: 10,
         mural_marks: 60,
@@ -101,14 +109,14 @@ impl FieldRules {
     /// Marks one person may have set today on a standing board of `game`.
     pub fn marks_a_day(self, game: FieldGame) -> u8 {
         match game {
-            FieldGame::Minefield => self.daily_marks,
+            FieldGame::Minefield | FieldGame::Quilt => self.daily_marks,
             FieldGame::Mural => self.mural_marks,
         }
     }
 
-    /// When the board raised by a clear at `cleared` opens: the house hour
-    /// on the next UTC day, so a board falling any time today opens at the
-    /// same hour tomorrow, and #lounge can name the time a day ahead.
+    /// When the vote after a clear at `cleared` closes and the board it
+    /// picks opens: the house hour on the next UTC day, so #lounge can name
+    /// the time a day ahead.
     pub fn next_opening(self, cleared: DateTime<Utc>) -> DateTime<Utc> {
         (cleared.date_naive() + Days::new(1))
             .and_time(self.opens_time)
@@ -117,11 +125,12 @@ impl FieldRules {
 }
 
 /// What a move is called on a board of `game`, one and many: an open on a
-/// minefield, a fill on a mural.
+/// minefield, a fill on a mural, a digit on a quilt.
 pub(super) fn move_words(game: FieldGame) -> (&'static str, &'static str) {
     match game {
         FieldGame::Minefield => ("open", "opens"),
         FieldGame::Mural => ("fill", "fills"),
+        FieldGame::Quilt => ("digit", "digits"),
     }
 }
 
@@ -132,6 +141,17 @@ pub fn mural_params(picture: &MuralPicture) -> FieldBoardParams {
         cols: picture.picture.cols() as i16,
         game: FieldGameParams::Mural {
             picture_id: picture.id,
+        },
+    }
+}
+
+/// The board a quilt just sewn is.
+pub fn quilt_params(quilt: &Quilt) -> FieldBoardParams {
+    FieldBoardParams {
+        rows: quilt.size().rows as i16,
+        cols: quilt.size().cols as i16,
+        game: FieldGameParams::Quilt {
+            cells: quilt.encode(),
         },
     }
 }
@@ -188,6 +208,7 @@ pub struct Spec {
 pub enum Answer {
     Minefield(MineSpec),
     Mural(MuralPicture),
+    Quilt(Quilt),
 }
 
 /// What the mine map is a function of.
@@ -247,22 +268,47 @@ impl Spec {
         }
     }
 
+    /// A quilt from its board's row.
+    pub fn quilt(board: &FieldBoard, cells: &str) -> Result<Self> {
+        let size = Size {
+            rows: u16::try_from(board.rows)?,
+            cols: u16::try_from(board.cols)?,
+        };
+        Ok(Self {
+            size,
+            answer: Answer::Quilt(Quilt::parse(size, cells)?),
+        })
+    }
+
+    /// Whether nobody ever opens `cell`: a digit a quilt gives, or a hole in
+    /// it.
+    pub fn is_fixed(&self, cell: u32) -> bool {
+        match &self.answer {
+            Answer::Minefield(_) | Answer::Mural(_) => false,
+            Answer::Quilt(quilt) => match quilt.stitch(cell) {
+                Stitch::Hole | Stitch::Given(_) => true,
+                Stitch::Blank(_) => false,
+            },
+        }
+    }
+
     /// How many cells there are to open: the board is cleared when all of
     /// them are.
     pub fn total(&self) -> u32 {
         match &self.answer {
             Answer::Minefield(spec) => self.size.area() - spec.mines,
             Answer::Mural(picture) => picture.picture.fills(),
+            Answer::Quilt(quilt) => quilt.blanks(),
         }
     }
 
     /// The cells around `cell` the board already shows as settled: on a
     /// mural, those of its panel on a line whose clue is filled, so one of
     /// them still hidden is blank. Every player can see that, so nothing is
-    /// given away by acting on it. None on a minefield.
+    /// given away by acting on it. None on the other games.
     pub fn settled(&self, filled: impl Fn(u32) -> bool, cell: u32) -> Vec<u32> {
         match &self.answer {
-            Answer::Minefield(_) => Vec::new(),
+            Answer::Minefield(_) | Answer::Quilt(_) => Vec::new(),
             Answer::Mural(picture) => {
                 let panel = Place::of(self.size, cell).panel;
                 let at = |row, col| Place { panel, row, col }.cell(self.size);
@@ -279,6 +325,14 @@ impl Spec {
     }
 }
 
+/// A move on a cell: a minefield's and a mural's is the cell itself, a
+/// quilt's says what goes in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Play {
+    Open,
+    Place(Digit),
+}
+
 /// What one open did.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Resolved {
@@ -287,26 +341,43 @@ pub enum Resolved {
     Opened(Vec<(u32, u8)>),
     /// It was a mine, or a blank of the picture.
     Crater,
+    /// The wrong digit: the cell is still to be filled.
+    Miss,
 }
 
-/// Open `cell` on the board `spec` describes, with `uncovered[cell]` true
+/// Play on `cell` of the board `spec` describes, with `uncovered[cell]` true
 /// for every cell already open (craters included). The caller has checked
 /// that `cell` is on the board and still hidden.
 ///
 /// On a minefield nobody has opened, `cell` is the first open and the mines
 /// move off it, so the first open of one is never a mine.
-pub fn resolve(spec: &Spec, uncovered: &[bool], cell: u32) -> Resolved {
+///
+/// A play that is another game's is an error: a session plays by the board
+/// it names.
+pub fn resolve(spec: &Spec, uncovered: &[bool], cell: u32, play: Play) -> Result<Resolved> {
     let size = spec.size;
-    let spec = match &spec.answer {
-        Answer::Minefield(spec) => spec,
-        Answer::Mural(picture) => {
+    match (&spec.answer, play) {
+        (Answer::Minefield(spec), Play::Open) => Ok(open_mines(size, spec, uncovered, cell)),
+        (Answer::Mural(picture), Play::Open) => {
             let (row, col) = size.row_col(cell);
-            return match picture.picture.filled(row, col) {
+            Ok(match picture.picture.filled(row, col) {
                 true => Resolved::Opened(vec![(cell, 0)]),
                 false => Resolved::Crater,
-            };
+            })
         }
-    };
+        (Answer::Quilt(quilt), Play::Place(digit)) => match quilt.stitch(cell) {
+            Stitch::Blank(answer) if answer == digit => {
+                Ok(Resolved::Opened(vec![(cell, digit.get())]))
+            }
+            Stitch::Blank(_) => Ok(Resolved::Miss),
+            Stitch::Given(_) | Stitch::Hole => bail!("cell {cell} of the quilt takes no digit"),
+        },
+        (Answer::Minefield(_) | Answer::Mural(_), Play::Place(_))
+        | (Answer::Quilt(_), Play::Open) => bail!("that play is another game's"),
+    }
+}
+
+fn open_mines(size: Size, spec: &MineSpec, uncovered: &[bool], cell: u32) -> Resolved {
     let mut map = mines::generate(
         spec.seed,
         usize::from(size.rows),
@@ -340,7 +411,8 @@ pub fn resolve(spec: &Spec, uncovered: &[bool], cell: u32) -> Resolved {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CellView {
     Hidden,
-    /// Open, showing `adjacent` on a minefield, opened by `hands[hand]`.
+    /// Open, showing `adjacent` on a minefield and its digit on a quilt,
+    /// opened by `hands[hand]`.
     Open {
         adjacent: u8,
         hand: usize,
@@ -349,6 +421,10 @@ pub enum CellView {
     Crater {
         hand: usize,
     },
+    /// A digit a quilt shows from the start.
+    Given(Digit),
+    /// No cell at all: a gap between a quilt's patches.
+    Hole,
 }
 
 /// One person's part in a board. Its place in `BoardView::hands` is the
@@ -401,11 +477,23 @@ pub enum GameView {
         /// What the picture is: `Some` once it is whole.
         title: Option<String>,
     },
+    Quilt {
+        /// The wrong digits tried on each cell, oldest first.
+        misses: HashMap<u32, Vec<Miss>>,
+    },
+}
+
+/// A wrong digit on a quilt, tried by `hands[hand]`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Miss {
+    pub digit: Digit,
+    pub hand: usize,
 }
 
 /// A board as every session draws it: what is open and who opened it, the
 /// marks, the hands in joining order and the last opens. Built from the
-/// rows and a mural's clues, never holding the mine map or the picture.
+/// rows and a mural's clues, never holding the mine map, the picture or a
+/// digit nobody has placed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BoardView {
     pub id: Uuid,
@@ -435,13 +523,29 @@ impl BoardView {
         hands: Vec<FieldHand>,
         log: Vec<FieldLogRow>,
         marks: Vec<FieldMark>,
+        misses: &[FieldMiss],
     ) -> Result<Self> {
         let hand_of: HashMap<Option<Uuid>, usize> = hands
             .iter()
             .enumerate()
             .map(|(index, hand)| (hand.user_id, index))
             .collect();
-        let mut view_cells = vec![CellView::Hidden; spec.size.area() as usize];
+        let hand_at = |user_id: Option<Uuid>| match hand_of.get(&user_id) {
+            Some(hand) => Ok(*hand),
+            None => bail!("field board {} holds a cell with no hand", board.number),
+        };
+        let mut view_cells: Vec<CellView> = match &spec.answer {
+            Answer::Minefield(_) | Answer::Mural(_) => {
+                vec![CellView::Hidden; spec.size.area() as usize]
+            }
+            Answer::Quilt(quilt) => (0..spec.size.area())
+                .map(|cell| match quilt.stitch(cell) {
+                    Stitch::Hole => CellView::Hole,
+                    Stitch::Given(digit) => CellView::Given(digit),
+                    Stitch::Blank(_) => CellView::Hidden,
+                })
+                .collect(),
+        };
         for cell in cells {
             let index = usize::try_from(cell.cell)?;
             let Some(slot) = view_cells.get_mut(index) else {
@@ -450,9 +554,7 @@ impl BoardView {
                     board.number
                 );
             };
-            let Some(&hand) = hand_of.get(&cell.user_id) else {
-                bail!("field board {} holds a cell with no hand", board.number);
-            };
+            let hand = hand_at(cell.user_id)?;
             *slot = match cell.crater {
                 true => CellView::Crater { hand },
                 false => CellView::Open {
@@ -473,6 +575,23 @@ impl BoardView {
                         .collect(),
                     title: board.cleared_at.map(|_| picture.title.clone()),
                 },
+                Answer::Quilt(_) => {
+                    let mut by_cell: HashMap<u32, Vec<Miss>> = HashMap::new();
+                    for miss in misses {
+                        let digit = u8::try_from(miss.digit).ok().and_then(Digit::new);
+                        let Some(digit) = digit else {
+                            bail!("field board {} holds a digit that is none", board.number);
+                        };
+                        by_cell
+                            .entry(u32::try_from(miss.cell)?)
+                            .or_default()
+                            .push(Miss {
+                                digit,
+                                hand: hand_at(miss.user_id)?,
+                            });
+                    }
+                    GameView::Quilt { misses: by_cell }
+                }
             },
             total: spec.total(),
             opens_at: board.opens_at,
@@ -543,6 +662,7 @@ impl BoardView {
         match self.game {
             GameView::Minefield { .. } => FieldGame::Minefield,
             GameView::Mural { .. } => FieldGame::Mural,
+            GameView::Quilt { .. } => FieldGame::Quilt,
         }
     }
 
@@ -551,13 +671,14 @@ impl BoardView {
         match self.game {
             GameView::Minefield { .. } => self.size.name(cell),
             GameView::Mural { .. } => Place::of(self.size, cell).name(),
+            GameView::Quilt { .. } => quilt::name(self.size, cell),
         }
     }
 
-    /// A mural panel's finished lines. `None` on a minefield.
+    /// A mural panel's finished lines. `None` on the other games.
     pub fn done_lines(&self, panel: usize) -> Option<DoneLines> {
         match &self.game {
-            GameView::Minefield { .. } => None,
+            GameView::Minefield { .. } | GameView::Quilt { .. } => None,
             GameView::Mural { clues, .. } => Some(DoneLines::read(&clues[panel], |row, col| {
                 let cell = Place { panel, row, col }.cell(self.size);
                 matches!(self.cell(cell), CellView::Open { .. })
@@ -566,19 +687,59 @@ impl BoardView {
     }
 
     /// Whether the board already shows that a hidden `cell` is blank:
-    /// never on a minefield, which has no finished lines.
+    /// only ever a mural's finished lines.
     pub fn shows_blank(&self, cell: u32) -> bool {
         let place = Place::of(self.size, cell);
         self.done_lines(place.panel)
             .is_some_and(|done| done.cross(place.row, place.col))
     }
 
+    /// The digit a quilt's `cell` shows, given or placed.
+    pub fn digit(&self, cell: u32) -> Option<Digit> {
+        match self.cell(cell) {
+            CellView::Given(digit) => Some(digit),
+            CellView::Open { adjacent, .. } => Digit::new(adjacent),
+            CellView::Hidden | CellView::Crater { .. } | CellView::Hole => None,
+        }
+    }
+
+    /// The wrong digits tried on a quilt's `cell`.
+    pub fn misses(&self, cell: u32) -> &[Miss] {
+        match &self.game {
+            GameView::Minefield { .. } | GameView::Mural { .. } => &[],
+            GameView::Quilt { misses } => misses.get(&cell).map_or(&[], Vec::as_slice),
+        }
+    }
+
+    /// The first cell from `from` on, stepping by (`rows`, `cols`), that is
+    /// on the board and not a hole; `from` when there is none.
+    pub fn step(&self, from: u32, rows: i32, cols: i32) -> u32 {
+        let (row, col) = self.size.row_col(from);
+        let within = |at: i32, len: u16| at.clamp(0, i32::from(len) - 1);
+        let mut row = within(i32::from(row) + rows, self.size.rows);
+        let mut col = within(i32::from(col) + cols, self.size.cols);
+        loop {
+            let cell = self.size.cell(row as u16, col as u16);
+            if self.cell(cell) != CellView::Hole {
+                return cell;
+            }
+            row += rows.signum();
+            col += cols.signum();
+            let on_board = (0..i32::from(self.size.rows)).contains(&row)
+                && (0..i32::from(self.size.cols)).contains(&col);
+            if !on_board || (rows, cols) == (0, 0) {
+                return from;
+            }
+        }
+    }
+
     /// How many cells a capital movement key steps: a panel's side on a
-    /// mural, one on a minefield.
+    /// mural, half the way to the next patch on a quilt, one on a minefield.
     pub fn stride(&self) -> i32 {
         match self.game {
             GameView::Minefield { .. } => 1,
             GameView::Mural { .. } => i32::from(PANEL_SIDE),
+            GameView::Quilt { .. } => i32::from(quilt::PATCH_INSET),
         }
     }
 
@@ -639,26 +800,43 @@ impl Ration {
     }
 }
 
-/// The field as every session reads it: the standing board, and what each
-/// account did on its latest day, which a session holds against its own
-/// clock, so a snapshot read before midnight is still right after it.
+/// What the house is on: a board, or the vote on the next one.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Stage {
+    /// Until the first read lands.
+    #[default]
+    Unread,
+    Board(Box<BoardView>),
+    Vote(VoteView),
+}
+
+/// The field as every session reads it: its stage, and what each account
+/// did on its latest day, which a session holds against its own clock, so
+/// a snapshot read before midnight is still right after it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FieldSnapshot {
-    /// `None` until the first read lands.
-    pub board: Option<BoardView>,
+    pub stage: Stage,
     days: HashMap<Uuid, (NaiveDate, FieldDayUse)>,
 }
 
 impl FieldSnapshot {
     /// `days` in day order per account, as `FieldMove::days_since` reads
     /// them: the last row of each account is its latest day.
-    pub fn new(board: Option<BoardView>, days: Vec<FieldUserDay>) -> Self {
+    pub fn new(stage: Stage, days: Vec<FieldUserDay>) -> Self {
         Self {
-            board,
+            stage,
             days: days
                 .into_iter()
                 .map(|day| (day.user_id, (day.day, day.used)))
                 .collect(),
+        }
+    }
+
+    /// The standing board, if one stands.
+    pub fn board(&self) -> Option<&BoardView> {
+        match &self.stage {
+            Stage::Board(board) => Some(board),
+            Stage::Unread | Stage::Vote(_) => None,
         }
     }
 

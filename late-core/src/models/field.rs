@@ -1,13 +1,13 @@
-//! The house field: one board the whole house clears together, a minefield
-//! or a mural by turns.
+//! The house field: one board the whole house clears together, a minefield,
+//! a mural or a quilt, and the vote on which is next.
 //!
 //! This module owns every read and write of `field_boards`, `field_moves`,
-//! `field_cells` and `field_marks`. It stores what happened and holds the
-//! rules a query can hold (one standing board, the daily ration, the mark
-//! cap, a cell opening once); what an open uncovers is the
+//! `field_cells`, `field_marks` and `field_votes`. It stores what happened
+//! and holds the rules a query can hold (one standing board, the daily
+//! ration, the mark cap, a cell opening once); what an open uncovers is the
 //! service's (`late-ssh/src/app/field`), which rebuilds a minefield's mine
 //! map from its seed and never writes it down, and reads a mural's picture
-//! from the pool (`models/mural.rs`).
+//! from the pool (`models/mural.rs`) and a quilt's digits from its row.
 
 use anyhow::Result;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -15,7 +15,7 @@ use tokio_postgres::{GenericClient, Row, Transaction};
 use uuid::Uuid;
 
 /// Cross-process refresh channel, fired by triggers on every table here
-/// (migration 295). Empty payload: every replica re-reads the board.
+/// (migrations 295 and 310). Empty payload: every replica re-reads the board.
 pub const FIELD_CHANGED_CHANNEL: &str = "field_changed";
 
 /// Which game a board is.
@@ -25,13 +25,18 @@ pub enum FieldGame {
     Minefield,
     /// A nonogram in panels: fill every cell of a hidden picture.
     Mural,
+    /// Sudokus joined at the corners: place every digit.
+    Quilt,
 }
 
 impl FieldGame {
+    pub const ALL: [Self; 3] = [Self::Minefield, Self::Mural, Self::Quilt];
+
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Minefield => "minefield",
             Self::Mural => "mural",
+            Self::Quilt => "quilt",
         }
     }
 
@@ -39,6 +44,7 @@ impl FieldGame {
         match value {
             "minefield" => Self::Minefield,
             "mural" => Self::Mural,
+            "quilt" => Self::Quilt,
             other => panic!("unknown field game in the database: {other}"),
         }
     }
@@ -48,6 +54,7 @@ impl FieldGame {
         match self {
             Self::Minefield => "Minefield",
             Self::Mural => "Mural",
+            Self::Quilt => "Quilt",
         }
     }
 }
@@ -57,7 +64,8 @@ crate::text_column_enum!(FieldGame);
 /// Where a board is in its life.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FieldStatus {
-    /// Being cleared. Exactly one board is in this state at a time.
+    /// Being cleared. At most one board is in this state at a time: none is
+    /// while the house votes on the next.
     Standing,
     /// Every cell there was to open is open. Its rows stay as the record of who did what.
     Cleared,
@@ -89,8 +97,8 @@ crate::text_column_enum!(FieldStatus);
 pub enum FieldOutcome {
     /// It uncovered one good cell or a flood of them.
     Opened,
-    /// It was a bad cell, a mine or a blank of the picture: the cell wears
-    /// the opener's name and their day is over.
+    /// It was a slip, a mine, a blank of the picture or a wrong digit: it
+    /// keeps the opener's name and their day is over.
     Crater,
 }
 
@@ -142,7 +150,7 @@ impl FieldMarkKind {
 crate::text_column_enum!(FieldMarkKind);
 
 /// What a board is made of, per game.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FieldSetup {
     /// The mine map is `(seed, safe_cell)` through the kernel, and is
     /// nowhere in the database.
@@ -154,6 +162,8 @@ pub enum FieldSetup {
     },
     /// The picture in the pool it uncovers.
     Mural { picture_id: Uuid },
+    /// Its every cell, given or to place, as migration 310 writes them.
+    Quilt { cells: String },
 }
 
 /// One board.
@@ -166,8 +176,8 @@ pub struct FieldBoard {
     pub setup: FieldSetup,
     pub status: FieldStatus,
     pub created: DateTime<Utc>,
-    /// When the board takes its first open. A board raised by a clear
-    /// stands locked until the next day's house hour.
+    /// When the board takes its first open. A vote's winner is raised with
+    /// the hour the vote closed, the first board with the moment it rose.
     pub opens_at: DateTime<Utc>,
     /// When #lounge was told it is open; `None` until a replica claims it.
     pub announced_at: Option<DateTime<Utc>>,
@@ -190,6 +200,9 @@ impl From<Row> for FieldBoard {
                 FieldGame::Mural => FieldSetup::Mural {
                     picture_id: row.get("picture_id"),
                 },
+                FieldGame::Quilt => FieldSetup::Quilt {
+                    cells: row.get("quilt"),
+                },
             },
             status: row.get("status"),
             created: row.get("created"),
@@ -202,7 +215,7 @@ impl From<Row> for FieldBoard {
 
 /// The size and the game of a board about to be raised. The caller decides
 /// all of it: a default here would silently pick how long a board lasts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FieldBoardParams {
     pub rows: i16,
     pub cols: i16,
@@ -210,10 +223,11 @@ pub struct FieldBoardParams {
 }
 
 /// What a board about to be raised is made of.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FieldGameParams {
     Minefield { mines: i32, seed: i64 },
     Mural { picture_id: Uuid },
+    Quilt { cells: String },
 }
 
 impl FieldBoard {
@@ -221,6 +235,7 @@ impl FieldBoard {
         match self.setup {
             FieldSetup::Minefield { .. } => FieldGame::Minefield,
             FieldSetup::Mural { .. } => FieldGame::Mural,
+            FieldSetup::Quilt { .. } => FieldGame::Quilt,
         }
     }
 
@@ -230,6 +245,32 @@ impl FieldBoard {
             .query_opt("SELECT * FROM field_boards WHERE status = 'standing'", &[])
             .await?;
         Ok(row.map(Self::from))
+    }
+
+    /// The last board the house cleared: the one a vote follows.
+    pub async fn find_last_cleared(client: &impl GenericClient) -> Result<Option<Self>> {
+        let row = client
+            .query_opt(
+                "SELECT * FROM field_boards WHERE status = 'cleared'
+                 ORDER BY number DESC LIMIT 1",
+                &[],
+            )
+            .await?;
+        Ok(row.map(Self::from))
+    }
+
+    /// The number of the last board of each game there has been one of.
+    pub async fn last_numbers(client: &impl GenericClient) -> Result<Vec<(FieldGame, i64)>> {
+        let rows = client
+            .query(
+                "SELECT game, MAX(number) AS number FROM field_boards GROUP BY game",
+                &[],
+            )
+            .await?;
+        Ok(rows
+            .into_iter()
+            .map(|row| (row.get("game"), row.get("number")))
+            .collect())
     }
 
     /// One board by its number, standing or cleared.
@@ -271,19 +312,20 @@ impl FieldBoard {
         params: FieldBoardParams,
         opens_at: DateTime<Utc>,
     ) -> Result<Self> {
-        let (game, mines, seed, picture_id) = match params.game {
+        let (game, mines, seed, picture_id, quilt) = match params.game {
             FieldGameParams::Minefield { mines, seed } => {
-                (FieldGame::Minefield, Some(mines), Some(seed), None)
+                (FieldGame::Minefield, Some(mines), Some(seed), None, None)
             }
             FieldGameParams::Mural { picture_id } => {
-                (FieldGame::Mural, None, None, Some(picture_id))
+                (FieldGame::Mural, None, None, Some(picture_id), None)
             }
+            FieldGameParams::Quilt { cells } => (FieldGame::Quilt, None, None, None, Some(cells)),
         };
         let row = tx
             .query_one(
                 "INSERT INTO field_boards
-                     (number, rows, cols, game, mines, seed, picture_id, opens_at)
-                 SELECT COALESCE(MAX(number), 0) + 1, $1, $2, $3, $4, $5, $6, $7
+                     (number, rows, cols, game, mines, seed, picture_id, quilt, opens_at)
+                 SELECT COALESCE(MAX(number), 0) + 1, $1, $2, $3, $4, $5, $6, $7, $8
                  FROM field_boards
                  RETURNING *",
                 &[
@@ -293,6 +335,7 @@ impl FieldBoard {
                     &mines,
                     &seed,
                     &picture_id,
+                    &quilt,
                     &opens_at,
                 ],
             )
@@ -363,6 +406,8 @@ pub struct FieldMoveParams {
     pub board_id: Uuid,
     pub user_id: Uuid,
     pub cell: i32,
+    /// The digit it tried on a quilt; `None` on the other games.
+    pub digit: Option<i16>,
     pub outcome: FieldOutcome,
     /// Cells the open uncovered; 0 for a crater.
     pub cells: i32,
@@ -413,7 +458,7 @@ pub struct FieldLogRow {
 /// numbers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FieldTotals {
-    /// Cleared boards of either game this account opened a good cell on.
+    /// Cleared boards of any game this account opened a good cell on.
     pub boards_cleared: i64,
     pub cells: i64,
     pub craters: i64,
@@ -424,7 +469,7 @@ pub struct FieldMove;
 
 impl FieldMove {
     /// Write one open, refusing in the query when the opener has spent
-    /// today's ration or already hit a mine today. `None` means the ration
+    /// today's ration or already slipped today. `None` means the ration
     /// said no and nothing was written; `Some` is the move's id.
     ///
     /// The ration is per account per UTC day across every board, held by
@@ -437,8 +482,8 @@ impl FieldMove {
     ) -> Result<Option<Uuid>> {
         let row = tx
             .query_opt(
-                "INSERT INTO field_moves (board_id, user_id, cell, outcome, cells, day)
-                 SELECT $1, $2, $3, $4, $5, $6
+                "INSERT INTO field_moves (board_id, user_id, cell, outcome, cells, day, digit)
+                 SELECT $1, $2, $3, $4, $5, $6, $8
                  WHERE (SELECT COUNT(*) FROM field_moves
                         WHERE user_id = $2 AND day = $6) < $7
                    AND NOT EXISTS (SELECT 1 FROM field_moves
@@ -452,6 +497,7 @@ impl FieldMove {
                     &params.cells,
                     &params.day,
                     &daily_opens,
+                    &params.digit,
                 ],
             )
             .await?;
@@ -594,11 +640,88 @@ impl FieldMove {
     }
 }
 
+/// A wrong digit somebody tried on a quilt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FieldMiss {
+    pub cell: i32,
+    pub digit: i16,
+    /// `None` when the account is gone.
+    pub user_id: Option<Uuid>,
+}
+
+impl FieldMiss {
+    /// Every wrong digit tried on a board, oldest first. None on a board
+    /// that is not a quilt.
+    pub async fn list(client: &impl GenericClient, board_id: Uuid) -> Result<Vec<Self>> {
+        let rows = client
+            .query(
+                "SELECT cell, digit, user_id FROM field_moves
+                 WHERE board_id = $1 AND outcome = 'crater' AND digit IS NOT NULL
+                 ORDER BY created, id",
+                &[&board_id],
+            )
+            .await?;
+        Ok(rows
+            .into_iter()
+            .map(|row| Self {
+                cell: row.get("cell"),
+                digit: row.get("digit"),
+                user_id: row.get("user_id"),
+            })
+            .collect())
+    }
+}
+
+/// One person's pick for the board after a cleared one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FieldVote {
+    pub user_id: Uuid,
+    pub game: FieldGame,
+}
+
+impl FieldVote {
+    /// Every vote on what follows `board_id`.
+    pub async fn list(client: &impl GenericClient, board_id: Uuid) -> Result<Vec<Self>> {
+        let rows = client
+            .query(
+                "SELECT user_id, game FROM field_votes WHERE board_id = $1 ORDER BY user_id",
+                &[&board_id],
+            )
+            .await?;
+        Ok(rows
+            .into_iter()
+            .map(|row| Self {
+                user_id: row.get("user_id"),
+                game: row.get("game"),
+            })
+            .collect())
+    }
+
+    /// Cast a vote, or change the one already cast. The caller holds
+    /// [`FieldBoard::lock_standing`] and has seen that the vote is open.
+    pub async fn cast_in_tx(
+        tx: &Transaction<'_>,
+        board_id: Uuid,
+        user_id: Uuid,
+        game: FieldGame,
+    ) -> Result<()> {
+        tx.execute(
+            "INSERT INTO field_votes (board_id, user_id, game) VALUES ($1, $2, $3)
+             ON CONFLICT (board_id, user_id) DO UPDATE
+             SET game = EXCLUDED.game, created = current_timestamp",
+            &[&board_id, &user_id, &game],
+        )
+        .await?;
+        Ok(())
+    }
+}
+
 /// One uncovered cell, with whoever uncovered it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FieldCell {
     pub cell: i32,
-    /// The number the cell shows. 0 on a crater and on a mural.
+    /// The number the cell shows: a minefield's count of mines around it, a
+    /// quilt's digit. 0 on a crater and on a mural.
     pub adjacent: i16,
     pub crater: bool,
     /// `None` when the opener's account is gone.

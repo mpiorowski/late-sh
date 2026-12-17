@@ -27,13 +27,14 @@ pub(super) struct Rules {
 }
 
 /// The rules card for `card`. The shared board's numbers are the rules its
-/// service plays by, handed in as `field`, and `game` is which of its two
-/// games the card is about.
+/// service plays by, handed in as `field`, and `game` is which of its
+/// games the card is about; `None` is what they all share, with no board on
+/// show.
 pub(super) fn rules_for(card: LobbyCard, field: FieldRules, game: Option<FieldGame>) -> Rules {
     match card {
         // The shared board keeps its own copy, as the word games do.
         LobbyCard::Field => Rules {
-            title: format!("{} Rules", card.title(game)),
+            title: format!("{} Rules", game.map_or("Shared Board", FieldGame::title)),
             body: crate::app::field::ui::rules_lines(field, game),
         },
         LobbyCard::Game(ArcadeGame::Puzzle(puzzle)) => daily_rules(puzzle),

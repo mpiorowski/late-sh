@@ -1,14 +1,13 @@
-use late_core::models::field::FieldGame;
 use late_core::models::leaderboard::{ArcadeGame, DailyPuzzle};
 
-use crate::app::field::state::FieldState;
+use crate::app::field::state::{FieldState, Screen as FieldScreen};
 
 /// One card of the lobby, and the board it opens. Every per-card site in
 /// the Arcade matches on it with no wildcard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LobbyCard {
-    /// The one board the whole house plays, the minefield or the mural by
-    /// turns (`app/field`).
+    /// The one board the whole house plays, the game it voted for
+    /// (`app/field`).
     Field,
     /// A game of the late-core rosters.
     Game(ArcadeGame),
@@ -21,9 +20,9 @@ impl LobbyCard {
     }
 
     /// The card's name on the page's title, its lobby row and its rules.
-    /// `shared` is the shared board's game (`ArcadeState::shared_game`),
-    /// which is what that card is called.
-    pub fn title(self, shared: Option<FieldGame>) -> &'static str {
+    /// `shared` is what the shared board's card is called by
+    /// (`ArcadeState::shared_screen`).
+    pub fn title(self, shared: FieldScreen<'_>) -> &'static str {
         match self {
             Self::Field => crate::app::field::ui::title(shared),
             Self::Game(game) => game.title(),
@@ -50,13 +49,13 @@ pub struct ArcadeState {
 }
 
 impl ArcadeState {
-    /// The shared board's game as the page names it: with a board open, the
-    /// one on show, which may be one paged back to; in the lobby, the one
-    /// that stands.
-    pub fn shared_game(&self, field: &FieldState) -> Option<FieldGame> {
+    /// What the page names the shared board by: with its box open, what that
+    /// shows, which may be a board paged back to; in the lobby, what the
+    /// house is on.
+    pub fn shared_screen<'a>(&self, field: &'a FieldState) -> FieldScreen<'a> {
         match self.is_playing_game {
-            true => field.game(),
-            false => field.standing_game(),
+            true => field.screen(),
+            false => field.standing(),
         }
     }
 }

@@ -9,6 +9,7 @@ use crate::app::arcade::state::LobbyCard;
 use crate::app::common::primitives::Screen;
 use crate::app::common::theme;
 use crate::app::directory::state::Shelf;
+use crate::app::field::state::Screen as FieldScreen;
 use crate::app::files::inline_image::InlineImageRenderSettings;
 use crate::metrics::Place;
 use crate::session::SessionMessage;
@@ -1370,8 +1371,9 @@ impl App {
                     // once, so a full tank never looks like a broken streak.
                     ActivityKind::AquariumFryNoRoom if user_id == self.user_id => {
                         Some(crate::app::common::primitives::Banner::info(&format!(
-                            "Your streak hatched no fry: you already own {} fish",
-                            late_core::models::marketplace::AQUARIUM_MAX_FISH
+                            "Your streak hatched no fry: {} fish in the tank, or {} owned of its kind, is the most",
+                            late_core::models::marketplace::AQUARIUM_MAX_FISH,
+                            late_core::models::marketplace::AQUARIUM_MAX_OWNED_PER_SPECIES
                         )))
                     }
                     // A second device of yours connecting settled a death.
@@ -1739,9 +1741,14 @@ impl App {
             },
             Screen::Arcade => match (self.arcade.is_playing_game, self.arcade.game_selection) {
                 (false, _) => Place::Whole,
-                (true, LobbyCard::Field) => match self.field.game() {
-                    Some(FieldGame::Mural) => Place::Mural,
-                    Some(FieldGame::Minefield) | None => Place::Minefield,
+                (true, LobbyCard::Field) => match self.field.screen() {
+                    FieldScreen::Board(board) => match board.kind() {
+                        FieldGame::Mural => Place::Mural,
+                        FieldGame::Quilt => Place::Quilt,
+                        FieldGame::Minefield => Place::Minefield,
+                    },
+                    FieldScreen::Vote(_) => Place::BoardVote,
+                    FieldScreen::Unread => Place::Whole,
                 },
                 (true, LobbyCard::Game(game)) => {
                     Place::Game(crate::app::arcade::ui::game_for_selection(game))

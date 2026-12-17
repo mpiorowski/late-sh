@@ -3662,7 +3662,7 @@ fn append_arcade_title_extras(spans: &mut Vec<Span<'static>>, ctx: &DrawContext<
             "{} ",
             ctx.arcade
                 .game_selection
-                .title(ctx.arcade.shared_game(ctx.field))
+                .title(ctx.arcade.shared_screen(ctx.field))
         ),
         Style::default().fg(theme::TEXT_BRIGHT()),
     ));

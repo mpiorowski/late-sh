@@ -470,8 +470,9 @@ async fn main() -> anyhow::Result<()> {
     let _field_notify_task = field_service.start_notify_worker(
         pg_listener.subscribe(late_ssh::app::field::svc::FieldService::CHANNELS),
     );
-    // A board raised by a clear opens at the house hour the next day; this
-    // tells #lounge once it has, the claim making one replica post it.
+    // The vote after a clear closes at the house hour the next day; this
+    // raises the board it picked and tells #lounge once it has opened, the
+    // lock making one replica raise it and the claim one post it.
     let _field_opening_task = field_service.start_opening_task();
     // The pot's panel and its winner banner cross replicas over Postgres,
     // and the draw is settled by a status transition so exactly one replica

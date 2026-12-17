@@ -3,12 +3,13 @@ use crate::{
         aquarium_care::AquariumCare,
         chips::{ChipMove, UserChips},
         marketplace::{
-            AQUARIUM_FISH_ITEM_KIND, AQUARIUM_MAX_FISH, AQUARIUM_PLANT_ITEM_KIND,
-            AQUARIUM_SPROUT_SKU, AQUARIUM_WELCOME_FISH_SKU, BONSAI_CONSUMABLE_ITEM_KIND,
-            BONSAI_DECAY_PROTECTION_KIND, BONSAI_DECAY_SHIELD_SKU, CHAT_BADGE_SLOT,
-            CHAT_CONSUMABLE_ITEM_KIND, CHAT_FLAG_SLOT, COMPANION_CONSUMABLE_ITEM_KIND,
-            MarketplaceItem, PurchaseStatus, THEMATRIX_ULTIMATE_SKU, TankActiveStatus,
-            ULTIMATE_SPELL_KIND, USERNAME_EFFECT_ITEM_KIND, UserPurchase, WONDERLAND_ULTIMATE_SKU,
+            AQUARIUM_FISH_ITEM_KIND, AQUARIUM_MAX_FISH, AQUARIUM_MAX_OWNED_PER_SPECIES,
+            AQUARIUM_PLANT_ITEM_KIND, AQUARIUM_SPROUT_SKU, AQUARIUM_WELCOME_FISH_SKU,
+            BONSAI_CONSUMABLE_ITEM_KIND, BONSAI_DECAY_PROTECTION_KIND, BONSAI_DECAY_SHIELD_SKU,
+            CHAT_BADGE_SLOT, CHAT_CONSUMABLE_ITEM_KIND, CHAT_FLAG_SLOT,
+            COMPANION_CONSUMABLE_ITEM_KIND, MarketplaceItem, PurchaseStatus,
+            THEMATRIX_ULTIMATE_SKU, TankActiveStatus, ULTIMATE_SPELL_KIND,
+            USERNAME_EFFECT_ITEM_KIND, UserPurchase, WONDERLAND_ULTIMATE_SKU,
             adjust_aquarium_active_by_sku, purchase_durable_item_by_sku,
             purchase_item_by_sku_with_chat_effect, purchase_item_by_sku_with_custom_title,
             purchase_item_by_sku_with_username_effect, rental_duration_secs,
@@ -328,19 +329,19 @@ async fn seeded_aquarium_fish_are_sorted_and_priced_by_size() {
     assert_eq!(bigbert.payload["area"], 261);
 }
 
-/// Fish are repeatable purchases up to the owned cap, the welcome fry
-/// counted: nineteen seahorses fill the twenty, the next is refused and
-/// costs nothing. `+` puts every owned fish in the water, since the owned
-/// cap and the active cap are the same twenty.
+/// Fish are repeatable purchases up to the cap of their own species: the
+/// twenty-first seahorse is refused and costs nothing, and a tiger is still
+/// for sale beside them. The water takes twenty over every species, the
+/// welcome fry counted, so parking one is what lets another in.
 #[tokio::test]
-async fn aquarium_fish_are_repeatable_up_to_the_owned_cap_and_all_of_them_can_swim() {
+async fn aquarium_fish_are_capped_per_species_owned_and_over_all_of_them_in_the_water() {
     let test_db = test_db().await;
     let user = create_test_user(&test_db.db, "aquarium-repeatable").await;
     let mut client = test_db.db.get().await.expect("db client");
     UserChips::admin_grant(
         &**client,
         user.id,
-        AQUARIUM_FISH_PRICE * AQUARIUM_MAX_FISH as i64,
+        AQUARIUM_FISH_PRICE * (AQUARIUM_MAX_OWNED_PER_SPECIES as i64 + 2),
     )
     .await
     .expect("fund chips");
@@ -375,9 +376,9 @@ async fn aquarium_fish_are_repeatable_up_to_the_owned_cap_and_all_of_them_can_sw
     assert_eq!(increase.status, TankActiveStatus::Changed);
     assert_eq!(increase.active_quantity, 1);
 
-    // The welcome fry holds one of the twenty, so seventeen more seahorses
-    // fill the cap; the twentieth seahorse is refused, chips untouched.
-    for _ in 0..(AQUARIUM_MAX_FISH - 3) {
+    // Eighteen more seahorses fill the species, the fry not counted; the
+    // twenty-first is refused, chips untouched.
+    for _ in 0..(AQUARIUM_MAX_OWNED_PER_SPECIES - 2) {
         let bought = purchase_durable_item_by_sku(&mut client, user.id, "aquarium_fish_seahorse")
             .await
             .expect("bulk fish purchase")
@@ -393,20 +394,20 @@ async fn aquarium_fish_are_repeatable_up_to_the_owned_cap_and_all_of_them_can_sw
         .expect("purchase at the cap")
         .expect("seahorse item");
     assert_eq!(refused.status, PurchaseStatus::OwnedCapReached);
-    assert_eq!(refused.quantity, AQUARIUM_MAX_FISH - 1);
+    assert_eq!(refused.quantity, AQUARIUM_MAX_OWNED_PER_SPECIES);
     assert_eq!(refused.balance, before, "a refusal costs nothing");
     let other = purchase_durable_item_by_sku(&mut client, user.id, "aquarium_fish_tiger")
         .await
-        .expect("another species at the cap")
+        .expect("another species beside a full one")
         .expect("tiger item");
     assert_eq!(
         other.status,
-        PurchaseStatus::OwnedCapReached,
-        "the cap is over every fish, not per species"
+        PurchaseStatus::Purchased,
+        "the owned cap is per species"
     );
-    assert_eq!((other.quantity, other.active_quantity), (0, 0));
+    assert_eq!((other.quantity, other.active_quantity), (1, 0));
 
-    // Every owned fish fits in the water beside the fry.
+    // Nineteen seahorses fill the water beside the fry.
     for _ in 1..AQUARIUM_MAX_FISH - 1 {
         let increase =
             adjust_aquarium_active_by_sku(&mut client, user.id, "aquarium_fish_seahorse", 1)
@@ -415,12 +416,24 @@ async fn aquarium_fish_are_repeatable_up_to_the_owned_cap_and_all_of_them_can_sw
                 .expect("seahorse exists");
         assert_eq!(increase.status, TankActiveStatus::Changed);
     }
-    let all_in = adjust_aquarium_active_by_sku(&mut client, user.id, "aquarium_fish_seahorse", 1)
+    let full = adjust_aquarium_active_by_sku(&mut client, user.id, "aquarium_fish_tiger", 1)
         .await
-        .expect("one more than owned")
+        .expect("a tiger into full water")
+        .expect("tiger exists");
+    assert_eq!(full.status, TankActiveStatus::TankFull);
+    assert_eq!(full.active_quantity, 0);
+
+    // Parking a seahorse makes the tiger's place.
+    adjust_aquarium_active_by_sku(&mut client, user.id, "aquarium_fish_seahorse", -1)
+        .await
+        .expect("park a seahorse")
         .expect("seahorse exists");
-    assert_eq!(all_in.status, TankActiveStatus::AtOwnedQuantity);
-    assert_eq!(all_in.active_quantity, AQUARIUM_MAX_FISH - 1);
+    let swapped = adjust_aquarium_active_by_sku(&mut client, user.id, "aquarium_fish_tiger", 1)
+        .await
+        .expect("the tiger in its place")
+        .expect("tiger exists");
+    assert_eq!(swapped.status, TankActiveStatus::Changed);
+    assert_eq!(swapped.active_quantity, 1);
 }
 
 #[tokio::test]
@@ -545,76 +558,17 @@ async fn the_welcome_fish_and_the_sprout_are_listed_but_never_sold() {
     assert_eq!(sprout_rows, 0, "the sprout never has a purchase row");
 }
 
-/// A tank stocked past twenty before the owned cap (migration 183) keeps
-/// its fish, but the water still takes twenty: the active cap is the same
-/// number and holds on its own.
-#[tokio::test]
-async fn a_tank_stocked_past_the_cap_before_it_still_swims_twenty() {
-    let test_db = test_db().await;
-    let user = create_test_user(&test_db.db, "aquarium-projected-cap").await;
-    let mut client = test_db.db.get().await.expect("db client");
-    UserChips::admin_grant(
-        &**client,
-        user.id,
-        AQUARIUM_FISH_PRICE * AQUARIUM_MAX_FISH as i64,
-    )
-    .await
-    .expect("fund chips");
-
-    plant_tank(&test_db.db, user.id).await;
-    for _ in 0..AQUARIUM_MAX_FISH - 2 {
-        purchase_durable_item_by_sku(&mut client, user.id, "aquarium_fish_seahorse")
-            .await
-            .expect("seahorse purchase")
-            .expect("seahorse item");
-    }
-    purchase_durable_item_by_sku(&mut client, user.id, "aquarium_fish_tiger")
-        .await
-        .expect("tiger purchase")
-        .expect("tiger item");
-    // Two more tigers the way an older tank has them: the table under test
-    // is written directly, since no purchase can reach it any more.
-    client
-        .execute(
-            "UPDATE user_purchases p
-             SET quantity = quantity + 2
-             FROM marketplace_items i
-             WHERE i.id = p.item_id AND p.user_id = $1 AND i.sku = 'aquarium_fish_tiger'",
-            &[&user.id],
-        )
-        .await
-        .expect("an old tank's extra tigers");
-
-    for _ in 0..AQUARIUM_MAX_FISH - 2 {
-        adjust_aquarium_active_by_sku(&mut client, user.id, "aquarium_fish_seahorse", 1)
-            .await
-            .expect("activate seahorse")
-            .expect("seahorse exists");
-    }
-    let too_many = adjust_aquarium_active_by_sku(&mut client, user.id, "aquarium_fish_tiger", 2)
-        .await
-        .expect("activate tiger")
-        .expect("tiger exists");
-
-    assert_eq!(too_many.status, TankActiveStatus::TankFull);
-    assert_eq!(too_many.active_quantity, 0);
-    let one = adjust_aquarium_active_by_sku(&mut client, user.id, "aquarium_fish_tiger", 1)
-        .await
-        .expect("activate one tiger")
-        .expect("tiger exists");
-    assert_eq!(one.status, TankActiveStatus::Changed);
-    assert_eq!(one.active_quantity, 1);
-}
-
 /// The plants are tank stock like the fish, bought behind the same tank
 /// gate and parked with the same `+`/`-`, but they fill a cap of their
-/// own: a tank full of fish still buys every plant, and the plants' twenty
-/// is counted on its own. What the tank grows on its own stops at the same
-/// caps: at twenty owned, a fry is not born and a sprout roots nothing.
+/// own: a tank full of fish still takes every plant. Owned plants are
+/// capped per species like the fish. What the tank grows on its own stops
+/// at the caps: neither a fry nor a sprout adds to full water, or to a
+/// species already at its twenty.
 #[tokio::test]
 async fn plants_are_tank_stock_with_a_cap_apart_from_the_fish_and_growth_stops_at_both() {
     use crate::models::marketplace::{
         AQUARIUM_MAX_PLANTS, TankSpawn, hatch_aquarium_fry_in_tx, root_aquarium_sprout_in_tx,
+        swimming_fish_in_tx,
     };
 
     let test_db = test_db().await;
@@ -624,12 +578,12 @@ async fn plants_are_tank_stock_with_a_cap_apart_from_the_fish_and_growth_stops_a
         &**client,
         user.id,
         AQUARIUM_FISH_PRICE * AQUARIUM_MAX_FISH as i64
-            + AQUARIUM_FISH_PRICE * AQUARIUM_MAX_PLANTS as i64,
+            + AQUARIUM_FISH_PRICE * (AQUARIUM_MAX_OWNED_PER_SPECIES as i64 + 1),
     )
     .await
     .expect("fund chips");
 
-    // The tank comes with one fry; nineteen seahorses fill the fish cap.
+    // The tank comes with one fry; nineteen seahorses fill the water.
     plant_tank(&test_db.db, user.id).await;
     for _ in 0..AQUARIUM_MAX_FISH - 1 {
         purchase_durable_item_by_sku(&mut client, user.id, "aquarium_fish_seahorse")
@@ -637,11 +591,16 @@ async fn plants_are_tank_stock_with_a_cap_apart_from_the_fish_and_growth_stops_a
             .expect("seahorse purchase")
             .expect("seahorse item");
     }
-    let fish_full = purchase_durable_item_by_sku(&mut client, user.id, "aquarium_fish_tiger")
-        .await
-        .expect("tiger purchase")
-        .expect("tiger item");
-    assert_eq!(fish_full.status, PurchaseStatus::OwnedCapReached);
+    let water_full = adjust_aquarium_active_by_sku(
+        &mut client,
+        user.id,
+        "aquarium_fish_seahorse",
+        AQUARIUM_MAX_FISH - 1,
+    )
+    .await
+    .expect("fill the water")
+    .expect("seahorse exists");
+    assert_eq!(water_full.status, TankActiveStatus::Changed);
 
     // A plant is still sold, into the inventory like a fish, and `+` puts
     // it in the water: its cap is its own.
@@ -665,39 +624,59 @@ async fn plants_are_tank_stock_with_a_cap_apart_from_the_fish_and_growth_stops_a
     assert_eq!(parked.status, TankActiveStatus::Changed);
     assert_eq!(parked.active_quantity, 0);
 
-    // Nineteen more plants fill their twenty; the next is refused, of any
-    // species.
-    for _ in 0..AQUARIUM_MAX_PLANTS - 1 {
+    // Nineteen more fill the species; the next is refused, and another
+    // species is still for sale.
+    for _ in 0..AQUARIUM_MAX_OWNED_PER_SPECIES - 1 {
         let bought = purchase_durable_item_by_sku(&mut client, user.id, "aquarium_plant_seatuft")
             .await
             .expect("plant purchase")
             .expect("plant item");
         assert_eq!(bought.status, PurchaseStatus::QuantityAdded);
     }
-    let plants_full =
-        purchase_durable_item_by_sku(&mut client, user.id, "aquarium_plant_wigglewort")
-            .await
-            .expect("wigglewort purchase")
-            .expect("wigglewort item");
-    assert_eq!(plants_full.status, PurchaseStatus::OwnedCapReached);
+    let species_full = purchase_durable_item_by_sku(&mut client, user.id, "aquarium_plant_seatuft")
+        .await
+        .expect("seatuft purchase at the cap")
+        .expect("seatuft item");
+    assert_eq!(species_full.status, PurchaseStatus::OwnedCapReached);
+    let other = purchase_durable_item_by_sku(&mut client, user.id, "aquarium_plant_wigglewort")
+        .await
+        .expect("wigglewort purchase")
+        .expect("wigglewort item");
+    assert_eq!(other.status, PurchaseStatus::Purchased);
+    let floor_full = adjust_aquarium_active_by_sku(
+        &mut client,
+        user.id,
+        "aquarium_plant_seatuft",
+        AQUARIUM_MAX_PLANTS,
+    )
+    .await
+    .expect("fill the floor")
+    .expect("seatuft exists");
+    assert_eq!(floor_full.status, TankActiveStatus::Changed);
 
     // At the caps the tank grows nothing more: the hatch and the rooting
-    // write nothing, whatever species they picked.
+    // write nothing. The seahorses and the wiggleworts are short of their
+    // species' cap, so it is the full water that refuses them.
     let items = MarketplaceItem::list_visible(&client)
         .await
         .expect("catalog");
     let item_id = |sku: &str| items.iter().find(|item| item.sku == sku).expect(sku).id;
     let tx = client.transaction().await.expect("tx");
+    let stock = swimming_fish_in_tx(&tx, user.id).await.expect("stock");
+    let seahorse = stock
+        .iter()
+        .find(|fish| fish.creature == "seahorse")
+        .expect("seahorses swim");
     assert_eq!(
-        hatch_aquarium_fry_in_tx(&tx, user.id, item_id("aquarium_fish_seahorse"))
+        hatch_aquarium_fry_in_tx(&tx, user.id, seahorse)
             .await
-            .expect("hatch at the cap"),
+            .expect("hatch into full water"),
         TankSpawn::NoRoom
     );
     assert_eq!(
         root_aquarium_sprout_in_tx(&tx, user.id, item_id("aquarium_plant_wigglewort"))
             .await
-            .expect("root at the cap"),
+            .expect("root in a full floor"),
         TankSpawn::NoRoom
     );
     tx.commit().await.expect("commit");
@@ -724,9 +703,68 @@ async fn plants_are_tank_stock_with_a_cap_apart_from_the_fish_and_growth_stops_a
         owned,
         vec![
             (AQUARIUM_FISH_ITEM_KIND.to_string(), AQUARIUM_MAX_FISH),
-            (AQUARIUM_PLANT_ITEM_KIND.to_string(), AQUARIUM_MAX_PLANTS),
+            (
+                AQUARIUM_PLANT_ITEM_KIND.to_string(),
+                AQUARIUM_MAX_OWNED_PER_SPECIES + 1
+            ),
         ]
     );
+
+    // One seatuft parked: a seatuft is at its twenty and still withers, a
+    // wigglewort takes the place.
+    adjust_aquarium_active_by_sku(&mut client, user.id, "aquarium_plant_seatuft", -1)
+        .await
+        .expect("park a seatuft")
+        .expect("seatuft exists");
+    let tx = client.transaction().await.expect("tx");
+    for (sku, spawn) in [
+        ("aquarium_plant_seatuft", TankSpawn::NoRoom),
+        ("aquarium_plant_wigglewort", TankSpawn::Swimming),
+    ] {
+        assert_eq!(
+            root_aquarium_sprout_in_tx(&tx, user.id, item_id(sku))
+                .await
+                .expect("root with room on the floor"),
+            spawn,
+            "{sku}"
+        );
+    }
+    tx.commit().await.expect("commit");
+
+    // One seahorse parked, a fry is born and swims in its place: the
+    // species is at its twenty now, so the next one is refused even with
+    // room in the water.
+    for (spawn, owned, swimming) in [
+        (TankSpawn::Swimming, AQUARIUM_MAX_OWNED_PER_SPECIES, 19),
+        (TankSpawn::NoRoom, AQUARIUM_MAX_OWNED_PER_SPECIES, 18),
+    ] {
+        adjust_aquarium_active_by_sku(&mut client, user.id, "aquarium_fish_seahorse", -1)
+            .await
+            .expect("park a seahorse")
+            .expect("seahorse exists");
+        let tx = client.transaction().await.expect("tx");
+        let stock = swimming_fish_in_tx(&tx, user.id).await.expect("stock");
+        let seahorse = stock
+            .iter()
+            .find(|fish| fish.creature == "seahorse")
+            .expect("seahorses swim");
+        assert_eq!(
+            hatch_aquarium_fry_in_tx(&tx, user.id, seahorse)
+                .await
+                .expect("hatch with room in the water"),
+            spawn
+        );
+        let stock = swimming_fish_in_tx(&tx, user.id).await.expect("stock");
+        let seahorse = stock
+            .iter()
+            .find(|fish| fish.creature == "seahorse")
+            .expect("seahorses swim");
+        assert_eq!(
+            (seahorse.quantity, seahorse.active_quantity),
+            (owned, swimming)
+        );
+        tx.commit().await.expect("commit");
+    }
 }
 
 #[tokio::test]

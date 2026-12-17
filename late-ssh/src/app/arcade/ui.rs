@@ -552,7 +552,7 @@ fn draw_rules_card(frame: &mut Frame, area: Rect, view: &ArcadeHubView<'_>) {
         return;
     }
     let field = view.field.state;
-    let game = view.arcade.shared_game(field);
+    let game = view.arcade.shared_screen(field).game();
     let rules = super::rules::rules_for(view.arcade.game_selection, field.rules(), game);
     let mut lines = vec![
         Line::from(Span::styled(
@@ -799,10 +799,7 @@ fn draw_game_list(frame: &mut Frame, area: Rect, view: &ArcadeHubView<'_>, rung:
     lines.push(Line::from(vec![
         Span::raw("  "),
         Span::styled(
-            format!(
-                "One board for everyone. {} moves a day.",
-                crate::app::field::board::FieldRules::HOUSE.daily_opens
-            ),
+            crate::app::field::ui::card_heading(view.field.state.rules()),
             Style::default().fg(theme::TEXT_DIM()),
         ),
     ]));
@@ -813,7 +810,7 @@ fn draw_game_list(frame: &mut Frame, area: Rect, view: &ArcadeHubView<'_>, rung:
         selection,
         GameEntry {
             card: LobbyCard::Field,
-            name: LobbyCard::Field.title(view.arcade.shared_game(view.field.state)),
+            name: LobbyCard::Field.title(view.arcade.shared_screen(view.field.state)),
             selected_style: Style::default()
                 .fg(theme::TEXT_BRIGHT())
                 .add_modifier(Modifier::BOLD),
