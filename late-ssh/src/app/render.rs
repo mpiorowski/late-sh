@@ -3660,10 +3660,9 @@ fn append_arcade_title_extras(spans: &mut Vec<Span<'static>>, ctx: &DrawContext<
     spans.push(Span::styled(
         format!(
             "{} ",
-            match ctx.arcade.game_selection {
-                LobbyCard::Field => crate::app::field::ui::title(ctx.field.standing_game()),
-                LobbyCard::Game(game) => game.title(),
-            }
+            ctx.arcade
+                .game_selection
+                .title(ctx.arcade.shared_game(ctx.field))
         ),
         Style::default().fg(theme::TEXT_BRIGHT()),
     ));

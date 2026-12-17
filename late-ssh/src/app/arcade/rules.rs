@@ -33,7 +33,7 @@ pub(super) fn rules_for(card: LobbyCard, field: FieldRules, game: Option<FieldGa
     match card {
         // The shared board keeps its own copy, as the word games do.
         LobbyCard::Field => Rules {
-            title: format!("{} Rules", crate::app::field::ui::title(game)),
+            title: format!("{} Rules", card.title(game)),
             body: crate::app::field::ui::rules_lines(field, game),
         },
         LobbyCard::Game(ArcadeGame::Puzzle(puzzle)) => daily_rules(puzzle),

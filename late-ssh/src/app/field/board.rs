@@ -33,8 +33,9 @@ const _: () = assert!(
 );
 
 /// The dials: how big the next minefield is and what one person may do in a
-/// UTC day, on either game. A mural is as big as its picture. The service is built with one (`FieldRules::HOUSE` in
-/// `main.rs`), so a test plays a board it can reason about.
+/// UTC day, on either game. A mural is as big as its picture. The service
+/// is built with one (`FieldRules::HOUSE` in `main.rs`), so a test plays a
+/// board it can reason about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FieldRules {
     pub rows: u16,
@@ -65,10 +66,10 @@ impl FieldRules {
     /// The house's minefield: 96 by 26 with 520 mines, expert Minesweeper's
     /// density on five times its area, sized to take 20 people on ten
     /// opens a day about a week (`CONTEXT.md` section 3). Ten marks a day
-    /// on it and sixty on a mural, three days away before it stops waiting, 1,000 chips to every hand
-    /// with more than five opens on a board when it falls, and the next
-    /// board opening at 20:00 UTC the day after, evening in Europe and
-    /// the middle of the day in the Americas.
+    /// on it and sixty on a mural, three days away before it stops waiting,
+    /// 1,000 chips to every hand with more than five opens on a board when
+    /// it falls, and the next board opening at 20:00 UTC the day after,
+    /// evening in Europe and the middle of the day in the Americas.
     pub const HOUSE: FieldRules = FieldRules {
         rows: 26,
         cols: 96,
@@ -255,18 +256,24 @@ impl Spec {
         }
     }
 
-    /// Whether the board already shows there is nothing to open at `cell`,
-    /// which is hidden: on a mural, a cell on a line whose clue is filled.
-    /// Every player can see it, so refusing the open gives nothing away.
-    pub fn shows_blank(&self, filled: impl Fn(u32) -> bool, cell: u32) -> bool {
+    /// The cells around `cell` the board already shows as settled: on a
+    /// mural, those of its panel on a line whose clue is filled, so one of
+    /// them still hidden is blank. Every player can see that, so nothing is
+    /// given away by acting on it. None on a minefield.
+    pub fn settled(&self, filled: impl Fn(u32) -> bool, cell: u32) -> Vec<u32> {
         match &self.answer {
-            Answer::Minefield(_) => false,
+            Answer::Minefield(_) => Vec::new(),
             Answer::Mural(picture) => {
-                let place = Place::of(self.size, cell);
-                DoneLines::read(&picture.picture.panel_clues(place.panel), |row, col| {
-                    filled(Place { row, col, ..place }.cell(self.size))
-                })
-                .cross(place.row, place.col)
+                let panel = Place::of(self.size, cell).panel;
+                let at = |row, col| Place { panel, row, col }.cell(self.size);
+                let done = DoneLines::read(&picture.picture.panel_clues(panel), |row, col| {
+                    filled(at(row, col))
+                });
+                (0..PANEL_SIDE)
+                    .flat_map(|row| (0..PANEL_SIDE).map(move |col| (row, col)))
+                    .filter(|&(row, col)| done.cross(row, col))
+                    .map(|(row, col)| at(row, col))
+                    .collect()
             }
         }
     }
@@ -613,8 +620,8 @@ impl BoardView {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ration {
     pub opens_left: u8,
-    /// They opened a bad cell today: no opens until the day turns, whatever was
-    /// left.
+    /// They opened a bad cell today: no opens until the day turns, whatever
+    /// was left.
     pub crater: bool,
 }
 

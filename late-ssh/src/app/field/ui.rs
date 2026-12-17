@@ -711,7 +711,7 @@ pub(crate) fn rules_lines(rules: FieldRules, game: Option<FieldGame>) -> Vec<Lin
     let opens_at = rules.opens_time.format("%H:%M");
     let chips = crate::app::common::primitives::thousands(rules.reward_chips);
     let turns = format!(
-        "The minefield and the mural take turns: when one falls the other opens the day after, at {opens_at} UTC, and #lounge hears when it does."
+        "The minefield and the mural take turns, as long as there is a new picture for the mural. The next board opens the day after one falls, at {opens_at} UTC, and #lounge hears which it is."
     );
     let waits = format!(
         "Once you have played a board, Home's now tile holds your moves each day and the backtick goes there, until you have been away {} days.",

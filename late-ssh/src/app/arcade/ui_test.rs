@@ -636,10 +636,7 @@ async fn every_rules_card_draws_down_to_its_close_line() {
         app.arcade.game_selection = game;
         app.handle_input(b"!");
         let card = render_plain(&mut app);
-        let title = match game {
-            LobbyCard::Field => crate::app::field::ui::title(app.field.standing_game()),
-            LobbyCard::Game(game) => game.title(),
-        };
+        let title = game.title(app.arcade.shared_game(&app.field));
         assert!(card.contains(&format!("{title} Rules")), "{card}");
         assert!(
             card.contains("! / q / Esc closes"),

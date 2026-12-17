@@ -1,4 +1,7 @@
+use late_core::models::field::FieldGame;
 use late_core::models::leaderboard::{ArcadeGame, DailyPuzzle};
+
+use crate::app::field::state::FieldState;
 
 /// One card of the lobby, and the board it opens. Every per-card site in
 /// the Arcade matches on it with no wildcard.
@@ -15,6 +18,16 @@ impl LobbyCard {
     /// Every card in lobby order: the shared board, then the rosters.
     pub fn all() -> impl Iterator<Item = Self> {
         std::iter::once(Self::Field).chain(ArcadeGame::all().map(Self::Game))
+    }
+
+    /// The card's name on the page's title, its lobby row and its rules.
+    /// `shared` is the shared board's game (`ArcadeState::shared_game`),
+    /// which is what that card is called.
+    pub fn title(self, shared: Option<FieldGame>) -> &'static str {
+        match self {
+            Self::Field => crate::app::field::ui::title(shared),
+            Self::Game(game) => game.title(),
+        }
     }
 }
 
@@ -34,6 +47,18 @@ pub struct ArcadeState {
     /// card owns every key, arrow and click, and the real-time games stand
     /// still (`input.rs::owns_input`, `App::tick`).
     pub rules_open: bool,
+}
+
+impl ArcadeState {
+    /// The shared board's game as the page names it: with a board open, the
+    /// one on show, which may be one paged back to; in the lobby, the one
+    /// that stands.
+    pub fn shared_game(&self, field: &FieldState) -> Option<FieldGame> {
+        match self.is_playing_game {
+            true => field.game(),
+            false => field.standing_game(),
+        }
+    }
 }
 
 /// The page as a session first finds it: the lobby, on its first game.

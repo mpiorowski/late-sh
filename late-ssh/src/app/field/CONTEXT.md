@@ -38,9 +38,10 @@ The rules, all of them:
   pause to tell the house, and a start at one known time, evening in
   Europe and midday in the Americas. The first board on a database with
   none opens at once.
-- **10 moves per person per UTC day.** An open on a minefield, where a
-  flood counts as one, or a fill on a mural, one cell each. The ration is per account across every board, comes back at 00:00 UTC and
-  does not carry over.
+- **10 moves per person per UTC day.** An open on a minefield, where a flood
+  counts as one, or a fill on a mural, one cell each. The ration is per
+  account across every board, comes back at 00:00 UTC and does not carry
+  over.
 - **A slip ends your day.** A mine becomes a crater with your name on it; a
   cell the picture leaves blank becomes a smudge with your name on it.
   Nothing else is lost: the board has no lives and cannot be failed.
@@ -57,23 +58,25 @@ The rules, all of them:
 - **Marks are free.** A flag (`F`, "a mine is here"; on a mural `x`, "this
   is blank") or a question (`?`, "stuck here, somebody has to guess") on a
   hidden cell, carrying its setter's name. One mark a cell; anyone changes
-  or clears one. A person holds at most 10 set today on a standing
-  minefield and 60 on a mural, where crossing out is how it is worked. A flagged cell refuses
-  an open until the flag is cleared, so a slip never spends an open on it;
-  a question holds nothing back. An open takes the marks off every cell it
-  uncovers.
+  or clears one. A person holds at most 10 set today on a standing minefield
+  and 60 on a mural, where crossing out is how it is worked. A flagged cell
+  refuses an open until the flag is cleared, so a slip never spends an open
+  on it; a question holds nothing back. An open takes the marks off every
+  cell it uncovers, and a fill that finishes a line takes them off its
+  blanks, where nobody could see or clear them.
 - **A cleared board pays its hands.** Everyone with 6 or more moves on the
-  board, slips included, gets 1,000 chips when the last cell falls, a little over a weekly quest's 750. It is the same sum for all of them:
-  opening more cells earns a place in the #lounge headline, not more
-  chips, so nobody is paid to race the others to the easy cells. A slip
-  costs no chips.
+  board, slips included, gets 1,000 chips when the last cell falls, a little
+  over a weekly quest's 750. It is the same sum for all of them: opening
+  more cells earns a place in the #lounge headline, not more chips, so
+  nobody is paid to race the others to the easy cells. A slip costs no
+  chips.
 - **The board waits on its players.** Somebody who has opened a cell, on
-  this board or one before it, has the board among their backtick stops
-  each day while opens are left (the board in small on Home's `now` tile), until they
-  have gone `lapse_days` (3) without an open. Somebody who never opened one
-  is never reminded.
-- **Guesses stay in the minefield.** A random board forces a coin flip sooner or later;
-  that is the story, not a defect.
+  this board or one before it, has the board among their backtick stops each
+  day while opens are left (the board in small on Home's `now` tile), until
+  they have gone `lapse_days` (3) without an open. Somebody who never opened
+  one is never reminded.
+- **Guesses stay in the minefield.** A random board forces a coin flip
+  sooner or later; that is the story, not a defect.
 
 ## 2. Module map
 
@@ -166,7 +169,8 @@ Every open is one transaction (`FieldService::open_at`):
    last and its refusal says nothing about the cell, so somebody out of
    opens learns nothing by trying.
 5. Write the cells (the primary key is the second guard against a cell
-   uncovered twice), clear their marks, set `safe_cell` on a first open.
+   uncovered twice), clear their marks and those on the blanks the move
+   settled (`Spec::settled`), set `safe_cell` on a first open.
 6. When that was the last safe cell, or the picture's last: `clear_in_tx`, pay every hand with
    `reward_opens` opens on the board (`ChipMove::FieldCleared`, the board's
    id as its `source_ref`), then `raise_next` puts up the other game's
@@ -353,7 +357,7 @@ row of the chip ledger. Both games count together.
 | `late_ssh_field_opens_total` | `result` (`opened`, `crater`, `refused`, `failed`), `reason` (a `FieldRefusal`, else `none`) |
 | `late_ssh_field_cells_opened_total` | none |
 | `late_ssh_field_boards_cleared_total` | `game` (`minefield`, `mural`) |
-| `late_ssh_field_boards_raised_total` | `raised` (`mural`, `minefield`, `minefield_no_picture`): what a clear put up. The last is a mural's turn with no picture left, also logged as a warning |
+| `late_ssh_field_boards_raised_total` | `raised` (`mural`, `minefield`, `minefield_no_picture`): what a clear put up. The last is a mural's turn with no picture left; every clear also logs the raise at info, with `game` and `pictures_left` |
 | `late_ssh_field_openings_total` | `outcome` (`posted`, `failed`): the opening sweep's claim, counted only when an opening was due |
 | `late_ssh_field_rewards_paid_total` | none: hands paid their share of a cleared board |
 | `late_ssh_field_marks_total` | `result` (`flag`, `question`, `cleared`, `refused`, `failed`), `reason` |

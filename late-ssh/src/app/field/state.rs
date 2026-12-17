@@ -211,7 +211,8 @@ impl FieldState {
     }
 
     /// Put the cursor on the shown board: where it was when that is the
-    /// board it was last on, else the board's middle.
+    /// board it was last on, else the board's middle. Another board is not
+    /// where the last one was drawn, so until it is, no click finds a cell.
     fn place_cursor(&mut self) {
         let Some(board) = self.shown() else {
             return;
@@ -221,6 +222,7 @@ impl FieldState {
             self.cursor = size.cell(size.rows / 2, size.cols / 2);
             self.cursor_board = Some(id);
             self.armed = None;
+            self.drawn.set(None);
         }
     }
 

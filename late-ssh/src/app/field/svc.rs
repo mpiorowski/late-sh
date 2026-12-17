@@ -536,11 +536,10 @@ impl FieldService {
 
         let uncovered_cells = FieldCell::list(&*tx, board.id).await?;
         let mut uncovered = vec![false; spec.size.area() as usize];
-        let mut good = vec![false; spec.size.area() as usize];
         for open in &uncovered_cells {
             uncovered[open.cell as usize] = true;
-            good[open.cell as usize] = !open.crater;
         }
+        let mut good = good_cells(&spec, &uncovered_cells);
         if uncovered[cell as usize] {
             return Err(FieldError::Refused(FieldRefusal::AlreadyOpen));
         }
@@ -552,7 +551,10 @@ impl FieldService {
             }
             Some(FieldMarkKind::Question) | None => {}
         }
-        if spec.shows_blank(|cell| good[cell as usize], cell) {
+        if spec
+            .settled(|cell| good[cell as usize], cell)
+            .contains(&cell)
+        {
             return Err(FieldError::Refused(FieldRefusal::NothingThere));
         }
 
@@ -610,7 +612,21 @@ impl FieldService {
             outcome == FieldOutcome::Crater,
         )
         .await?;
-        FieldMark::clear_in_tx(&tx, board.id, &cells).await?;
+        // The marks go with the cells they were on, and with the blanks a
+        // fill settles: nobody sees a mark there any more or can clear it,
+        // and it would go on counting against its setter's day.
+        if outcome == FieldOutcome::Opened {
+            for cell in &cells {
+                good[*cell as usize] = true;
+            }
+        }
+        let settled = spec.settled(|cell| good[cell as usize], cell);
+        let unmarked: Vec<i32> = cells
+            .iter()
+            .copied()
+            .chain(settled.into_iter().map(|cell| cell as i32))
+            .collect();
+        FieldMark::clear_in_tx(&tx, board.id, &unmarked).await?;
 
         let good_before = uncovered_cells.iter().filter(|open| !open.crater).count() as u32;
         let reward_opens = i64::from(self.rules.reward_opens);
@@ -781,12 +797,16 @@ impl FieldService {
             }
             MarkIntent::Set(kind) => {
                 let marks = self.rules.marks_a_day(board.game());
-                let open = FieldCell::list(&*tx, board.id)
-                    .await?
-                    .iter()
-                    .any(|open| open.cell == cell_id);
-                if open {
+                let uncovered = FieldCell::list(&*tx, board.id).await?;
+                if uncovered.iter().any(|open| open.cell == cell_id) {
                     return Err(FieldError::Refused(FieldRefusal::AlreadyOpen));
+                }
+                let good = good_cells(&spec, &uncovered);
+                if spec
+                    .settled(|cell| good[cell as usize], cell)
+                    .contains(&cell)
+                {
+                    return Err(FieldError::Refused(FieldRefusal::NothingThere));
                 }
                 let set = FieldMark::set_in_tx(
                     &tx,
@@ -942,6 +962,15 @@ async fn lock_board(
         })),
         (false, _) => Err(FieldError::Refused(FieldRefusal::BoardMoved)),
     }
+}
+
+/// Which cells of the board are open and good, by index.
+fn good_cells(spec: &Spec, uncovered: &[FieldCell]) -> Vec<bool> {
+    let mut good = vec![false; spec.size.area() as usize];
+    for open in uncovered {
+        good[open.cell as usize] = !open.crater;
+    }
+    good
 }
 
 /// A board with its answer, the picture read from the pool when it is a

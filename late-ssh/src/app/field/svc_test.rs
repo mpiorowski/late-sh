@@ -31,7 +31,7 @@ const RULES: FieldRules = FieldRules {
     mines: 12,
     daily_opens: 3,
     daily_marks: 2,
-    mural_marks: 4,
+    mural_marks: 3,
     lapse_days: 7,
     reward_chips: 1_000,
     reward_opens: 2,
@@ -728,14 +728,14 @@ async fn a_mural_follows_a_minefield_and_a_minefield_the_mural() {
     // Crossing out blanks is how a nonogram is worked: more of it a day
     // than on the minefield, and it holds a fill back.
     let cross = MarkIntent::Set(FieldMarkKind::Flag);
-    for cell in [1, 17, 18, 19] {
+    for cell in [1, 15, 17] {
         svc.mark_at(mo.id, mural.id, cell, cross, now)
             .await
             .expect("cross out");
     }
     assert!(matches!(
-        svc.mark_at(mo.id, mural.id, 20, cross, now).await,
-        Err(FieldError::Refused(FieldRefusal::MarkCap { marks: 4 }))
+        svc.mark_at(mo.id, mural.id, 2, cross, now).await,
+        Err(FieldError::Refused(FieldRefusal::MarkCap { marks: 3 }))
     ));
     assert_eq!(
         refused(svc.open_at(kira.id, mural.id, 1, now).await),
@@ -751,6 +751,19 @@ async fn a_mural_follows_a_minefield_and_a_minefield_the_mural() {
         let opened = svc.open_at(kira.id, mural.id, cell, now).await;
         assert_eq!(opened.expect("fill").cleared, None);
     }
+    // The bar's last cell finished its column, and the cross in it went
+    // with the line: nobody could see it or clear it, and it would still
+    // count against mo's marks. One on a line still open stays.
+    let board = standing().await;
+    assert_eq!(board.mark(17), None);
+    assert!(board.mark(15).is_some());
+    assert!(matches!(
+        svc.mark_at(mo.id, mural.id, 17, cross, now).await,
+        Err(FieldError::Refused(FieldRefusal::NothingThere))
+    ));
+    svc.mark_at(kira.id, mural.id, 15, MarkIntent::Clear, now)
+        .await
+        .expect("clear the wrong one");
     let spent = refused(svc.open_at(kira.id, mural.id, 15, now).await);
     assert_eq!(
         spent.message(RULES),
