@@ -15,6 +15,7 @@ use ratatui::{
 
 use super::board::{BoardView, CellView, Size};
 use super::mural::{DoneLines, Place, panel_letter};
+use super::state::Hit;
 use super::ui::{CRATER, FieldView, SIDE_COLS, SIDE_GAP, scroll, side_lines};
 use crate::app::arcade::ui::centered_rect;
 use crate::app::common::theme;
@@ -73,17 +74,8 @@ impl Zoom {
     }
 }
 
-/// What a click on the mural landed on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MuralHit {
-    /// A cell of the panel, which can be filled.
-    Cell(u32),
-    /// Somewhere on the small picture, which only moves the cursor there.
-    Map(u32),
-}
-
 impl MuralGrid {
-    pub fn hit(self, x: u16, y: u16) -> Option<MuralHit> {
+    pub(super) fn hit(self, x: u16, y: u16) -> Option<Hit> {
         let at = ratatui::layout::Position { x, y };
         if self.cells.contains(at) {
             let col = (0..PANEL_SIDE).find(|col| {
@@ -96,13 +88,13 @@ impl MuralGrid {
                 row,
                 col,
             };
-            return Some(MuralHit::Cell(place.cell(self.size)));
+            return Some(Hit::Cell(place.cell(self.size)));
         }
         let map = self.map.filter(|map| map.area.contains(at))?;
         let (across, down) = map.zoom.cells();
         let row = ((y - map.area.y) * down).min(self.size.rows - 1);
         let col = ((x - map.area.x) * across).min(self.size.cols - 1);
-        Some(MuralHit::Map(self.size.cell(row, col)))
+        Some(Hit::Map(self.size.cell(row, col)))
     }
 }
 

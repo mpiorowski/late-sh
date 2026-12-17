@@ -115,6 +115,15 @@ impl FieldRules {
     }
 }
 
+/// What a move is called on a board of `game`, one and many: an open on a
+/// minefield, a fill on a mural.
+pub(super) fn move_words(game: FieldGame) -> (&'static str, &'static str) {
+    match game {
+        FieldGame::Minefield => ("open", "opens"),
+        FieldGame::Mural => ("fill", "fills"),
+    }
+}
+
 /// The board a mural on `picture` is.
 pub fn mural_params(picture: &MuralPicture) -> FieldBoardParams {
     FieldBoardParams {
@@ -549,15 +558,12 @@ impl BoardView {
         }
     }
 
-    /// Whether the board already shows that a hidden `cell` is blank.
+    /// Whether the board already shows that a hidden `cell` is blank:
+    /// never on a minefield, which has no finished lines.
     pub fn shows_blank(&self, cell: u32) -> bool {
         let place = Place::of(self.size, cell);
-        match &self.game {
-            GameView::Minefield { .. } => false,
-            GameView::Mural { .. } => self
-                .done_lines(place.panel)
-                .is_some_and(|done| done.cross(place.row, place.col)),
-        }
+        self.done_lines(place.panel)
+            .is_some_and(|done| done.cross(place.row, place.col))
     }
 
     /// How many cells a capital movement key steps: a panel's side on a

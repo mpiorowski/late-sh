@@ -9,7 +9,8 @@ use uuid::Uuid;
 
 use super::board::{BoardView, GameView, Size, Spec};
 use super::mural::Place;
-use super::mural_ui::{Map, MuralGrid, MuralHit, Zoom, card_lines, map_lines, panel_lines};
+use super::mural_ui::{Map, MuralGrid, Zoom, card_lines, map_lines, panel_lines};
+use super::state::Hit;
 use super::ui::cell_story;
 
 fn at() -> DateTime<Utc> {
@@ -177,7 +178,7 @@ fn a_click_tells_the_panel_from_the_small_picture() {
             zoom: Zoom::Braille,
         }),
     };
-    let cell = |row, col| Some(MuralHit::Cell(Place { panel: 6, row, col }.cell(size)));
+    let cell = |row, col| Some(Hit::Cell(Place { panel: 6, row, col }.cell(size)));
     assert_eq!(grid.hit(10, 5), cell(4, 0));
     assert_eq!(grid.hit(24, 6), cell(5, 4));
     assert_eq!(grid.hit(25, 6), None, "the guide after the fifth cell");
@@ -185,8 +186,8 @@ fn a_click_tells_the_panel_from_the_small_picture() {
     assert_eq!(grid.hit(56, 12), cell(11, 14));
     assert_eq!(grid.hit(57, 12), None);
     assert_eq!(grid.hit(10, 13), None);
-    assert_eq!(grid.hit(70, 2), Some(MuralHit::Map(0)));
+    assert_eq!(grid.hit(70, 2), Some(Hit::Map(0)));
     // The last character hangs over the picture's odd last column.
-    assert_eq!(grid.hit(107, 16), Some(MuralHit::Map(size.cell(56, 74))));
+    assert_eq!(grid.hit(107, 16), Some(Hit::Map(size.cell(56, 74))));
     assert_eq!(grid.hit(108, 16), None);
 }

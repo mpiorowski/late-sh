@@ -13,7 +13,7 @@ use tokio::sync::{broadcast, mpsc, watch};
 use uuid::Uuid;
 
 use super::board::{BoardView, CellView, FieldRules, FieldSnapshot, Ration, Size};
-use super::mural_ui::{MuralGrid, MuralHit};
+use super::mural_ui::MuralGrid;
 use super::svc::{FieldEvent, FieldService, MarkIntent, OpenedWhat, PastLoad};
 use crate::app::common::primitives::Banner;
 use crate::app::games::mines_grid;
@@ -28,10 +28,11 @@ pub enum Drawn {
 
 /// What a click on the board landed on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Hit {
-    /// A cell that can be opened from here.
+pub(super) enum Hit {
+    /// A cell that can be opened or filled from here.
     Cell(u32),
-    /// The mural's small picture: too small to open a cell on.
+    /// Somewhere on the mural's small picture, which only moves the cursor
+    /// there.
     Map(u32),
 }
 
@@ -39,10 +40,7 @@ impl Drawn {
     fn hit(self, x: u16, y: u16) -> Option<Hit> {
         match self {
             Self::Minefield(grid) => grid.cell_at(x, y).map(Hit::Cell),
-            Self::Mural(grid) => grid.hit(x, y).map(|hit| match hit {
-                MuralHit::Cell(cell) => Hit::Cell(cell),
-                MuralHit::Map(cell) => Hit::Map(cell),
-            }),
+            Self::Mural(grid) => grid.hit(x, y),
         }
     }
 }

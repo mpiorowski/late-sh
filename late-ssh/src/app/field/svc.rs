@@ -46,8 +46,8 @@ use crate::{
 };
 
 use super::board::{
-    Answer, BoardView, FieldRules, FieldSnapshot, Ration, Resolved, Spec, mural_params, resolve,
-    took,
+    Answer, BoardView, FieldRules, FieldSnapshot, Ration, Resolved, Spec, move_words, mural_params,
+    resolve, took,
 };
 
 /// Answers are per-session and short-lived; a session this far behind has
@@ -199,10 +199,7 @@ pub struct Opened {
 impl Opened {
     /// The opener's banner.
     pub fn message(&self) -> String {
-        let (one, many) = match self.game {
-            FieldGame::Minefield => ("open", "opens"),
-            FieldGame::Mural => ("fill", "fills"),
-        };
+        let (one, many) = move_words(self.game);
         let left = match self.ration.opens_left {
             0 => format!("no {many} left today"),
             1 => format!("1 {one} left today"),
@@ -707,15 +704,13 @@ impl FieldService {
         cleared: FieldGame,
         now: DateTime<Utc>,
     ) -> Result<(FieldBoard, RaisedNext)> {
-        let picture = match cleared {
-            FieldGame::Minefield => MuralPicture::draw_unplayed_in_tx(tx).await?,
-            FieldGame::Mural => None,
-        };
         let minefield = || self.rules.minefield_params(OsRng.next_u64());
-        let (params, raised) = match (cleared, &picture) {
-            (_, Some(picture)) => (mural_params(picture), RaisedNext::Mural),
-            (FieldGame::Minefield, None) => (minefield(), RaisedNext::MinefieldForWantOfAPicture),
-            (FieldGame::Mural, None) => (minefield(), RaisedNext::Minefield),
+        let (params, raised) = match cleared {
+            FieldGame::Mural => (minefield(), RaisedNext::Minefield),
+            FieldGame::Minefield => match MuralPicture::draw_unplayed_in_tx(tx).await? {
+                Some(picture) => (mural_params(&picture), RaisedNext::Mural),
+                None => (minefield(), RaisedNext::MinefieldForWantOfAPicture),
+            },
         };
         let board = FieldBoard::raise_in_tx(tx, params, self.rules.next_opening(now)).await?;
         Ok((board, raised))

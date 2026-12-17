@@ -70,21 +70,17 @@ pub struct DoneLines {
 impl DoneLines {
     /// `filled` says whether the panel's cell at (row, column) is filled.
     pub fn read(clues: &PanelClues, filled: impl Fn(u16, u16) -> bool) -> Self {
-        let side = 0..PANEL_SIDE;
-        let count = |cells: &mut dyn Iterator<Item = bool>| cells.filter(|fill| *fill).count();
         Self {
-            rows: side
-                .clone()
+            rows: (0..PANEL_SIDE)
                 .zip(&clues.rows)
                 .map(|(row, clue)| {
-                    count(&mut side.clone().map(|col| filled(row, col))) as u32 == fills(clue)
+                    (0..PANEL_SIDE).filter(|&col| filled(row, col)).count() as u32 == fills(clue)
                 })
                 .collect(),
-            cols: side
-                .clone()
+            cols: (0..PANEL_SIDE)
                 .zip(&clues.cols)
                 .map(|(col, clue)| {
-                    count(&mut side.clone().map(|row| filled(row, col))) as u32 == fills(clue)
+                    (0..PANEL_SIDE).filter(|&row| filled(row, col)).count() as u32 == fills(clue)
                 })
                 .collect(),
         }

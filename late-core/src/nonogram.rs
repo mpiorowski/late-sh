@@ -184,7 +184,7 @@ pub fn solve_by_lines(row_clues: &[Vec<u8>], col_clues: &[Vec<u8>]) -> Option<Ve
 /// known so far, and a cell all those placements agree on is fixed. Passes
 /// repeat until nothing moves; a cell still `Unknown` then would take a
 /// guess. `None` when the clues contradict themselves.
-pub fn line_logic(row_clues: &[Vec<u8>], col_clues: &[Vec<u8>]) -> Option<Vec<Vec<Cell>>> {
+pub(crate) fn line_logic(row_clues: &[Vec<u8>], col_clues: &[Vec<u8>]) -> Option<Vec<Vec<Cell>>> {
     let width = col_clues.len();
     let mut grid = vec![vec![Cell::Unknown; width]; row_clues.len()];
     loop {

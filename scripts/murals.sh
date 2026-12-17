@@ -59,15 +59,13 @@ case "${command}" in
     count="$(grep -c '^INSERT' "${bitmaps}/murals.sql")"
     read -r -p "Add up to ${count} pictures to the production pool? [y/N] " answer
     [[ "${answer}" == "y" ]] || { echo "nothing loaded"; exit 1; }
-    kubectl_args=(-n "${KUBE_NAMESPACE:-default}")
-    [[ -z "${KUBE_CONTEXT:-}" ]] || kubectl_args+=(--context "${KUBE_CONTEXT}")
-    pod="$("${KUBECTL:-kubectl}" "${kubectl_args[@]}" get endpoints \
-      "${LATE_DB_KUBE_SERVICE:-postgres-rw}" \
+    kubectl=("${KUBECTL:-kubectl}" -n "${KUBE_NAMESPACE:-default}")
+    [[ -z "${KUBE_CONTEXT:-}" ]] || kubectl+=(--context "${KUBE_CONTEXT}")
+    pod="$("${kubectl[@]}" get endpoints "${LATE_DB_KUBE_SERVICE:-postgres-rw}" \
       -o 'jsonpath={.subsets[0].addresses[0].targetRef.name}')"
-    database="$("${KUBECTL:-kubectl}" "${kubectl_args[@]}" get secret \
-      "${LATE_DB_KUBE_SECRET:-postgres-app}" -o 'jsonpath={.data.dbname}' | base64 --decode)"
-    "${KUBECTL:-kubectl}" "${kubectl_args[@]}" exec -i "${pod}" -- \
-      psql -v ON_ERROR_STOP=1 -d "${database}" \
+    database="$("${kubectl[@]}" get secret "${LATE_DB_KUBE_SECRET:-postgres-app}" \
+      -o 'jsonpath={.data.dbname}' | base64 --decode)"
+    "${kubectl[@]}" exec -i "${pod}" -- psql -v ON_ERROR_STOP=1 -d "${database}" \
       <"${bitmaps}/murals.sql"
     ;;
 esac

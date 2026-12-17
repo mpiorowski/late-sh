@@ -16,7 +16,9 @@ use ratatui::{
     widgets::Paragraph,
 };
 
-use super::board::{BoardView, CellView, FieldRules, GameView, LogLine, LogWhat, Ration, took};
+use super::board::{
+    BoardView, CellView, FieldRules, GameView, LogLine, LogWhat, Ration, move_words, took,
+};
 use super::mural_ui;
 use super::state::{Drawn, FieldState, Grid};
 use crate::app::arcade::ui::{
@@ -90,25 +92,18 @@ pub(crate) fn card_status(view: &FieldView<'_>) -> Vec<Span<'static>> {
         ];
     }
     let ration = view.state.ration(view.today);
-    let (bad, none, one, many) = match board.kind() {
-        FieldGame::Minefield => (
-            "hit a mine, back tomorrow",
-            "no opens left today",
-            "open left",
-            "opens left",
-        ),
-        FieldGame::Mural => (
-            "made a smudge, back tomorrow",
-            "no fills left today",
-            "fill left",
-            "fills left",
-        ),
-    };
+    let (one, many) = move_words(board.kind());
     let today = match (ration.crater, ration.opens_left) {
-        (true, _) => Span::styled(bad, dim),
-        (false, 0) => Span::styled(none, dim),
+        (true, _) => Span::styled(
+            match board.kind() {
+                FieldGame::Minefield => "hit a mine, back tomorrow",
+                FieldGame::Mural => "made a smudge, back tomorrow",
+            },
+            dim,
+        ),
+        (false, 0) => Span::styled(format!("no {many} left today"), dim),
         (false, left) => Span::styled(
-            plural(u32::from(left), one, many),
+            format!("{} left", plural(u32::from(left), one, many)),
             Style::default().fg(theme::SUCCESS()),
         ),
     };
@@ -360,7 +355,7 @@ fn status_segments(
     let mut segments = vec![("board", board.number.to_string(), theme::AMBER_GLOW())];
     let progress = format!("{}/{}", board.opened(), board.total);
     let hands = ("hands", board.hands.len().to_string(), theme::TEXT_BRIGHT());
-    let opens = match &board.game {
+    match &board.game {
         GameView::Minefield { mines } => {
             segments.extend([
                 ("revealed", progress, theme::TEXT_BRIGHT()),
@@ -374,7 +369,6 @@ fn status_segments(
                 hands,
                 ("craters", board.craters().to_string(), CRATER),
             ]);
-            "opens"
         }
         GameView::Mural { .. } => {
             segments.extend([
@@ -382,9 +376,9 @@ fn status_segments(
                 hands,
                 ("smudges", board.craters().to_string(), CRATER),
             ]);
-            "fills"
         }
-    };
+    }
+    let (_, opens) = move_words(board.kind());
     // A cleared board is only looked at: nobody has opens on it.
     if board.cleared_at.is_none() {
         segments.push(match ration.crater {
@@ -439,24 +433,26 @@ pub(super) fn cell_story(board: &BoardView, cursor: u32) -> String {
         (CellView::Hidden, FieldGame::Mural) if board.shows_blank(cursor) => {
             "blank, its line is finished".to_string()
         }
-        (CellView::Hidden, _) => match (board.mark(cursor), board.cleared_at) {
-            (Some(mark), _) => match (mark.kind, game) {
-                (FieldMarkKind::Flag, FieldGame::Minefield) => {
-                    format!("{} says a mine is here", mark.name)
-                }
-                (FieldMarkKind::Flag, FieldGame::Mural) => {
-                    format!("{} says this is blank", mark.name)
-                }
-                (FieldMarkKind::Question, _) => {
-                    format!("{} is not sure about this one", mark.name)
-                }
-            },
-            (None, Some(_)) => "a mine nobody hit".to_string(),
-            (None, None) => match game {
-                FieldGame::Minefield => "nobody has opened it".to_string(),
-                FieldGame::Mural => "nobody has settled it".to_string(),
-            },
-        },
+        (CellView::Hidden, FieldGame::Minefield | FieldGame::Mural) => {
+            match (board.mark(cursor), board.cleared_at) {
+                (Some(mark), _) => match (mark.kind, game) {
+                    (FieldMarkKind::Flag, FieldGame::Minefield) => {
+                        format!("{} says a mine is here", mark.name)
+                    }
+                    (FieldMarkKind::Flag, FieldGame::Mural) => {
+                        format!("{} says this is blank", mark.name)
+                    }
+                    (FieldMarkKind::Question, FieldGame::Minefield | FieldGame::Mural) => {
+                        format!("{} is not sure about this one", mark.name)
+                    }
+                },
+                (None, Some(_)) => "a mine nobody hit".to_string(),
+                (None, None) => match game {
+                    FieldGame::Minefield => "nobody has opened it".to_string(),
+                    FieldGame::Mural => "nobody has settled it".to_string(),
+                },
+            }
+        }
     };
     format!("{}: {said}", board.cell_name(cursor))
 }
@@ -528,10 +524,7 @@ pub(super) fn side_lines(
     }
     if board.hands.is_empty() {
         lines.push(Line::from(Span::styled(
-            match board.kind() {
-                FieldGame::Minefield => "nobody yet, open a cell",
-                FieldGame::Mural => "nobody yet, fill a cell",
-            },
+            format!("nobody yet, {} a cell", move_words(board.kind()).0),
             dim,
         )));
     }
