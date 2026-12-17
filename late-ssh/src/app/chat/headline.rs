@@ -45,9 +45,9 @@ pub enum Headline {
     RealmSeasonOpened,
     /// A Realm world fell (`ActivityKind::RealmSeasonEnded`).
     RealmSeasonEnded,
-    /// The house cleared a Minefield board (`ActivityKind::FieldCleared`).
+    /// The house cleared a shared board (`ActivityKind::FieldCleared`).
     FieldCleared,
-    /// A Minefield board opened: the call to join it
+    /// A shared board opened: the call to join it
     /// (`ActivityKind::FieldOpened`).
     FieldOpened,
     /// The herald's project of the week (`herald/state.rs::lounge_text`,

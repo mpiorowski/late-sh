@@ -4,7 +4,8 @@ use late_core::models::leaderboard::{ArcadeGame, DailyPuzzle};
 /// the Arcade matches on it with no wildcard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LobbyCard {
-    /// The minefield: the one board the whole house plays (`app/field`).
+    /// The one board the whole house plays, the minefield or the mural by
+    /// turns (`app/field`).
     Field,
     /// A game of the late-core rosters.
     Game(ArcadeGame),
@@ -14,13 +15,6 @@ impl LobbyCard {
     /// Every card in lobby order: the shared board, then the rosters.
     pub fn all() -> impl Iterator<Item = Self> {
         std::iter::once(Self::Field).chain(ArcadeGame::all().map(Self::Game))
-    }
-
-    pub const fn title(self) -> &'static str {
-        match self {
-            Self::Field => crate::app::field::ui::TITLE,
-            Self::Game(game) => game.title(),
-        }
     }
 }
 

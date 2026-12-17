@@ -7,18 +7,47 @@ use std::cell::Cell;
 use std::sync::Arc;
 
 use chrono::{DateTime, NaiveDate, Utc};
-use late_core::models::field::FieldMarkKind;
+use late_core::models::field::{FieldGame, FieldMarkKind};
 use ratatui::layout::Rect;
 use tokio::sync::{broadcast, mpsc, watch};
 use uuid::Uuid;
 
 use super::board::{BoardView, CellView, FieldRules, FieldSnapshot, Ration, Size};
+use super::mural_ui::{MuralGrid, MuralHit};
 use super::svc::{FieldEvent, FieldService, MarkIntent, OpenedWhat, PastLoad};
 use crate::app::common::primitives::Banner;
 use crate::app::games::mines_grid;
 
 /// Where the board was last drawn, so a click finds its cell. Written by
 /// the renderer every frame the board is up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Drawn {
+    Minefield(Grid),
+    Mural(MuralGrid),
+}
+
+/// What a click on the board landed on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Hit {
+    /// A cell that can be opened from here.
+    Cell(u32),
+    /// The mural's small picture: too small to open a cell on.
+    Map(u32),
+}
+
+impl Drawn {
+    fn hit(self, x: u16, y: u16) -> Option<Hit> {
+        match self {
+            Self::Minefield(grid) => grid.cell_at(x, y).map(Hit::Cell),
+            Self::Mural(grid) => grid.hit(x, y).map(|hit| match hit {
+                MuralHit::Cell(cell) => Hit::Cell(cell),
+                MuralHit::Map(cell) => Hit::Map(cell),
+            }),
+        }
+    }
+}
+
+/// Where a minefield was drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Grid {
     /// The rect the board's lines were drawn in: centred, or from its left
@@ -81,7 +110,7 @@ pub struct FieldState {
     armed: Option<u32>,
     /// A cleared board paged back to. While it is up nothing can be opened.
     past: Option<BoardView>,
-    grid: Cell<Option<Grid>>,
+    drawn: Cell<Option<Drawn>>,
 }
 
 impl FieldState {
@@ -99,7 +128,7 @@ impl FieldState {
             cursor_board: None,
             armed: None,
             past: None,
-            grid: Cell::new(None),
+            drawn: Cell::new(None),
         }
     }
 
@@ -129,6 +158,17 @@ impl FieldState {
     /// one.
     pub fn shown(&self) -> Option<&BoardView> {
         self.past.as_ref().or(self.snapshot.board.as_ref())
+    }
+
+    /// Which game the box shows. `None` until the first read lands.
+    pub fn game(&self) -> Option<FieldGame> {
+        self.shown().map(BoardView::kind)
+    }
+
+    /// Which game stands, whatever board the box was left on: what the
+    /// lobby and Home call it.
+    pub fn standing_game(&self) -> Option<FieldGame> {
+        self.snapshot.board.as_ref().map(BoardView::kind)
     }
 
     /// The standing board, while it is the one on screen: the only board
@@ -168,8 +208,8 @@ impl FieldState {
         }
     }
 
-    pub fn set_grid(&self, grid: Option<Grid>) {
-        self.grid.set(grid);
+    pub fn set_drawn(&self, drawn: Option<Drawn>) {
+        self.drawn.set(drawn);
     }
 
     /// Put the cursor on the shown board: where it was when that is the
@@ -197,6 +237,15 @@ impl FieldState {
         self.armed = None;
     }
 
+    /// A capital movement key: a whole panel on a mural, a cell on a
+    /// minefield, where the capital is only caps lock.
+    pub fn stride(&mut self, rows: i32, cols: i32) {
+        let Some(stride) = self.shown().map(BoardView::stride) else {
+            return;
+        };
+        self.move_cursor(rows * stride, cols * stride);
+    }
+
     /// Jump to the last cell anybody opened: where the board is moving.
     pub fn jump_to_latest(&mut self) {
         if let Some(cell) = self
@@ -217,6 +266,9 @@ impl FieldState {
             return;
         };
         match board.cell(self.cursor) {
+            // A slip on a mural's finished line is as plain as one on a
+            // cell already open.
+            CellView::Hidden if board.shows_blank(self.cursor) => {}
             CellView::Hidden => self.svc.open_task(self.user_id, board.id, self.cursor),
             CellView::Open { .. } | CellView::Crater { .. } => {}
         }
@@ -231,6 +283,7 @@ impl FieldState {
         };
         let intent = match board.cell(self.cursor) {
             CellView::Open { .. } | CellView::Crater { .. } => return,
+            CellView::Hidden if board.shows_blank(self.cursor) => return,
             CellView::Hidden => match board.mark(self.cursor).map(|mark| mark.kind) {
                 None => MarkIntent::Set(FieldMarkKind::Flag),
                 Some(FieldMarkKind::Flag) => MarkIntent::Set(FieldMarkKind::Question),
@@ -244,12 +297,16 @@ impl FieldState {
     /// A left click on the board: the first moves the cursor there, a
     /// second on the same cell opens it, so one slip never spends an open.
     pub fn click(&mut self, x: u16, y: u16) -> bool {
-        let Some(cell) = self.grid.get().and_then(|grid| grid.cell_at(x, y)) else {
-            return false;
-        };
-        match self.armed == Some(cell) && self.cursor == cell {
-            true => self.open_cursor(),
-            false => {
+        match self.drawn.get().and_then(|drawn| drawn.hit(x, y)) {
+            None => return false,
+            Some(Hit::Map(cell)) => {
+                self.cursor = cell;
+                self.armed = None;
+            }
+            Some(Hit::Cell(cell)) if self.armed == Some(cell) && self.cursor == cell => {
+                self.open_cursor();
+            }
+            Some(Hit::Cell(cell)) => {
                 self.cursor = cell;
                 self.armed = Some(cell);
             }
@@ -259,11 +316,17 @@ impl FieldState {
 
     /// A right click on the board steps that cell's mark.
     pub fn right_click(&mut self, x: u16, y: u16) -> bool {
-        let Some(cell) = self.grid.get().and_then(|grid| grid.cell_at(x, y)) else {
-            return false;
-        };
-        self.cursor = cell;
-        self.cycle_mark();
+        match self.drawn.get().and_then(|drawn| drawn.hit(x, y)) {
+            None => return false,
+            Some(Hit::Map(cell)) => {
+                self.cursor = cell;
+                self.armed = None;
+            }
+            Some(Hit::Cell(cell)) => {
+                self.cursor = cell;
+                self.cycle_mark();
+            }
+        }
         true
     }
 

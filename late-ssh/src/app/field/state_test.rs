@@ -6,7 +6,7 @@ use ratatui::layout::Rect;
 use uuid::Uuid;
 
 use super::board::{CellView, FieldRules, Size};
-use super::state::{FieldState, Grid};
+use super::state::{Drawn, FieldState, Grid};
 use super::svc::FieldService;
 use crate::app::common::primitives::BannerKind;
 use crate::app::games::mines_grid;
@@ -18,6 +18,7 @@ const RULES: FieldRules = FieldRules {
     mines: 12,
     daily_opens: 3,
     daily_marks: 2,
+    mural_marks: 4,
     lapse_days: 7,
     reward_chips: 1_000,
     reward_opens: 2,
@@ -42,16 +43,20 @@ const GRID: Grid = Grid {
 async fn open_board(db: &Db, user_id: Uuid) -> FieldState {
     let mut client = db.get().await.expect("db client");
     let tx = client.transaction().await.expect("tx");
-    FieldBoard::raise_in_tx(&tx, RULES.board_params(42), chrono::DateTime::UNIX_EPOCH)
-        .await
-        .expect("raise a board");
+    FieldBoard::raise_in_tx(
+        &tx,
+        RULES.minefield_params(42),
+        chrono::DateTime::UNIX_EPOCH,
+    )
+    .await
+    .expect("raise a board");
     tx.commit().await.expect("commit");
     let svc = FieldService::new(db.clone(), RULES);
     svc.refresh().await.expect("refresh");
     let mut state = FieldState::new(svc, user_id);
     state.tick();
     state.enter();
-    state.set_grid(Some(GRID));
+    state.set_drawn(Some(Drawn::Minefield(GRID)));
     state
 }
 

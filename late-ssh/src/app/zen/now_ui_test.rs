@@ -23,7 +23,7 @@ fn view(attention: Vec<Item>) -> NowView<'static> {
             glyph: "▶",
             label: "chess vs eggy".to_string(),
         }],
-        minefield: None,
+        shared_board: None,
         attention,
         strip: None,
         fresh: false,
@@ -231,14 +231,15 @@ fn rows_past_s9_wear_no_key() {
 /// would be, the key on its last row, every row opening the board; a tile
 /// without the rows keeps the plain stop.
 #[test]
-fn the_minefield_draws_its_board_in_place_of_its_stop_while_the_tile_has_the_rows() {
+fn the_shared_board_draws_its_board_in_place_of_its_stop_while_the_tile_has_the_rows() {
     let mut view = view(Vec::new());
     view.stops.push(StopRow {
         stop: GameWorkspace::Field,
         glyph: "*",
         label: "mines 5 moves".to_string(),
     });
-    view.minefield = Some(crate::app::field::ui::NowCard {
+    view.shared_board = Some(crate::app::field::ui::NowCard {
+        game: late_core::models::field::FieldGame::Minefield,
         picture: ["████████", "██▓░  *█", "█▒      ", "        "]
             .into_iter()
             .map(Line::from)

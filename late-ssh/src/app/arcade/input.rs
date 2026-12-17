@@ -116,7 +116,7 @@ pub fn handle_key(app: &mut App, byte: u8) -> bool {
     }
 }
 
-/// Keys on the minefield. Backtick always hops: the board is a stop while
+/// Keys on the shared board. Backtick always hops: the board is a stop while
 /// it waits on the player, and from it the key walks on like from any
 /// other.
 fn handle_field_key(app: &mut App, byte: u8) -> bool {
@@ -298,7 +298,7 @@ fn launch_selected(app: &mut App) {
     }
 }
 
-/// The minefield as the open Arcade board, the way Enter on its card opens
+/// The shared board as the open Arcade board, the way Enter on its card opens
 /// it. The backtick cycle's stop opens it through here too; the caller
 /// switches the screen.
 pub(crate) fn open_field(app: &mut App) {
@@ -502,7 +502,7 @@ pub(crate) fn handle_event(app: &mut App, event: &crate::app::input::ParsedInput
 
     let area = arcade_content_area(app);
     let game = match app.arcade.game_selection {
-        // The minefield finds a click by where it last drew the board.
+        // The shared board finds a click by where it last drew the board.
         LobbyCard::Field => return crate::app::field::input::handle_mouse(&mut app.field, *mouse),
         LobbyCard::Game(game) => game,
     };

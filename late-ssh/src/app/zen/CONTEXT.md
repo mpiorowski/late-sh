@@ -255,7 +255,7 @@ and what is happening in the house, each row with its key at the right
 edge, top to bottom:
 
 - the backtick stops (`workspace::cycle::stop_rows`: a daily match on your
-  move, the minefield while it holds moves for you today (drawn as its
+  move, the shared board while it holds moves for you today (drawn as its
   card when the tile has the rows: the board in small beside its number,
   the cells left and your moves, `field::ui::NowCard`), a house table
   you sit at, an unfinished Arcade daily, a door game
@@ -289,7 +289,7 @@ headline that opens nothing (a result) takes none, so the digits run on
 without a gap.
 `now::plan` shares the rows (the floor rule): the counts row, then a row for
 every section with something to say, then the stops and what waits on you,
-then the minefield's card whole or not at all (three rows past its stop's
+then the shared board's card whole or not at all (three rows past its stop's
 own), then the headline's picture whole or not at all, then the live rows and the
 tables; a cut list closes on `+N more` (`now::cut`). The drawer records
 every row it drew in `ZenState::now_hits` (cleared before each frame), and

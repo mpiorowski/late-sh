@@ -1,6 +1,9 @@
+use late_core::models::field::FieldGame;
 use uuid::Uuid;
 
-use crate::app::activity::event::{ActivityEvent, FieldClearedStory, FieldOpenedStory};
+use crate::app::activity::event::{
+    ActivityEvent, ClearedField, FieldClearedStory, FieldOpenedStory,
+};
 use crate::app::activity::filter::*;
 use crate::app::chat::headline::Headline;
 
@@ -116,6 +119,7 @@ fn lounge_includes_the_fields_cleared_board_line() {
     let story = FieldClearedStory {
         board_id: Uuid::nil(),
         number: 7,
+        field: ClearedField::Minefield,
         took: "6d 4h".to_string(),
         hands: 31,
         cells: 1140,
@@ -128,6 +132,7 @@ fn lounge_includes_the_fields_cleared_board_line() {
         paid: 18,
         reward_opens: 6,
         reward_chips: 1_000,
+        next: FieldGame::Mural,
         next_opens_at: chrono::TimeZone::with_ymd_and_hms(&chrono::Utc, 2026, 12, 4, 20, 0, 0)
             .unwrap(),
     };
@@ -144,8 +149,8 @@ fn lounge_includes_the_fields_cleared_board_line() {
             "\u{1F6A9} Minefield board 7 is cleared in 6d 4h: 31 hands opened 1,140 cells \
              and hit 12 mines.\n\
              Most cells: @kira 212, @mo 140, @eggy 96. @mira opened the last cell.\n\
-             The 18 hands with 6 or more opens on it get 1,000 chips each. Board 8 opens \
-             Friday at 20:00 UTC."
+             The 18 hands with 6 or more opens on it get 1,000 chips each. Board 8, a mural, \
+             opens Friday at 20:00 UTC."
                 .to_string()
         ))
     );
@@ -160,7 +165,7 @@ fn lounge_includes_the_fields_cleared_board_line() {
             craters: 1,
             top: vec![("mira".to_string(), 1140)],
             paid: 0,
-            ..story
+            ..story.clone()
         },
     );
     assert_eq!(
@@ -170,8 +175,73 @@ fn lounge_includes_the_fields_cleared_board_line() {
             "\u{1F6A9} Minefield board 7 is cleared in 6d 4h: 1 hand opened 1,140 cells and \
              hit 1 mine.\n\
              Most cells: @mira 1,140. @mira opened the last cell.\n\
-             Nobody reached 6 opens on it, so it paid no chips. Board 8 opens Friday at \
+             Nobody reached 6 opens on it, so it paid no chips. Board 8, a mural, opens Friday at \
              20:00 UTC."
+                .to_string()
+        ))
+    );
+}
+
+/// A mural's headline says what the picture was on its first line, the one
+/// #lounge's title keeps, and the ticker line says it too.
+#[test]
+fn lounge_is_told_what_a_finished_mural_turned_out_to_be() {
+    let cleared = ActivityEvent::field_cleared(
+        Uuid::nil(),
+        "mira",
+        FieldClearedStory {
+            board_id: Uuid::nil(),
+            number: 8,
+            field: ClearedField::Mural {
+                title: "cat in the window".to_string(),
+            },
+            took: "6d 4h".to_string(),
+            hands: 31,
+            cells: 1_073,
+            craters: 1,
+            top: vec![("kira".to_string(), 90)],
+            paid: 18,
+            reward_opens: 6,
+            reward_chips: 1_000,
+            next: FieldGame::Minefield,
+            next_opens_at: chrono::TimeZone::with_ymd_and_hms(&chrono::Utc, 2026, 12, 4, 20, 0, 0)
+                .unwrap(),
+        },
+    );
+    assert_eq!(
+        cleared.action,
+        "filled the last cell of the mural, 31 hands' work: cat in the window"
+    );
+    assert_eq!(
+        lounge_headline(&cleared),
+        Some((
+            Headline::FieldCleared,
+            "\u{1F9E9} The mural is whole, and it is: cat in the window. 31 hands filled 1,073 \
+             cells in 6d 4h and left 1 smudge.\n\
+             Most cells: @kira 90. @mira filled the last cell.\n\
+             The 18 hands with 6 or more fills on it get 1,000 chips each. Board 9, a minefield, \
+             opens Friday at 20:00 UTC."
+                .to_string()
+        ))
+    );
+
+    let opened = ActivityEvent::field_opened(FieldOpenedStory {
+        board_id: Uuid::nil(),
+        number: 8,
+        game: FieldGame::Mural,
+        daily_opens: 10,
+        reward_opens: 6,
+        reward_chips: 1_000,
+    });
+    assert_eq!(opened.username, "mural");
+    assert_eq!(
+        lounge_headline(&opened),
+        Some((
+            Headline::FieldOpened,
+            "\u{1F9E9} A new mural is open, and nobody knows what it is.\n\
+             The whole house fills in the hidden picture together, 10 fills a day each, panel by \
+             panel like a nonogram. Everyone with 6 or more fills on it gets 1,000 chips when it \
+             is whole. Press 2 for the Arcade to join."
                 .to_string()
         ))
     );
@@ -184,6 +254,7 @@ fn lounge_includes_a_field_board_opening_as_an_invitation() {
     let opened = ActivityEvent::field_opened(FieldOpenedStory {
         board_id: Uuid::nil(),
         number: 8,
+        game: FieldGame::Minefield,
         daily_opens: 5,
         reward_opens: 6,
         reward_chips: 1_000,

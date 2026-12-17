@@ -55,7 +55,7 @@ pub(crate) fn label(mv: ChipMove) -> &'static str {
         ChipMove::DrinkPurchase => "drink",
         ChipMove::ShopPurchase => "shop",
         ChipMove::QuestReward => "quest reward",
-        ChipMove::FieldCleared => "minefield cleared",
+        ChipMove::FieldCleared => "shared board cleared",
         ChipMove::DailyQuestStreakReward => "quest streak",
         ChipMove::DailyPuzzleWin => "daily puzzle",
         ChipMove::AsterionEscape => "asterion escape",

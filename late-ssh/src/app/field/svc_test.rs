@@ -7,13 +7,19 @@
 use chrono::{DateTime, Days, TimeZone, Utc};
 use late_core::db::Db;
 use late_core::models::chips::{ChipMove, UserChips};
-use late_core::models::field::{FieldBoard, FieldCell, FieldMark, FieldMarkKind, FieldMove};
+use late_core::models::field::{
+    FieldBoard, FieldCell, FieldGame, FieldMark, FieldMarkKind, FieldMove, FieldSetup,
+};
+use late_core::models::mural::MuralPicture;
+use late_core::mural::Picture;
 use late_core::test_utils::create_test_user;
 use uuid::Uuid;
 
-use super::board::{CellView, FieldRules, Ration, took};
-use super::svc::{FieldError, FieldRefusal, FieldService, MarkIntent, Opened, OpenedWhat};
-use crate::app::activity::event::{FieldClearedStory, FieldOpenedStory};
+use super::board::{CellView, FieldRules, GameView, Ration, took};
+use super::svc::{
+    Cleared, FieldError, FieldRefusal, FieldService, MarkIntent, Opened, OpenedWhat, RaisedNext,
+};
+use crate::app::activity::event::{ClearedField, FieldClearedStory, FieldOpenedStory};
 use crate::app::games::mines;
 use crate::test_helpers::{new_test_db, wait_until};
 
@@ -25,6 +31,7 @@ const RULES: FieldRules = FieldRules {
     mines: 12,
     daily_opens: 3,
     daily_marks: 2,
+    mural_marks: 4,
     lapse_days: 7,
     reward_chips: 1_000,
     reward_opens: 2,
@@ -38,9 +45,13 @@ const FIRST: u32 = 27;
 async fn raised(db: &Db) -> (FieldService, FieldBoard) {
     let mut client = db.get().await.expect("db client");
     let tx = client.transaction().await.expect("tx");
-    let board = FieldBoard::raise_in_tx(&tx, RULES.board_params(42), chrono::DateTime::UNIX_EPOCH)
-        .await
-        .expect("raise a board");
+    let board = FieldBoard::raise_in_tx(
+        &tx,
+        RULES.minefield_params(42),
+        chrono::DateTime::UNIX_EPOCH,
+    )
+    .await
+    .expect("raise a board");
     tx.commit().await.expect("commit");
     (FieldService::new(db.clone(), RULES), board)
 }
@@ -50,12 +61,15 @@ async fn raised(db: &Db) -> (FieldService, FieldBoard) {
 /// are.
 async fn hidden(db: &Db, board: &FieldBoard) -> (Vec<u32>, Vec<u32>) {
     let (rows, cols) = (usize::from(RULES.rows), usize::from(RULES.cols));
-    let mut map = mines::generate(board.seed as u64, rows, cols, RULES.mines as usize);
+    let FieldSetup::Minefield { seed, .. } = board.setup else {
+        panic!("board {} has no mines", board.number);
+    };
+    let mut map = mines::generate(seed as u64, rows, cols, RULES.mines as usize);
     mines::clear_first_click(
         &mut map,
         FIRST as usize / cols,
         FIRST as usize % cols,
-        board.seed as u64,
+        seed as u64,
     );
     let client = db.get().await.expect("db client");
     let uncovered: Vec<i32> = FieldCell::list(&**client, board.id)
@@ -210,7 +224,9 @@ async fn a_mine_ends_the_opener_s_day_and_leaves_a_crater_nobody_can_open_again(
     // Two of the day's three opens were spent, and the third is gone too.
     assert_eq!(
         refused(svc.open_at(kira.id, board.id, safe, now).await),
-        FieldRefusal::CraterToday
+        FieldRefusal::CraterToday {
+            game: FieldGame::Minefield
+        }
     );
     assert_eq!(
         refused(svc.open_at(mo.id, board.id, mine, now).await),
@@ -265,7 +281,9 @@ async fn a_flag_holds_an_open_back_for_free_and_marks_are_capped_a_day() {
         .expect("flag");
     assert_eq!(
         refused(svc.open_at(kira.id, board.id, flagged, now).await),
-        FieldRefusal::Flagged
+        FieldRefusal::Flagged {
+            game: FieldGame::Minefield
+        }
     );
     assert_eq!(moves_on(db, kira.id, now).await, 1, "the refusal was free");
 
@@ -305,7 +323,7 @@ async fn a_flag_holds_an_open_back_for_free_and_marks_are_capped_a_day() {
         .expect("mark 2");
     assert!(matches!(
         svc.mark_at(mo.id, board.id, mined[2], flag, now).await,
-        Err(FieldError::Refused(FieldRefusal::MarkCap))
+        Err(FieldError::Refused(FieldRefusal::MarkCap { marks: 2 }))
     ));
     svc.mark_at(kira.id, board.id, mined[0], MarkIntent::Clear, now)
         .await
@@ -360,18 +378,25 @@ async fn the_last_safe_cell_clears_the_board_pays_its_hands_and_raises_the_next(
     top.sort_by_key(|(_, cells)| std::cmp::Reverse(*cells));
     assert_eq!(
         last.cleared,
-        Some(FieldClearedStory {
-            board_id: board.id,
-            number: 1,
-            took: took(board.opens_at, cleared_at),
-            hands: 3,
-            cells: 36,
-            craters: 1,
-            top,
-            paid: 2,
-            reward_opens: 2,
-            reward_chips: 1_000,
-            next_opens_at: RULES.next_opening(cleared_at),
+        Some(Cleared {
+            // It is the mural's turn, and this pool has no picture.
+            raised: RaisedNext::MinefieldForWantOfAPicture,
+            pictures_left: 0,
+            story: FieldClearedStory {
+                board_id: board.id,
+                number: 1,
+                field: ClearedField::Minefield,
+                took: took(board.opens_at, cleared_at),
+                hands: 3,
+                cells: 36,
+                craters: 1,
+                top,
+                paid: 2,
+                reward_opens: 2,
+                reward_chips: 1_000,
+                next: FieldGame::Minefield,
+                next_opens_at: RULES.next_opening(cleared_at),
+            }
         })
     );
     // Two opens on the board is a share in it, the mine mo hit among them:
@@ -390,7 +415,7 @@ async fn the_last_safe_cell_clears_the_board_pays_its_hands_and_raises_the_next(
         .await
         .expect("standing")
         .expect("a board always stands");
-    assert_eq!((next.number, next.safe_cell), (2, None));
+    assert_eq!((next.number, next.game()), (2, FieldGame::Minefield));
     assert_ne!(next.id, board.id);
     // The next board stands at once, and opens at the house hour the day
     // after the clear.
@@ -560,7 +585,7 @@ async fn the_next_board_opens_at_the_house_hour_and_is_told_once() {
     let board = {
         let mut client = db.get().await.expect("db client");
         let tx = client.transaction().await.expect("tx");
-        let board = FieldBoard::raise_in_tx(&tx, RULES.board_params(42), opens_at)
+        let board = FieldBoard::raise_in_tx(&tx, RULES.minefield_params(42), opens_at)
             .await
             .expect("raise a board");
         tx.commit().await.expect("commit");
@@ -591,6 +616,7 @@ async fn the_next_board_opens_at_the_house_hour_and_is_told_once() {
     let story = FieldOpenedStory {
         board_id: board.id,
         number: board.number,
+        game: FieldGame::Minefield,
         daily_opens: u32::from(RULES.daily_opens),
         reward_opens: RULES.reward_opens,
         reward_chips: RULES.reward_chips,
@@ -610,4 +636,155 @@ async fn the_next_board_opens_at_the_house_hour_and_is_told_once() {
     svc.open_at(kira.id, board.id, FIRST, opens_at)
         .await
         .expect("the board plays from the house hour");
+}
+
+/// A picture one panel big: a bar of three on its top row and one cell
+/// under the bar's left end.
+fn little_picture() -> Picture {
+    let cells: String = (0..225)
+        .map(|cell| match cell {
+            0..=2 | 15 => '1',
+            _ => '0',
+        })
+        .collect();
+    Picture::parse(15, 15, &cells).expect("a picture")
+}
+
+/// The two games take turns: a cleared minefield raises a mural on a
+/// picture from the pool. On it a fill lands or smudges, a finished line
+/// costs nobody a day, nothing a session is handed says what the picture
+/// is, and the last fill tells it, pays, and raises a minefield again.
+#[tokio::test]
+async fn a_mural_follows_a_minefield_and_a_minefield_the_mural() {
+    let test_db = new_test_db().await;
+    let db = &test_db.db;
+    let kira = create_test_user(db, "kira").await;
+    let mo = create_test_user(db, "mo").await;
+    db.get()
+        .await
+        .expect("db client")
+        .batch_execute(&MuralPicture::insert_sql("a small key", &little_picture()))
+        .await
+        .expect("add a picture");
+    let (svc, board) = raised(db).await;
+    let mut now = Utc::now();
+    svc.open_at(kira.id, board.id, FIRST, now).await.expect("1");
+    let cleared = loop {
+        now = now + Days::new(1);
+        let cell = next_safe(db, &board).await;
+        let opened = svc
+            .open_at(kira.id, board.id, cell, now)
+            .await
+            .expect("open");
+        if let Some(cleared) = opened.cleared {
+            break cleared;
+        }
+    };
+    assert_eq!(
+        (cleared.raised, cleared.pictures_left, cleared.story.next),
+        (RaisedNext::Mural, 0, FieldGame::Mural)
+    );
+
+    let standing = || async {
+        svc.refresh().await.expect("refresh");
+        let snapshot = svc.subscribe_snapshot().borrow().clone();
+        snapshot.board.clone().expect("a standing board")
+    };
+    let mural = standing().await;
+    assert_eq!(
+        (mural.kind(), mural.number, mural.total),
+        (FieldGame::Mural, 2, 4)
+    );
+    let GameView::Mural { title, clues } = &mural.game else {
+        panic!("the standing board is not a mural");
+    };
+    assert_eq!(title, &None, "nobody is told what it is");
+    assert_eq!(clues[0].rows[..3], [vec![3], vec![1], vec![]]);
+
+    let now = mural.opens_at;
+    let opened = svc.open_at(kira.id, mural.id, 0, now).await.expect("fill");
+    assert_eq!(opened.what, OpenedWhat::Cells(1));
+    assert_eq!(opened.ration.opens_left, 2);
+
+    // Row three's clue is empty and everybody can see it: a slip there is
+    // refused and spends nothing.
+    assert_eq!(
+        refused(svc.open_at(kira.id, mural.id, 30, now).await),
+        FieldRefusal::NothingThere
+    );
+    // A blank the clues do not settle yet is a smudge, and the day's end.
+    let smudge = svc.open_at(mo.id, mural.id, 16, now).await.expect("smudge");
+    assert_eq!(smudge.what, OpenedWhat::Crater);
+    assert_eq!(
+        refused(svc.open_at(mo.id, mural.id, 1, now).await),
+        FieldRefusal::CraterToday {
+            game: FieldGame::Mural
+        }
+    );
+    assert_eq!(standing().await.cell(16), CellView::Crater { hand: 1 });
+
+    // Crossing out blanks is how a nonogram is worked: more of it a day
+    // than on the minefield, and it holds a fill back.
+    let cross = MarkIntent::Set(FieldMarkKind::Flag);
+    for cell in [1, 17, 18, 19] {
+        svc.mark_at(mo.id, mural.id, cell, cross, now)
+            .await
+            .expect("cross out");
+    }
+    assert!(matches!(
+        svc.mark_at(mo.id, mural.id, 20, cross, now).await,
+        Err(FieldError::Refused(FieldRefusal::MarkCap { marks: 4 }))
+    ));
+    assert_eq!(
+        refused(svc.open_at(kira.id, mural.id, 1, now).await),
+        FieldRefusal::Flagged {
+            game: FieldGame::Mural
+        }
+    );
+    svc.mark_at(kira.id, mural.id, 1, MarkIntent::Clear, now)
+        .await
+        .expect("clear it");
+
+    for cell in [1, 2] {
+        let opened = svc.open_at(kira.id, mural.id, cell, now).await;
+        assert_eq!(opened.expect("fill").cleared, None);
+    }
+    let tomorrow = now + Days::new(1);
+    let last = svc
+        .open_at(kira.id, mural.id, 15, tomorrow)
+        .await
+        .expect("the last fill");
+    assert_eq!(
+        last.cleared,
+        Some(Cleared {
+            raised: RaisedNext::Minefield,
+            pictures_left: 0,
+            story: FieldClearedStory {
+                board_id: mural.id,
+                number: 2,
+                field: ClearedField::Mural {
+                    title: "a small key".to_string()
+                },
+                took: "1d".to_string(),
+                hands: 2,
+                cells: 4,
+                craters: 1,
+                top: vec![(kira.username.clone(), 4), (mo.username.clone(), 0)],
+                paid: 1,
+                reward_opens: 2,
+                reward_chips: 1_000,
+                next: FieldGame::Minefield,
+                next_opens_at: RULES.next_opening(tomorrow),
+            }
+        })
+    );
+    assert_eq!(standing().await.kind(), FieldGame::Minefield);
+    let past = svc
+        .board_by_number(2)
+        .await
+        .expect("read")
+        .expect("the mural is kept");
+    assert!(
+        matches!(&past.game, GameView::Mural { title: Some(title), .. } if title == "a small key")
+    );
 }

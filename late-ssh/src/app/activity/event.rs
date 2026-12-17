@@ -1,6 +1,7 @@
 use std::time::Instant;
 
 use chrono::{DateTime, NaiveDate, Utc};
+use late_core::models::field::FieldGame;
 use late_core::models::leaderboard::DailyPuzzle;
 use uuid::Uuid;
 
@@ -15,7 +16,17 @@ pub struct RealmWinner {
     pub took_it: &'static str,
 }
 
-/// A cleared minefield board, as #lounge is told it: the numbers the
+/// What a cleared shared board was.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ClearedField {
+    Minefield,
+    /// What the picture turned out to be: told now, and never before.
+    Mural {
+        title: String,
+    },
+}
+
+/// A cleared shared board, minefield or mural, as #lounge is told it: the numbers the
 /// headline lists, read by the open that cleared it in that open's
 /// transaction (`app/field/svc.rs`).
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -23,12 +34,13 @@ pub struct FieldClearedStory {
     /// Keys the #lounge repeat throttle.
     pub board_id: Uuid,
     pub number: i64,
+    pub field: ClearedField,
     /// How long it stood, `6d 4h`.
     pub took: String,
     pub hands: u32,
-    /// Safe cells opened: all of them.
+    /// Cells opened or filled: all there were.
     pub cells: u32,
-    /// Mines hit on the way.
+    /// Mines hit or smudges made on the way.
     pub craters: u32,
     /// The named hands that opened the most cells, most first, three at
     /// most, each with its cells.
@@ -37,11 +49,12 @@ pub struct FieldClearedStory {
     pub paid: u32,
     pub reward_opens: u32,
     pub reward_chips: i64,
-    /// When the board raised by the clear opens.
+    /// The board raised by the clear: its game, and when it opens.
+    pub next: FieldGame,
     pub next_opens_at: DateTime<Utc>,
 }
 
-/// A minefield board opening, as #lounge is told it: the board is in play,
+/// A shared board opening, as #lounge is told it: the board is in play,
 /// and these are the rules a newcomer needs to join it. Claimed once the
 /// house hour comes (`app/field/svc.rs::claim_opening`).
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -49,7 +62,8 @@ pub struct FieldOpenedStory {
     /// Keys the #lounge repeat throttle.
     pub board_id: Uuid,
     pub number: i64,
-    /// Opens each person gets a UTC day.
+    pub game: FieldGame,
+    /// Opens or fills each person gets a UTC day.
     pub daily_opens: u32,
     /// The opens on a board that take a share when it falls, and the share.
     pub reward_opens: u32,
@@ -988,10 +1002,16 @@ impl ActivityEvent {
         last_hand: impl Into<String>,
         story: FieldClearedStory,
     ) -> Self {
-        let action = format!(
-            "opened the last cell of minefield board {}, cleared by {} hands",
-            story.number, story.hands
-        );
+        let action = match &story.field {
+            ClearedField::Minefield => format!(
+                "opened the last cell of minefield board {}, cleared by {} hands",
+                story.number, story.hands
+            ),
+            ClearedField::Mural { title } => format!(
+                "filled the last cell of the mural, {} hands' work: {title}",
+                story.hands
+            ),
+        };
         Self::new(
             Some(last_hand_id),
             last_hand,
@@ -1005,7 +1025,12 @@ impl ActivityEvent {
     /// the board itself, "minefield board 8 is open in the Arcade".
     pub fn field_opened(story: FieldOpenedStory) -> Self {
         let action = format!("board {} is open in the Arcade", story.number);
-        Self::new(None, "minefield", ActivityKind::FieldOpened(story), action)
+        Self::new(
+            None,
+            story.game.as_str(),
+            ActivityKind::FieldOpened(story),
+            action,
+        )
     }
 
     /// A finished daily match with a winner. The line names only the winner and
