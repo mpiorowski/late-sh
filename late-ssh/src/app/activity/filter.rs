@@ -352,21 +352,31 @@ pub fn lounge_headline(event: &ActivityEvent) -> Option<(Headline, String)> {
                     "placed the last digit",
                 ),
             };
-            let next: Vec<String> = story
-                .next
-                .iter()
-                .map(|game| format!("the {}", game.title()))
-                .collect();
+            let day = story.vote_closes_at.format("%A");
+            let hour = story.vote_closes_at.format("%H:%M");
+            let next = match story.next.as_slice() {
+                // One game is no vote.
+                [only] => format!(
+                    "Next up is the {}, it opens {day} at {hour} UTC.",
+                    only.title()
+                ),
+                games => {
+                    let games: Vec<String> = games
+                        .iter()
+                        .map(|game| format!("the {}", game.title()))
+                        .collect();
+                    format!(
+                        "What's next: {}? Press 2 for the Arcade and vote, it closes {day} at \
+                         {hour} UTC.",
+                        games.join(" or ")
+                    )
+                }
+            };
             Some((
                 Headline::FieldCleared,
                 format!(
-                    "{how}\n{most}@{} {last}.\n\
-                     {paid} What's next: {}? Press 2 for the Arcade and vote, it closes {} at \
-                     {} UTC.",
+                    "{how}\n{most}@{} {last}.\n{paid} {next}",
                     event.username,
-                    next.join(" or "),
-                    story.vote_closes_at.format("%A"),
-                    story.vote_closes_at.format("%H:%M"),
                 ),
             ))
         }

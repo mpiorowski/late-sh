@@ -218,8 +218,8 @@ fn lounge_is_told_what_a_finished_mural_turned_out_to_be() {
             "\u{1F9E9} The mural is done, and it's: cat in the window! 31 players filled 1,073 \
              cells in 6d 4h with 1 mistake.\n\
              Most cells: @kira 90. @mira filled the last cell.\n\
-             18 players made 6 or more moves and get 1,000 chips each. What's next: the \
-             Minefield? Press 2 for the Arcade and vote, it closes Friday at 20:00 UTC."
+             18 players made 6 or more moves and get 1,000 chips each. Next up is the \
+             Minefield, it opens Friday at 20:00 UTC."
                 .to_string()
         ))
     );

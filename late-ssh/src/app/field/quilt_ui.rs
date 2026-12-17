@@ -57,6 +57,7 @@ fn digit_at(size: Size, cell: u32) -> (u16, u16) {
 }
 
 impl QuiltGrid {
+    /// What is under a click; nothing in a gap, as on a guide.
     pub(super) fn hit(self, x: u16, y: u16) -> Option<Hit> {
         let at = Position { x, y };
         let size = self.size;
@@ -66,16 +67,20 @@ impl QuiltGrid {
             // The guides are not cells.
             let in_col = (col % BOX_COLS).checked_sub(1)?;
             let in_row = (row % BOX_ROWS).checked_sub(1)?;
-            return Some(Hit::Cell(size.cell(
+            let cell = size.cell(
                 row / BOX_ROWS * BOX_SIDE + in_row,
                 col / BOX_COLS * BOX_SIDE + (in_col / 2).min(BOX_SIDE - 1),
-            )));
+            );
+            quilt::patches_of(size, cell).next()?;
+            return Some(Hit::Cell(cell));
         }
         let map = self.map.filter(|map| map.contains(at))?;
-        Some(Hit::Map(size.cell(
+        let cell = size.cell(
             (y - map.y) * BOX_SIDE + 1,
             (x - map.x) / MAP_BOX_COLS * BOX_SIDE + 1,
-        )))
+        );
+        quilt::patches_of(size, cell).next()?;
+        Some(Hit::Map(cell))
     }
 }
 

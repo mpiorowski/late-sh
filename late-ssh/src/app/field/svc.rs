@@ -607,7 +607,8 @@ impl FieldService {
                 }
                 Some(i16::from(digit.get()))
             }
-            (Answer::Minefield(_) | Answer::Mural(_) | Answer::Quilt(_), _) => None,
+            (Answer::Minefield(_) | Answer::Mural(_), Play::Open | Play::Place(_))
+            | (Answer::Quilt(_), Play::Open) => None,
         };
 
         let resolved = resolve(&spec, &uncovered, cell, play)?;

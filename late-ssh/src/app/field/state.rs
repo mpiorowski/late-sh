@@ -102,6 +102,16 @@ pub enum Screen<'a> {
     Vote(&'a VoteView),
 }
 
+impl Screen<'_> {
+    /// The game of the board on it, if it shows one.
+    pub fn game(self) -> Option<FieldGame> {
+        match self {
+            Self::Board(board) => Some(board.kind()),
+            Self::Unread | Self::Vote(_) => None,
+        }
+    }
+}
+
 /// What one tick of the field did to the session.
 pub struct FieldTick {
     pub banner: Option<Banner>,
@@ -177,11 +187,19 @@ impl FieldState {
     /// What the box shows: the board paged back to, else what the house is
     /// on.
     pub fn screen(&self) -> Screen<'_> {
-        match (&self.past, &self.snapshot.stage) {
-            (Some(past), _) => Screen::Board(past),
-            (None, Stage::Board(board)) => Screen::Board(board),
-            (None, Stage::Vote(vote)) => Screen::Vote(vote),
-            (None, Stage::Unread) => Screen::Unread,
+        match &self.past {
+            Some(past) => Screen::Board(past),
+            None => self.standing(),
+        }
+    }
+
+    /// What the house is on, whatever board the box was left on: what the
+    /// lobby names.
+    pub fn standing(&self) -> Screen<'_> {
+        match &self.snapshot.stage {
+            Stage::Board(board) => Screen::Board(board),
+            Stage::Vote(vote) => Screen::Vote(vote),
+            Stage::Unread => Screen::Unread,
         }
     }
 
@@ -204,18 +222,6 @@ impl FieldState {
     /// The game on the ballot the cursor is on.
     pub fn option(&self) -> usize {
         self.option
-    }
-
-    /// Which game the box shows. `None` while the house votes, and until
-    /// the first read lands.
-    pub fn game(&self) -> Option<FieldGame> {
-        self.shown().map(BoardView::kind)
-    }
-
-    /// Which game stands, whatever board the box was left on: what the
-    /// lobby and Home call it.
-    pub fn standing_game(&self) -> Option<FieldGame> {
-        self.snapshot.board().map(BoardView::kind)
     }
 
     /// The standing board, while it is the one on screen: the only board
@@ -321,6 +327,9 @@ impl FieldState {
     pub fn open_cursor(&mut self) {
         self.armed = None;
         if let Some(vote) = self.voting() {
+            if vote.decided().is_some() {
+                return;
+            }
             let game = vote.options[self.option].game;
             self.svc.vote_task(self.user_id, vote.after, game);
             return;
@@ -351,7 +360,7 @@ impl FieldState {
     /// A digit key: place it under the cursor. `false` when the box shows
     /// no quilt to place it on, and the key is somebody else's.
     pub fn place_digit(&mut self, digit: Digit) -> bool {
-        if self.game() != Some(FieldGame::Quilt) {
+        if self.screen().game() != Some(FieldGame::Quilt) {
             return false;
         }
         let Some(board) = self.playing() else {

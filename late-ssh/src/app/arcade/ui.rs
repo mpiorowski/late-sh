@@ -552,7 +552,7 @@ fn draw_rules_card(frame: &mut Frame, area: Rect, view: &ArcadeHubView<'_>) {
         return;
     }
     let field = view.field.state;
-    let game = view.arcade.shared_game(field);
+    let game = view.arcade.shared_screen(field).game();
     let rules = super::rules::rules_for(view.arcade.game_selection, field.rules(), game);
     let mut lines = vec![
         Line::from(Span::styled(
@@ -810,7 +810,7 @@ fn draw_game_list(frame: &mut Frame, area: Rect, view: &ArcadeHubView<'_>, rung:
         selection,
         GameEntry {
             card: LobbyCard::Field,
-            name: LobbyCard::Field.title(view.arcade.shared_game(view.field.state)),
+            name: LobbyCard::Field.title(view.arcade.shared_screen(view.field.state)),
             selected_style: Style::default()
                 .fg(theme::TEXT_BRIGHT())
                 .add_modifier(Modifier::BOLD),

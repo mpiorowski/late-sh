@@ -300,7 +300,9 @@ under it. The cursor steps over the gaps between patches (`BoardView::step`).
 
 **The vote** (`vote_ui::draw`) takes the page while no board stands: the games
 with a line on each, a bar and a count, the viewer's pick, and when it
-closes. `j` and `k` move, Space or a click votes, `[` pages back to the board
+closes. With one game on the ballot (no new picture for the mural) there is
+nothing to vote on: the page, the card and #lounge say which board is next
+and when it opens (`VoteView::decided`). `j` and `k` move, Space or a click votes, `[` pages back to the board
 just cleared and `]` returns.
 
 **Keys**, on the board: `hjkl` or arrows move, capital `HJKL` jump a panel
@@ -447,7 +449,7 @@ the open board under its game's place, `minefield`, `mural`, `quilt` or
 
 ## 9. The pictures
 
-A picture is made once, ahead of its turn, and lives in `mural_pictures`
+A picture is made once, ahead of the vote that picks it, and lives in `mural_pictures`
 and nowhere in the repo, which is public: the house is guessing at it. One
 is used up per mural the house votes for.
 

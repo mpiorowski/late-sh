@@ -154,3 +154,21 @@ fn the_small_quilt_letters_its_patches() {
     assert_eq!(letters, "ABCDE");
     assert_eq!(drawn[0].chars().skip(6).take(2).collect::<String>(), "  ");
 }
+
+/// The fixture's quilt is two patches across with a gap between them, from
+/// column 9 to 11 of its top rows.
+#[test]
+fn a_click_in_a_gap_finds_nothing() {
+    let (quilt, _, _) = fixture();
+    let size = quilt.size();
+    let grid = QuiltGrid {
+        size,
+        board: Rect::new(0, 0, 57, 29),
+        from: (0, 0),
+        map: Some(Rect::new(60, 0, 14, 7)),
+    };
+    assert_eq!(grid.hit(2, 1), Some(Hit::Cell(size.cell(0, 0))));
+    assert_eq!(grid.hit(26, 1), None, "a hole of the board");
+    assert_eq!(grid.hit(60, 0), Some(Hit::Map(size.cell(1, 1))));
+    assert_eq!(grid.hit(66, 0), None, "a gap of the small quilt");
+}

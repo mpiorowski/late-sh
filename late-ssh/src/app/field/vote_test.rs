@@ -14,6 +14,10 @@ fn at() -> DateTime<Utc> {
 /// The vote after a minefield, board 3: the mural was board 2 and nobody
 /// has seen a quilt yet.
 fn vote(votes: &[FieldGame]) -> (VoteView, Vec<Uuid>) {
+    vote_with(votes, true)
+}
+
+fn vote_with(votes: &[FieldGame], new_picture: bool) -> (VoteView, Vec<Uuid>) {
     let voters: Vec<Uuid> = votes.iter().map(|_| Uuid::now_v7()).collect();
     let cleared = FieldBoard {
         id: Uuid::nil(),
@@ -42,7 +46,7 @@ fn vote(votes: &[FieldGame]) -> (VoteView, Vec<Uuid>) {
     let last = [(FieldGame::Minefield, 3), (FieldGame::Mural, 2)];
     let closes_at = Utc.with_ymd_and_hms(2026, 12, 4, 20, 0, 0).unwrap();
     (
-        VoteView::build(&cleared, closes_at, &last, true, &votes),
+        VoteView::build(&cleared, closes_at, &last, new_picture, &votes),
         voters,
     )
 }
@@ -90,6 +94,29 @@ fn the_ballot_shows_the_count_the_viewer_s_pick_and_when_it_closes() {
             "",
             "  Closes in 14h (20:00 UTC), and the winner opens right then.",
             "  We just played the Minefield, so it sits this one out.",
+        ]
+    );
+}
+
+/// Without a new picture one game is left after a minefield: the page says
+/// it is next and asks nobody to vote.
+#[test]
+fn one_game_on_the_ballot_is_next_and_not_a_vote() {
+    assert_eq!(vote(&[]).0.decided(), None);
+    let (vote, _) = vote_with(&[], false);
+    assert_eq!(vote.decided(), Some(FieldGame::Quilt));
+    let drawn: Vec<String> = lines(&vote, 0, None, at())
+        .iter()
+        .map(|line| line.spans.iter().map(|span| &*span.content).collect())
+        .collect();
+    assert_eq!(
+        drawn,
+        [
+            "  Board 4 is the Quilt.",
+            "  Sudokus sewn together at the corners.",
+            "",
+            "  It opens in 14h (20:00 UTC).",
+            "  No vote this time, the Mural has no new picture yet.",
         ]
     );
 }

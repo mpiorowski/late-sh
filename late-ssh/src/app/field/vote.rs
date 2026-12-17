@@ -67,6 +67,14 @@ impl VoteView {
         self.picks.len() as u32
     }
 
+    /// The only game on the ballot, when there is one: nothing to vote on.
+    pub fn decided(&self) -> Option<FieldGame> {
+        match self.options.as_slice() {
+            [only] => Some(only.game),
+            _ => None,
+        }
+    }
+
     /// The most votes; a tie, or no vote at all, goes to the game higher up,
     /// which has been away longer.
     pub fn winner(&self) -> FieldGame {

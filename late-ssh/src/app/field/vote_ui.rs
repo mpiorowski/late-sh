@@ -81,6 +81,9 @@ pub(super) fn lines(
     now: DateTime<Utc>,
 ) -> Vec<Line<'static>> {
     let dim = Style::default().fg(theme::TEXT_DIM());
+    if let Some(game) = vote.decided() {
+        return decided_lines(vote, game, now);
+    }
     let mut lines = vec![
         Line::from(Span::styled(
             format!("  What do we play for board {}?", vote.next_number),
@@ -148,4 +151,33 @@ pub(super) fn lines(
         dim,
     )));
     lines
+}
+
+/// The page when one game is all there is to pick from, which is only when
+/// the mural has no new picture.
+fn decided_lines(vote: &VoteView, game: FieldGame, now: DateTime<Utc>) -> Vec<Line<'static>> {
+    let dim = Style::default().fg(theme::TEXT_DIM());
+    let opens = match vote.is_open(now) {
+        true => format!(
+            "  It opens in {} ({} UTC).",
+            took(now, vote.closes_at),
+            vote.closes_at.format("%H:%M")
+        ),
+        false => "  It's on its way.".to_string(),
+    };
+    vec![
+        Line::from(Span::styled(
+            format!("  Board {} is the {}.", vote.next_number, game.title()),
+            Style::default()
+                .fg(theme::TEXT_BRIGHT())
+                .add_modifier(Modifier::BOLD),
+        )),
+        Line::from(Span::styled(format!("  {}", pitch(game)), dim)),
+        Line::default(),
+        Line::from(Span::styled(opens, dim)),
+        Line::from(Span::styled(
+            "  No vote this time, the Mural has no new picture yet.",
+            dim,
+        )),
+    ]
 }

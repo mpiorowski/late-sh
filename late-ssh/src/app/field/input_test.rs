@@ -3,7 +3,9 @@ use late_core::models::{
     chat_room::ChatRoom,
     chat_room_member::ChatRoomMember,
     field::{FieldBoard, FieldGame},
+    mural::MuralPicture,
 };
+use late_core::mural::Picture;
 use late_core::test_utils::create_test_user;
 
 use super::board::{CellView, FieldRules};
@@ -176,6 +178,15 @@ async fn a_vote_is_cast_from_the_arcade_and_a_digit_lands_on_the_quilt_it_raises
     ChatRoomMember::join(&client, lounge.id, kira.id)
         .await
         .expect("join lounge");
+    // A picture nobody has played, so there are two games to pick from.
+    let cells: String = (0..225)
+        .map(|cell| if cell < 3 { '1' } else { '0' })
+        .collect();
+    let picture = Picture::parse(15, 15, &cells).expect("a picture");
+    client
+        .batch_execute(&MuralPicture::insert_sql("a bar", &picture))
+        .await
+        .expect("add a picture");
     let now = Utc::now();
     let tx = client.transaction().await.expect("tx");
     let board = FieldBoard::raise_in_tx(&tx, RULES.minefield_params(42), now)
@@ -199,7 +210,7 @@ async fn a_vote_is_cast_from_the_arcade_and_a_digit_lands_on_the_quilt_it_raises
     wait_for_render_contains(&mut app, "0 votes in \u{b7} pick the next board").await;
     app.handle_input(b"k\r");
     wait_for_render_contains(&mut app, "What do we play for board 2?").await;
-    app.handle_input(b" ");
+    app.handle_input(b"j ");
     wait_for_render_contains(&mut app, "your vote").await;
 
     svc.settle_vote(RULES.next_opening(now))
@@ -216,7 +227,7 @@ async fn a_vote_is_cast_from_the_arcade_and_a_digit_lands_on_the_quilt_it_raises
         .expect("open it now");
     svc.refresh().await.expect("refresh");
     wait_for_app(&mut app, "the quilt is up", |app| {
-        app.field.game() == Some(FieldGame::Quilt)
+        app.field.screen().game() == Some(FieldGame::Quilt)
     })
     .await;
     let view = app.field.shown().expect("the quilt");

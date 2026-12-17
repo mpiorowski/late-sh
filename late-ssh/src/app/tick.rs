@@ -9,6 +9,7 @@ use crate::app::arcade::state::LobbyCard;
 use crate::app::common::primitives::Screen;
 use crate::app::common::theme;
 use crate::app::directory::state::Shelf;
+use crate::app::field::state::Screen as FieldScreen;
 use crate::app::files::inline_image::InlineImageRenderSettings;
 use crate::metrics::Place;
 use crate::session::SessionMessage;
@@ -1740,11 +1741,14 @@ impl App {
             },
             Screen::Arcade => match (self.arcade.is_playing_game, self.arcade.game_selection) {
                 (false, _) => Place::Whole,
-                (true, LobbyCard::Field) => match self.field.game() {
-                    Some(FieldGame::Mural) => Place::Mural,
-                    Some(FieldGame::Quilt) => Place::Quilt,
-                    Some(FieldGame::Minefield) => Place::Minefield,
-                    None => Place::BoardVote,
+                (true, LobbyCard::Field) => match self.field.screen() {
+                    FieldScreen::Board(board) => match board.kind() {
+                        FieldGame::Mural => Place::Mural,
+                        FieldGame::Quilt => Place::Quilt,
+                        FieldGame::Minefield => Place::Minefield,
+                    },
+                    FieldScreen::Vote(_) => Place::BoardVote,
+                    FieldScreen::Unread => Place::Whole,
                 },
                 (true, LobbyCard::Game(game)) => {
                     Place::Game(crate::app::arcade::ui::game_for_selection(game))

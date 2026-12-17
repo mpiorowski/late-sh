@@ -210,7 +210,7 @@ fn stop_words(app: &App, stop: GameWorkspace) -> (&'static str, String) {
                 1 => "1 move".to_string(),
                 waiting => format!("{waiting} moves"),
             };
-            match app.field.standing_game() {
+            match app.field.standing().game() {
                 Some(FieldGame::Mural) => ("\u{25a0}", format!("mural {moves}")),
                 Some(FieldGame::Quilt) => ("\u{25a6}", format!("quilt {moves}")),
                 Some(FieldGame::Minefield) | None => ("*", format!("mines {moves}")),

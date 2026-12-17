@@ -31,13 +31,15 @@ use crate::app::common::{text_layout, theme};
 use crate::app::games::mines_grid::{self, CellLook, FlagLook};
 
 /// The card's and the page's name: the game the board is, which changes
-/// from one board to the next, so it is read and never a constant. `None`
-/// while the house votes on the next, and for the moment before the first
-/// read.
-pub(crate) fn title(game: Option<FieldGame>) -> &'static str {
-    match game {
-        Some(game) => game.title(),
-        None => "Vote",
+/// from one board to the next, so it is read and never a constant.
+pub(crate) fn title(screen: Screen<'_>) -> &'static str {
+    match screen {
+        Screen::Unread => "Shared Board",
+        Screen::Board(board) => board.kind().title(),
+        Screen::Vote(vote) => match vote.decided() {
+            Some(_) => "Next Board",
+            None => "Vote",
+        },
     }
 }
 
@@ -135,6 +137,15 @@ pub(crate) fn card_status(view: &FieldView<'_>) -> Vec<Span<'static>> {
 /// and when it closes.
 fn vote_status(view: &FieldView<'_>, vote: &VoteView) -> Vec<Span<'static>> {
     let dim = Style::default().fg(theme::TEXT_DIM());
+    if let Some(game) = vote.decided() {
+        return vec![
+            Span::styled(format!("the {} is next", game.title()), dim),
+            Span::styled(
+                format!(" \u{b7} opens in {}", took(view.now, vote.closes_at)),
+                Style::default().fg(theme::AMBER()),
+            ),
+        ];
+    }
     vec![
         Span::styled(
             format!("{} in \u{b7} ", plural(vote.votes(), "vote", "votes")),
@@ -238,19 +249,23 @@ pub(crate) fn draw_board(
     let board = match state.screen() {
         Screen::Board(board) => board,
         Screen::Vote(vote) => {
+            let mut keys = match vote.decided() {
+                Some(_) => vec![],
+                None => vec![("j/k", "move"), ("Space", "vote")],
+            };
+            keys.extend([
+                ("[ ]", "past boards"),
+                ("!", "rules"),
+                ("`", "hop"),
+                ("Esc", "exit"),
+            ]);
             let bottom = GameBottomBar {
                 status: Line::default(),
-                keys: keys_line(vec![
-                    ("j/k", "move"),
-                    ("Space", "vote"),
-                    ("[ ]", "past boards"),
-                    ("!", "rules"),
-                    ("`", "hop"),
-                    ("Esc", "exit"),
-                ]),
+                keys: keys_line(keys),
                 tip: None,
             };
-            let vote_area = draw_game_frame(frame, area, title(None), bottom, show_bottom_bar);
+            let name = title(state.screen());
+            let vote_area = draw_game_frame(frame, area, name, bottom, show_bottom_bar);
             state.set_drawn(Some(Drawn::Vote(vote_ui::draw(
                 frame, vote_area, view, vote,
             ))));
@@ -263,7 +278,8 @@ pub(crate) fn draw_board(
                 keys: keys_line(vec![("!", "rules"), ("Esc", "exit")]),
                 tip: None,
             };
-            let board_area = draw_game_frame(frame, area, title(None), bottom, show_bottom_bar);
+            let name = title(state.screen());
+            let board_area = draw_game_frame(frame, area, name, bottom, show_bottom_bar);
             frame.render_widget(
                 Paragraph::new("Setting up the board.")
                     .alignment(Alignment::Center)
@@ -822,8 +838,8 @@ fn picture_span(hidden: u32, total: u32, crater: bool) -> Span<'static> {
 // ── The rules card ──
 
 /// The body of the `!` card for the board on show, every number read from
-/// the rules the service plays by. `None` is the vote between two boards,
-/// when there is only what they all share.
+/// the rules the service plays by. With no board on show there is only what
+/// they all share.
 pub(crate) fn rules_lines(rules: FieldRules, game: Option<FieldGame>) -> Vec<Line<'static>> {
     let opens_at = rules.opens_time.format("%H:%M");
     let chips = crate::app::common::primitives::thousands(rules.reward_chips);

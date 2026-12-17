@@ -6,7 +6,12 @@ use late_core::models::leaderboard::ArcadeGame;
 /// are written (`DESIGN_GUIDE.md` §4.5).
 #[test]
 fn every_arcade_game_has_a_rules_page() {
-    let boards = [Some(FieldGame::Minefield), Some(FieldGame::Mural), None];
+    let boards = [
+        Some(FieldGame::Minefield),
+        Some(FieldGame::Mural),
+        Some(FieldGame::Quilt),
+        None,
+    ];
     for (card, game) in LobbyCard::all().flat_map(|card| boards.map(|game| (card, game))) {
         let rules = rules_for(card, FieldRules::HOUSE, game);
         assert!(rules.title.ends_with(" Rules"), "{}", rules.title);

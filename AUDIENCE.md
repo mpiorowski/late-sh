@@ -817,7 +817,7 @@ Live, in order of evidence behind them:
   or more opens on it when it falls: a faucet a little over a weekly quest's 750,
   taken knowingly against the deflated economy above, because a week's
   shared work with nothing at the end read as unfinished. What would
-  say it worked, read from `field_moves`, the two games apart: distinct people who open a cell
+  say it worked, read from `field_moves`, each game apart: distinct people who open a cell
   in a week against the week's distinct daily winners (more opens from
   the same people is not the win); the share of those people outside the
   20 busiest chat authors; first-day accounts that open a cell, and their
