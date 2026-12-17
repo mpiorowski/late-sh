@@ -26,9 +26,9 @@ pub enum ClearedField {
     },
 }
 
-/// A cleared shared board, minefield or mural, as #lounge is told it: the numbers the
-/// headline lists, read by the open that cleared it in that open's
-/// transaction (`app/field/svc.rs`).
+/// A cleared shared board, minefield or mural, as #lounge is told it: the
+/// numbers the headline lists, read by the open that cleared it in that
+/// open's transaction (`app/field/svc.rs`).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FieldClearedStory {
     /// Keys the #lounge repeat throttle.
@@ -192,7 +192,9 @@ pub enum ActivityKind {
     /// cell is the line's author, with how many hands the board took and
     /// how many mines were hit on the way. Once per board, by the write
     /// that cleared it. `board_id` keys the #lounge repeat throttle.
-    FieldCleared(FieldClearedStory),
+    /// Boxed: it is the longest story, and every event is as big as the
+    /// biggest.
+    FieldCleared(Box<FieldClearedStory>),
     /// A house field board opened (`app/field`): the invitation to the
     /// whole house. Nobody did anything, so there is no user. Once per
     /// board, by the replica that claimed it. `board_id` keys the #lounge
@@ -1015,7 +1017,7 @@ impl ActivityEvent {
         Self::new(
             Some(last_hand_id),
             last_hand,
-            ActivityKind::FieldCleared(story),
+            ActivityKind::FieldCleared(Box::new(story)),
             action,
         )
     }

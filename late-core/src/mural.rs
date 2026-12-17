@@ -123,19 +123,16 @@ impl Picture {
         for panel in 0..self.panels() {
             let mut stuck = self.stuck_cells(panel);
             while !stuck.is_empty() {
-                let mut best: Option<((u16, u16), Vec<(u16, u16)>)> = None;
-                for (row, col) in self.edge_cells_by(panel, &stuck) {
-                    self.flip(row, col);
-                    let left = self.stuck_cells(panel);
-                    self.flip(row, col);
-                    if best
-                        .as_ref()
-                        .is_none_or(|(_, best)| left.len() < best.len())
-                    {
-                        best = Some(((row, col), left));
-                    }
-                }
-                let ((row, col), left) = best?;
+                let ((row, col), left) = self
+                    .edge_cells_by(panel, &stuck)
+                    .into_iter()
+                    .map(|(row, col)| {
+                        self.flip(row, col);
+                        let left = self.stuck_cells(panel);
+                        self.flip(row, col);
+                        ((row, col), left)
+                    })
+                    .min_by_key(|(_, left)| left.len())?;
                 if left.len() >= stuck.len() {
                     return None;
                 }

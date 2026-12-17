@@ -19,7 +19,7 @@
 
 set -euo pipefail
 
-usage() { sed -n '2,20p' "$0" >&2; }
+usage() { sed -n '2,18p' "$0" >&2; }
 
 COLS=75
 ROWS=60

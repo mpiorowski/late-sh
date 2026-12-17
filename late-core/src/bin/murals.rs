@@ -20,6 +20,8 @@ const FILLS: std::ops::RangeInclusive<u32> = 900..=1_600;
 const MAX_DULL_PANELS: usize = 2;
 /// Cells the repair may move before the drawing no longer is the drawing.
 const MAX_FLIPS: u32 = 40;
+/// The longest title `mural_pictures` takes (migration 309).
+const MAX_TITLE: usize = 40;
 
 fn main() -> Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -114,6 +116,11 @@ fn read(path: &Path) -> Result<Drawing> {
     let mut picture = Picture::parse(rows.parse()?, cols.parse()?, &cells)?;
 
     let mut problems = Vec::new();
+    if title.chars().count() > MAX_TITLE {
+        problems.push(format!(
+            "its title is over {MAX_TITLE} characters, the most the pool takes"
+        ));
+    }
     let flips = match picture.make_solvable() {
         Some(flips) => {
             if flips > MAX_FLIPS {

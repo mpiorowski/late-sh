@@ -178,7 +178,9 @@ async fn the_day_s_opens_run_out_unspent_cells_stay_hidden_and_tomorrow_they_are
 
     assert_eq!(
         refused(svc.open_at(kira.id, board.id, fourth, now).await),
-        FieldRefusal::RationSpent
+        FieldRefusal::RationSpent {
+            game: FieldGame::Minefield
+        }
     );
     assert_eq!(moves_on(db, kira.id, now).await, 3);
     assert_eq!(
@@ -749,6 +751,11 @@ async fn a_mural_follows_a_minefield_and_a_minefield_the_mural() {
         let opened = svc.open_at(kira.id, mural.id, cell, now).await;
         assert_eq!(opened.expect("fill").cleared, None);
     }
+    let spent = refused(svc.open_at(kira.id, mural.id, 15, now).await);
+    assert_eq!(
+        spent.message(RULES),
+        "You have used your 3 fills today, back at 00:00 UTC"
+    );
     let tomorrow = now + Days::new(1);
     let last = svc
         .open_at(kira.id, mural.id, 15, tomorrow)

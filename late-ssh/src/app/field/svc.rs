@@ -80,8 +80,8 @@ pub enum FieldRefusal {
     /// The cell is on a mural's finished line: everybody can see it is
     /// blank, so a slip there does not cost a day.
     NothingThere,
-    /// Today's opens are spent.
-    RationSpent,
+    /// Today's moves are spent, wherever they went; `game` is the board's.
+    RationSpent { game: FieldGame },
     /// They opened a bad cell today, on a board of this game.
     CraterToday { game: FieldGame },
     /// They already hold today's share of marks on this board.
@@ -104,9 +104,10 @@ impl FieldRefusal {
             }
             .to_string(),
             Self::NothingThere => "That line is finished, nothing more goes there".to_string(),
-            Self::RationSpent => format!(
-                "You have used your {} opens today, back at 00:00 UTC",
-                rules.daily_opens
+            Self::RationSpent { game } => format!(
+                "You have used your {} {} today, back at 00:00 UTC",
+                rules.daily_opens,
+                move_words(game).1
             ),
             Self::CraterToday { game } => match game {
                 FieldGame::Minefield => "You hit a mine today, back at 00:00 UTC",
@@ -586,7 +587,7 @@ impl FieldService {
             let used = FieldMove::day_use_by_user(&*tx, user_id, today).await?;
             return Err(FieldError::Refused(match used.crater {
                 true => FieldRefusal::CraterToday { game: board.game() },
-                false => FieldRefusal::RationSpent,
+                false => FieldRefusal::RationSpent { game: board.game() },
             }));
         };
         match board.setup {
