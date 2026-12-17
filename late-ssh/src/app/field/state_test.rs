@@ -6,7 +6,7 @@ use ratatui::layout::Rect;
 use uuid::Uuid;
 
 use super::board::{CellView, FieldRules, Size};
-use super::state::{FieldState, Grid};
+use super::state::{Drawn, FieldState, Grid};
 use super::svc::FieldService;
 use crate::app::common::primitives::BannerKind;
 use crate::app::games::mines_grid;
@@ -18,6 +18,7 @@ const RULES: FieldRules = FieldRules {
     mines: 12,
     daily_opens: 3,
     daily_marks: 2,
+    mural_marks: 4,
     lapse_days: 7,
     reward_chips: 1_000,
     reward_opens: 2,
@@ -38,20 +39,33 @@ const GRID: Grid = Grid {
     size: Size { rows: 6, cols: 8 },
 };
 
-/// A session on the board, raised under a fixed seed.
-async fn open_board(db: &Db, user_id: Uuid) -> FieldState {
+/// A service with a board standing under a fixed seed.
+async fn raised(db: &Db) -> FieldService {
     let mut client = db.get().await.expect("db client");
     let tx = client.transaction().await.expect("tx");
-    FieldBoard::raise_in_tx(&tx, RULES.board_params(42), chrono::DateTime::UNIX_EPOCH)
-        .await
-        .expect("raise a board");
+    FieldBoard::raise_in_tx(
+        &tx,
+        RULES.minefield_params(42),
+        chrono::DateTime::UNIX_EPOCH,
+    )
+    .await
+    .expect("raise a board");
     tx.commit().await.expect("commit");
     let svc = FieldService::new(db.clone(), RULES);
     svc.refresh().await.expect("refresh");
+    svc
+}
+
+/// A session on that board.
+async fn open_board(db: &Db, user_id: Uuid) -> FieldState {
+    session(raised(db).await, user_id)
+}
+
+fn session(svc: FieldService, user_id: Uuid) -> FieldState {
     let mut state = FieldState::new(svc, user_id);
     state.tick();
     state.enter();
-    state.set_grid(Some(GRID));
+    state.set_drawn(Some(Drawn::Minefield(GRID)));
     state
 }
 
@@ -90,6 +104,42 @@ fn a_click_finds_the_cell_drawn_under_it_however_far_the_board_is_scrolled() {
     // the board ends at the page's edge.
     assert_eq!(narrow.cell_at(11, 5), None);
     assert_eq!(narrow.cell_at(34, 5), None);
+}
+
+/// The next board may be another size, so a click that beats its first
+/// frame must not land where the last one was drawn.
+#[tokio::test]
+async fn a_click_finds_nothing_until_the_next_board_is_drawn() {
+    let test_db = new_test_db().await;
+    let db = &test_db.db;
+    let kira = create_test_user(db, "kira").await;
+    let svc = raised(db).await;
+    let mut state = session(svc.clone(), kira.id);
+    assert!(state.click(12, 4));
+
+    let mut client = db.get().await.expect("db client");
+    let tx = client.transaction().await.expect("tx");
+    let cleared = state.shown().expect("a board").id;
+    FieldBoard::clear_in_tx(&tx, cleared, Utc::now())
+        .await
+        .expect("clear the board");
+    let smaller = FieldRules { rows: 5, ..RULES };
+    FieldBoard::raise_in_tx(
+        &tx,
+        smaller.minefield_params(43),
+        chrono::DateTime::UNIX_EPOCH,
+    )
+    .await
+    .expect("raise the next");
+    tx.commit().await.expect("commit");
+    svc.refresh().await.expect("refresh");
+    state.tick();
+
+    let size = state.shown().expect("the next board").size;
+    // The last row of the board before, which this one does not have.
+    assert!(!state.click(4, 12));
+    assert!(!state.right_click(4, 12));
+    assert!(state.cursor() < size.area());
 }
 
 #[tokio::test]

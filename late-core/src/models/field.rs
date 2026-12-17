@@ -1,11 +1,13 @@
-//! The house field: one Minesweeper board the whole house clears together.
+//! The house field: one board the whole house clears together, a minefield
+//! or a mural by turns.
 //!
 //! This module owns every read and write of `field_boards`, `field_moves`,
 //! `field_cells` and `field_marks`. It stores what happened and holds the
 //! rules a query can hold (one standing board, the daily ration, the mark
-//! cap, a cell opening once); where the mines are and what an open
-//! uncovers is the service's (`late-ssh/src/app/field`), which rebuilds the
-//! mine map from a board's seed and never writes it down.
+//! cap, a cell opening once); what an open uncovers is the
+//! service's (`late-ssh/src/app/field`), which rebuilds a minefield's mine
+//! map from its seed and never writes it down, and reads a mural's picture
+//! from the pool (`models/mural.rs`).
 
 use anyhow::Result;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -16,12 +18,48 @@ use uuid::Uuid;
 /// (migration 295). Empty payload: every replica re-reads the board.
 pub const FIELD_CHANGED_CHANNEL: &str = "field_changed";
 
+/// Which game a board is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FieldGame {
+    /// Minesweeper: open every cell that is not a mine.
+    Minefield,
+    /// A nonogram in panels: fill every cell of a hidden picture.
+    Mural,
+}
+
+impl FieldGame {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Minefield => "minefield",
+            Self::Mural => "mural",
+        }
+    }
+
+    pub fn from_db(value: &str) -> Self {
+        match value {
+            "minefield" => Self::Minefield,
+            "mural" => Self::Mural,
+            other => panic!("unknown field game in the database: {other}"),
+        }
+    }
+
+    /// Its name on screen.
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Minefield => "Minefield",
+            Self::Mural => "Mural",
+        }
+    }
+}
+
+crate::text_column_enum!(FieldGame);
+
 /// Where a board is in its life.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FieldStatus {
     /// Being cleared. Exactly one board is in this state at a time.
     Standing,
-    /// Every safe cell is open. Its rows stay as the record of who did what.
+    /// Every cell there was to open is open. Its rows stay as the record of who did what.
     Cleared,
 }
 
@@ -49,9 +87,10 @@ crate::text_column_enum!(FieldStatus);
 /// What one open did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FieldOutcome {
-    /// It uncovered one safe cell or a flood of them.
+    /// It uncovered one good cell or a flood of them.
     Opened,
-    /// It hit a mine: the cell is a crater and the opener's day is over.
+    /// It was a bad cell, a mine or a blank of the picture: the cell wears
+    /// the opener's name and their day is over.
     Crater,
 }
 
@@ -77,7 +116,7 @@ crate::text_column_enum!(FieldOutcome);
 /// A mark on a hidden cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FieldMarkKind {
-    /// "A mine is here."
+    /// "Do not open this": a mine is here, or the picture is blank here.
     Flag,
     /// "Stuck here: somebody has to guess."
     Question,
@@ -102,18 +141,29 @@ impl FieldMarkKind {
 
 crate::text_column_enum!(FieldMarkKind);
 
-/// One board. Its mine map is `(seed, safe_cell)` through the kernel, and
-/// is nowhere in the database.
+/// What a board is made of, per game.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FieldSetup {
+    /// The mine map is `(seed, safe_cell)` through the kernel, and is
+    /// nowhere in the database.
+    Minefield {
+        mines: i32,
+        seed: i64,
+        /// The first cell opened; `None` on a board nobody has touched.
+        safe_cell: Option<i32>,
+    },
+    /// The picture in the pool it uncovers.
+    Mural { picture_id: Uuid },
+}
+
+/// One board.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FieldBoard {
     pub id: Uuid,
     pub number: i64,
     pub rows: i16,
     pub cols: i16,
-    pub mines: i32,
-    pub seed: i64,
-    /// The first cell opened; `None` on a board nobody has touched.
-    pub safe_cell: Option<i32>,
+    pub setup: FieldSetup,
     pub status: FieldStatus,
     pub created: DateTime<Utc>,
     /// When the board takes its first open. A board raised by a clear
@@ -131,9 +181,16 @@ impl From<Row> for FieldBoard {
             number: row.get("number"),
             rows: row.get("rows"),
             cols: row.get("cols"),
-            mines: row.get("mines"),
-            seed: row.get("seed"),
-            safe_cell: row.get("safe_cell"),
+            setup: match row.get("game") {
+                FieldGame::Minefield => FieldSetup::Minefield {
+                    mines: row.get("mines"),
+                    seed: row.get("seed"),
+                    safe_cell: row.get("safe_cell"),
+                },
+                FieldGame::Mural => FieldSetup::Mural {
+                    picture_id: row.get("picture_id"),
+                },
+            },
             status: row.get("status"),
             created: row.get("created"),
             opens_at: row.get("opens_at"),
@@ -143,17 +200,30 @@ impl From<Row> for FieldBoard {
     }
 }
 
-/// The size and seed of a board about to be raised. The caller decides
-/// all four: a default here would silently pick how long a board lasts.
+/// The size and the game of a board about to be raised. The caller decides
+/// all of it: a default here would silently pick how long a board lasts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FieldBoardParams {
     pub rows: i16,
     pub cols: i16,
-    pub mines: i32,
-    pub seed: i64,
+    pub game: FieldGameParams,
+}
+
+/// What a board about to be raised is made of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FieldGameParams {
+    Minefield { mines: i32, seed: i64 },
+    Mural { picture_id: Uuid },
 }
 
 impl FieldBoard {
+    pub const fn game(&self) -> FieldGame {
+        match self.setup {
+            FieldSetup::Minefield { .. } => FieldGame::Minefield,
+            FieldSetup::Mural { .. } => FieldGame::Mural,
+        }
+    }
+
     /// The board being cleared right now, if one stands.
     pub async fn find_standing(client: &impl GenericClient) -> Result<Option<Self>> {
         let row = client
@@ -201,16 +271,28 @@ impl FieldBoard {
         params: FieldBoardParams,
         opens_at: DateTime<Utc>,
     ) -> Result<Self> {
+        let (game, mines, seed, picture_id) = match params.game {
+            FieldGameParams::Minefield { mines, seed } => {
+                (FieldGame::Minefield, Some(mines), Some(seed), None)
+            }
+            FieldGameParams::Mural { picture_id } => {
+                (FieldGame::Mural, None, None, Some(picture_id))
+            }
+        };
         let row = tx
             .query_one(
-                "INSERT INTO field_boards (number, rows, cols, mines, seed, opens_at)
-                 SELECT COALESCE(MAX(number), 0) + 1, $1, $2, $3, $4, $5 FROM field_boards
+                "INSERT INTO field_boards
+                     (number, rows, cols, game, mines, seed, picture_id, opens_at)
+                 SELECT COALESCE(MAX(number), 0) + 1, $1, $2, $3, $4, $5, $6, $7
+                 FROM field_boards
                  RETURNING *",
                 &[
                     &params.rows,
                     &params.cols,
-                    &params.mines,
-                    &params.seed,
+                    &game,
+                    &mines,
+                    &seed,
+                    &picture_id,
                     &opens_at,
                 ],
             )
@@ -239,7 +321,7 @@ impl FieldBoard {
         Ok(updated == 1)
     }
 
-    /// Record the board's first open: the cell the mines are moved off.
+    /// Record a minefield's first open: the cell the mines are moved off.
     /// Guarded on a board nobody has opened, so it can only be set once.
     pub async fn set_safe_cell_in_tx(
         tx: &Transaction<'_>,
@@ -331,7 +413,7 @@ pub struct FieldLogRow {
 /// numbers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FieldTotals {
-    /// Cleared boards this account opened a safe cell on.
+    /// Cleared boards of either game this account opened a good cell on.
     pub boards_cleared: i64,
     pub cells: i64,
     pub craters: i64,
@@ -516,7 +598,7 @@ impl FieldMove {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FieldCell {
     pub cell: i32,
-    /// The number the cell shows. 0 on a crater.
+    /// The number the cell shows. 0 on a crater and on a mural.
     pub adjacent: i16,
     pub crater: bool,
     /// `None` when the opener's account is gone.

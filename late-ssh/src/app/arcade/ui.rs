@@ -301,7 +301,7 @@ pub fn game_for_selection(selection: ArcadeGame) -> ActivityGame {
 pub struct ArcadeHubView<'a> {
     /// The page's own state: the selection, the open board, the two cards.
     pub arcade: super::state::ArcadeState,
-    /// The minefield, for its lobby card, its board and its rules card.
+    /// The shared board, for its lobby card, its board and its rules card.
     pub field: crate::app::field::ui::FieldView<'a>,
     pub twenty_forty_eight_state: &'a super::twenty_forty_eight::state::State,
     pub tetris_state: &'a super::tetris::state::State,
@@ -551,7 +551,9 @@ fn draw_rules_card(frame: &mut Frame, area: Rect, view: &ArcadeHubView<'_>) {
     if !view.arcade.rules_open {
         return;
     }
-    let rules = super::rules::rules_for(view.arcade.game_selection, view.field.state.rules());
+    let field = view.field.state;
+    let game = view.arcade.shared_game(field);
+    let rules = super::rules::rules_for(view.arcade.game_selection, field.rules(), game);
     let mut lines = vec![
         Line::from(Span::styled(
             rules.title,
@@ -798,7 +800,7 @@ fn draw_game_list(frame: &mut Frame, area: Rect, view: &ArcadeHubView<'_>, rung:
         Span::raw("  "),
         Span::styled(
             format!(
-                "One board for everyone. {} opens a day.",
+                "One board for everyone. {} moves a day.",
                 crate::app::field::board::FieldRules::HOUSE.daily_opens
             ),
             Style::default().fg(theme::TEXT_DIM()),
@@ -811,7 +813,7 @@ fn draw_game_list(frame: &mut Frame, area: Rect, view: &ArcadeHubView<'_>, rung:
         selection,
         GameEntry {
             card: LobbyCard::Field,
-            name: LobbyCard::Field.title(),
+            name: LobbyCard::Field.title(view.arcade.shared_game(view.field.state)),
             selected_style: Style::default()
                 .fg(theme::TEXT_BRIGHT())
                 .add_modifier(Modifier::BOLD),

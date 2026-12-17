@@ -1,4 +1,5 @@
 use late_core::MutexRecover;
+use late_core::models::field::FieldGame;
 use late_core::models::leaderboard::{ArcadeGame, DailyPuzzle, ScoreGame};
 use std::time::{Duration, Instant};
 
@@ -545,7 +546,7 @@ impl App {
                 LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::ChessPuzzle)) => {
                     changed |= self.chess_puzzle_state.tick();
                 }
-                // Turn-based boards move only on input, and the minefield
+                // Turn-based boards move only on input, and the shared board
                 // on its own tick above, whatever the page.
                 LobbyCard::Field
                 | LobbyCard::Game(
@@ -1738,7 +1739,10 @@ impl App {
             },
             Screen::Arcade => match (self.arcade.is_playing_game, self.arcade.game_selection) {
                 (false, _) => Place::Whole,
-                (true, LobbyCard::Field) => Place::Minefield,
+                (true, LobbyCard::Field) => match self.field.game() {
+                    Some(FieldGame::Mural) => Place::Mural,
+                    Some(FieldGame::Minefield) | None => Place::Minefield,
+                },
                 (true, LobbyCard::Game(game)) => {
                     Place::Game(crate::app::arcade::ui::game_for_selection(game))
                 }

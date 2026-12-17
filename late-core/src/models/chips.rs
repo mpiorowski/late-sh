@@ -233,7 +233,7 @@ chip_moves!(
     DrinkPurchase,
     ShopPurchase,
     QuestReward,
-    /// A share in a cleared minefield board (`app/field`): the same flat
+    /// A share in a cleared shared board (`app/field`): the same flat
     /// sum to every hand with enough opens on it, paid by the open that
     /// cleared it, in that open's transaction. `source_ref` is the board's
     /// id.

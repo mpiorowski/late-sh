@@ -1,5 +1,5 @@
 //! The backtick workspace cycle: Home -> each daily board waiting on your move
-//! -> the minefield while it holds opens for you today
+//! -> the shared board while it holds moves for you today
 //! -> each house table you're seated at -> each Arcade daily puzzle you've
 //! started but not finished -> each live door game (a recently-detached
 //! Lateania world, the running roguelikes, then the two loaded native
@@ -14,6 +14,7 @@
 //! loaded, and an idle deadline in `App::tick` ends the visit for a player
 //! who never comes back.
 
+use late_core::models::field::FieldGame;
 use late_core::models::leaderboard::DailyPuzzle;
 use uuid::Uuid;
 
@@ -36,7 +37,7 @@ pub(crate) enum GameWorkspace {
     /// Home, where the chain starts and comes home to.
     Base,
     DailyBoard(Uuid),
-    /// The minefield (`app/field`), the Arcade's shared board: a stop while
+    /// The Arcade's shared board (`app/field`): a stop while
     /// it holds opens for a player today (`FieldState::opens_waiting`).
     Field,
     HouseTable(HouseTable),
@@ -72,7 +73,7 @@ fn current_stop(app: &App) -> Option<GameWorkspace> {
         },
         Screen::Arcade => match (app.arcade.is_playing_game, app.arcade.game_selection) {
             (false, _) => return None,
-            // The open minefield always answers the key, opens left or
+            // The open shared board always answers the key, opens left or
             // not: from it the hop walks on like from any stop.
             (true, LobbyCard::Field) => GameWorkspace::Field,
             (true, LobbyCard::Game(_)) => GameWorkspace::Arcade(active_daily_stop(app)?),
@@ -134,7 +135,7 @@ pub(crate) fn title_offers_hop(app: &App) -> bool {
 }
 
 /// Backtick: hop Home -> each match waiting on your move (nearest deadline
-/// first) -> the minefield while it holds opens for you -> each house
+/// first) -> the shared board while it holds moves for you -> each house
 /// table you're seated at (roster order) -> each
 /// unfinished Arcade daily (lobby order) -> each live door game (hub
 /// sidebar order) -> back to Home.
@@ -200,7 +201,8 @@ fn stop_words(app: &App, stop: GameWorkspace) -> (&'static str, String) {
                 });
             ("▶", opponent.unwrap_or_else(|| "your move".to_string()))
         }
-        // The mark is the board's own mine. "moves", not "opens": the row
+        // The mark is the minefield's own mine, or a filled cell of the
+        // mural. "moves", not "opens": the row
         // is read on Home, away from the board that gives the word sense.
         GameWorkspace::Field => {
             let waiting = app.field.opens_waiting(chrono::Utc::now()).unwrap_or(0);
@@ -208,7 +210,10 @@ fn stop_words(app: &App, stop: GameWorkspace) -> (&'static str, String) {
                 1 => "1 move".to_string(),
                 waiting => format!("{waiting} moves"),
             };
-            ("*", format!("mines {moves}"))
+            match app.field.standing_game() {
+                Some(FieldGame::Mural) => ("\u{25a0}", format!("mural {moves}")),
+                Some(FieldGame::Minefield) | None => ("*", format!("mines {moves}")),
+            }
         }
         GameWorkspace::HouseTable(table) => ("♠", table.display_name().to_lowercase()),
         GameWorkspace::Arcade(puzzle) => ("◇", puzzle.title().to_lowercase()),
@@ -263,7 +268,7 @@ fn go_to(app: &mut App, next: GameWorkspace) -> bool {
         _ => base,
     };
     // Hopping out of an active Arcade board closes the view (a puzzle is
-    // already saved move-by-move, the minefield is the database's),
+    // already saved move-by-move, the shared board is the database's),
     // mirroring how a kept seat outlives a closed table view.
     let stays_in_arcade = match next {
         GameWorkspace::Arcade(_) | GameWorkspace::Field => true,
@@ -395,7 +400,7 @@ fn watch_keys(app: &App) -> Vec<LiveGameKey> {
 }
 
 /// The stops past the base in the cycle's order: `[boards..., the
-/// minefield, tables..., arcade..., doors..., watches...]`.
+/// shared board, tables..., arcade..., doors..., watches...]`.
 fn stop_list(
     my_turn_ids: &[Uuid],
     field_waits: bool,

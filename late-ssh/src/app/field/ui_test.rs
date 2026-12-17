@@ -1,7 +1,7 @@
 use chrono::{DateTime, Duration, NaiveDate, TimeZone, Utc};
 use late_core::models::field::{
-    FieldBoard, FieldCell, FieldHand, FieldLogRow, FieldMark, FieldMarkKind, FieldOutcome,
-    FieldStatus,
+    FieldBoard, FieldCell, FieldGame, FieldHand, FieldLogRow, FieldMark, FieldMarkKind,
+    FieldOutcome, FieldSetup, FieldStatus,
 };
 use ratatui::{
     Terminal,
@@ -10,7 +10,7 @@ use ratatui::{
 };
 use uuid::Uuid;
 
-use super::board::BoardView;
+use super::board::{BoardView, Spec};
 use super::ui::{
     NowCard, board_cols, cell_look, cell_story, draw_grid, pan, picture_lines, scroll, side_lines,
 };
@@ -65,9 +65,11 @@ fn fixture(cleared: bool) -> (BoardView, Uuid, Uuid) {
         number: 3,
         rows: 4,
         cols: 8,
-        mines: 6,
-        seed: 1,
-        safe_cell: Some(0),
+        setup: FieldSetup::Minefield {
+            mines: 6,
+            seed: 1,
+            safe_cell: Some(0),
+        },
         status: match cleared {
             true => FieldStatus::Cleared,
             false => FieldStatus::Standing,
@@ -94,6 +96,7 @@ fn fixture(cleared: bool) -> (BoardView, Uuid, Uuid) {
     };
     let view = BoardView::build(
         &board,
+        &Spec::minefield(&board, 6, 1, Some(0)).expect("spec"),
         &cells,
         vec![hand(kira, "kira", 1, 8, 0), hand(mo, "mo", 3, 2, 1)],
         vec![
@@ -177,11 +180,11 @@ fn a_board_wider_than_the_page_pans_to_the_cursors_column() {
     assert_eq!(pan(15, 16, 24), Some(44));
     assert_eq!(pan(8, 16, mines_grid::width(16)), None, "it fits");
 
-    // The house's 60 columns: a wide page keeps the hands beside as many
+    // The house's 96 columns: a wide page keeps the hands beside as many
     // whole cells as are left, a narrow one gives the board everything.
-    assert_eq!(board_cols(300, 60), mines_grid::width(60));
-    assert_eq!(board_cols(170, 60), 4 + 32 * 4);
-    assert_eq!(board_cols(90, 60), 90);
+    assert_eq!(board_cols(400, 96), mines_grid::width(96));
+    assert_eq!(board_cols(170, 96), 4 + 32 * 4);
+    assert_eq!(board_cols(90, 96), 90);
 
     let lines = mines_grid::lines(1, 8, |_, col| Span::raw(format!(" {col} ")));
     let mut terminal = Terminal::new(TestBackend::new(20, 4)).expect("terminal");
@@ -217,6 +220,7 @@ fn the_now_card_is_the_board_in_small_beside_what_is_left_and_the_moves() {
     );
 
     let card = NowCard {
+        game: FieldGame::Minefield,
         picture,
         board: board.number,
         left: board.left(),

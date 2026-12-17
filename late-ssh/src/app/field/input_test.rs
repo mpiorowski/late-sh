@@ -16,6 +16,7 @@ const RULES: FieldRules = FieldRules {
     mines: 12,
     daily_opens: 3,
     daily_marks: 2,
+    mural_marks: 4,
     lapse_days: 7,
     reward_chips: 1_000,
     reward_opens: 2,
@@ -38,9 +39,13 @@ async fn the_arcade_card_opens_the_board_and_an_open_puts_it_among_the_backtick_
         .await
         .expect("join lounge");
     let tx = client.transaction().await.expect("tx");
-    FieldBoard::raise_in_tx(&tx, RULES.board_params(42), chrono::DateTime::UNIX_EPOCH)
-        .await
-        .expect("raise a board");
+    FieldBoard::raise_in_tx(
+        &tx,
+        RULES.minefield_params(42),
+        chrono::DateTime::UNIX_EPOCH,
+    )
+    .await
+    .expect("raise a board");
     tx.commit().await.expect("commit");
     let svc = FieldService::new(db.clone(), RULES);
     svc.refresh().await.expect("refresh");
@@ -114,7 +119,7 @@ async fn a_board_that_has_not_opened_says_when_it_does_and_takes_no_open() {
         .expect("join lounge");
     let opens_at = Utc::now() + chrono::Duration::hours(5) + chrono::Duration::minutes(30);
     let tx = client.transaction().await.expect("tx");
-    FieldBoard::raise_in_tx(&tx, RULES.board_params(42), opens_at)
+    FieldBoard::raise_in_tx(&tx, RULES.minefield_params(42), opens_at)
         .await
         .expect("raise a board");
     tx.commit().await.expect("commit");

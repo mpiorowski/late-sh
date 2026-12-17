@@ -1003,7 +1003,7 @@ pub struct App {
     pub(crate) daily: crate::app::lobby::daily::state::DailyState,
     /// Realm territory-conquest games: per-session snapshot + board state.
     pub(crate) realm: crate::app::door::realm::state::RealmState,
-    /// The minefield, the Arcade's shared board: the board as this session
+    /// The Arcade's shared board (`app/field`): the board as this session
     /// last read it, and its cursor.
     pub(crate) field: crate::app::field::state::FieldState,
     /// The live strip: what Home's `now` tile headlines.

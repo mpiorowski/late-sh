@@ -1,5 +1,7 @@
 pub mod board;
 pub mod input;
+pub mod mural;
+pub mod mural_ui;
 pub mod state;
 pub mod svc;
 pub mod ui;
@@ -8,6 +10,10 @@ pub mod ui;
 mod board_test;
 #[cfg(test)]
 mod input_test;
+#[cfg(test)]
+mod mural_test;
+#[cfg(test)]
+mod mural_ui_test;
 #[cfg(test)]
 mod state_test;
 #[cfg(test)]

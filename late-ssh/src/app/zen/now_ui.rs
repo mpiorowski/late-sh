@@ -42,9 +42,9 @@ pub(crate) struct NowView<'a> {
     /// The backtick cycle's stops past Home, in its order
     /// (`workspace::cycle::stop_rows`).
     pub stops: Vec<StopRow>,
-    /// The minefield's card (`field::ui::now_card`), while the board holds
+    /// The shared board's card (`field::ui::now_card`), while the board holds
     /// moves for the viewer: drawn in the place of its stop's row.
-    pub minefield: Option<crate::app::field::ui::NowCard>,
+    pub shared_board: Option<crate::app::field::ui::NowCard>,
     /// What waits on you (`App::attention_items`).
     pub attention: Vec<Item>,
     /// What the live strip shows, while something is up.
@@ -143,9 +143,9 @@ pub(crate) fn now_lines(width: u16, height: u16, view: &NowView<'_>) -> Vec<NowL
         (Some(_), rows) => Headline::Picture(rows),
     };
     let width_cols = usize::from(width);
-    // The minefield's card, laid out for this tile, and where its stop is.
+    // The shared board's card, laid out for this tile, and where its stop is.
     let field_card = view
-        .minefield
+        .shared_board
         .as_ref()
         .and_then(|card| card.lines(width_cols.saturating_sub(KEY_COLS)))
         .zip(
@@ -175,7 +175,7 @@ pub(crate) fn now_lines(width: u16, height: u16, view: &NowView<'_>) -> Vec<NowL
             number: None,
             target: NowTarget::Stop(stop.stop),
         };
-        // The minefield's card stands where its row would: every row of it
+        // The shared board's card stands where its row would: every row of it
         // opens the board, the last one wears the key.
         let card = match (plan.stop_picture, stop.stop == GameWorkspace::Field) {
             (true, true) => field_card.as_ref().map(|(card, _)| card),

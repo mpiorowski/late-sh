@@ -1,7 +1,8 @@
-//! The minefield's keys and clicks while it is the Arcade's open board.
+//! The shared board's keys and clicks while it is the Arcade's open board.
 //! The Arcade routes them here (`arcade/input.rs`) and keeps the keys
 //! every board shares: `q` and Esc, `!`, the backtick. The movement, open
-//! and flag keys are the Arcade's Minesweeper's. Nothing here decides
+//! and flag keys are the Arcade's Minesweeper's, and `x` marks as it does
+//! in the Arcade's Nonograms, on either game. Nothing here decides
 //! anything about the board: every gesture is a call on `FieldState`.
 
 use super::state::FieldState;
@@ -9,12 +10,16 @@ use crate::app::input::{MouseButton, MouseEvent, MouseEventKind};
 
 pub(crate) fn handle_key(field: &mut FieldState, byte: u8) -> bool {
     match byte {
-        b'k' | b'K' => field.move_cursor(-1, 0),
-        b'j' | b'J' => field.move_cursor(1, 0),
-        b'l' | b'L' => field.move_cursor(0, 1),
-        b'h' | b'H' => field.move_cursor(0, -1),
+        b'k' => field.move_cursor(-1, 0),
+        b'j' => field.move_cursor(1, 0),
+        b'l' => field.move_cursor(0, 1),
+        b'h' => field.move_cursor(0, -1),
+        b'K' => field.stride(-1, 0),
+        b'J' => field.stride(1, 0),
+        b'L' => field.stride(0, 1),
+        b'H' => field.stride(0, -1),
         b' ' | b'\r' | b'\n' => field.open_cursor(),
-        b'f' | b'F' => field.cycle_mark(),
+        b'f' | b'F' | b'x' | b'X' => field.cycle_mark(),
         b'g' | b'G' => field.jump_to_latest(),
         b'[' => field.page(-1),
         b']' => field.page(1),

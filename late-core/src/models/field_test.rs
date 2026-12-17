@@ -7,9 +7,9 @@ use uuid::Uuid;
 
 use crate::{
     models::field::{
-        FIELD_CHANGED_CHANNEL, FieldBoard, FieldBoardParams, FieldCell, FieldDayUse, FieldHand,
-        FieldMark, FieldMarkKind, FieldMove, FieldMoveParams, FieldOutcome, FieldStatus,
-        FieldTotals,
+        FIELD_CHANGED_CHANNEL, FieldBoard, FieldBoardParams, FieldCell, FieldDayUse,
+        FieldGameParams, FieldHand, FieldMark, FieldMarkKind, FieldMove, FieldMoveParams,
+        FieldOutcome, FieldSetup, FieldStatus, FieldTotals,
     },
     test_utils::{create_test_user, test_db},
 };
@@ -17,8 +17,7 @@ use crate::{
 const PARAMS: FieldBoardParams = FieldBoardParams {
     rows: 4,
     cols: 6,
-    mines: 5,
-    seed: 42,
+    game: FieldGameParams::Minefield { mines: 5, seed: 42 },
 };
 
 fn day(d: u32) -> NaiveDate {
@@ -120,7 +119,14 @@ async fn one_board_stands_and_the_next_is_numbered_after_it() {
     tx.commit().await.expect("commit");
     assert_eq!(first.number, 1);
     assert_eq!(first.status, FieldStatus::Standing);
-    assert_eq!(first.safe_cell, None);
+    assert_eq!(
+        first.setup,
+        FieldSetup::Minefield {
+            mines: 5,
+            seed: 42,
+            safe_cell: None
+        }
+    );
 
     // A second standing board is refused by the index, not by the caller.
     let tx = client.transaction().await.expect("tx");
@@ -154,7 +160,14 @@ async fn one_board_stands_and_the_next_is_numbered_after_it() {
         .expect("clear")
         .expect("cleared once");
     assert_eq!(cleared.status, FieldStatus::Cleared);
-    assert_eq!(cleared.safe_cell, Some(7));
+    assert_eq!(
+        cleared.setup,
+        FieldSetup::Minefield {
+            mines: 5,
+            seed: 42,
+            safe_cell: Some(7)
+        }
+    );
     assert_eq!(
         FieldBoard::clear_in_tx(&tx, first.id, now)
             .await

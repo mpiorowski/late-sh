@@ -702,6 +702,8 @@ pub enum Place {
     Game(ActivityGame),
     /// The minefield, the Arcade's shared board, while it is the open one.
     Minefield,
+    /// The Mural, the same shared board on its other game.
+    Mural,
     MapShelf,
     PeopleShelf,
     JobsShelf,
@@ -1655,10 +1657,11 @@ mod inner {
         match refusal {
             FieldRefusal::BoardMoved => "board_moved",
             FieldRefusal::AlreadyOpen => "already_open",
-            FieldRefusal::Flagged => "flagged",
-            FieldRefusal::RationSpent => "ration_spent",
-            FieldRefusal::CraterToday => "crater_today",
-            FieldRefusal::MarkCap => "mark_cap",
+            FieldRefusal::Flagged { .. } => "flagged",
+            FieldRefusal::NothingThere => "nothing_there",
+            FieldRefusal::RationSpent { .. } => "ration_spent",
+            FieldRefusal::CraterToday { .. } => "crater_today",
+            FieldRefusal::MarkCap { .. } => "mark_cap",
             FieldRefusal::NotOpenYet { .. } => "not_open_yet",
         }
     }
@@ -1700,7 +1703,17 @@ mod inner {
         METRIC.get_or_init(|| {
             meter()
                 .u64_counter("late_ssh_field_boards_cleared_total")
-                .with_description("House field boards cleared; each raised the next")
+                .with_description("House field boards cleared, by game; each raised the next")
+                .build()
+        })
+    }
+
+    fn field_boards_raised_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_field_boards_raised_total")
+                .with_description("House field boards raised by a clear, by what was raised")
                 .build()
         })
     }
@@ -3258,6 +3271,7 @@ mod inner {
             Place::Home(room) => home_room_label(room),
             Place::Game(game) => game_label(game),
             Place::Minefield => "minefield",
+            Place::Mural => "mural",
             Place::MapShelf => "map",
             Place::PeopleShelf => "people",
             Place::JobsShelf => "jobs",
@@ -4279,8 +4293,20 @@ mod inner {
         field_cells_opened_total().add(u64::from(cells), &[]);
     }
 
-    pub fn record_field_board_cleared() {
-        field_boards_cleared_total().add(1, &[]);
+    pub fn record_field_board_cleared(game: late_core::models::field::FieldGame) {
+        field_boards_cleared_total().add(1, &[KeyValue::new("game", game.as_str())]);
+    }
+
+    /// What a clear raised. `minefield_no_picture` is the pool running dry:
+    /// it was the mural's turn and there was nothing to play.
+    pub fn record_field_board_raised(raised: crate::app::field::svc::RaisedNext) {
+        use crate::app::field::svc::RaisedNext;
+        let raised = match raised {
+            RaisedNext::Mural => "mural",
+            RaisedNext::Minefield => "minefield",
+            RaisedNext::MinefieldForWantOfAPicture => "minefield_no_picture",
+        };
+        field_boards_raised_total().add(1, &[KeyValue::new("raised", raised)]);
     }
 
     /// The opening sweep's claim. Only the claims that happened or errored
@@ -5427,7 +5453,8 @@ mod inner {
     pub fn record_pot_reminder(_outcome: PotReminderOutcome) {}
     pub fn record_field_open(_result: crate::app::field::svc::OpenResult) {}
     pub fn record_field_cells_opened(_cells: u32) {}
-    pub fn record_field_board_cleared() {}
+    pub fn record_field_board_cleared(_game: late_core::models::field::FieldGame) {}
+    pub fn record_field_board_raised(_raised: crate::app::field::svc::RaisedNext) {}
     pub fn record_field_opening(_outcome: crate::app::field::svc::OpeningOutcome) {}
     pub fn record_field_rewards_paid(_hands: u32) {}
     pub fn record_field_mark(_result: crate::app::field::svc::MarkResult) {}

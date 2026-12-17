@@ -100,7 +100,7 @@ pub(crate) struct StopPicture {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct NowWants {
     pub stops: usize,
-    /// The minefield's card, while it holds moves for the viewer.
+    /// The shared board's card, while it holds moves for the viewer.
     pub stop_picture: Option<StopPicture>,
     /// The attention rows, the care row counted once.
     pub attention: usize,

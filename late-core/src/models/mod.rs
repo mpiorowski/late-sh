@@ -151,6 +151,9 @@ mod minesweeper_test;
 pub mod moderation_audit_log;
 pub mod mud_character;
 pub mod mud_world_state;
+pub mod mural;
+#[cfg(test)]
+mod mural_test;
 pub mod netwalk;
 #[cfg(test)]
 mod netwalk_test;

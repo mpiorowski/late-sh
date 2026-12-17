@@ -287,7 +287,7 @@ struct DrawContext<'a> {
     show_hub_modal: bool,
     aquarium_state: &'a crate::app::hub::aquarium::state::AquariumState,
     aquarium_care: &'a crate::app::hub::aquarium::state::AquariumCare,
-    /// The minefield: the Arcade's lobby card and shared board read it.
+    /// The shared board: the Arcade's lobby card and its page read it.
     field: &'a crate::app::field::state::FieldState,
     leaderboard_page: &'a crate::app::leaderboard::state::LeaderboardPageState,
     quest_state: &'a crate::app::hub::dailies::state::QuestState,
@@ -767,7 +767,7 @@ impl App {
                 let live_now = chrono::Utc::now();
                 Some(crate::app::zen::now_ui::NowView {
                     stops: now_stops,
-                    minefield: crate::app::field::ui::now_card(&field_view(&self.field)),
+                    shared_board: crate::app::field::ui::now_card(&field_view(&self.field)),
                     attention: now_attention,
                     strip: self.live.view(
                         &self.daily,
@@ -3658,7 +3658,12 @@ fn append_arcade_title_extras(spans: &mut Vec<Span<'static>>, ctx: &DrawContext<
 
     spans.push(Span::styled("· ", Style::default().fg(theme::TEXT_DIM())));
     spans.push(Span::styled(
-        format!("{} ", ctx.arcade.game_selection.title()),
+        format!(
+            "{} ",
+            ctx.arcade
+                .game_selection
+                .title(ctx.arcade.shared_game(ctx.field))
+        ),
         Style::default().fg(theme::TEXT_BRIGHT()),
     ));
     if ctx.arcade.game_selection == LobbyCard::Game(ArcadeGame::Score(ScoreGame::Snake)) {
@@ -3748,7 +3753,7 @@ fn sponsor_line(include_thanks: bool) -> Line<'static> {
 #[path = "render_test.rs"]
 mod render_test;
 
-/// The minefield as the frame reads it: the session's state and the clock
+/// The shared board as the frame reads it: the session's state and the clock
 /// its ration and ages are told against.
 fn field_view(
     field: &crate::app::field::state::FieldState,

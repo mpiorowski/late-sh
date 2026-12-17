@@ -6,8 +6,9 @@ use late_core::models::leaderboard::ArcadeGame;
 /// are written (`DESIGN_GUIDE.md` §4.5).
 #[test]
 fn every_arcade_game_has_a_rules_page() {
-    for card in LobbyCard::all() {
-        let rules = rules_for(card, FieldRules::HOUSE);
+    let boards = [Some(FieldGame::Minefield), Some(FieldGame::Mural), None];
+    for (card, game) in LobbyCard::all().flat_map(|card| boards.map(|game| (card, game))) {
+        let rules = rules_for(card, FieldRules::HOUSE, game);
         assert!(rules.title.ends_with(" Rules"), "{}", rules.title);
         let text: String = rules
             .body
@@ -33,6 +34,7 @@ fn a_dailys_page_states_the_chips_its_tiers_pay() {
         let rules = rules_for(
             LobbyCard::Game(ArcadeGame::Puzzle(puzzle)),
             FieldRules::HOUSE,
+            None,
         );
         let text: String = rules
             .body

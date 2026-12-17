@@ -621,7 +621,7 @@ async fn yesterdays_marks_do_not_show_on_todays_lobby() {
 #[tokio::test]
 async fn every_rules_card_draws_down_to_its_close_line() {
     use crate::{
-        app::common::primitives::Screen,
+        app::{arcade::state::LobbyCard, common::primitives::Screen},
         test_helpers::{make_app, new_test_db, render_plain},
     };
     use late_core::test_utils::create_test_user;
@@ -632,15 +632,15 @@ async fn every_rules_card_draws_down_to_its_close_line() {
     app.resize(120, 50).expect("resize test terminal");
     app.set_screen(Screen::Arcade);
 
-    for game in crate::app::arcade::state::LobbyCard::all() {
+    for game in LobbyCard::all() {
         app.arcade.game_selection = game;
         app.handle_input(b"!");
         let card = render_plain(&mut app);
-        assert!(card.contains(&format!("{} Rules", game.title())), "{card}");
+        let title = game.title(app.arcade.shared_game(&app.field));
+        assert!(card.contains(&format!("{title} Rules")), "{card}");
         assert!(
             card.contains("! / q / Esc closes"),
-            "{}'s card is cut before its close line: {card}",
-            game.title()
+            "{title}'s card is cut before its close line: {card}"
         );
         app.handle_input(b"!");
     }
