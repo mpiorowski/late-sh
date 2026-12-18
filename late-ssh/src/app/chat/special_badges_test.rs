@@ -41,6 +41,11 @@ fn fellshard_has_dj() {
 }
 
 #[test]
+fn spoon_has_artist() {
+    assert_eq!(special_badges("spoon"), &[ARTIST]);
+}
+
+#[test]
 fn case_insensitive() {
     assert_eq!(special_badges("MEVANLC"), special_badges("mevanlc"));
 }
