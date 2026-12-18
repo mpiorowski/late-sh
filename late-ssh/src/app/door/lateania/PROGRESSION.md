@@ -86,7 +86,10 @@ ladder ends with him at t=60: that is the deepest set a shop will ever stock
 | Aelunor, the Faewood · 12 zones | 306 `[25000]` | Lv14-43 | 12, Lv29-48 | 507 | 0.22 | t=1-15, high end a rarity roll | walk, the Amber Savanna |
 | Broceliande, the Greenwood · 20 zones | 1788 `[22000]` | Lv18-51 | 20, Lv26-56 | 660 | 0.27 | t=1-10; finds t=1-20 | walk, the Verdant Highlands |
 | Thornveil Falls · 12 zones | 1152 `[34000]` | Lv58-69 | 12, Lv64-68 | 3167 | 0.86 | t=29-40; finds t=41-52 | walk, the World-Oak Crown |
+| Kaldervik, the Frostfjords · 12 zones | 1157 `[36000]` | unmeasured | 12 + 12 rare elites, unmeasured | unmeasured | unmeasured | t=45-56; ice finds t=57-68 | the seawall stair out of Yssgar's chamber, Bane of Yssgar |
 | The Shattered Archipelago · 20 islands | 1000 `[20000]` | Lv80-100 | 20, Lv82-100 | 6124 | **1.40** | **t=61-80**, its own catalog | portal only, no title |
+
+**Kaldervik's numbers are not measured yet**: it shares Thornveil's generator coefficients and Kaelmyr's band row at `tier = z + 38` (Thornveil is `z + 30`), so it should read several levels above Thornveil; `the_frostfjords_read_later_than_thornveil` pins only that ordering. Regenerate the row with the yardstick and replace the `unmeasured` cells.
 
 Two side lands are worth knowing by heart. **Thornveil Falls** reads late
 (Lv58-69) but charges Reaches-grade health, which is why it pays Reaches gear;

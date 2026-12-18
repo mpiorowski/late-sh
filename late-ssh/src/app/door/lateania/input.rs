@@ -208,6 +208,7 @@ pub fn handle_key(state: &mut State, byte: u8) -> InputAction {
             | Panel::Housing
             | Panel::Portal
             | Panel::Board
+            | Panel::Services
             | Panel::Appearance
             | Panel::Crafting
             | Panel::Abilities
@@ -625,6 +626,7 @@ pub fn handle_arrow(state: &mut State, key: u8) -> bool {
             | Panel::Housing
             | Panel::Portal
             | Panel::Board
+            | Panel::Services
             | Panel::Appearance
             | Panel::Crafting
             | Panel::Abilities
