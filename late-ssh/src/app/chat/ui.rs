@@ -49,7 +49,7 @@ use super::state::{
     InlinePreview, MatchPresence, MentionMatch, ROOM_JUMP_KEYS, RoomSection, RoomSlot,
     RoomVisualOrderInput, SelectedRoomSlotState, SelectionScroll, TranslationDisplay,
     compare_dm_rooms_for_nav, dm_is_promoted_unread, dm_peer_is_ignored, is_chat_list_room,
-    is_deadchannel_room, is_rail_room, is_selected_slot, synthetic_favorite_id,
+    is_deadchannel_room, is_rail_room, is_selected_slot, room_activity_at, synthetic_favorite_id,
     synthetic_slot_for_favorite_id, visual_order_for_rooms,
 };
 use super::ui_text::{
@@ -3279,6 +3279,9 @@ pub(crate) struct ChatRoomListView<'a> {
     pub usernames: &'a UsernameLookup<'a>,
     pub unread_counts: &'a HashMap<Uuid, i64>,
     pub room_last_message_at: &'a HashMap<Uuid, Option<DateTime<Utc>>>,
+    /// The moment the rail is drawn for: a room's unread goes stale against
+    /// it (`rail_unread`).
+    pub now: DateTime<Utc>,
     pub favorite_room_ids: &'a [Uuid],
     pub active_room_effects: &'a HashMap<Uuid, Vec<ActiveChatRoomEffect>>,
     pub collapsed_sections: &'a HashSet<RoomSection>,
@@ -3740,6 +3743,7 @@ fn room_list_view_from_render_input<'a>(view: &'a ChatRenderInput<'a>) -> ChatRo
         usernames: view.usernames,
         unread_counts: view.unread_counts,
         room_last_message_at: view.room_last_message_at,
+        now: Utc::now(),
         favorite_room_ids: view.favorite_room_ids,
         active_room_effects: view.active_room_effects,
         collapsed_sections: view.collapsed_sections,
@@ -4210,7 +4214,7 @@ fn build_cozy_room_rail_rows(view: &ChatRoomListView<'_>, width: u16) -> RoomLis
     };
 
     let item_row = |label: String,
-                    unread: i64,
+                    unread: RailUnread,
                     badge: String,
                     active: bool,
                     jump_key: Option<u8>|
@@ -4225,7 +4229,13 @@ fn build_cozy_room_rail_rows(view: &ChatRoomListView<'_>, width: u16) -> RoomLis
         let display_label = text_layout::ellipsize(&label, label_max);
         let display = format!("{key_prefix}{display_label}");
         let used = text_layout::width(display.as_str());
-        let unread_str = if unread > 0 { badge } else { String::new() };
+        // A stale row keeps its count and gives up its light: the name
+        // reads like a read room and the badge fades.
+        let (unread_str, unread_name_color, badge_color) = match unread {
+            RailUnread::Read => (String::new(), theme::TEXT_DIM(), theme::AMBER_DIM()),
+            RailUnread::Fresh => (badge, theme::TEXT(), theme::AMBER_DIM()),
+            RailUnread::Stale => (badge, theme::TEXT_DIM(), theme::TEXT_FAINT()),
+        };
         let pad = inner_width.saturating_sub(used + text_layout::width(unread_str.as_str()));
         let mut spans = Vec::new();
         if active {
@@ -4233,10 +4243,8 @@ fn build_cozy_room_rail_rows(view: &ChatRoomListView<'_>, width: u16) -> RoomLis
         }
         let name_color = if active {
             theme::AMBER()
-        } else if unread > 0 {
-            theme::TEXT()
         } else {
-            theme::TEXT_DIM()
+            unread_name_color
         };
         let name_modifier = if active {
             Modifier::BOLD
@@ -4249,10 +4257,7 @@ fn build_cozy_room_rail_rows(view: &ChatRoomListView<'_>, width: u16) -> RoomLis
         ));
         if !unread_str.is_empty() {
             spans.push(Span::raw(" ".repeat(pad)));
-            spans.push(Span::styled(
-                unread_str,
-                Style::default().fg(theme::AMBER_DIM()),
-            ));
+            spans.push(Span::styled(unread_str, Style::default().fg(badge_color)));
         }
         Line::from(spans)
     };
@@ -4272,7 +4277,7 @@ fn build_cozy_room_rail_rows(view: &ChatRoomListView<'_>, width: u16) -> RoomLis
             push_row(
                 item_row(
                     label,
-                    unread,
+                    rail_unread(view, slot, unread),
                     badge,
                     active,
                     jump_targets.get(&slot).copied(),
@@ -4514,6 +4519,60 @@ fn build_cozy_room_rail_rows(view: &ChatRoomListView<'_>, width: u16) -> RoomLis
         lines,
         hit_slots,
         selected_row_index,
+    }
+}
+
+/// How long after a room's newest message its unread still counts as news.
+/// A week, because the house moves slowly: a channel can go days between
+/// messages and still be alive.
+const STALE_UNREAD_AFTER: chrono::Duration = chrono::Duration::days(7);
+
+/// What a rail row says about unread messages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RailUnread {
+    Read,
+    /// Bright name, amber badge: something is waiting.
+    Fresh,
+    /// Unread, but the room has been silent for `STALE_UNREAD_AFTER`: the
+    /// badge stays and the row draws like a read one, so a bright row always
+    /// means something happened lately.
+    Stale,
+}
+
+/// Only a room nobody wrote to you in can go stale. A DM is addressed to
+/// you however old it is, and the synthetic rows count things that carry
+/// no room activity time.
+fn rail_unread(view: &ChatRoomListView<'_>, slot: RoomSlot, unread: i64) -> RailUnread {
+    if unread <= 0 {
+        return RailUnread::Read;
+    }
+    let room_id = match slot {
+        RoomSlot::Room(room_id) => room_id,
+        RoomSlot::Feeds
+        | RoomSlot::News
+        | RoomSlot::Cyberspace
+        | RoomSlot::CyberspaceNotifications
+        | RoomSlot::CyberspaceRoom(_)
+        | RoomSlot::CyberspaceMail(_)
+        | RoomSlot::Notifications
+        | RoomSlot::Discover
+        | RoomSlot::Showcase
+        | RoomSlot::Work => return RailUnread::Fresh,
+    };
+    let Some((room, _)) = view.chat_rooms.iter().find(|(room, _)| room.id == room_id) else {
+        return RailUnread::Fresh;
+    };
+    match room.kind {
+        RoomKind::Dm => RailUnread::Fresh,
+        RoomKind::Lounge
+        | RoomKind::Language
+        | RoomKind::Topic(_)
+        | RoomKind::Game(_)
+        | RoomKind::Deadchannel
+        | RoomKind::Nightcap => match room_activity_at(room_id, view.room_last_message_at) {
+            Some(last) if view.now - last >= STALE_UNREAD_AFTER => RailUnread::Stale,
+            Some(_) | None => RailUnread::Fresh,
+        },
     }
 }
 

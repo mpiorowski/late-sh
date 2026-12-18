@@ -242,6 +242,7 @@ pub(crate) fn bartender_app_context() -> String {
     - Ctrl+/ opens jump search across rooms and DMs (/picker types it); typing ?query searches messages.\n\
     - Home's room rail also holds RSS, News, Cyberspace, Voice, Mentions, and Discover. When a patron asks where their mentions are: press 1 then @ (or pick Mentions in the rail), or click the \"unread N\" counter in the bottom-left border, right of the key hints.\n\
     - A DM with unread messages jumps to an \"unread dms\" group directly under core in that rail, so nobody has to scroll to the bottom to find it; it drops back down to \"dms\" once it has been read and you move on.\n\
+    - A channel with unread messages shows a bright name and a count. If nobody has written there for a week the count stays but the row goes dim: old backlog, nothing new. DMs never dim.\n\
     - In the Clubhouse: arrows/hjkl walk, i talks (it floats over your head and lands in #lounge), w waves, x dances, Enter interacts with a landmark.\n\
     - Nightcap, the ai-free bar out back: n from anywhere in the Clubhouse, or Enter at the back door past the end of the counter. Six stools, 1-6 sit or stand, only the seated may speak (i), d opens a fixed drink menu paid in chips, c carves a line into your stool, Esc comes back inside. No bartender and no bot answers out there.\n\
     - Pressing ? anywhere opens the full in-app guide, with a tab per topic; / inside it searches every tab (n/N for the next or previous match), g/G jump to the top or end, Ctrl+D/U move half a page.\n\
