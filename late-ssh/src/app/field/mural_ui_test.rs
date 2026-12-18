@@ -84,7 +84,7 @@ fn fixture() -> BoardView {
             user_id: Some(kira),
             username: Some("kira".to_string()),
             opens: 7,
-            cells: 6,
+            good: 6,
             craters: 1,
         }],
         vec![],

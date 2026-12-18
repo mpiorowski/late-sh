@@ -305,11 +305,18 @@ pub fn lounge_headline(event: &ActivityEvent) -> Option<(Headline, String)> {
             let top: Vec<String> = story
                 .top
                 .iter()
-                .map(|(name, cells)| format!("@{name} {}", thousands(i64::from(*cells))))
+                .map(|(name, good)| format!("@{name} {}", thousands(i64::from(*good))))
                 .collect();
+            // A good move is one cell on a mural or a quilt; on a minefield
+            // it is an open, however many cells it uncovered.
+            let unit = match &story.field {
+                ClearedField::Minefield => "opens",
+                ClearedField::Mural { .. } => "cells",
+                ClearedField::Quilt => "digits",
+            };
             let most = match top.is_empty() {
                 true => String::new(),
-                false => format!("Most cells: {}. ", top.join(", ")),
+                false => format!("Most {unit}: {}. ", top.join(", ")),
             };
             let chips = thousands(story.reward_chips);
             let moves = story.reward_opens;

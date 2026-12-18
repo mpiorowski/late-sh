@@ -581,7 +581,7 @@ fn slip_mark(game: FieldGame) -> &'static str {
     }
 }
 
-/// The hands by cells opened, then the board's last opens, newest first.
+/// The hands by good moves, then the board's last opens, newest first.
 pub(super) fn side_lines(
     board: &BoardView,
     me: Option<usize>,
@@ -596,18 +596,18 @@ pub(super) fn side_lines(
     // Half the column each, less the two headings and the blank between.
     let hand_rows = (rows.saturating_sub(3) / 2).max(1);
 
-    let mut by_cells: Vec<usize> = (0..board.hands.len()).collect();
-    by_cells.sort_by_key(|&hand| std::cmp::Reverse(board.hands[hand].cells));
+    let mut by_good: Vec<usize> = (0..board.hands.len()).collect();
+    by_good.sort_by_key(|&hand| std::cmp::Reverse(board.hands[hand].good));
 
     let mut lines = vec![Line::from(Span::styled("hands", heading))];
-    for &hand in by_cells.iter().take(hand_rows) {
+    for &hand in by_good.iter().take(hand_rows) {
         let entry = &board.hands[hand];
         let count = match entry.craters {
-            0 => entry.cells.to_string(),
+            0 => entry.good.to_string(),
             craters => format!(
                 "{} {}",
                 slip_mark(board.kind()).repeat(craters as usize),
-                entry.cells
+                entry.good
             ),
         };
         let room = columns.saturating_sub(text_layout::width(&count) + 1);

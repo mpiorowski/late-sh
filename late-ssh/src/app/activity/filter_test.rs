@@ -148,7 +148,7 @@ fn lounge_includes_the_fields_cleared_board_line() {
             Headline::FieldCleared,
             "\u{1F6A9} Minefield cleared in 6d 4h! 31 players opened 1,140 cells and hit 12 \
              mines.\n\
-             Most cells: @kira 212, @mo 140, @eggy 96. @mira opened the last cell.\n\
+             Most opens: @kira 212, @mo 140, @eggy 96. @mira opened the last cell.\n\
              18 players made 6 or more moves and get 1,000 chips each. What's next: the Quilt or \
              the Mural? Press 2 for the Arcade and vote, it closes Friday at 20:00 UTC."
                 .to_string()
@@ -173,7 +173,7 @@ fn lounge_includes_the_fields_cleared_board_line() {
         Some((
             Headline::FieldCleared,
             "\u{1F6A9} Minefield cleared in 6d 4h! 1 player opened 1,140 cells and hit 1 mine.\n\
-             Most cells: @mira 1,140. @mira opened the last cell.\n\
+             Most opens: @mira 1,140. @mira opened the last cell.\n\
              Nobody made 6 moves on it, so no chips this time. What's next: the Quilt or the \
              Mural? Press 2 for the Arcade and vote, it closes Friday at 20:00 UTC."
                 .to_string()

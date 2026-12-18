@@ -718,10 +718,11 @@ impl FieldService {
                 }
                 let mut top: Vec<(String, u32)> = hands
                     .iter()
-                    .filter_map(|hand| Some((hand.username.clone()?, hand.cells as u32)))
+                    .filter_map(|hand| Some((hand.username.clone()?, hand.good as u32)))
                     .collect();
-                // Stable: hands level on cells stay in the order they joined.
-                top.sort_by_key(|(_, cells)| std::cmp::Reverse(*cells));
+                // Stable: hands level on good moves stay in the order they
+                // joined.
+                top.sort_by_key(|(_, good)| std::cmp::Reverse(*good));
                 top.truncate(TOP_HANDS);
                 // With no board standing, the house is voting.
                 let Some(board) = FieldBoard::find_last_cleared(&*tx).await? else {

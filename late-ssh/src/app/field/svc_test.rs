@@ -150,9 +150,10 @@ async fn the_first_open_is_safe_and_a_flood_spends_one_open() {
         (
             view.hands[0].name.as_str(),
             view.hands[0].opens,
-            view.hands[0].cells
+            view.hands[0].good
         ),
-        (kira.username.as_str(), 1, cells)
+        // The flood is one good move, whatever it uncovered.
+        (kira.username.as_str(), 1, 1)
     );
     assert_eq!(
         snapshot.ration(kira.id, now.date_naive(), RULES.daily_opens),
@@ -369,12 +370,16 @@ async fn the_last_safe_cell_clears_the_board_pays_its_hands_and_opens_the_vote()
     // zed opens one cell, a share short; kira the rest, one open a day,
     // so the ration never comes into it.
     let mut last = None;
+    let mut kira_opens = 0;
     for day in 0u64.. {
         let (safe, _) = hidden(db, &board).await;
         let Some(cell) = safe.first() else { break };
         let hand = match day {
             0 => zed.id,
-            _ => kira.id,
+            _ => {
+                kira_opens += 1;
+                kira.id
+            }
         };
         let at = now + Days::new(day);
         let opened = svc
@@ -390,15 +395,14 @@ async fn the_last_safe_cell_clears_the_board_pays_its_hands_and_opens_the_vote()
 
     let client = db.get().await.expect("db client");
     let (last, cleared_at) = last.expect("the board took an open to clear");
-    // The hands that opened the most, most first, as the headline names
-    // them.
-    let mut top: Vec<(String, u32)> = FieldMove::hands(&**client, board.id)
-        .await
-        .expect("hands")
-        .into_iter()
-        .map(|hand| (hand.username.expect("named"), hand.cells as u32))
-        .collect();
-    top.sort_by_key(|(_, cells)| std::cmp::Reverse(*cells));
+    // The hands with the most good moves, most first, as the headline
+    // names them: mo's flood and mine are one good move, level with zed's
+    // one open and ahead of it by joining first.
+    let top = vec![
+        (kira.username.clone(), kira_opens),
+        (mo.username.clone(), 1),
+        (zed.username.clone(), 1),
+    ];
     assert_eq!(
         last.cleared,
         Some(FieldClearedStory {

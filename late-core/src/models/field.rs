@@ -439,7 +439,10 @@ pub struct FieldHand {
     pub user_id: Option<Uuid>,
     pub username: Option<String>,
     pub opens: i64,
-    pub cells: i64,
+    /// Opens that were not a crater: a flood is one, however many cells it
+    /// uncovered, so the house ranks hands by the moves that took, not by
+    /// the luck of a blank.
+    pub good: i64,
     pub craters: i64,
 }
 
@@ -460,7 +463,8 @@ pub struct FieldLogRow {
 pub struct FieldTotals {
     /// Cleared boards of any game this account opened a good cell on.
     pub boards_cleared: i64,
-    pub cells: i64,
+    /// Opens that were not a crater, a flood counting as one.
+    pub good: i64,
     pub craters: i64,
 }
 
@@ -564,7 +568,7 @@ impl FieldMove {
             .query(
                 "SELECT m.user_id, u.username,
                         COUNT(*)::BIGINT AS opens,
-                        COALESCE(SUM(m.cells), 0)::BIGINT AS cells,
+                        COUNT(*) FILTER (WHERE m.outcome = 'opened')::BIGINT AS good,
                         COUNT(*) FILTER (WHERE m.outcome = 'crater')::BIGINT AS craters
                  FROM field_moves m
                  LEFT JOIN users u ON u.id = m.user_id
@@ -580,7 +584,7 @@ impl FieldMove {
                 user_id: row.get("user_id"),
                 username: row.get("username"),
                 opens: row.get("opens"),
-                cells: row.get("cells"),
+                good: row.get("good"),
                 craters: row.get("craters"),
             })
             .collect())
@@ -624,7 +628,7 @@ impl FieldMove {
                 "SELECT COUNT(DISTINCT m.board_id) FILTER (
                             WHERE b.status = 'cleared' AND m.outcome = 'opened'
                         )::BIGINT AS boards_cleared,
-                        COALESCE(SUM(m.cells), 0)::BIGINT AS cells,
+                        COUNT(*) FILTER (WHERE m.outcome = 'opened')::BIGINT AS good,
                         COUNT(*) FILTER (WHERE m.outcome = 'crater')::BIGINT AS craters
                  FROM field_moves m
                  JOIN field_boards b ON b.id = m.board_id
@@ -634,7 +638,7 @@ impl FieldMove {
             .await?;
         Ok(FieldTotals {
             boards_cleared: row.get("boards_cleared"),
-            cells: row.get("cells"),
+            good: row.get("good"),
             craters: row.get("craters"),
         })
     }

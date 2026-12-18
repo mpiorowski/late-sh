@@ -43,8 +43,9 @@ pub struct FieldClearedStory {
     pub cells: u32,
     /// Mines hit, or wrong cells and digits, on the way.
     pub craters: u32,
-    /// The named hands that opened the most cells, most first, three at
-    /// most, each with its cells.
+    /// The named hands with the most good moves, most first, three at
+    /// most, each with its count: a minefield's flood is one open, so the
+    /// first click's luck does not top the list.
     pub top: Vec<(String, u32)>,
     /// The hands paid, the opens that took, and what each got.
     pub paid: u32,

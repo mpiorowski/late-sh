@@ -43,11 +43,11 @@ fn fixture() -> (Quilt, [u32; 2], BoardView) {
         cleared_at: None,
     };
     let (kira, mo) = (Uuid::now_v7(), Uuid::now_v7());
-    let hand = |user_id, name: &str, cells, craters| FieldHand {
+    let hand = |user_id, name: &str, good, craters| FieldHand {
         user_id: Some(user_id),
         username: Some(name.to_string()),
         opens: 1,
-        cells,
+        good,
         craters,
     };
     let view = BoardView::build(

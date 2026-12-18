@@ -288,9 +288,10 @@ async fn a_cell_cannot_be_uncovered_twice() {
     );
 }
 
-/// Hands come back in the order they joined, the log newest first, a
-/// deleted account leaves its cells open and nameless, and the profile's
-/// totals count only boards that were cleared.
+/// Hands come back in the order they joined, a flood counting as one good
+/// open however many cells it uncovered, the log newest first, a deleted
+/// account leaves its cells open and nameless, and the profile's totals
+/// count only boards that were cleared.
 #[tokio::test]
 async fn a_board_reads_back_as_who_did_what() {
     let test_db = test_db().await;
@@ -324,16 +325,16 @@ async fn a_board_reads_back_as_who_did_what() {
     open(&tx, &board, first.id, 4, FieldOutcome::Opened, day(1)).await;
     tx.commit().await.expect("commit");
 
-    let hand = |user: &crate::models::user::User, opens, cells, craters| FieldHand {
+    let hand = |user: &crate::models::user::User, opens, good, craters| FieldHand {
         user_id: Some(user.id),
         username: Some(user.username.clone()),
         opens,
-        cells,
+        good,
         craters,
     };
     assert_eq!(
         FieldMove::hands(&**client, board.id).await.expect("hands"),
-        vec![hand(&first, 2, 4, 0), hand(&second, 1, 0, 1)]
+        vec![hand(&first, 2, 2, 0), hand(&second, 1, 0, 1)]
     );
     let log = FieldMove::recent(&**client, board.id, 2)
         .await
@@ -366,7 +367,7 @@ async fn a_board_reads_back_as_who_did_what() {
             .expect("totals"),
         FieldTotals {
             boards_cleared: 0,
-            cells: 4,
+            good: 2,
             craters: 0
         }
     );
@@ -381,7 +382,7 @@ async fn a_board_reads_back_as_who_did_what() {
             .expect("totals"),
         FieldTotals {
             boards_cleared: 1,
-            cells: 4,
+            good: 2,
             craters: 0
         }
     );
@@ -391,7 +392,7 @@ async fn a_board_reads_back_as_who_did_what() {
             .expect("totals"),
         FieldTotals {
             boards_cleared: 0,
-            cells: 0,
+            good: 0,
             craters: 1
         },
         "a crater alone did not help clear the board"
@@ -408,7 +409,7 @@ async fn a_board_reads_back_as_who_did_what() {
     let hands = FieldMove::hands(&**client, board.id).await.expect("hands");
     assert_eq!(hands[0].user_id, None);
     assert_eq!(hands[0].username, None);
-    assert_eq!(hands[0].cells, 4);
+    assert_eq!(hands[0].good, 2);
 }
 
 /// The mark cap counts the marks a person set today on this board, lets
