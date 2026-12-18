@@ -176,21 +176,18 @@ fn a_board_reads_as_who_opened_what_with_no_mine_in_it() {
             FieldHand {
                 user_id: Some(kira),
                 username: Some("kira".to_string()),
-                opens: 1,
                 good: 1,
                 craters: 0,
             },
             FieldHand {
                 user_id: Some(mo),
                 username: Some("mo".to_string()),
-                opens: 1,
                 good: 0,
                 craters: 1,
             },
             FieldHand {
                 user_id: None,
                 username: None,
-                opens: 1,
                 good: 1,
                 craters: 0,
             },

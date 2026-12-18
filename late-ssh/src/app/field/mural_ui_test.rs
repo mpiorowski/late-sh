@@ -83,7 +83,6 @@ fn fixture() -> BoardView {
         vec![FieldHand {
             user_id: Some(kira),
             username: Some("kira".to_string()),
-            opens: 7,
             good: 6,
             craters: 1,
         }],

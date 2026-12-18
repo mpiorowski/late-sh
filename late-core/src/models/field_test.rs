@@ -325,16 +325,15 @@ async fn a_board_reads_back_as_who_did_what() {
     open(&tx, &board, first.id, 4, FieldOutcome::Opened, day(1)).await;
     tx.commit().await.expect("commit");
 
-    let hand = |user: &crate::models::user::User, opens, good, craters| FieldHand {
+    let hand = |user: &crate::models::user::User, good, craters| FieldHand {
         user_id: Some(user.id),
         username: Some(user.username.clone()),
-        opens,
         good,
         craters,
     };
     assert_eq!(
         FieldMove::hands(&**client, board.id).await.expect("hands"),
-        vec![hand(&first, 2, 2, 0), hand(&second, 1, 0, 1)]
+        vec![hand(&first, 2, 0), hand(&second, 0, 1)]
     );
     let log = FieldMove::recent(&**client, board.id, 2)
         .await

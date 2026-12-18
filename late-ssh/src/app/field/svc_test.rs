@@ -147,13 +147,9 @@ async fn the_first_open_is_safe_and_a_flood_spends_one_open() {
     assert_eq!(view.opened(), cells);
     assert_eq!(view.hands.len(), 1);
     assert_eq!(
-        (
-            view.hands[0].name.as_str(),
-            view.hands[0].opens,
-            view.hands[0].good
-        ),
+        (view.hands[0].name.as_str(), view.hands[0].good),
         // The flood is one good move, whatever it uncovered.
-        (kira.username.as_str(), 1, 1)
+        (kira.username.as_str(), 1)
     );
     assert_eq!(
         snapshot.ration(kira.id, now.date_naive(), RULES.daily_opens),

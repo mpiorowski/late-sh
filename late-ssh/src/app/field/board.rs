@@ -435,7 +435,6 @@ pub struct Hand {
     /// accounts.
     pub user_id: Option<Uuid>,
     pub name: String,
-    pub opens: u32,
     /// Opens that were not a crater, a flood counting as one.
     pub good: u32,
     pub craters: u32,
@@ -616,7 +615,6 @@ impl BoardView {
                     Ok(Hand {
                         user_id: hand.user_id,
                         name: hand.username.unwrap_or_else(|| GONE_NAME.to_string()),
-                        opens: u32::try_from(hand.opens)?,
                         good: u32::try_from(hand.good)?,
                         craters: u32::try_from(hand.craters)?,
                     })

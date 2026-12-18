@@ -698,11 +698,13 @@ impl FieldService {
                     .into());
                 }
                 let hands = FieldMove::hands(&*tx, board.id).await?;
-                // Everyone who put enough opens into the board is paid the
-                // same, here, so a board pays exactly once.
+                // Everyone who put enough moves into the board, slips
+                // included, is paid the same, here, so a board pays exactly
+                // once.
                 let mut paid = 0;
                 for hand in &hands {
-                    let user_id = match (hand.user_id, hand.opens >= reward_opens) {
+                    let moves = hand.good + hand.craters;
+                    let user_id = match (hand.user_id, moves >= reward_opens) {
                         (Some(user_id), true) => user_id,
                         (Some(_), false) | (None, _) => continue,
                     };

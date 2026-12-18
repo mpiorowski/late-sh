@@ -46,7 +46,6 @@ fn fixture() -> (Quilt, [u32; 2], BoardView) {
     let hand = |user_id, name: &str, good, craters| FieldHand {
         user_id: Some(user_id),
         username: Some(name.to_string()),
-        opens: 1,
         good,
         craters,
     };

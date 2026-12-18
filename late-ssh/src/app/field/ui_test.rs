@@ -79,10 +79,9 @@ fn fixture(cleared: bool) -> (BoardView, Uuid, Uuid) {
         announced_at: Some(at() - Duration::hours(52)),
         cleared_at: cleared.then(at),
     };
-    let hand = |user_id, name: &str, opens, good, craters| FieldHand {
+    let hand = |user_id, name: &str, good, craters| FieldHand {
         user_id: Some(user_id),
         username: Some(name.to_string()),
-        opens,
         good,
         craters,
     };
@@ -98,7 +97,7 @@ fn fixture(cleared: bool) -> (BoardView, Uuid, Uuid) {
         &board,
         &Spec::minefield(&board, 6, 1, Some(0)).expect("spec"),
         &cells,
-        vec![hand(kira, "kira", 1, 1, 0), hand(mo, "mo", 3, 2, 1)],
+        vec![hand(kira, "kira", 1, 0), hand(mo, "mo", 2, 1)],
         vec![
             log(mo, "mo", 15, FieldOutcome::Crater, 0, 4),
             log(kira, "kira", 0, FieldOutcome::Opened, 8, 180),

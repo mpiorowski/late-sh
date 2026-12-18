@@ -438,11 +438,11 @@ pub struct FieldHand {
     /// which read as one nameless hand.
     pub user_id: Option<Uuid>,
     pub username: Option<String>,
-    pub opens: i64,
     /// Opens that were not a crater: a flood is one, however many cells it
     /// uncovered, so the house ranks hands by the moves that took, not by
     /// the luck of a blank.
     pub good: i64,
+    /// With `good`, every move this hand made: a move is one or the other.
     pub craters: i64,
 }
 
@@ -567,7 +567,6 @@ impl FieldMove {
         let rows = client
             .query(
                 "SELECT m.user_id, u.username,
-                        COUNT(*)::BIGINT AS opens,
                         COUNT(*) FILTER (WHERE m.outcome = 'opened')::BIGINT AS good,
                         COUNT(*) FILTER (WHERE m.outcome = 'crater')::BIGINT AS craters
                  FROM field_moves m
@@ -583,7 +582,6 @@ impl FieldMove {
             .map(|row| FieldHand {
                 user_id: row.get("user_id"),
                 username: row.get("username"),
-                opens: row.get("opens"),
                 good: row.get("good"),
                 craters: row.get("craters"),
             })
