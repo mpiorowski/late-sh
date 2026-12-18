@@ -295,8 +295,8 @@ pub fn lounge_headline(event: &ActivityEvent) -> Option<(Headline, String)> {
         )),
         // A cleared board took a week and dozens of hands, most of them
         // offline when it fell: the row is where they read how it went and
-        // that they were paid. The hands that opened the most and the last
-        // one are named, so they get the notification.
+        // that they were paid. The hands with the most good moves and the
+        // last one are named, so they get the notification.
         ActivityKind::FieldCleared(story) => {
             let count = |n: u32, one: &str, many: &str| match n {
                 1 => format!("1 {one}"),
@@ -305,12 +305,8 @@ pub fn lounge_headline(event: &ActivityEvent) -> Option<(Headline, String)> {
             let top: Vec<String> = story
                 .top
                 .iter()
-                .map(|(name, cells)| format!("@{name} {}", thousands(i64::from(*cells))))
+                .map(|(name, good)| format!("@{name} {}", thousands(i64::from(*good))))
                 .collect();
-            let most = match top.is_empty() {
-                true => String::new(),
-                false => format!("Most cells: {}. ", top.join(", ")),
-            };
             let chips = thousands(story.reward_chips);
             let moves = story.reward_opens;
             let paid = match story.paid {
@@ -322,7 +318,10 @@ pub fn lounge_headline(event: &ActivityEvent) -> Option<(Headline, String)> {
             };
             let players = count(story.hands, "player", "players");
             let cells = count(story.cells, "cell", "cells");
-            let (how, last) = match &story.field {
+            // The third is the word the top hands are counted in: a good
+            // move is one cell on a mural or a quilt, and on a minefield an
+            // open, however many cells it uncovered.
+            let (how, last, unit) = match &story.field {
                 ClearedField::Minefield => (
                     format!(
                         "\u{1F6A9} Minefield cleared in {}! {players} opened {cells} and hit {}.",
@@ -330,6 +329,7 @@ pub fn lounge_headline(event: &ActivityEvent) -> Option<(Headline, String)> {
                         count(story.craters, "mine", "mines"),
                     ),
                     "opened the last cell",
+                    "opens",
                 ),
                 // The first line is the one #lounge's title keeps, so it
                 // is the one that says what the picture was.
@@ -341,6 +341,7 @@ pub fn lounge_headline(event: &ActivityEvent) -> Option<(Headline, String)> {
                         count(story.craters, "mistake", "mistakes"),
                     ),
                     "filled the last cell",
+                    "cells",
                 ),
                 ClearedField::Quilt => (
                     format!(
@@ -350,7 +351,12 @@ pub fn lounge_headline(event: &ActivityEvent) -> Option<(Headline, String)> {
                         count(story.craters, "mistake", "mistakes"),
                     ),
                     "placed the last digit",
+                    "digits",
                 ),
+            };
+            let most = match top.is_empty() {
+                true => String::new(),
+                false => format!("Most {unit}: {}. ", top.join(", ")),
             };
             let day = story.vote_closes_at.format("%A");
             let hour = story.vote_closes_at.format("%H:%M");

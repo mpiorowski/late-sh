@@ -698,11 +698,13 @@ impl FieldService {
                     .into());
                 }
                 let hands = FieldMove::hands(&*tx, board.id).await?;
-                // Everyone who put enough opens into the board is paid the
-                // same, here, so a board pays exactly once.
+                // Everyone who put enough moves into the board, slips
+                // included, is paid the same, here, so a board pays exactly
+                // once.
                 let mut paid = 0;
                 for hand in &hands {
-                    let user_id = match (hand.user_id, hand.opens >= reward_opens) {
+                    let moves = hand.good + hand.craters;
+                    let user_id = match (hand.user_id, moves >= reward_opens) {
                         (Some(user_id), true) => user_id,
                         (Some(_), false) | (None, _) => continue,
                     };
@@ -718,10 +720,11 @@ impl FieldService {
                 }
                 let mut top: Vec<(String, u32)> = hands
                     .iter()
-                    .filter_map(|hand| Some((hand.username.clone()?, hand.cells as u32)))
+                    .filter_map(|hand| Some((hand.username.clone()?, hand.good as u32)))
                     .collect();
-                // Stable: hands level on cells stay in the order they joined.
-                top.sort_by_key(|(_, cells)| std::cmp::Reverse(*cells));
+                // Stable: hands level on good moves stay in the order they
+                // joined.
+                top.sort_by_key(|(_, good)| std::cmp::Reverse(*good));
                 top.truncate(TOP_HANDS);
                 // With no board standing, the house is voting.
                 let Some(board) = FieldBoard::find_last_cleared(&*tx).await? else {

@@ -2514,6 +2514,7 @@ fn chat_room_list_view<'a>(
         usernames,
         unread_counts: &app.chat.unread_counts,
         room_last_message_at: &app.chat.room_last_message_at,
+        now: chrono::Utc::now(),
         favorite_room_ids: &app.profile_state.profile().favorite_room_ids,
         active_room_effects: app.shop_state.active_room_effects(),
         collapsed_sections: &app.chat.collapsed_sections,

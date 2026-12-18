@@ -82,10 +82,17 @@ The rules, all of them:
   blanks, where nobody could see or clear them.
 - **A cleared board pays its hands.** Everyone with 6 or more moves on the
   board, slips included, gets 1,000 chips when the last cell falls, a little
-  over a weekly quest's 750. It is the same sum for all of them: opening
-  more cells earns a place in the #lounge headline, not more chips, so
+  over a weekly quest's 750. It is the same sum for all of them: more
+  good moves earn a place in the #lounge headline, not more chips, so
   nobody is paid to race the others to the easy cells. A slip costs no
   chips.
+- **Hands are ranked by good moves.** A good move is a move that was not a
+  slip: a safe open on a minefield, a right fill on a mural, a right digit
+  on a quilt (`FieldHand::good`). A flood is one open however many cells it
+  uncovers, so the luck of a blank, the safe first open above all, tops
+  nothing. On a mural or a quilt a good move is one cell, so the count is
+  the cells. Marks are not counted: they are free, anyone changes them, and
+  a board clears without them.
 - **The board waits on its players.** Somebody who has opened a cell, on
   this board or one before it, has the board among their backtick stops each
   day while opens are left (the board in small on Home's `now` tile), until
@@ -262,7 +269,7 @@ ruled grid, cells, numbers, flags and cursor as the Arcade's Minesweeper.
 What it adds: a `?` cell for a guess, the status row (board, revealed,
 mines unaccounted for, hands, craters, the viewer's opens), the tip row
 naming the cursor's cell and whose it is (`C7: opened by kira`), and beside
-the board when the page has `SIDE_COLS` to spare the hands by cells opened
+the board when the page has `SIDE_COLS` to spare the hands by good moves
 (a `*` per crater) and the board's latest opens; a board wider than the
 page keeps that column while 16 cells fit beside it (`board_cols`). A board taller than the
 page scrolls to keep the cursor mid-screen (`scroll`), and one wider than it
@@ -389,9 +396,12 @@ The clear is told once, from the write that cleared it
 
 ```
 🚩 Minefield cleared in 6d 4h! 31 players opened 1,976 cells and hit 12 mines.
-Most cells: @kira 342, @mo 240, @eggy 166. @mira opened the last cell.
+Most opens: @kira 61, @mo 48, @eggy 30. @mira opened the last cell.
 18 players made 6 or more moves and get 1,000 chips each. What's next: the Quilt or the Mural? Press 2 for the Arcade and vote, it closes Friday at 20:00 UTC.
 ```
+
+The top hands are counted in good moves, in the game's word: `Most opens`
+on a minefield, `Most cells` on a mural, `Most digits` on a quilt.
 
 It is the call to vote as well. A mural's first line, the one the title
 keeps, is where everybody learns what it was: `🧩 The mural is done, and
@@ -402,7 +412,7 @@ was raised.
 
 Opens and craters stay on the board and its log (`devdocs/FEED-BUDGET.md`).
 
-**The profile modal** shows boards helped clear, cells opened and craters
+**The profile modal** shows boards helped clear, good moves and craters
 (`FieldMove::totals_by_user`), and the payout as a `shared board cleared`
 row of the chip ledger. All the games count together.
 

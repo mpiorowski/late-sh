@@ -79,11 +79,10 @@ fn fixture(cleared: bool) -> (BoardView, Uuid, Uuid) {
         announced_at: Some(at() - Duration::hours(52)),
         cleared_at: cleared.then(at),
     };
-    let hand = |user_id, name: &str, opens, cells, craters| FieldHand {
+    let hand = |user_id, name: &str, good, craters| FieldHand {
         user_id: Some(user_id),
         username: Some(name.to_string()),
-        opens,
-        cells,
+        good,
         craters,
     };
     let log = |user_id, name: &str, cell, outcome, cells, minutes| FieldLogRow {
@@ -98,7 +97,7 @@ fn fixture(cleared: bool) -> (BoardView, Uuid, Uuid) {
         &board,
         &Spec::minefield(&board, 6, 1, Some(0)).expect("spec"),
         &cells,
-        vec![hand(kira, "kira", 1, 8, 0), hand(mo, "mo", 3, 2, 1)],
+        vec![hand(kira, "kira", 1, 0), hand(mo, "mo", 2, 1)],
         vec![
             log(mo, "mo", 15, FieldOutcome::Crater, 0, 4),
             log(kira, "kira", 0, FieldOutcome::Opened, 8, 180),
@@ -140,8 +139,10 @@ fn the_cells_are_the_arcades_and_a_cleared_board_shows_its_flags_were_right() {
     assert_eq!(cell_story(&cleared, 16), "C1: a mine nobody hit");
 }
 
+/// kira's one open flooded 8 cells; mo made two good opens and hit a
+/// mine. The flood is one move, so mo ranks first.
 #[test]
-fn the_side_column_ranks_the_hands_by_cells_and_lists_the_last_opens() {
+fn the_side_column_ranks_the_hands_by_good_moves_and_lists_the_last_opens() {
     let (board, _, mo) = fixture(false);
 
     let lines = texts(&side_lines(&board, board.hand_of(mo), 12, at()));
@@ -150,9 +151,9 @@ fn the_side_column_ranks_the_hands_by_cells_and_lists_the_last_opens() {
         lines,
         [
             "hands".to_string(),
-            format!("{:<30} 8", "kira"),
-            // A crater is a star beside the cells, and in the log.
+            // A crater is a star beside the good moves, and in the log.
             format!("{:<28} * 2", "mo"),
+            format!("{:<30} 1", "kira"),
             String::new(),
             "latest".to_string(),
             format!("{:<29} 4m", "mo * B8"),

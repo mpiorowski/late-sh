@@ -2468,6 +2468,97 @@ fn cozy_room_rail_lifts_unread_dms_above_channels() {
     assert!(header_of("dms") < row_of(RoomSlot::Room(dm_alice.id)));
 }
 
+/// A bright row means something happened lately. A channel silent for a
+/// week keeps its count and draws like a read room; a DM never fades,
+/// since it was written to you.
+#[test]
+fn cozy_room_rail_fades_unread_in_a_channel_silent_for_a_week() {
+    let bob = Uuid::from_u128(102);
+    let dm_bob = rail_dm(1, bob);
+    let stale = rail_channel(2, "books");
+    let fresh = rail_channel(3, "rust");
+    let read = rail_channel(4, "nix");
+    let rooms = vec![
+        (dm_bob.clone(), Vec::new()),
+        (stale.clone(), Vec::new()),
+        (fresh.clone(), Vec::new()),
+        (read.clone(), Vec::new()),
+    ];
+
+    let mut rows_cache = ChatRowsCache::default();
+    let usernames = HashMap::from([(bob, "bob".to_string())]);
+    let username_lookup = UsernameLookup::new(&usernames, None);
+    let countries = HashMap::new();
+    let message_reactions = HashMap::new();
+    let unread_counts = HashMap::from([(dm_bob.id, 1), (stale.id, 3), (fresh.id, 2)]);
+    let bonsai_glyphs = HashMap::new();
+    let chat_badges = HashMap::new();
+    let composer = TextArea::default();
+    let profile_award_badges = HashMap::new();
+    let news_composer = TextArea::default();
+    let view = chat_view(
+        &mut rows_cache,
+        &rooms,
+        None,
+        &username_lookup,
+        &countries,
+        &message_reactions,
+        &unread_counts,
+        &bonsai_glyphs,
+        &chat_badges,
+        &profile_award_badges,
+        &composer,
+        &news_composer,
+    );
+
+    let now = DateTime::<Utc>::from_timestamp(1_800_000_000, 0).expect("a valid moment");
+    let week = chrono::Duration::days(7);
+    let room_last_message_at = HashMap::from([
+        (dm_bob.id, Some(now - chrono::Duration::days(30))),
+        (stale.id, Some(now - week)),
+        (fresh.id, Some(now - week + chrono::Duration::seconds(1))),
+        (read.id, Some(now - chrono::Duration::days(30))),
+    ]);
+    let room_list_view = ChatRoomListView {
+        now,
+        room_last_message_at: &room_last_message_at,
+        ..room_list_view_from_render_input(&view)
+    };
+    let room_rows = build_cozy_room_rail_rows(&room_list_view, 40);
+    // Per row: the name's colour, then the badge's text and colour.
+    let drawn = |room_id: Uuid| {
+        let row = room_rows
+            .hit_slots
+            .iter()
+            .position(|hit| *hit == Some(RoomSlot::Room(room_id)))
+            .expect("the room has a rail row");
+        let spans = &room_rows.lines[row].spans;
+        let badge = match spans.len() {
+            1 => None,
+            _ => spans
+                .last()
+                .map(|span| (span.content.to_string(), span.style.fg)),
+        };
+        (spans[0].style.fg, badge)
+    };
+    let badge = |text: &str, color| Some((text.to_string(), Some(color)));
+
+    assert_eq!(
+        [
+            drawn(dm_bob.id),
+            drawn(stale.id),
+            drawn(fresh.id),
+            drawn(read.id)
+        ],
+        [
+            (Some(theme::TEXT()), badge("1", theme::AMBER_DIM())),
+            (Some(theme::TEXT_DIM()), badge("3", theme::TEXT_FAINT())),
+            (Some(theme::TEXT()), badge("2", theme::AMBER_DIM())),
+            (Some(theme::TEXT_DIM()), None),
+        ]
+    );
+}
+
 #[test]
 fn cozy_room_rail_hides_dm_with_ignored_peer() {
     let bob = Uuid::from_u128(102);
