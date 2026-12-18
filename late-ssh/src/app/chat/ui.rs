@@ -4231,12 +4231,11 @@ fn build_cozy_room_rail_rows(view: &ChatRoomListView<'_>, width: u16) -> RoomLis
         let used = text_layout::width(display.as_str());
         // A stale row keeps its count and gives up its light: the name
         // reads like a read room and the badge fades.
-        let (unread_str, unread_name_color, badge_color) = match unread {
-            RailUnread::Read => (String::new(), theme::TEXT_DIM(), theme::AMBER_DIM()),
-            RailUnread::Fresh => (badge, theme::TEXT(), theme::AMBER_DIM()),
-            RailUnread::Stale => (badge, theme::TEXT_DIM(), theme::TEXT_FAINT()),
+        let (unread_name_color, badge) = match unread {
+            RailUnread::Read => (theme::TEXT_DIM(), None),
+            RailUnread::Fresh => (theme::TEXT(), Some((badge, theme::AMBER_DIM()))),
+            RailUnread::Stale => (theme::TEXT_DIM(), Some((badge, theme::TEXT_FAINT()))),
         };
-        let pad = inner_width.saturating_sub(used + text_layout::width(unread_str.as_str()));
         let mut spans = Vec::new();
         if active {
             spans.push(Span::raw("▌"));
@@ -4255,9 +4254,10 @@ fn build_cozy_room_rail_rows(view: &ChatRoomListView<'_>, width: u16) -> RoomLis
             display,
             Style::default().fg(name_color).add_modifier(name_modifier),
         ));
-        if !unread_str.is_empty() {
+        if let Some((badge, badge_color)) = badge {
+            let pad = inner_width.saturating_sub(used + text_layout::width(badge.as_str()));
             spans.push(Span::raw(" ".repeat(pad)));
-            spans.push(Span::styled(unread_str, Style::default().fg(badge_color)));
+            spans.push(Span::styled(badge, Style::default().fg(badge_color)));
         }
         Line::from(spans)
     };
