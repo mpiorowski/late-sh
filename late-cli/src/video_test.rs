@@ -769,7 +769,7 @@ fn a_non_http_url_never_reaches_mpv() {
             residue: None,
         }
     );
-    assert!(!player.is_active());
+    assert!(!player.silences_house());
 }
 
 /// With `--terminal=no` mpv's stderr is silent, so the reason a play

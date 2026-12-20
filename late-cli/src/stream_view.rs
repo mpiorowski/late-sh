@@ -9,6 +9,8 @@
 //! No browser and no webview: WebKitGTK ships without WebRTC on the distros
 //! that matter, and the SDK is already linked for voice.
 
+use serde::Deserialize;
+
 /// The largest canvas mpv is fed. A screen share is rarely sharper, and a
 /// frame is `width * height * 3 / 2` bytes on the pipe.
 const CANVAS_MAX_WIDTH: u32 = 1920;
@@ -21,6 +23,19 @@ const BLACK_LUMA: u8 = 16;
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows", test))]
 const BLACK_CHROMA: u8 = 128;
 
+/// What a stream sounds like besides the room's voices, which follow
+/// `voices`: its own audio, or the house music instead (the server's F5).
+#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum StreamSound {
+    /// The stream's own audio; the house audio is silenced. What a server
+    /// from before the switch means.
+    #[default]
+    Stream,
+    /// The house audio plays on; the stream's own audio is dropped.
+    Music,
+}
+
 /// What the server hands the CLI to watch a stream.
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct StreamTicket {
@@ -30,6 +45,7 @@ pub(super) struct StreamTicket {
     /// already hears them through the voice runtime: one audio path per
     /// sound.
     pub(super) voices: bool,
+    pub(super) sound: StreamSound,
 }
 
 impl std::fmt::Debug for StreamTicket {
@@ -38,6 +54,7 @@ impl std::fmt::Debug for StreamTicket {
         f.debug_struct("StreamTicket")
             .field("livekit_url", &self.livekit_url)
             .field("voices", &self.voices)
+            .field("sound", &self.sound)
             .finish_non_exhaustive()
     }
 }
@@ -162,10 +179,17 @@ fn blit_plane(dst: &mut [u8], dst_stride: u32, place: Placement, src: &[u8], src
 }
 
 /// Whether the viewer plays a remote audio track: the stream's own audio
-/// always, the room's voices only when the ticket asks for them.
+/// unless the house music plays instead, the room's voices only when the
+/// ticket asks for them.
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows", test))]
-fn keep_audio(voices: bool, participant_identity: &str) -> bool {
-    voices || participant_identity.starts_with(super::voice::STREAM_PUBLISHER_PREFIX)
+fn keep_audio(voices: bool, sound: StreamSound, participant_identity: &str) -> bool {
+    match participant_identity.starts_with(super::voice::STREAM_PUBLISHER_PREFIX) {
+        true => match sound {
+            StreamSound::Stream => true,
+            StreamSound::Music => false,
+        },
+        false => voices,
+    }
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
@@ -186,11 +210,12 @@ mod feed {
     use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
     use tracing::{info, warn};
 
-    use super::{Canvas, StreamTicket, keep_audio};
+    use super::{Canvas, StreamSound, StreamTicket, keep_audio};
 
     enum FeedCommand {
         ToggleMute,
         SetVoices(bool),
+        SetSound(StreamSound),
         HidePicture,
         ShowPicture { canvas: Canvas, to_mpv: ChildStdin },
     }
@@ -236,6 +261,12 @@ mod feed {
         /// runtime plays them.
         pub(in super::super) fn set_voices(&self, voices: bool) {
             let _ = self.commands.send(FeedCommand::SetVoices(voices));
+        }
+
+        /// Play the stream's own audio, or drop it while the house music
+        /// plays instead.
+        pub(in super::super) fn set_sound(&self, sound: StreamSound) {
+            let _ = self.commands.send(FeedCommand::SetSound(sound));
         }
 
         /// Stop receiving the picture: the pipe to mpv closes and the video
@@ -293,11 +324,12 @@ mod feed {
                 Ok(connected) => connected,
                 Err(err) => return Err(format!("connecting to the stream room: {err}")),
             };
-        info!(url = %ticket.livekit_url, voices = ticket.voices, "joined the stream room as a viewer");
+        info!(url = %ticket.livekit_url, voices = ticket.voices, sound = ?ticket.sound, "joined the stream room as a viewer");
 
         // Where the picture goes; `None` while it is hidden.
         let mut picture = Some((canvas, spawn_writer(to_mpv)));
         let mut voices = ticket.voices;
+        let mut sound = ticket.sound;
         let mut muted = false;
         let mut pump: Option<tokio::task::JoinHandle<()>> = None;
         let outcome = loop {
@@ -309,7 +341,11 @@ mod feed {
                     }
                     Some(FeedCommand::SetVoices(now)) => {
                         voices = now;
-                        set_voices(&room, voices);
+                        apply_audio(&room, voices, sound);
+                    }
+                    Some(FeedCommand::SetSound(now)) => {
+                        sound = now;
+                        apply_audio(&room, voices, sound);
                     }
                     Some(FeedCommand::HidePicture) => {
                         if let Some(old) = pump.take() {
@@ -373,7 +409,7 @@ mod feed {
                         }
                         RemoteTrack::Audio(audio_track) => {
                             let identity = participant.identity().to_string();
-                            match keep_audio(voices, &identity) {
+                            match keep_audio(voices, sound, &identity) {
                                 true if muted => audio_track.disable(),
                                 true => {}
                                 // Disable first: unsubscribing alone leaves
@@ -412,16 +448,15 @@ mod feed {
             .collect()
     }
 
-    /// Play or drop the room's voices: every audio track `keep_audio`
-    /// leaves to the `voices` flag, so not the stream's own. A track taken
-    /// back arrives as a `TrackSubscribed`, which applies the mute.
-    fn set_voices(room: &Room, voices: bool) {
+    /// Play or drop every audio track as `keep_audio` decides it now: the
+    /// room's voices by `voices`, the stream's own by `sound`. A track
+    /// taken back arrives as a `TrackSubscribed`, which applies the mute;
+    /// one still subscribed is left as it is.
+    fn apply_audio(room: &Room, voices: bool, sound: StreamSound) {
         for participant in room.remote_participants().values() {
-            if keep_audio(false, participant.identity().as_str()) {
-                continue;
-            }
+            let keep = keep_audio(voices, sound, participant.identity().as_str());
             for publication in participant.track_publications().values() {
-                match (publication.kind(), voices) {
+                match (publication.kind(), keep) {
                     (TrackKind::Audio, true) => publication.set_subscribed(true),
                     // Disable first, as when the track first arrives.
                     (TrackKind::Audio, false) => {
@@ -489,7 +524,7 @@ mod feed {
 mod feed {
     use std::process::ChildStdin;
 
-    use super::{Canvas, StreamTicket};
+    use super::{Canvas, StreamSound, StreamTicket};
 
     /// No LiveKit SDK on this platform: the viewer fails at once. The
     /// `video_stream` capability is never advertised here, so nothing asks.
@@ -503,6 +538,8 @@ mod feed {
         pub(in super::super) fn toggle_mute(&self) {}
 
         pub(in super::super) fn set_voices(&self, _: bool) {}
+
+        pub(in super::super) fn set_sound(&self, _: StreamSound) {}
 
         pub(in super::super) fn hide_picture(&self) {}
 

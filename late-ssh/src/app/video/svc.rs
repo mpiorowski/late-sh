@@ -18,7 +18,7 @@ use crate::app::common::primitives::Banner;
 use crate::app::files::terminal_image::TerminalImageProtocol;
 use crate::app::state::App;
 use crate::metrics;
-use crate::paired_clients::{PairControlMessage, VideoControl, VideoReport};
+use crate::paired_clients::{PairControlMessage, StreamSound, VideoControl, VideoReport};
 
 /// Why a live play was given up on.
 #[derive(Clone, Copy, Debug)]
@@ -94,9 +94,38 @@ pub(crate) fn toggle_stream(app: &mut App, room_here: Option<Uuid>) {
 /// reading of the player and the gate that `toggle_stream` acts on.
 pub(crate) fn switch_hint(app: &App) -> SwitchHint {
     match (app.video.playing_stream_room(), can_play_stream(app)) {
-        (Some(_), _) => SwitchHint::Stop,
+        (Some(_), _) => SwitchHint::Stop(sound_switch(app)),
         (None, true) => SwitchHint::Play,
         (None, false) => SwitchHint::Unavailable,
+    }
+}
+
+/// What a stream playing here sounds like, when F5 can switch it: a
+/// stream plays, seen or only heard, and the paired CLI advertises
+/// `stream_sound`. `None` otherwise, and the hints say nothing about F5.
+pub(crate) fn sound_switch(app: &App) -> Option<StreamSound> {
+    app.video.playing_stream_room()?;
+    let switchable = app
+        .paired_client_registry
+        .as_ref()
+        .is_some_and(|registry| registry.has_stream_sound_cli(&app.session_token));
+    match switchable {
+        true => Some(app.video.sound()),
+        false => None,
+    }
+}
+
+/// F5, from any page while a stream plays here: its own audio, or the
+/// house music instead (`sound_switch`). The choice lasts for the session.
+pub(crate) fn toggle_sound(app: &mut App) {
+    if sound_switch(app).is_none() {
+        return;
+    }
+    let message = app.video.toggle_sound();
+    metrics::record_stream_sound_switch(app.video.sound());
+    tracing::info!(sound = ?app.video.sound(), "stream sound switched");
+    if let Some(message) = message {
+        deliver(app, message);
     }
 }
 

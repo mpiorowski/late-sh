@@ -104,11 +104,14 @@ pub enum PairControlMessage {
     /// play's later `video_place`, `video_control` and `video_stop` are the
     /// same ones a video uses. `voices` is whether the CLI plays the room's
     /// voices too (false when the viewer already hears them in voice).
+    /// `sound` is what plays besides them: the stream's own audio, or the
+    /// house music with the stream's audio dropped.
     VideoPlayStream {
         play_id: u64,
         livekit_url: String,
         token: String,
         voices: bool,
+        sound: StreamSound,
         left: u16,
         top: u16,
         cols: u16,
@@ -137,6 +140,12 @@ pub enum PairControlMessage {
         play_id: u64,
         voices: bool,
     },
+    /// F5 switched what a playing live stream sounds like. Only CLIs
+    /// advertising `stream_sound` get it.
+    VideoSound {
+        play_id: u64,
+        sound: StreamSound,
+    },
     VideoStop {
         play_id: u64,
     },
@@ -163,6 +172,18 @@ pub enum VideoControl {
     Restart,
     /// mpv's own mute, not the house mute.
     ToggleMute,
+}
+
+/// What a live stream playing in the terminal sounds like, besides the
+/// room's voices, which follow their own rule (`voices`). F5 switches it.
+#[derive(Debug, Clone, Copy, Default, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum StreamSound {
+    /// The stream's own audio; the house music is silenced.
+    #[default]
+    Stream,
+    /// The house music plays on; the stream's own audio is dropped.
+    Music,
 }
 
 /// One `video_state` a paired CLI reported, parsed from the wire's
@@ -582,6 +603,17 @@ impl PairedClientRegistry {
             entries
                 .iter()
                 .any(|entry| entry.state.supports_video_stream())
+        })
+    }
+
+    /// True when a paired CLI on `token` advertises `stream_sound`: it can
+    /// switch a playing stream between its own audio and the house music.
+    pub fn has_stream_sound_cli(&self, token: &str) -> bool {
+        let clients = self.clients.lock_recover();
+        clients.get(token).is_some_and(|entries| {
+            entries
+                .iter()
+                .any(|entry| entry.state.supports_stream_sound())
         })
     }
 

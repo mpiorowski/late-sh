@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use super::*;
 use crate::app::audio::client_state::{ClientKind, VideoBlocker};
+use crate::paired_clients::StreamSound;
 
 const URL: &str = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
 
@@ -95,7 +96,7 @@ fn a_tiny_terminal_has_no_body_and_wants_no_play() {
     let player = Player::new(video(), 1, Instant::now(), None);
     player.set_drawn(Player::layout(WatchSize::Small, Rect::new(0, 0, 10, 6)));
     assert!(player.drawn().body.is_empty());
-    assert_eq!(player.wanted(), None);
+    assert_eq!(player.wanted(StreamSound::Stream), None);
 }
 
 /// Open, `f`, close: the CLI hears a play with the window's body, a place
@@ -107,7 +108,7 @@ fn sync_plays_places_and_stops_from_what_was_drawn() {
     let mut live = None;
 
     assert_eq!(
-        sync(&mut live, player.wanted()),
+        sync(&mut live, player.wanted(StreamSound::Stream)),
         vec![PairControlMessage::VideoPlay {
             play_id: 7,
             url: URL.to_string(),
@@ -119,7 +120,7 @@ fn sync_plays_places_and_stops_from_what_was_drawn() {
         }]
     );
     assert_eq!(
-        sync(&mut live, player.wanted()),
+        sync(&mut live, player.wanted(StreamSound::Stream)),
         Vec::new(),
         "an unchanged draw sends nothing"
     );
@@ -128,7 +129,7 @@ fn sync_plays_places_and_stops_from_what_was_drawn() {
     assert_eq!(player.size(), WatchSize::Full);
     player.set_drawn(Player::layout(player.size(), area));
     assert_eq!(
-        sync(&mut live, player.wanted()),
+        sync(&mut live, player.wanted(StreamSound::Stream)),
         vec![PairControlMessage::VideoPlace {
             play_id: 7,
             left: 0,
@@ -253,7 +254,7 @@ fn reports_drive_the_status_and_report_each_outcome_once() {
         assert_eq!(player.status_text(now), text, "{report:?}");
     }
     assert_eq!(
-        player.wanted(),
+        player.wanted(StreamSound::Stream),
         None,
         "an ended play wants nothing from the CLI"
     );
@@ -301,7 +302,10 @@ fn a_silent_cli_is_lost_after_ten_seconds_only_once_it_played() {
     assert_eq!(player.expire(start + Duration::from_secs(9)), None);
     assert_eq!(player.expire(start + Duration::from_secs(60)), None);
     assert_eq!(player.status_text(start), "starting…");
-    assert!(player.wanted().is_some(), "a slow start is still wanted");
+    assert!(
+        player.wanted(StreamSound::Stream).is_some(),
+        "a slow start is still wanted"
+    );
 
     let played = start + Duration::from_secs(61);
     player.apply(
@@ -322,7 +326,7 @@ fn a_silent_cli_is_lost_after_ten_seconds_only_once_it_played() {
         Some(format!("Watch on the web: {URL}"))
     );
     assert_eq!(player.expire(played + Duration::from_secs(60)), None);
-    assert_eq!(player.wanted(), None);
+    assert_eq!(player.wanted(StreamSound::Stream), None);
 
     let later = played + Duration::from_secs(61);
     assert_eq!(
@@ -336,7 +340,11 @@ fn a_silent_cli_is_lost_after_ten_seconds_only_once_it_played() {
         None
     );
     assert_eq!(player.status(), WatchStatus::Lost);
-    assert_eq!(player.wanted(), None, "a lost play never asks for a replay");
+    assert_eq!(
+        player.wanted(StreamSound::Stream),
+        None,
+        "a lost play never asks for a replay"
+    );
 }
 
 #[test]
@@ -344,7 +352,7 @@ fn footer_names_the_size_f_goes_to() {
     let mut player = drawn_player(Instant::now());
     let keys = |player: &Player| {
         player
-            .footer_hints()
+            .footer_hints(None)
             .into_iter()
             .map(|(key, hint)| format!("{key} {hint}"))
             .collect::<Vec<_>>()
@@ -383,7 +391,9 @@ fn a_resumed_play_starts_before_the_saved_position_and_says_so() {
     let mut player = drawn_resuming_player(opened, Some(at(1394, Some(2910))));
     assert_eq!(player.status_text(opened), "resuming from 23:14…");
     assert_eq!(
-        player.wanted().map(|wanted| wanted.media),
+        player
+            .wanted(StreamSound::Stream)
+            .map(|wanted| wanted.media),
         Some(WantedMedia::Url {
             url: URL,
             start_s: 1391
@@ -1099,6 +1109,69 @@ fn a_playing_stream_follows_the_viewer_into_and_out_of_voice() {
     ));
 }
 
+/// F5 switches a stream between its own audio and the house music. A play
+/// the CLI has gets the switch at once; one it was never sent, or a video,
+/// gets no message and carries the choice in its own play. The choice is
+/// the session's: the next stream plays the same way.
+#[test]
+fn f5_switches_a_streams_sound_for_the_session() {
+    let now = Instant::now();
+    let mut unsent = State::default();
+    unsent.open_player(stream_request(), None, now);
+    assert_eq!(unsent.toggle_sound(), None, "the CLI has no play yet");
+    unsent.begin_frame();
+    unsent.inline_slot().expect("inline").place(STREAM_SEAT);
+    assert!(matches!(
+        unsent.cli_messages().as_slice(),
+        [PairControlMessage::VideoPlayStream {
+            play_id: 1,
+            sound: StreamSound::Music,
+            ..
+        }]
+    ));
+
+    let mut state = watching_stream(now);
+    state.cli_messages();
+    assert_eq!(
+        state.toggle_sound(),
+        Some(PairControlMessage::VideoSound {
+            play_id: 1,
+            sound: StreamSound::Music,
+        })
+    );
+    assert_eq!(state.sound(), StreamSound::Music);
+
+    state.open_player(stream_request(), None, now);
+    state.begin_frame();
+    state.inline_slot().expect("inline").place(STREAM_SEAT);
+    assert!(matches!(
+        state.cli_messages().as_slice(),
+        [
+            PairControlMessage::VideoStop { play_id: 1 },
+            PairControlMessage::VideoPlayStream {
+                play_id: 2,
+                sound: StreamSound::Music,
+                ..
+            }
+        ]
+    ));
+    assert_eq!(
+        state.toggle_sound(),
+        Some(PairControlMessage::VideoSound {
+            play_id: 2,
+            sound: StreamSound::Stream,
+        })
+    );
+
+    let mut video_state = State::default();
+    video_state.open_player(video(), None, now);
+    assert_eq!(
+        video_state.toggle_sound(),
+        None,
+        "a video has no stream sound"
+    );
+}
+
 /// The session's `/watch` switch is on until turned off. A room whose
 /// stream would not start by itself is left alone while it stays on
 /// screen, and asked again the next time it is entered.
@@ -1136,6 +1209,7 @@ fn a_live_stream_plays_from_its_ticket() {
             livekit_url: "wss://rtc.late.sh".to_string(),
             token: "secret-jwt".to_string(),
             voices: false,
+            sound: StreamSound::Stream,
             left: 31,
             top: 4,
             cols: 120,
@@ -1159,8 +1233,16 @@ fn a_live_stream_has_no_pause_seek_or_position() {
     let player = state.player_mut().expect("player");
     assert_eq!(player.status_text(opened), "connecting…");
     assert_eq!(
-        player.footer_hints(),
+        player.footer_hints(None),
         vec![("m", "mute"), ("f", "back to chat")]
+    );
+    assert_eq!(
+        player.footer_hints(Some(StreamSound::Stream)),
+        vec![("m", "mute"), ("f", "back to chat"), ("F5", "hear music")]
+    );
+    assert_eq!(
+        player.footer_hints(Some(StreamSound::Music)),
+        vec![("m", "mute"), ("f", "back to chat"), ("F5", "hear stream")]
     );
 
     assert_eq!(
@@ -1209,7 +1291,7 @@ fn a_stream_that_ends_settles_its_player() {
         player.fallback_line(),
         Some("The stream ended.".to_string())
     );
-    assert_eq!(player.wanted(), None);
+    assert_eq!(player.wanted(StreamSound::Stream), None);
     assert_eq!(player.end(), None, "ending twice counts once");
     assert_eq!(
         player.apply(

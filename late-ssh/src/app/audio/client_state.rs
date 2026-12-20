@@ -190,6 +190,16 @@ impl ClientAudioState {
                 .any(|capability| capability == "video_stream")
     }
 
+    /// The `stream_sound` capability: the CLI can switch a playing stream
+    /// between its own audio and the house music (`video_sound`).
+    pub fn supports_stream_sound(&self) -> bool {
+        self.client_kind == ClientKind::Cli
+            && self
+                .capabilities
+                .iter()
+                .any(|capability| capability == "stream_sound")
+    }
+
     /// The `video` capability: every precondition for playing a News video
     /// in the terminal held when the CLI started.
     pub fn supports_video(&self) -> bool {

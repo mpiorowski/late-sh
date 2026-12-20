@@ -4914,7 +4914,9 @@ impl RoomHeader<'_> {
 /// while one plays, `/watch to play` otherwise; a pending stream has
 /// nothing to switch), then the watch URL. `pane` is this room's stream
 /// playing inline here: its switch opens with what F4 does to the chat
-/// under it (`F4 hide chat`, `F4 show chat`). When both do not fit, such a
+/// under it (`F4 hide chat`, `F4 show chat`). A stream playing here whose
+/// sound the paired CLI can switch adds what F5 does (`F5 hear music`,
+/// `F5 hear stream`), seen or only heard. When both do not fit, such a
 /// session keeps the switch and loses the URL: the stream is already in
 /// front of it.
 ///
@@ -4932,15 +4934,23 @@ fn stream_header_line(
     pane: Option<crate::app::video::state::StreamPane>,
     width: usize,
 ) -> Line<'static> {
-    use crate::app::video::state::{StreamPane, SwitchHint};
-    let switch = match (switch, stream.live, pane) {
-        (SwitchHint::Stop, true, Some(StreamPane::WithChat)) => {
-            Some("F4 hide chat · /watch to stop")
+    use crate::app::video::state::{StreamPane, SwitchHint, sound_hint};
+    let switch = match (switch, stream.live) {
+        (SwitchHint::Stop(sound), true) => {
+            let pane = match pane {
+                Some(StreamPane::WithChat) => Some("F4 hide chat".to_string()),
+                Some(StreamPane::Alone) => Some("F4 show chat".to_string()),
+                None => None,
+            };
+            let sound = sound.map(|sound| format!("F5 {}", sound_hint(sound)));
+            let keys = pane
+                .into_iter()
+                .chain(sound)
+                .chain(["/watch to stop".to_string()]);
+            Some(keys.collect::<Vec<_>>().join(" · "))
         }
-        (SwitchHint::Stop, true, Some(StreamPane::Alone)) => Some("F4 show chat · /watch to stop"),
-        (SwitchHint::Stop, true, None) => Some("/watch to stop"),
-        (SwitchHint::Play, true, _) => Some("/watch to play"),
-        (SwitchHint::Unavailable, _, _) | (SwitchHint::Stop | SwitchHint::Play, false, _) => None,
+        (SwitchHint::Play, true) => Some("/watch to play".to_string()),
+        (SwitchHint::Unavailable, _) | (SwitchHint::Stop(_) | SwitchHint::Play, false) => None,
     }
     .map(|text| Span::styled(text, Style::default().fg(theme::TEXT_DIM())));
     let link = if stream.watch_url.is_empty() {

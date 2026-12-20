@@ -27,7 +27,7 @@ use std::{
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, ReadHalf, WriteHalf};
 
 use super::config::{SshMode, open_state_log, state_log_path};
-use super::stream_view::{Canvas, StreamFeed, StreamTicket};
+use super::stream_view::{Canvas, StreamFeed, StreamSound, StreamTicket};
 
 /// The first mpv release with `--vo=kitty`.
 const MIN_MPV: (u32, u32) = (0, 36);
@@ -1152,10 +1152,12 @@ enum Show {
     /// A live stream: the viewer in the stream's room, which plays the
     /// sound, and the mpv it feeds the picture to. No screen while the
     /// picture is hidden (`video_hide`): the stream plays on unseen.
-    /// Dropping the feed leaves the room.
+    /// Dropping the feed leaves the room. `sound` is whether the stream's
+    /// own audio plays or the house music does (`video_sound`).
     Stream {
         feed: StreamFeed,
         screen: Option<Screen>,
+        sound: StreamSound,
     },
 }
 
@@ -1196,8 +1198,17 @@ impl VideoPlayer {
         }
     }
 
-    pub(super) fn is_active(&self) -> bool {
-        self.current.is_some()
+    /// Whether the house audio must be silent: a video plays, or a stream
+    /// plays its own audio. A stream switched to the music leaves it on.
+    pub(super) fn silences_house(&self) -> bool {
+        match self.current.as_ref().map(|playback| &playback.show) {
+            Some(Show::Url(_)) => true,
+            Some(Show::Stream { sound, .. }) => match sound {
+                StreamSound::Stream => true,
+                StreamSound::Music => false,
+            },
+            None => false,
+        }
     }
 
     /// Start `source` in `rect`, stopping whatever was playing first. The
@@ -1277,7 +1288,7 @@ impl VideoPlayer {
         let playback = self.current_for(play_id)?;
         match &mut playback.show {
             Show::Url(_) => None,
-            Show::Stream { feed, screen } => {
+            Show::Stream { feed, screen, .. } => {
                 let screen = screen.take()?;
                 feed.hide_picture();
                 Some(screen.kill(&ipc_path))
@@ -1303,7 +1314,7 @@ impl VideoPlayer {
             Err(failure) => return PlaceOutcome::Failed(self.fail(failure)),
         };
         match self.current.as_mut().map(|playback| &mut playback.show) {
-            Some(Show::Stream { feed, screen }) => {
+            Some(Show::Stream { feed, screen, .. }) => {
                 feed.show_picture(canvas, to_mpv);
                 *screen = Some(new_screen);
                 PlaceOutcome::Shown
@@ -1319,6 +1330,22 @@ impl VideoPlayer {
     pub(super) fn set_voices(&mut self, play_id: u64, voices: bool) {
         match self.current_for(play_id).map(|playback| &playback.show) {
             Some(Show::Stream { feed, .. }) => feed.set_voices(voices),
+            Some(Show::Url(_)) | None => {}
+        }
+    }
+
+    /// Whether a playing stream plays its own audio or the house music.
+    /// Nothing for another play, or a URL.
+    pub(super) fn set_sound(&mut self, play_id: u64, sound: StreamSound) {
+        match self.current_for(play_id).map(|playback| &mut playback.show) {
+            Some(Show::Stream {
+                feed,
+                sound: current,
+                ..
+            }) => {
+                *current = sound;
+                feed.set_sound(sound);
+            }
             Some(Show::Url(_)) | None => {}
         }
     }
@@ -1392,7 +1419,7 @@ impl VideoPlayer {
         let play_id = playback.play_id;
         let screen = match &mut playback.show {
             Show::Url(screen) => screen,
-            Show::Stream { feed, screen } => {
+            Show::Stream { feed, screen, .. } => {
                 // Before mpv's exit: a viewer that gave up closed mpv's
                 // stdin, and its reason is the one worth reporting.
                 if let Some(reason) = feed.failure() {
@@ -1511,9 +1538,11 @@ impl VideoPlayer {
             }
             VideoSource::Stream(ticket) => {
                 let (screen, canvas, to_mpv) = self.spawn_stream_screen(rect)?;
+                let sound = ticket.sound;
                 Ok(Show::Stream {
                     feed: StreamFeed::start(ticket, canvas, to_mpv),
                     screen: Some(screen),
+                    sound,
                 })
             }
         }

@@ -46,6 +46,7 @@ use crate::app::presence::svc::PulseSampleOutcome;
 use crate::app::referral::svc::{NewcomerMinuteResult, ReferralAttachOutcome, ReferralSettlement};
 use crate::app::video::state::{WatchOutcome, WatchSource};
 use crate::ircd::conn::{IrcHistoryOutcome, IrcHistoryRequest};
+use crate::paired_clients::StreamSound;
 use crate::pg_listener::Refresh;
 use crate::terminal_probe::ProbeBacklog;
 use late_core::models::article_body::BodyStatus;
@@ -916,7 +917,7 @@ mod inner {
         SshRejectReason, SummaryResult, TailorBeat, ThumbnailFetch, TranslationResult,
         VizWireBands, WatchDoor,
     };
-    use super::{BodyFetchOutcome, BodyStatus, WatchOutcome, WatchSource};
+    use super::{BodyFetchOutcome, BodyStatus, StreamSound, WatchOutcome, WatchSource};
     use super::{BonsaiAction, BonsaiActionResult};
     use super::{CalendarAnnouncement, CalendarOp, CalendarRefusalKind, CalendarWrite};
     use super::{
@@ -2226,6 +2227,18 @@ mod inner {
                 .u64_counter("late_ssh_video_watches_total")
                 .with_description(
                     "Video watches by source (news, chat) and step: opened (the player), setup (the setup box instead), played, ended, failed, lost",
+                )
+                .build()
+        })
+    }
+
+    fn stream_sound_switches_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_stream_sound_switches_total")
+                .with_description(
+                    "F5 switches of a stream playing in the terminal, by the sound it went to: stream, music",
                 )
                 .build()
         })
@@ -3921,6 +3934,19 @@ mod inner {
         );
     }
 
+    fn stream_sound_label(sound: StreamSound) -> &'static str {
+        match sound {
+            StreamSound::Stream => "stream",
+            StreamSound::Music => "music",
+        }
+    }
+
+    /// Music against stream is how often people would rather keep the
+    /// house playing under a stream.
+    pub(crate) fn record_stream_sound_switch(sound: StreamSound) {
+        stream_sound_switches_total().add(1, &[KeyValue::new("sound", stream_sound_label(sound))]);
+    }
+
     fn news_save_label(outcome: NewsSaveOutcome) -> &'static str {
         match outcome {
             NewsSaveOutcome::Saved => "saved",
@@ -5310,7 +5336,7 @@ mod inner {
         SshRejectReason, SummaryResult, TailorBeat, ThumbnailFetch, TranslationResult,
         VizWireBands, WatchDoor,
     };
-    use super::{BodyFetchOutcome, BodyStatus, WatchOutcome, WatchSource};
+    use super::{BodyFetchOutcome, BodyStatus, StreamSound, WatchOutcome, WatchSource};
     use super::{BonsaiAction, BonsaiActionResult};
     use super::{CalendarAnnouncement, CalendarOp, CalendarRefusalKind, CalendarWrite};
     use super::{
@@ -5436,6 +5462,7 @@ mod inner {
     pub fn record_news_body_fetch(_outcome: BodyFetchOutcome) {}
     pub fn record_news_reader_opened(_status: BodyStatus) {}
     pub(crate) fn record_video_watch(_source: &WatchSource, _outcome: WatchOutcome) {}
+    pub(crate) fn record_stream_sound_switch(_sound: StreamSound) {}
     pub fn record_pulse_sample(_outcome: PulseSampleOutcome) {}
     pub fn record_news_save(_outcome: NewsSaveOutcome) {}
     pub fn record_news_card(_outcome: NewsCardOutcome) {}

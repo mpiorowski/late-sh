@@ -19,17 +19,20 @@ use super::state::{
 };
 use crate::app::common::primitives::format_relative_time;
 use crate::app::common::theme;
+use crate::paired_clients::StreamSound;
 
 const SETUP_MAX_WIDTH: u16 = 72;
 
-pub(crate) fn draw(frame: &mut Frame, area: Rect, modal: &WatchModal) {
+/// `sound` is what a stream sounds like when F5 can switch it
+/// (`svc::sound_switch`), for the footer.
+pub(crate) fn draw(frame: &mut Frame, area: Rect, modal: &WatchModal, sound: Option<StreamSound>) {
     match modal {
-        WatchModal::Player(player) => draw_player(frame, area, player),
+        WatchModal::Player(player) => draw_player(frame, area, player, sound),
         WatchModal::Setup(setup) => draw_setup(frame, area, setup),
     }
 }
 
-fn draw_player(frame: &mut Frame, area: Rect, player: &Player) {
+fn draw_player(frame: &mut Frame, area: Rect, player: &Player, sound: Option<StreamSound>) {
     let layout = Player::layout(player.size(), area);
     player.set_drawn(layout);
     frame.render_widget(Clear, layout.popup);
@@ -74,7 +77,7 @@ fn draw_player(frame: &mut Frame, area: Rect, player: &Player) {
     if !layout.footer.is_empty() {
         frame.render_widget(
             Paragraph::new(footer_line(
-                &player.footer_hints(),
+                &player.footer_hints(sound),
                 &player.status_text(Instant::now()),
                 usize::from(layout.footer.width),
             )),

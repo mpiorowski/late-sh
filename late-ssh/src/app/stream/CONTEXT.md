@@ -172,7 +172,8 @@ Cross-domain touchpoints:
 - `app/video` (`video::svc::auto_watch`, `toggle_stream`): a live stream
   room on screen plays its stream by itself in the terminal, inline in the
   room's own pane, between the header and the messages, so the chat stays
-  usable; F4 hides the messages so the picture takes the whole pane, and a
+  usable; F4 hides the messages so the picture takes the whole pane, F5
+  plays the house music instead of the stream's own audio (and back), and a
   click on the picture takes it full screen. A bare `/watch` is
   the session's switch: it stops the stream and keeps stream rooms quiet
   until typed again (`video/CONTEXT.md`, "Live streams"). It is the News
