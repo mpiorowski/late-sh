@@ -37,9 +37,17 @@
     evenly. A card shows both, so a style can be read and countered: a
     style reads the stance its own beats (`Stance::beats`), about 63
     bouts in 100 against 32. No style reads a pet with none.
-  - On the first beat both pick the same stance, a pet fed today takes it
-    from one that was not: about 61 bouts in 100 against 33, as much as
-    reading a style is worth.
+  - On the first beat both pick the same stance, the pet with more pep
+    takes it (`Fighter::pep`): a treat today is one up, restlessness
+    (`RESTLESS_DAYS` days together with no play, `../CONTEXT.md`) one
+    down. So a pet fed today takes it from one that was not, and a
+    settled pet from a restless one: about 61 bouts in 100 against 33
+    each, as much as reading a style is worth. A fed restless pet meets
+    an unfed settled one as an equal. Restlessness is read when the bout
+    is posted (`Fighter::restless`), before the play its starter's spar
+    is: a restless pet fights the spar that settles it restless. The
+    card names it (`bookish (brace), restless`), and the care box's
+    boost rows say it.
   - Once a bout a pet about to go over its edge may hold on: one chance
     in a hundred per bond day, up to 25.
   - A beat both pets pick the same stance on (and the fed pet did not
@@ -270,7 +278,8 @@ and `sheet_task`. Spans: `pet.spar.start_task`,
   says; a pet going off only from its edge, never in two beats; a style
   even against itself and read by its counter; the day's treat as the
   style, and none for a pet not fed; a stage changing no bout;
-  the fed pet's first tie; one hold at the edge for a bonded pet; the
+  the fed pet's first tie, a restless pet giving it up and a treat and
+  restlessness cancelling out; one hold at the edge for a bonded pet; the
   holder's step up; a corner cheering only its own pet through only tied
   beats, and what a full one is worth in bouts won; a card's clock, and
   a bout not rolled staying at its weigh-in.
@@ -282,7 +291,8 @@ and `sheet_task`. Spans: `pet.spar.start_task`,
   replica's worker ringing the bell when the weigh-in runs out, and the
   roll reaching a replica that did not ring it; a bout nobody rang
   rolled before the next starts; a pet resting after a spar its owner
-  started; a pick as a stake taken with it, refused to a viewer short
+  started; a restless pet fighting its own spar restless and settled
+  after it; a pick as a stake taken with it, refused to a viewer short
   of it, paid double to the winner's backers once and only after the
   card has played, and the worker paying it; a holder who starts a bout
   standing in the defender's corner

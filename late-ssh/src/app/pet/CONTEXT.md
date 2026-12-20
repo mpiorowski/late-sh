@@ -87,7 +87,10 @@ left it, and glad they are back.
   that day will have (`Growth::play`), so the order of the two commands
   never costs a day. Days together, not calendar days: staying away never
   makes it restless, and an owner who does comes back to a pet that
-  missed them. It is a mood; nothing goes down. The service says when a
+  missed them. Nothing goes down, but it fights worse: a restless pet
+  gives up the first tied beat of a rug bout to a settled one
+  (`spar/CONTEXT.md`), read when the bout is posted, so the spar that
+  settles it is fought restless. The service says when a
   play settled it (`Did::Played { settled }`), and the session's banner
   follows that.
 - **Visits.** Anyone can pet someone else's pet from chat (`/pet @user` or
@@ -408,7 +411,7 @@ rug bouts are in `spar/CONTEXT.md`.
   the door clock, five fetches settling a restless pet, snapshot ordering, the portrait, a stay from the call
   to the end of its hour.
 - `modal_ui_test.rs`: long care rows wrap under their label inside the
-  care box, a restless pet's play row, the spar rows naming which stance
+  care box, a restless pet's play and boost rows, the spar rows naming which stance
   beats which and what gives a pet a boost, a fed pet's own style marked,
   the holder's crown.
 - `ui_test.rs`: both drawings of every part of every species, whole;

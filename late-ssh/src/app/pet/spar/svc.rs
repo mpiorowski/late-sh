@@ -29,7 +29,7 @@ use crate::app::pet::spar::state::{
     BOUT_SECS, Bill, Bout, Crowd, Fighter, LONGEST_BOUT_SECS, Opening, PAYOUT_TIMES, REST_SECS,
     STAKE_CHIPS, Scene, Stance, TitlePay, WEIGH_IN_SECS, pays, simulate, title_pays,
 };
-use crate::app::pet::state::fed_today;
+use crate::app::pet::state::{Growth, fed_today};
 use crate::app::pet::svc::{Did, PetCommand, PetService};
 use crate::pg_listener::{Channel, Refresh, Signal, read_until_ok};
 
@@ -632,6 +632,9 @@ impl SparService {
             }
         }
 
+        // Both pets as they stand when the bout is posted: a restless pet
+        // fights restless, and only the play its starter's spar is settles
+        // it, for the next one.
         let my_fed = fed_today(PetCompanion::last_fed(&*tx, starter_id).await?, today);
         let their_fed = fed_today(PetCompanion::last_fed(&*tx, target.id).await?, today);
 
@@ -643,6 +646,7 @@ impl SparService {
             form: mine.form(),
             treat: my_fed,
             bond_days: mine.bond_days,
+            restless: Growth::from_row(&mine).unplayed_days().is_some(),
         };
         let theirs = Fighter {
             user_id: target.id,
@@ -652,6 +656,7 @@ impl SparService {
             form: theirs.form(),
             treat: their_fed,
             bond_days: theirs.bond_days,
+            restless: Growth::from_row(&theirs).unplayed_days().is_some(),
         };
 
         let (challenger, defender) = match starts_in {

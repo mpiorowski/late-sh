@@ -22,7 +22,7 @@ use super::spar::state::{
     save_percent, style_of,
 };
 use super::spar::svc::{SparSheet, defenses_label};
-use super::state::{FETCHES_A_PLAY, Need, hatch_wait, treat_wait};
+use super::state::{FETCHES_A_PLAY, Need, RESTLESS_DAYS, hatch_wait, treat_wait};
 use super::ui::{Neighbours, PetView, draw_pet_box, guest_label, pick_name, still_rows};
 use crate::app::common::{primitives::thousands, text_layout::clip_spans, theme};
 
@@ -442,6 +442,18 @@ fn spar_lines(state: &PetState, sheet: SparSheet, width: usize) -> Vec<Line<'sta
         vec![part(vec![text(fed)]), part(vec![text(treat)])],
         width,
     ));
+    let play = match state.growth().unplayed_days() {
+        Some(_) => vec![
+            part(vec![glow("restless: gives up the first tied beat")]),
+            part(vec![text(&format!(
+                "{FETCHES_A_PLAY} fetches or a spar settles it"
+            ))]),
+        ],
+        None => vec![part(vec![text(&format!(
+            "{RESTLESS_DAYS} days together without play: gives up the first tied beat"
+        ))])],
+    };
+    rows.extend(flow("", play, width));
     rows.extend(flow(
         "",
         vec![

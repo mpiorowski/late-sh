@@ -15,8 +15,11 @@
 //!   has no style and picks evenly. A style is earned by a win and held
 //!   until the day ends, whatever else the pet eats: it can be read and
 //!   countered.
-//! - On the first beat both pick the same stance, a pet fed today takes it
-//!   from one that was not.
+//! - On the first beat both pick the same stance, the pet with more pep
+//!   takes it (`Fighter::pep`): a treat today is one up, restlessness one
+//!   down, so a pet fed today takes it from one that was not and a settled
+//!   pet from a restless one, and a fed restless pet meets an unfed
+//!   settled one as an equal.
 //! - Once a bout, a pet about to go over its edge may hold on: one chance
 //!   in a hundred per bond day, up to `SAVE_PERCENT_CAP`.
 //! - The holder of a rug defends it from one step up.
@@ -31,6 +34,8 @@
 //! No stage makes a pet stronger, and no treat does by itself: its stance
 //! beats one and loses to one. A baby fed today meets an elder fed today
 //! as an equal.
+
+use std::cmp::Ordering;
 
 use chrono::{DateTime, Utc};
 use late_core::models::pet::{Form, PetSpecies, TreatKind};
@@ -83,11 +88,21 @@ pub struct Fighter {
     /// pet takes the first tied beat.
     pub treat: Option<TreatKind>,
     pub bond_days: i32,
+    /// Nobody played with it in `RESTLESS_DAYS` days together when the bout
+    /// was posted. A bout stored before restlessness counted had none.
+    #[serde(default)]
+    pub restless: bool,
 }
 
 impl Fighter {
     pub fn fed(&self) -> bool {
         self.treat.is_some()
+    }
+
+    /// What it brings to the first tied beat: one up for a treat today,
+    /// one down for restlessness. The higher takes it.
+    fn pep(&self) -> i8 {
+        i8::from(self.fed()) - i8::from(self.restless)
     }
 
     /// Its style: the stance its treat has it favor today, none unfed.
@@ -528,8 +543,8 @@ enum Taken {
 enum Took {
     /// Its stance beat the other's.
     Outright,
-    /// Both picked one stance, and the fed pet had it.
-    Fed,
+    /// Both picked one stance, and the pet with more pep had it.
+    Pep,
     /// Both picked one stance, and its corner cheered it through.
     Cheered,
 }
@@ -599,18 +614,16 @@ pub fn simulate(
                 how: Took::Outright,
             }
         } else {
-            match (pep_spent, challenger.fed(), defender.fed()) {
-                (false, true, false) => Taken::By {
+            match (pep_spent, challenger.pep().cmp(&defender.pep())) {
+                (false, Ordering::Greater) => Taken::By {
                     corner: SparCorner::Challenger,
-                    how: Took::Fed,
+                    how: Took::Pep,
                 },
-                (false, false, true) => Taken::By {
+                (false, Ordering::Less) => Taken::By {
                     corner: SparCorner::Defender,
-                    how: Took::Fed,
+                    how: Took::Pep,
                 },
-                (true, _, _) | (false, true, true) | (false, false, false) => {
-                    cheered(&mut rng, crowd)
-                }
+                (true, _) | (false, Ordering::Equal) => cheered(&mut rng, crowd),
             }
         };
 
@@ -620,12 +633,12 @@ pub fn simulate(
                 (BeatResult::Locked, locked_line(stance_a), false)
             }
             Taken::By { corner: by, how } => {
-                let (fed, cheered) = match how {
+                let (pep, cheered) = match how {
                     Took::Outright => (false, false),
-                    Took::Fed => (true, false),
+                    Took::Pep => (true, false),
                     Took::Cheered => (false, true),
                 };
-                pep_spent |= fed;
+                pep_spent |= pep;
                 let other = by.other();
                 roll[index(by)] += 1;
                 roll[index(other)] = 0;
@@ -725,7 +738,15 @@ fn locked_line(stance: Stance) -> String {
 /// How `winner` took a beat with `stance`.
 fn take_line(winner: &Fighter, loser: &Fighter, stance: Stance, how: Took) -> String {
     match (how, stance) {
-        (Took::Fed, stance) => format!(
+        // The loser's restlessness, when the winner has none, says it
+        // best; otherwise the winner's treat is what tipped it.
+        (Took::Pep, stance) if loser.restless && !winner.restless => format!(
+            "both {}: {} is restless, {} wins it",
+            stance.label(),
+            loser.name,
+            winner.name
+        ),
+        (Took::Pep, stance) => format!(
             "both {}: {}, fed today, wins it",
             stance.label(),
             winner.name

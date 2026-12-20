@@ -24,6 +24,7 @@ fn pets() -> (Fighter, Fighter) {
         form: Form::Baby,
         treat,
         bond_days,
+        restless: false,
     };
     (
         pet("Mochi", PetSpecies::Cat, Some(TreatKind::Arcade), 0),
@@ -128,6 +129,29 @@ fn a_card_in_its_weigh_in_says_what_is_at_stake_and_how_each_pet_fights() {
             // The keys first, each with what its corner is worth so far.
             "  j/k, then 1 Mochi (+4%) · 2 Stout (+4%) · bet 1,000 to win 2,000 · Mochi: fan · Stout: ola",
         ]
+    );
+}
+
+/// A pet nobody played with is named restless on its card, so the room
+/// knows it gives up the first tied beat.
+#[test]
+fn a_restless_pet_is_named_restless_on_its_card() {
+    let (mochi, mut stout) = pets();
+    stout.restless = true;
+    let card = card(
+        Bout::Billed(Bill {
+            challenger: mochi,
+            defender: stout,
+            seed: 1875,
+        }),
+        &[],
+    );
+    let text = &rows(&card, 7)[5];
+    assert!(
+        text.starts_with(
+            "  quick (sidestep) vs bookish (brace), restless · Mochi's style has the edge"
+        ),
+        "{text}"
     );
 }
 

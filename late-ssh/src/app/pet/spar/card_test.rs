@@ -16,6 +16,7 @@ fn pet(name: &str) -> Fighter {
         form: Form::Baby,
         treat: None,
         bond_days: 0,
+        restless: false,
     }
 }
 
