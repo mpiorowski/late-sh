@@ -50,8 +50,8 @@
     boost rows say it.
   - Once a bout a pet about to go over its edge may hold on: one chance
     in a hundred per bond day, up to 25.
-  - A beat both pets pick the same stance on (and the fed pet did not
-    take) goes to a pet its corner cheers through it: `CHEER_PERCENT`
+  - A beat both pets pick the same stance on (and the pet with more pep
+    did not take) goes to a pet its corner cheers through it: `CHEER_PERCENT`
     (4) chances in a hundred per backer, up to `CHEER_PERCENT_CAP` (20,
     five backers), each corner on its own. A backer is about two more
     bouts won in a hundred and a full corner seven to eleven, least for

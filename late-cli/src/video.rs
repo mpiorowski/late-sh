@@ -6,7 +6,7 @@
 //! child, its IPC socket, and the relay that carries mpv's frames to the
 //! tty with mpv's own terminal-mode writes filtered out; it does the work
 //! and returns data, and the pair loop in `ws.rs` sends, logs, and
-//! silences the house audio around it.
+//! silences the house audio while `VideoPlayer::silences_house` holds.
 //!
 //! A live stream plays through the same mpv: the CLI receives it itself
 //! (`stream_view.rs`) and feeds mpv raw frames on stdin instead of a URL.

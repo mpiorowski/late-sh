@@ -122,8 +122,9 @@ pub(crate) fn toggle_sound(app: &mut App) {
         return;
     }
     let message = app.video.toggle_sound();
-    metrics::record_stream_sound_switch(app.video.sound());
-    tracing::info!(sound = ?app.video.sound(), "stream sound switched");
+    let sound = app.video.sound();
+    metrics::record_stream_sound_switch(sound);
+    tracing::info!(?sound, "stream sound switched");
     if let Some(message) = message {
         deliver(app, message);
     }

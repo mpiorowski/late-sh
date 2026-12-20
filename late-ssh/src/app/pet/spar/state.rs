@@ -84,8 +84,8 @@ pub struct Fighter {
     pub name: String,
     pub species: PetSpecies,
     pub form: Form,
-    /// The first treat it ate today, if any: its style for the day, and a fed
-    /// pet takes the first tied beat.
+    /// The first treat it ate today, if any: its style for the day, and pep
+    /// for the first tied beat (`pep`).
     pub treat: Option<TreatKind>,
     pub bond_days: i32,
     /// Nobody played with it in `RESTLESS_DAYS` days together when the bout

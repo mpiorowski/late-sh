@@ -235,7 +235,8 @@ where
     // `muted` is the user's intent (`m` keybind). `source_is_icecast` is the
     // structural gate: a YouTube preference means the CLI has nothing direct
     // to decode, so we emit silence even if the user toggled unmuted.
-    // `silenced_for_video` is temporary and local: mpv owns the speakers.
+    // `silenced_for_video` is temporary and local: a video, or a stream
+    // playing its own audio, owns the speakers.
     let muted = state.muted.load(Ordering::Relaxed)
         || !state.source_is_icecast.load(Ordering::Relaxed)
         || state.silenced_for_video.load(Ordering::Relaxed);

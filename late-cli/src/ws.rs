@@ -222,9 +222,9 @@ const BASE_CAPABILITIES: &[&str] = &["clipboard_image", "youtube", "voice", "ope
 const BASE_CAPABILITIES: &[&str] = &[];
 
 /// `video` joins the base list only when nothing blocks it, `video_stream`
-/// when nothing but a missing yt-dlp does (a stream never calls it), and
-/// `stream_sound` with it (`video_sound`), `reconnect` only in a mode that
-/// can redial.
+/// and `stream_sound` (`video_sound`) when nothing but a missing yt-dlp
+/// does (a stream never calls it), and `reconnect` only in a mode that can
+/// redial.
 fn client_capabilities(client: &PairClientInfo) -> Vec<&'static str> {
     let mut capabilities = BASE_CAPABILITIES.to_vec();
     if client.video_blockers.is_empty() {
@@ -358,7 +358,7 @@ impl WebviewPlaybackController {
         }
         // Windows/macOS run the webview in-process via the `webview-pair`
         // subcommand. Everywhere else it is the standalone `late-webview`
-        // binary, so `late` itself never links WebKitGTK/GTK — a missing
+        // binary, so `late` itself never links WebKitGTK/GTK: a missing
         // webview stack must degrade to "no embedded YouTube", never to
         // "late does not start".
         #[cfg(any(target_os = "windows", target_os = "macos"))]

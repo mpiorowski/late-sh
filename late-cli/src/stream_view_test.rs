@@ -99,8 +99,8 @@ fn blit_lands_each_plane_at_the_placement() {
     assert_eq!(frame, expected);
 }
 
-/// The stream's own audio always plays; the room's voices only when the
-/// ticket asks, so a viewer in the voice channel never hears them twice.
+/// The room's voices play only when the ticket asks, whatever the sound,
+/// so a viewer in the voice channel never hears them twice.
 #[test]
 fn voices_play_only_when_the_ticket_asks() {
     for sound in [StreamSound::Stream, StreamSound::Music] {

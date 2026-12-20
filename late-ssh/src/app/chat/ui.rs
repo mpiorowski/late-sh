@@ -4938,16 +4938,17 @@ fn stream_header_line(
     let switch = match (switch, stream.live) {
         (SwitchHint::Stop(sound), true) => {
             let pane = match pane {
-                Some(StreamPane::WithChat) => Some("F4 hide chat".to_string()),
-                Some(StreamPane::Alone) => Some("F4 show chat".to_string()),
+                Some(StreamPane::WithChat) => Some("F4 hide chat"),
+                Some(StreamPane::Alone) => Some("F4 show chat"),
                 None => None,
             };
             let sound = sound.map(|sound| format!("F5 {}", sound_hint(sound)));
-            let keys = pane
+            let keys: Vec<&str> = pane
                 .into_iter()
-                .chain(sound)
-                .chain(["/watch to stop".to_string()]);
-            Some(keys.collect::<Vec<_>>().join(" · "))
+                .chain(sound.as_deref())
+                .chain(["/watch to stop"])
+                .collect();
+            Some(keys.join(" · "))
         }
         (SwitchHint::Play, true) => Some("/watch to play".to_string()),
         (SwitchHint::Unavailable, _) | (SwitchHint::Stop(_) | SwitchHint::Play, false) => None,

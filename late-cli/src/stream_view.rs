@@ -408,8 +408,7 @@ mod feed {
                             }
                         }
                         RemoteTrack::Audio(audio_track) => {
-                            let identity = participant.identity().to_string();
-                            match keep_audio(voices, sound, &identity) {
+                            match keep_audio(voices, sound, participant.identity().as_str()) {
                                 true if muted => audio_track.disable(),
                                 true => {}
                                 // Disable first: unsubscribing alone leaves
