@@ -974,6 +974,13 @@ async fn pair_session_loop(
                                 runtime.handoff,
                             )
                             .await?;
+                        // Whatever the message did to the player, the house
+                        // audio follows it here, once, for every control.
+                        silence_for_video(
+                            runtime.video.silences_house(),
+                            playback,
+                            runtime.webview,
+                        );
                         if should_send_state {
                             send_client_state(ws, client, playback).await?;
                         }
@@ -1048,8 +1055,11 @@ async fn handle_pair_control(
 ) -> Result<bool> {
     let control = match serde_json::from_str::<PairControlMessage>(text) {
         Ok(control) => control,
-        Err(_) => {
-            warn!(payload = %text, "ignoring unsupported pair websocket event");
+        // The reason, never the payload: a stream's play carries a
+        // credential (`StreamTicket`), and serde names the event or the
+        // field it could not read.
+        Err(error) => {
+            warn!(error = %error, "ignoring unsupported pair websocket event");
             return Ok(false);
         }
     };
@@ -1219,7 +1229,6 @@ async fn handle_pair_control(
             info!(play_id, url = %url, ?rect, start_s, "starting video");
             let update = video.play(play_id, VideoSource::Url { url, start_s }, rect);
             report_video(ws, update).await?;
-            silence_for_video(video.silences_house(), playback, webview);
             Ok(false)
         }
         PairControlMessage::VideoPlayStream {
@@ -1248,7 +1257,6 @@ async fn handle_pair_control(
             };
             let update = video.play(play_id, VideoSource::Stream(ticket), rect);
             report_video(ws, update).await?;
-            silence_for_video(video.silences_house(), playback, webview);
             Ok(false)
         }
         PairControlMessage::VideoPlace {
@@ -1271,14 +1279,12 @@ async fn handle_pair_control(
                 PlaceOutcome::Unchanged => {}
                 PlaceOutcome::Failed(update) => report_video(ws, update).await?,
             }
-            silence_for_video(video.silences_house(), playback, webview);
             Ok(false)
         }
         PairControlMessage::VideoControl { play_id, control } => {
             if let Some(update) = video.control(play_id, control).await {
                 report_video(ws, update).await?;
             }
-            silence_for_video(video.silences_house(), playback, webview);
             Ok(false)
         }
         PairControlMessage::VideoHide { play_id } => {
@@ -1288,7 +1294,6 @@ async fn handle_pair_control(
                     warn!(play_id, error = %err, "failed to clear the last video frame");
                 }
             }
-            silence_for_video(video.silences_house(), playback, webview);
             Ok(false)
         }
         PairControlMessage::VideoVoices { play_id, voices } => {
@@ -1299,14 +1304,12 @@ async fn handle_pair_control(
         PairControlMessage::VideoSound { play_id, sound } => {
             info!(play_id, ?sound, "stream sound changed");
             video.set_sound(play_id, sound);
-            silence_for_video(video.silences_house(), playback, webview);
             Ok(false)
         }
         PairControlMessage::VideoStop { play_id } => {
             if let Some(update) = video.stop(play_id).await {
                 report_video(ws, update).await?;
             }
-            silence_for_video(video.silences_house(), playback, webview);
             Ok(false)
         }
         PairControlMessage::Reconnect { resume } => {

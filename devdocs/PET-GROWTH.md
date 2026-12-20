@@ -22,7 +22,8 @@ actions, and "day 40 is day 4". So nothing here is upkeep.
 - **Play, never upkeep.** Everything the owner can do gives something;
   skipping all of it costs nothing but a mood: three days together with
   no play and the pet reads restless, on its owner's profile too, and
-  gives up the first tied beat on the rug, until one play settles it.
+  is one down on the first tied beat on the rug, until one play settles
+  it.
   Nothing kept is lost by it.
 - **Play is clicks and keys on the tile and in the care box.** What an
   owner rarely changes (the name, the animal, away and out, the reset)

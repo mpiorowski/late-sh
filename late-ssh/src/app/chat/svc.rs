@@ -5579,31 +5579,6 @@ impl ChatService {
         Ok(())
     }
 
-    pub fn create_private_room_task(&self, user_id: Uuid, slug: String) {
-        let service = self.clone();
-        let span = info_span!("chat.create_private_room_task", user_id = %user_id, slug = %slug);
-        tokio::spawn(
-            async move {
-                match service.create_private_room(user_id, &slug).await {
-                    Ok(room_id) => {
-                        let _ = service.evt_tx.send(ChatEvent::RoomCreated {
-                            user_id,
-                            room_id,
-                            slug,
-                        });
-                    }
-                    Err(e) => {
-                        let _ = service.evt_tx.send(ChatEvent::RoomCreateFailed {
-                            user_id,
-                            message: e.to_string(),
-                        });
-                    }
-                }
-            }
-            .instrument(span),
-        );
-    }
-
     async fn create_private_room(&self, user_id: Uuid, slug: &str) -> Result<Uuid> {
         let client = self.db.get().await?;
         let room = ChatRoom::create_private_room(&client, slug, user_id).await?;

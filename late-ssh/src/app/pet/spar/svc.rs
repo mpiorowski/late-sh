@@ -45,8 +45,6 @@ pub struct SparCard {
     pub id: Uuid,
     pub room_id: Uuid,
     pub message_id: Uuid,
-    pub challenger_id: Uuid,
-    pub defender_id: Uuid,
     pub stake: SparStake,
     /// Who held the rug when it was posted, whatever it was fought for.
     pub holder_id: Option<Uuid>,
@@ -77,8 +75,10 @@ impl SparCard {
             Scene::Settled { replay } => replay.finish.winner(),
         };
         match (self.stake, winner) {
-            (SparStake::Claim, Some(corner)) => Some(self.bout.fighter(corner).user_id),
-            (SparStake::Title, Some(SparCorner::Challenger)) => Some(self.challenger_id),
+            (SparStake::Claim, Some(corner))
+            | (SparStake::Title, Some(corner @ SparCorner::Challenger)) => {
+                Some(self.bout.fighter(corner).user_id)
+            }
             (SparStake::Friendly, Some(_) | None)
             | (SparStake::Claim, None)
             | (SparStake::Title, Some(SparCorner::Defender) | None) => self.holder_id,
@@ -634,7 +634,14 @@ impl SparService {
 
         // Both pets as they stand when the bout is posted: a restless pet
         // fights restless, and only the play its starter's spar is settles
-        // it, for the next one.
+        // it, for the next one. The starter's today counts as a day
+        // together even when the spar reaches the row before the day's
+        // first key is counted (the two commands race, and `Growth::play`
+        // stamps the play the same way), so the order never decides who
+        // fights restless. Their opponent may not be here at all: its
+        // days are the ones the row holds.
+        let mut my_growth = Growth::from_row(&mine);
+        let _ = my_growth.count_day(today);
         let my_fed = fed_today(PetCompanion::last_fed(&*tx, starter_id).await?, today);
         let their_fed = fed_today(PetCompanion::last_fed(&*tx, target.id).await?, today);
 
@@ -646,7 +653,7 @@ impl SparService {
             form: mine.form(),
             treat: my_fed,
             bond_days: mine.bond_days,
-            restless: Growth::from_row(&mine).unplayed_days().is_some(),
+            restless: my_growth.unplayed_days().is_some(),
         };
         let theirs = Fighter {
             user_id: target.id,
@@ -1111,8 +1118,6 @@ fn spar_card(row: PetSpar, message_id: Uuid, bout: Bout, corners: Vec<CornerPick
         id: row.id,
         room_id: row.room_id,
         message_id,
-        challenger_id: row.challenger_id,
-        defender_id: row.defender_id,
         stake: row.stake,
         holder_id: row.holder_id,
         holder_defenses: row.holder_defenses,

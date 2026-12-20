@@ -409,11 +409,11 @@ Cross-domain touchpoints:
   the `♪` marker.
 - `stream/svc_test.rs::a_viewer_in_the_streams_voice_channel_gets_no_voices_with_the_stream`:
   the one voices rule, for the page and the CLI.
-- `late-cli/src/ws_test.rs`: `video_play_stream`, `video_hide` and
-  `video_voices` deserialize from their wire names. `late-cli/src/video_test.rs`: the mpv command line for a stream,
+- `late-cli/src/ws_test.rs`: `video_play_stream`, `video_hide`,
+  `video_voices` and `video_sound` deserialize from their wire names. `late-cli/src/video_test.rs`: the mpv command line for a stream,
   and `video_stream` needing everything but yt-dlp.
   `late-cli/src/stream_view_test.rs`: the canvas, the fit, the composed
-  frame, and the voices rule.
+  frame, and which audio plays (the voices rule and the sound switch).
 - `chat/svc_test.rs::mod_stream_ban_ends_the_live_stream_and_persists_the_block`:
   `/mod ban stream` tears a live stream out of the registry and writes the
   row; `/mod unban stream` clears it.

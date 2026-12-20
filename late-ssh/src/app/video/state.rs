@@ -17,7 +17,7 @@ use ratatui::layout::{Constraint, Flex, Layout, Rect};
 use uuid::Uuid;
 
 use crate::app::audio::client_state::{
-    ClientAudioState, ClientPlatform, ClientSshMode, VideoBlocker,
+    Capability, ClientAudioState, ClientPlatform, ClientSshMode, VideoBlocker,
 };
 use crate::app::files::terminal_image::TerminalImageProtocol;
 use crate::paired_clients::{PairControlMessage, StreamSound, VideoControl, VideoReport};
@@ -170,26 +170,31 @@ impl State {
         self.sound
     }
 
-    /// F5: a stream plays its own audio, or the house music instead. The
-    /// choice is the session's; the message is for a play the CLI already
-    /// has, and one it was not told about yet carries the choice itself.
+    /// F5, with a stream open here: it plays its own audio, or the house
+    /// music instead. The choice is the session's; the message is for a
+    /// play the CLI already has, and one it was not told about yet carries
+    /// the choice itself. Nothing changes with no stream open: a video has
+    /// no sound to switch.
     pub(crate) fn toggle_sound(&mut self) -> Option<PairControlMessage> {
+        let player = match &self.modal {
+            Some(WatchModal::Player(player)) => player,
+            Some(WatchModal::Setup(_)) | None => return None,
+        };
+        match &player.source {
+            WatchSource::LiveStream(_) => {}
+            WatchSource::NewsArticle(_) | WatchSource::ChatLink => return None,
+        }
         self.sound = match self.sound {
             StreamSound::Stream => StreamSound::Music,
             StreamSound::Music => StreamSound::Stream,
         };
         let play_id = self.live_play?.play_id;
-        let player = match &self.modal {
-            Some(WatchModal::Player(player)) => player,
-            Some(WatchModal::Setup(_)) | None => return None,
-        };
-        match (&player.source, player.play_id == play_id) {
-            (WatchSource::LiveStream(_), true) => Some(PairControlMessage::VideoSound {
+        match player.play_id == play_id {
+            true => Some(PairControlMessage::VideoSound {
                 play_id,
                 sound: self.sound,
             }),
-            (WatchSource::LiveStream(_), false)
-            | (WatchSource::NewsArticle(_) | WatchSource::ChatLink, _) => None,
+            false => None,
         }
     }
 
@@ -1323,7 +1328,7 @@ impl SetupBox {
         // A CLI that knows about video reports either the capability or
         // what blocks it; one that reports neither predates it.
         let reports = match &inputs.cli {
-            Some(cli) => cli.supports_video() || !cli.video_blockers.is_empty(),
+            Some(cli) => cli.supports(Capability::Video) || !cli.video_blockers.is_empty(),
             None => false,
         };
 

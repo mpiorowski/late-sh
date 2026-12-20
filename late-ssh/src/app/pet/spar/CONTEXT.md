@@ -44,8 +44,9 @@
     settled pet from a restless one: about 61 bouts in 100 against 33
     each, as much as reading a style is worth. A fed restless pet meets
     an unfed settled one as an equal. Restlessness is read when the bout
-    is posted (`Fighter::restless`), before the play its starter's spar
-    is: a restless pet fights the spar that settles it restless. The
+    is posted (`Fighter::restless`), the starter's today counted as a day
+    together whichever of the spar and the day's count reaches the row
+    first, and before the play its starter's spar is: a restless pet fights the spar that settles it restless. The
     card names it (`bookish (brace), restless`), and the care box's
     boost rows say it.
   - Once a bout a pet about to go over its edge may hold on: one chance

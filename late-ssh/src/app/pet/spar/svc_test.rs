@@ -260,7 +260,7 @@ async fn the_rug_goes_to_the_first_winner_and_moves_only_when_its_holder_is_beat
     assert_eq!(
         (
             card.stake,
-            card.defender_id,
+            card.bout.fighter(SparCorner::Defender).user_id,
             card.holder_id,
             card.holder_defenses,
             replay.opening
@@ -379,8 +379,8 @@ async fn a_pet_that_beats_the_rugs_holder_takes_the_rug_whoever_started_the_bout
     assert_eq!(
         (
             card.stake,
-            card.challenger_id,
-            card.defender_id,
+            card.bout.fighter(SparCorner::Challenger).user_id,
+            card.bout.fighter(SparCorner::Defender).user_id,
             card.holder_id,
             replay.opening
         ),
@@ -404,7 +404,11 @@ async fn a_pet_that_beats_the_rugs_holder_takes_the_rug_whoever_started_the_bout
             .expect("spar"),
     );
     assert_eq!(
-        (card.stake, card.defender_id, card.holder_id),
+        (
+            card.stake,
+            card.bout.fighter(SparCorner::Defender).user_id,
+            card.holder_id
+        ),
         (SparStake::Title, bo.id, Some(bo.id))
     );
 }
@@ -499,8 +503,6 @@ async fn a_bell_rolls_the_bout_once_with_the_corners_as_they_stand() {
     );
 }
 
-/// A replica gone mid weigh-in rings no bell. The next spar rolls the bout
-/// left waiting before it reads the rug that bout moved.
 /// A pet nobody played with fights its bout restless, and the spar its
 /// owner started is the play that settles it after.
 #[tokio::test]
@@ -554,6 +556,59 @@ async fn a_restless_pet_fights_restless_and_its_own_spar_settles_it() {
     );
 }
 
+/// A spar that reaches the row before the day's first key is counted
+/// fights on the count that day will have: a pet on its third day together
+/// with no play is restless whichever of the two commands lands first.
+#[tokio::test]
+async fn a_spar_ahead_of_the_days_count_still_fights_restless() {
+    let test_db = new_test_db().await;
+    let svc = spar_service(&test_db);
+    let pets = PetService::new(
+        test_db.db.clone(),
+        broadcast::channel::<ActivityEvent>(16).0,
+    );
+    let ada = hatched(&test_db, "late-ada", PetSpecies::Cat).await;
+    let bo = hatched(&test_db, "late-bo", PetSpecies::Dog).await;
+    in_the_lounge(&test_db, &[&ada, &bo]).await;
+
+    // Two days together counted for ada with no play, and a third begun:
+    // its first key is not counted yet when the spar lands.
+    let at = noon() + chrono::Duration::days(1);
+    for n in -1..=0 {
+        let day = (noon() + chrono::Duration::days(n)).date_naive();
+        pets.act(ada.id, PetCommand::CountDay, day)
+            .await
+            .expect("count a day");
+    }
+    assert_eq!(
+        Growth::from_row(&pet_row(&test_db, &ada).await).unplayed_days(),
+        None,
+        "two days counted: the row alone is not restless yet"
+    );
+
+    let card = started(
+        svc.start_spar(
+            ada.id,
+            &ada.username,
+            SparTarget::User(bo.username.clone()),
+            at,
+            1,
+        )
+        .await
+        .expect("spar"),
+    );
+    let Bout::Billed(bill) = &card.bout else {
+        panic!("a new card is billed");
+    };
+    assert_eq!(
+        (bill.challenger.restless, bill.defender.restless),
+        (true, false),
+        "today is ada's third day with no play, counted or not"
+    );
+}
+
+/// A replica gone mid weigh-in rings no bell. The next spar rolls the bout
+/// left waiting before it reads the rug that bout moved.
 #[tokio::test]
 async fn a_bout_whose_bell_nobody_rang_is_rolled_before_the_next_one_starts() {
     let test_db = new_test_db().await;
@@ -583,7 +638,11 @@ async fn a_bout_whose_bell_nobody_rang_is_rolled_before_the_next_one_starts() {
             .expect("spar"),
     );
     assert_eq!(
-        (card.stake, card.defender_id, card.holder_id),
+        (
+            card.stake,
+            card.bout.fighter(SparCorner::Defender).user_id,
+            card.holder_id
+        ),
         (SparStake::Title, ada.id, Some(ada.id))
     );
     assert_eq!(svc.ring(first.id).await.expect("ring"), Rung::Already);

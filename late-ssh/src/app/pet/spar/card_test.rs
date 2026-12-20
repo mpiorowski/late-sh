@@ -29,8 +29,6 @@ fn card(backers: &[(Uuid, SparCorner)]) -> SparCard {
         id: spar_id,
         room_id: Uuid::now_v7(),
         message_id: Uuid::now_v7(),
-        challenger_id: challenger.user_id,
-        defender_id: defender.user_id,
         stake: SparStake::Friendly,
         holder_id: None,
         holder_defenses: 0,

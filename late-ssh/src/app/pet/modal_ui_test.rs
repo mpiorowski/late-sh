@@ -171,7 +171,7 @@ async fn a_restless_pet_is_told_how_many_fetches_settle_it() {
         .collect::<Vec<_>>()
         .join(" ");
     assert!(
-        text.contains("restless: gives up the first tied beat · 5 fetches or a spar settles it"),
+        text.contains("restless: -1 on the first tied beat · 5 fetches or a spar settles it"),
         "{text}"
     );
 }
@@ -211,8 +211,8 @@ async fn the_spar_rows_say_which_style_beats_which_and_what_gives_a_pet_a_boost(
         "brace bookish (puzzle) beats shove",
         "sidestep quick (arcade), cunning (match) beats brace",
         "today's treat is its style · it beats the one it reads 63 bouts in 100",
-        "boost not fed: a treat takes the first tied beat · a win in any game gives one",
-        "3 days together without play: gives up the first tied beat",
+        "boost a treat today: +1 on the first tied beat · a win in any game gives one",
+        "3 days together without play: -1 on the first tied beat",
         "bond 0: 0 in 100 to hold on once at the edge · feed, play or spar daily",
         "each backer: +4% on tied beats, up to +20% · bet 1,000 chips, win 2,000",
         "start /spar: the rug's holder (starts ahead), 1,000 chips to win 2,000",

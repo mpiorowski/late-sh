@@ -428,11 +428,11 @@ fn spar_lines(state: &PetState, sheet: SparSheet, width: usize) -> Vec<Line<'sta
 
     let (fed, treat) = match state.fed_today() {
         Some(_) => (
-            "fed today: takes the first tied beat",
+            "fed today: +1 on the first tied beat",
             "a win in any game gives a treat",
         ),
         None => (
-            "not fed: a treat takes the first tied beat",
+            "a treat today: +1 on the first tied beat",
             "a win in any game gives one",
         ),
     };
@@ -444,13 +444,13 @@ fn spar_lines(state: &PetState, sheet: SparSheet, width: usize) -> Vec<Line<'sta
     ));
     let play = match state.growth().unplayed_days() {
         Some(_) => vec![
-            part(vec![glow("restless: gives up the first tied beat")]),
+            part(vec![glow("restless: -1 on the first tied beat")]),
             part(vec![text(&format!(
                 "{FETCHES_A_PLAY} fetches or a spar settles it"
             ))]),
         ],
         None => vec![part(vec![text(&format!(
-            "{RESTLESS_DAYS} days together without play: gives up the first tied beat"
+            "{RESTLESS_DAYS} days together without play: -1 on the first tied beat"
         ))])],
     };
     rows.extend(flow("", play, width));

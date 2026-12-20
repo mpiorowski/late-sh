@@ -678,7 +678,13 @@ fn cli(capabilities: &[&str], blockers: &[VideoBlocker]) -> ClientAudioState {
         client_kind: ClientKind::Cli,
         ssh_mode: ClientSshMode::Native,
         platform: ClientPlatform::Linux,
-        capabilities: capabilities.iter().map(|c| c.to_string()).collect(),
+        capabilities: capabilities
+            .iter()
+            .map(|name| {
+                crate::app::audio::client_state::Capability::parse(name)
+                    .expect("a capability this server knows")
+            })
+            .collect(),
         video_blockers: blockers.to_vec(),
         muted: false,
         volume_percent: 30,
@@ -1110,9 +1116,10 @@ fn a_playing_stream_follows_the_viewer_into_and_out_of_voice() {
 }
 
 /// F5 switches a stream between its own audio and the house music. A play
-/// the CLI has gets the switch at once; one it was never sent, or a video,
-/// gets no message and carries the choice in its own play. The choice is
-/// the session's: the next stream plays the same way.
+/// the CLI has gets the switch at once; one it was never sent gets no
+/// message and carries the choice in its own play. The choice is the
+/// session's: the next stream plays the same way. A video has no sound to
+/// switch, and F5 over one changes nothing for the stream after it.
 #[test]
 fn f5_switches_a_streams_sound_for_the_session() {
     let now = Instant::now();
@@ -1169,6 +1176,11 @@ fn f5_switches_a_streams_sound_for_the_session() {
         video_state.toggle_sound(),
         None,
         "a video has no stream sound"
+    );
+    assert_eq!(
+        video_state.sound(),
+        StreamSound::Stream,
+        "and the next stream's is left alone"
     );
 }
 

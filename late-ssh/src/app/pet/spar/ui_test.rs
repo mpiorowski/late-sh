@@ -36,16 +36,11 @@ fn pets() -> (Fighter, Fighter) {
 /// (a name, a corner) around it.
 fn card(bout: Bout, backers: &[(&str, SparCorner)]) -> SparCard {
     let spar_id = Uuid::now_v7();
-    let (challenger_id, defender_id) = (
-        bout.fighter(SparCorner::Challenger).user_id,
-        bout.fighter(SparCorner::Defender).user_id,
-    );
+    let defender_id = bout.fighter(SparCorner::Defender).user_id;
     SparCard {
         id: spar_id,
         room_id: Uuid::now_v7(),
         message_id: Uuid::now_v7(),
-        challenger_id,
-        defender_id,
         stake: SparStake::Title,
         holder_id: Some(defender_id),
         holder_defenses: 2,

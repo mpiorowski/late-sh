@@ -197,6 +197,27 @@ fn stream_header_says_what_watch_does_for_a_session_that_can_play() {
         hearing_music.ends_with("F5 hear stream · /watch to stop"),
         "got {hearing_music:?}"
     );
+
+    // A row too tight for the whole switch loses F5's part first, then
+    // F4's, and never the `/watch` that stops the stream.
+    let tight = |width| {
+        stream_header_line(
+            &stream,
+            SwitchHint::Stop(Some(StreamSound::Stream)),
+            Some(StreamPane::WithChat),
+            width,
+        )
+        .to_string()
+    };
+    let without_sound = tight(50);
+    assert!(
+        without_sound.ends_with("F4 hide chat · /watch to stop"),
+        "got {without_sound:?}"
+    );
+    assert!(!without_sound.contains("F5"), "got {without_sound:?}");
+    let stop_only = tight(30);
+    assert!(stop_only.ends_with("/watch to stop"), "got {stop_only:?}");
+    assert!(!stop_only.contains("F4"), "got {stop_only:?}");
 }
 
 #[test]

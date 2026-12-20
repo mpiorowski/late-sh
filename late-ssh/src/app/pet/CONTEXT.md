@@ -88,9 +88,10 @@ left it, and glad they are back.
   never costs a day. Days together, not calendar days: staying away never
   makes it restless, and an owner who does comes back to a pet that
   missed them. Nothing goes down, but it fights worse: a restless pet
-  gives up the first tied beat of a rug bout to a settled one
-  (`spar/CONTEXT.md`), read when the bout is posted, so the spar that
-  settles it is fought restless. The service says when a
+  is one down on the first tied beat of a rug bout, as a treat today is
+  one up (`spar/CONTEXT.md`), read when the bout is posted with the
+  starter's today counted, so the spar that settles it is fought
+  restless. The service says when a
   play settled it (`Did::Played { settled }`), and the session's banner
   follows that.
 - **Visits.** Anyone can pet someone else's pet from chat (`/pet @user` or

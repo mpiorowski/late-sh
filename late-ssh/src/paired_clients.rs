@@ -12,7 +12,7 @@ use std::{
 use tokio::sync::mpsc::Sender;
 use uuid::Uuid;
 
-use crate::app::audio::client_state::{ClientAudioState, ClientKind};
+use crate::app::audio::client_state::{Capability, ClientAudioState, ClientKind};
 use crate::app::audio::stations;
 use crate::metrics;
 
@@ -351,14 +351,14 @@ impl PairedClientRegistry {
     /// Send a voice control message to native CLIs on `token` that advertise
     /// voice support. The webview helper and older CLIs are skipped.
     pub fn send_control_to_voice_cli(&self, token: &str, msg: PairControlMessage) -> bool {
-        self.send_control_filter(token, msg, ClientAudioState::supports_voice) > 0
+        self.send_control_filter(token, msg, |state| state.supports(Capability::Voice)) > 0
     }
 
     /// Deliver to the first paired CLI advertising the `open_url`
     /// capability. Returns whether anyone got it, so callers can fall back
     /// to a QR modal for raw SSH sessions.
     pub fn send_control_to_open_url_cli(&self, token: &str, msg: PairControlMessage) -> bool {
-        self.send_control_filter(token, msg, ClientAudioState::supports_open_url) > 0
+        self.send_control_filter(token, msg, |state| state.supports(Capability::OpenUrl)) > 0
     }
 
     /// Deliver a video control to the paired CLIs on `token` advertising
@@ -368,15 +368,23 @@ impl PairedClientRegistry {
     /// once.
     pub fn send_control_to_video_cli(&self, token: &str, msg: PairControlMessage) -> bool {
         self.send_control_filter(token, msg, |state| {
-            state.supports_video() || state.supports_video_stream()
+            state.supports(Capability::Video) || state.supports(Capability::VideoStream)
         }) > 0
+    }
+
+    /// Deliver a stream's sound switch (`VideoSound`) to the paired CLIs
+    /// on `token` advertising `stream_sound`: the ones F5's gate counted.
+    /// An older CLI playing the same stream cannot act on it, so it is
+    /// neither sent one nor counted. Returns whether anyone got it.
+    pub fn send_control_to_stream_sound_cli(&self, token: &str, msg: PairControlMessage) -> bool {
+        self.send_control_filter(token, msg, |state| state.supports(Capability::StreamSound)) > 0
     }
 
     /// Deliver a drain handoff to the paired CLIs on `token` advertising
     /// `reconnect`. Returns whether anyone got it; `false` leaves the session
     /// on the update banner, the path plain SSH and older CLIs take.
     pub fn send_control_to_reconnect_cli(&self, token: &str, msg: PairControlMessage) -> bool {
-        self.send_control_filter(token, msg, ClientAudioState::supports_reconnect) > 0
+        self.send_control_filter(token, msg, |state| state.supports(Capability::Reconnect)) > 0
     }
 
     /// Re-send each paired entry's cached playback source for `token`.
@@ -576,55 +584,14 @@ impl PairedClientRegistry {
         self.session_audio.lock_recover().remove(token);
     }
 
-    /// True when any paired native CLI on `token` advertises voice support.
-    /// This intentionally scans every paired entry because `snapshot` prefers
-    /// webview entries for music UI state.
-    pub fn has_voice_cli(&self, token: &str) -> bool {
+    /// True when a paired CLI on `token` advertises `capability`. Scans
+    /// every paired entry, because `snapshot` prefers webview entries for
+    /// music UI state.
+    pub fn has_cli_with(&self, token: &str, capability: Capability) -> bool {
         let clients = self.clients.lock_recover();
         clients
             .get(token)
-            .is_some_and(|entries| entries.iter().any(|entry| entry.state.supports_voice()))
-    }
-
-    /// True when a paired CLI on `token` advertises `video`. Scans every
-    /// entry, like `has_voice_cli`, since `snapshot` prefers the webview.
-    pub fn has_video_cli(&self, token: &str) -> bool {
-        let clients = self.clients.lock_recover();
-        clients
-            .get(token)
-            .is_some_and(|entries| entries.iter().any(|entry| entry.state.supports_video()))
-    }
-
-    /// True when a paired CLI on `token` advertises `video_stream`: it can
-    /// receive a live stream itself and play it in the terminal.
-    pub fn has_video_stream_cli(&self, token: &str) -> bool {
-        let clients = self.clients.lock_recover();
-        clients.get(token).is_some_and(|entries| {
-            entries
-                .iter()
-                .any(|entry| entry.state.supports_video_stream())
-        })
-    }
-
-    /// True when a paired CLI on `token` advertises `stream_sound`: it can
-    /// switch a playing stream between its own audio and the house music.
-    pub fn has_stream_sound_cli(&self, token: &str) -> bool {
-        let clients = self.clients.lock_recover();
-        clients.get(token).is_some_and(|entries| {
-            entries
-                .iter()
-                .any(|entry| entry.state.supports_stream_sound())
-        })
-    }
-
-    /// True when a paired CLI on `token` advertises `reconnect`: the quit
-    /// modal offers a restart only then. Scans every entry, like
-    /// `has_voice_cli`.
-    pub fn has_reconnect_cli(&self, token: &str) -> bool {
-        let clients = self.clients.lock_recover();
-        clients
-            .get(token)
-            .is_some_and(|entries| entries.iter().any(|entry| entry.state.supports_reconnect()))
+            .is_some_and(|entries| entries.iter().any(|entry| entry.state.supports(capability)))
     }
 
     /// The most recently registered CLI's reported state on `token`, if a
@@ -652,7 +619,7 @@ impl PairedClientRegistry {
             clients.get(token).and_then(|entries| {
                 entries
                     .iter()
-                    .find(|entry| entry.state.supports_clipboard_image())
+                    .find(|entry| entry.state.supports(Capability::ClipboardImage))
                     .map(|entry| entry.tx.clone())
             })
         };
