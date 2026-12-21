@@ -18,7 +18,7 @@ const SPECIAL_BADGES: &[(&str, &[&str])] = &[
     ("tasmania", &[MODERATOR, DEVELOPER]),
     ("cws", &[MODERATOR]),
     ("fellshard", &[DJ]),
-    ("spoon", &[ARTIST]),
+    ("spoon", &[MODERATOR, ARTIST]),
 ];
 
 pub(crate) fn special_badges(username: &str) -> &'static [&'static str] {
