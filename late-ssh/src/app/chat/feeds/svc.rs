@@ -82,6 +82,22 @@ pub enum FeedEvent {
     },
 }
 
+impl FeedEvent {
+    /// The user the event is about. Every session hears every event and
+    /// takes its own.
+    pub fn user_id(&self) -> Uuid {
+        match self {
+            FeedEvent::FeedAdded { user_id }
+            | FeedEvent::FeedDeleted { user_id }
+            | FeedEvent::FeedFailed { user_id, .. }
+            | FeedEvent::UnreadCountUpdated { user_id, .. }
+            | FeedEvent::NewEntriesAvailable { user_id, .. }
+            | FeedEvent::EntryDismissed { user_id }
+            | FeedEvent::EntryShared { user_id, .. } => *user_id,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct FeedService {
     db: Db,

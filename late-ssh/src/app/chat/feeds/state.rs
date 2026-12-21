@@ -21,6 +21,14 @@ pub struct FeedsTick {
     pub changed: bool,
 }
 
+/// The share this inbox has out: the entry, its link, and the handle that
+/// cancels it. One value, so a share is out whole or not at all.
+struct PendingShare {
+    entry_id: Uuid,
+    url: String,
+    task: tokio::task::AbortHandle,
+}
+
 pub struct State {
     service: FeedService,
     article_service: ArticleService,
@@ -38,9 +46,7 @@ pub struct State {
     snapshot_rx: watch::Receiver<FeedSnapshot>,
     event_rx: broadcast::Receiver<FeedEvent>,
     article_event_rx: broadcast::Receiver<ArticleEvent>,
-    pending_share: Option<(Uuid, String)>,
-    processing: bool,
-    current_task: Option<tokio::task::AbortHandle>,
+    pending_share: Option<PendingShare>,
     unread_count: i64,
     last_read_at: Option<DateTime<Utc>>,
     marker_read_at: Option<DateTime<Utc>>,
@@ -67,8 +73,6 @@ impl State {
             event_rx,
             article_event_rx,
             pending_share: None,
-            processing: false,
-            current_task: None,
             unread_count: 0,
             last_read_at: None,
             marker_read_at: None,
@@ -97,7 +101,7 @@ impl State {
     }
 
     pub fn processing(&self) -> bool {
-        self.processing
+        self.pending_share.is_some()
     }
 
     pub fn marker_read_at(&self) -> Option<DateTime<Utc>> {
@@ -131,25 +135,24 @@ impl State {
     }
 
     pub fn share_selected(&mut self) -> Option<Banner> {
-        if self.processing {
+        if self.processing() {
             return None;
         }
         let item = self.entries.get(self.selected_index())?;
-        self.pending_share = Some((item.entry.id, item.entry.url.clone()));
-        self.processing = true;
-        self.current_task = Some(
-            self.article_service
+        self.pending_share = Some(PendingShare {
+            entry_id: item.entry.id,
+            url: item.entry.url.clone(),
+            task: self
+                .article_service
                 .process_url(self.user_id, item.entry.url.as_str()),
-        );
+        });
         Some(Banner::success("Sharing RSS entry..."))
     }
 
     pub fn stop_processing(&mut self) {
-        if let Some(task) = self.current_task.take() {
-            task.abort();
+        if let Some(pending) = self.pending_share.take() {
+            pending.task.abort();
         }
-        self.pending_share = None;
-        self.processing = false;
     }
 
     pub fn dismiss_selected(&mut self) -> Option<Banner> {
@@ -210,30 +213,30 @@ impl State {
         let mut banner = None;
         loop {
             match self.event_rx.try_recv() {
-                Ok(FeedEvent::FeedAdded { user_id }) if user_id == self.user_id => {
+                // Every session hears every event; another user's is not
+                // this session's.
+                Ok(event) if event.user_id() != self.user_id => {}
+                Ok(FeedEvent::FeedAdded { .. }) => {
                     banner = Some(Banner::success("RSS connected."));
                 }
-                Ok(FeedEvent::FeedDeleted { user_id }) if user_id == self.user_id => {
+                Ok(FeedEvent::FeedDeleted { .. }) => {
                     banner = Some(Banner::success("RSS removed."));
                 }
-                Ok(FeedEvent::FeedFailed { user_id, error }) if user_id == self.user_id => {
+                Ok(FeedEvent::FeedFailed { error, .. }) => {
                     banner = Some(Banner::error(&format!("RSS failed: {error}")));
                 }
                 Ok(FeedEvent::UnreadCountUpdated {
-                    user_id,
                     unread_count,
                     last_read_at,
-                }) if user_id == self.user_id => {
+                    ..
+                }) => {
                     self.unread_count = unread_count;
                     self.last_read_at = last_read_at;
                     if unread_count == 0 && !self.preserve_marker_read_at {
                         self.marker_read_at = last_read_at;
                     }
                 }
-                Ok(FeedEvent::NewEntriesAvailable {
-                    user_id,
-                    unread_count,
-                }) if user_id == self.user_id => {
+                Ok(FeedEvent::NewEntriesAvailable { unread_count, .. }) => {
                     let increased = unread_count > self.unread_count;
                     self.unread_count = unread_count;
                     if increased {
@@ -242,23 +245,19 @@ impl State {
                         )));
                     }
                 }
-                Ok(FeedEvent::EntryDismissed { user_id }) if user_id == self.user_id => {
+                Ok(FeedEvent::EntryDismissed { .. }) => {
                     banner = Some(Banner::success("RSS entry dismissed."));
                 }
                 Ok(FeedEvent::EntryShared {
-                    user_id,
                     reward: Some(reward),
-                }) if user_id == self.user_id => {
+                    ..
+                }) => {
                     banner = Some(news_share_banner("RSS entry shared to news.", reward));
                 }
                 // The entry was marked shared because its link was already in
                 // News; the "Already shared." banner has said so and no chips
                 // moved, so there is nothing to add.
-                Ok(FeedEvent::EntryShared {
-                    user_id,
-                    reward: None,
-                }) if user_id == self.user_id => {}
-                Ok(_) => {}
+                Ok(FeedEvent::EntryShared { reward: None, .. }) => {}
                 Err(broadcast::error::TryRecvError::Empty) => break,
                 // Skipped events are gone; the receiver resumes at the oldest
                 // one still buffered, so keep draining.
@@ -275,58 +274,53 @@ impl State {
         let mut banner = None;
         loop {
             match self.article_event_rx.try_recv() {
-                Ok(ArticleEvent::Created {
-                    user_id,
-                    url,
-                    reward,
-                }) if user_id == self.user_id
-                    && self
-                        .pending_share
-                        .as_ref()
-                        .is_some_and(|(_, pending_url)| pending_url == &url) =>
-                {
-                    self.current_task = None;
-                    self.processing = false;
-                    if let Some((entry_id, _)) = self.pending_share.take() {
+                // Every session hears every event; another user's is not
+                // this session's.
+                Ok(event) if event.user_id() != self.user_id => {}
+                Ok(ArticleEvent::Created { url, reward, .. }) => {
+                    if let Some(pending) = self.pending_share.take_if(|pending| pending.url == url)
+                    {
                         self.service
-                            .mark_shared_task(self.user_id, entry_id, Some(reward));
+                            .mark_shared_task(self.user_id, pending.entry_id, Some(reward));
                     }
                 }
                 Ok(ArticleEvent::Failed {
-                    user_id,
-                    error: ArticleFailure::Refused(ShareRefusal::Exists),
-                    url: Some(url),
-                }) if user_id == self.user_id
-                    && self.pending_share.is_some()
-                    && self
-                        .pending_share
-                        .as_ref()
-                        .is_some_and(|(_, pending_url)| pending_url == &url) =>
-                {
-                    self.current_task = None;
-                    self.processing = false;
-                    if let Some((entry_id, _)) = self.pending_share.take() {
-                        self.service.mark_shared_task(self.user_id, entry_id, None);
-                        banner = Some(Banner::success("Already shared."));
-                    }
-                }
-                Ok(ArticleEvent::Failed {
-                    user_id,
                     error,
                     url: Some(url),
-                }) if user_id == self.user_id && self.pending_share.is_some() => {
-                    if self
-                        .pending_share
-                        .as_ref()
-                        .is_some_and(|(_, pending_url)| pending_url == &url)
+                    ..
+                }) => {
+                    if let Some(pending) = self.pending_share.take_if(|pending| pending.url == url)
                     {
-                        self.current_task = None;
-                        self.processing = false;
-                        self.pending_share = None;
-                        banner = Some(Banner::error(&format!("Share failed: {error}")));
+                        match error {
+                            // The link is in News already, so the entry is
+                            // as shared as it can be.
+                            ArticleFailure::Refused(ShareRefusal::Exists) => {
+                                self.service
+                                    .mark_shared_task(self.user_id, pending.entry_id, None);
+                                banner = Some(Banner::success("Already shared."));
+                            }
+                            ArticleFailure::Refused(
+                                ShareRefusal::AiBlocklisted
+                                | ShareRefusal::Rejected
+                                | ShareRefusal::XUnconfirmed
+                                | ShareRefusal::XUnresolved
+                                | ShareRefusal::YoutubeUnresolved,
+                            )
+                            | ArticleFailure::Errored(_) => {
+                                banner = Some(Banner::error(&format!("Share failed: {error}")));
+                            }
+                        }
                     }
                 }
-                Ok(_) => {}
+                // Not about a share: a failed delete, and what News itself
+                // takes (its deletes, reads and shelf).
+                Ok(
+                    ArticleEvent::Failed { url: None, .. }
+                    | ArticleEvent::Deleted { .. }
+                    | ArticleEvent::ReadsLoaded { .. }
+                    | ArticleEvent::SavesLoaded { .. }
+                    | ArticleEvent::SaveRefused { .. },
+                ) => {}
                 Err(broadcast::error::TryRecvError::Empty) => break,
                 // Skipped events are gone; the receiver resumes at the oldest
                 // one still buffered, so keep draining.

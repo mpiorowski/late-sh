@@ -175,7 +175,7 @@ async fn top_chat_counts_public_humans_and_longest_utc_month_streaks() {
 #[tokio::test]
 async fn top_chat_one_news_item_counts_once_and_its_card_never_counts_as_chat() {
     use crate::models::{
-        article::{Article, ArticleParams},
+        article::{Article, ArticleDeleter, ArticleParams},
         chat_message::{ChatMessage, ChatMessageParams},
         chat_room::ChatRoom,
         leaderboard::fetch_top_chat,
@@ -224,7 +224,7 @@ async fn top_chat_one_news_item_counts_once_and_its_card_never_counts_as_chat() 
         assert!(boards.daily_streak.is_empty());
     }
     // Even an orphaned card cannot turn into an ordinary chat message.
-    Article::delete_returning(&client, article.id)
+    Article::delete_returning(&client, article.id, ArticleDeleter::Sharer(user.id))
         .await
         .unwrap();
     let boards = fetch_top_chat(&client, today, 500).await.unwrap();

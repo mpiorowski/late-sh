@@ -8,8 +8,8 @@ use crate::metrics;
 use crate::pg_listener::{Channel, Refresh, Signal, read_until_ok};
 use anyhow::{Context, Result};
 use late_core::models::article::{
-    ArticleEvent, ArticleFailure, ArticleFeedItem, ArticleSnapshot, FeedArticle, NEWS_FEED_LIMIT,
-    NEWS_LOUNGE_CARD_LIMIT, ShareRefusal,
+    ArticleDeleter, ArticleEvent, ArticleFailure, ArticleFeedItem, ArticleSnapshot, FeedArticle,
+    NEWS_FEED_LIMIT, NEWS_LOUNGE_CARD_LIMIT, ShareRefusal,
 };
 use late_core::{
     MutexRecover,
@@ -350,61 +350,68 @@ impl ArticleService {
             .collect::<HashMap<_, _>>();
         let videos = video_stories(articles.iter().chain(lounge_cards.values()));
 
-        self.publish_snapshot(ArticleSnapshot {
+        let snapshot = ArticleSnapshot {
             user_id: None, // Global feed
             articles,
             lounge_cards: Arc::new(lounge_cards),
-        })?;
-        match self.thumbnail_source {
-            ThumbnailSource::Youtube => self.refresh_thumbnails(&videos),
-            ThumbnailSource::Off => {}
-        }
+        };
+        // The slots stay locked from the publish to the plan. Reads run
+        // together (a session starting, a News visit, the notify worker),
+        // and this way they plan in the order they published: the slots are
+        // always those of the snapshot on the watch, never an older read's.
+        let to_fetch = {
+            let mut slots = self.thumbnail_slots.lock_recover();
+            self.publish_snapshot(snapshot)?;
+            match self.thumbnail_source {
+                ThumbnailSource::Youtube => {
+                    let to_fetch = plan_thumbnails(&mut slots, &videos);
+                    self.publish_thumbnails(&slots);
+                    to_fetch
+                }
+                ThumbnailSource::Off => Vec::new(),
+            }
+        };
+        self.fetch_thumbnails(to_fetch);
 
         Ok(())
     }
 
-    /// Keep the thumbnails in step with the snapshot's video stories
-    /// (`plan_thumbnails`), then fetch the ones seen for the first time, in
-    /// `videos`' order and one at a time. Nobody waits on a fetch, so its
-    /// failure is logged and counted here.
-    fn refresh_thumbnails(&self, videos: &[(Uuid, String)]) {
-        let to_fetch = {
-            let mut slots = self.thumbnail_slots.lock_recover();
-            let to_fetch = plan_thumbnails(&mut slots, videos);
-            self.publish_thumbnails(&slots);
-            to_fetch
-        };
+    /// Fetch the thumbnails of the stories `plan_thumbnails` saw for the
+    /// first time, in its order and one at a time. Nobody waits on a fetch,
+    /// so its failure is logged and counted here.
+    fn fetch_thumbnails(&self, to_fetch: Vec<(Uuid, String)>) {
         if to_fetch.is_empty() {
             return;
         }
         let service = self.clone();
-        tokio::spawn(async move {
-            for (article_id, video_id) in to_fetch {
-                let slot = match service.youtube.fetch_thumbnail(&video_id).await {
-                    Ok(image) => {
-                        metrics::record_news_thumbnail(NewsThumbnailFetch::Fetched);
-                        ThumbnailSlot::Ready(Arc::new(image))
+        let span = info_span!("article.fetch_thumbnails", stories = to_fetch.len());
+        tokio::spawn(
+            async move {
+                for (article_id, video_id) in to_fetch {
+                    // The story left the snapshot since it was planned, or
+                    // another batch has answered for it.
+                    let waiting = awaits_fetch(&service.thumbnail_slots.lock_recover(), article_id);
+                    if !waiting {
+                        continue;
                     }
-                    Err(error) => {
-                        metrics::record_news_thumbnail(NewsThumbnailFetch::Failed);
-                        tracing::warn!(error = ?error, %article_id, %video_id, "failed to fetch news thumbnail");
-                        ThumbnailSlot::Failed
-                    }
-                };
-                service.settle_thumbnail(article_id, slot);
+                    let landed = match service.youtube.fetch_thumbnail(&video_id).await {
+                        Ok(image) => {
+                            metrics::record_news_thumbnail(NewsThumbnailFetch::Fetched);
+                            ThumbnailSlot::Ready(Arc::new(image))
+                        }
+                        Err(error) => {
+                            metrics::record_news_thumbnail(NewsThumbnailFetch::Failed);
+                            tracing::warn!(error = ?error, %article_id, %video_id, "failed to fetch news thumbnail");
+                            ThumbnailSlot::Failed
+                        }
+                    };
+                    let mut slots = service.thumbnail_slots.lock_recover();
+                    land_thumbnail(&mut slots, article_id, landed);
+                    service.publish_thumbnails(&slots);
+                }
             }
-        });
-    }
-
-    /// Put a finished fetch in its story's slot and publish what is ready.
-    fn settle_thumbnail(&self, article_id: Uuid, slot: ThumbnailSlot) {
-        let mut slots = self.thumbnail_slots.lock_recover();
-        // A story that left the snapshot while its fetch ran was forgotten
-        // by `plan_thumbnails`; it stays forgotten.
-        if let Some(entry) = slots.get_mut(&article_id) {
-            *entry = slot;
-        }
-        self.publish_thumbnails(&slots);
+            .instrument(span),
+        );
     }
 
     /// Publish the ready thumbnails when a story joined or left them. A
@@ -600,26 +607,25 @@ impl ArticleService {
                 let result = async {
                     let client = service.db.get().await?;
 
-                    // Fetch the article to enforce ownership.
-                    let Some(article) = Article::get(&client, article_id).await? else {
-                        anyhow::bail!("Article not found");
+                    // The statement names who may delete: a sharer only
+                    // their own share, staff anyone's.
+                    let deleter = match is_admin {
+                        true => ArticleDeleter::Staff,
+                        false => ArticleDeleter::Sharer(user_id),
                     };
-                    if !is_admin && article.user_id != user_id {
-                        anyhow::bail!("Article not owned by you");
-                    }
-
-                    let Some(deleted) = Article::delete_returning(&client, article_id).await?
+                    let Some(deleted) =
+                        Article::delete_returning(&client, article_id, deleter).await?
                     else {
-                        anyhow::bail!("Article already deleted");
+                        anyhow::bail!("Article not found, or not yours to delete");
                     };
                     ModerationAuditLog::record_if(
                         &client,
-                        is_admin && article.user_id != user_id,
+                        is_admin && deleted.user_id != user_id,
                         user_id,
                         "article_delete",
                         "article",
                         Some(article_id),
-                        json!({ "target_user_id": article.user_id, "url": article.url }),
+                        json!({ "target_user_id": deleted.user_id, "url": deleted.url }),
                     )
                     .await?;
                     Ok::<_, anyhow::Error>(deleted.lounge_message_id)
@@ -1531,6 +1537,31 @@ fn plan_thumbnails(
         }
     }
     to_fetch
+}
+
+/// Whether a story's thumbnail is still to fetch: not once the story left
+/// the snapshot, and not once a fetch has answered for it.
+fn awaits_fetch(slots: &HashMap<Uuid, ThumbnailSlot>, article_id: Uuid) -> bool {
+    match slots.get(&article_id) {
+        Some(ThumbnailSlot::Fetching) => true,
+        Some(ThumbnailSlot::Ready(_) | ThumbnailSlot::Failed) | None => false,
+    }
+}
+
+/// Put a finished fetch in its story's slot, when the slot still waits for
+/// one. A story that left the snapshot while its fetch ran was forgotten by
+/// `plan_thumbnails` and stays forgotten. One that left and came back can
+/// have two fetches out: the first answer stands, so a late failure never
+/// takes a landed thumbnail away.
+fn land_thumbnail(
+    slots: &mut HashMap<Uuid, ThumbnailSlot>,
+    article_id: Uuid,
+    landed: ThumbnailSlot,
+) {
+    match slots.get_mut(&article_id) {
+        Some(slot @ ThumbnailSlot::Fetching) => *slot = landed,
+        Some(ThumbnailSlot::Ready(_) | ThumbnailSlot::Failed) | None => {}
+    }
 }
 
 /// The thumbnails that have landed.

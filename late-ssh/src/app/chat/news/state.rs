@@ -213,7 +213,8 @@ pub struct State {
     preserve_marker: bool,
     composing: bool,
     composer: TextArea<'static>,
-    processing: bool,
+    /// The share the composer has out, by the handle that cancels it:
+    /// the composer is processing exactly while this is set.
     current_task: Option<tokio::task::AbortHandle>,
     reader: Option<OpenReader>,
     thumbnails_rx: watch::Receiver<StoryThumbnails>,
@@ -272,7 +273,6 @@ impl State {
             preserve_marker: false,
             composing: false,
             composer: new_news_textarea(),
-            processing: false,
             current_task: None,
             reader: None,
             thumbnails_rx,
@@ -534,12 +534,11 @@ impl State {
     }
 
     pub fn processing(&self) -> bool {
-        self.processing
+        self.current_task.is_some()
     }
 
     pub fn start_composing(&mut self) {
         self.composing = true;
-        self.processing = false;
         composer::set_themed_textarea_cursor_visible(&mut self.composer, true);
     }
 
@@ -549,7 +548,6 @@ impl State {
         }
         self.composing = false;
         self.composer = new_news_textarea();
-        self.processing = false;
     }
 
     /// A visit to the News room: every article in the snapshot is read.
@@ -581,90 +579,90 @@ impl State {
     }
 
     pub fn composer_push(&mut self, ch: char) {
-        if !self.processing {
+        if !self.processing() {
             self.composer.insert_char(ch);
         }
     }
 
     pub fn composer_clear(&mut self) {
-        if !self.processing {
+        if !self.processing() {
             self.composer = new_news_textarea();
             composer::set_themed_textarea_cursor_visible(&mut self.composer, self.composing);
         }
     }
     pub fn composer_pop(&mut self) {
-        if !self.processing {
+        if !self.processing() {
             self.composer.delete_char();
         }
     }
 
     pub fn composer_paste(&mut self) {
-        if !self.processing {
+        if !self.processing() {
             self.composer.paste();
         }
     }
 
     pub fn composer_undo(&mut self) {
-        if !self.processing {
+        if !self.processing() {
             self.composer.undo();
         }
     }
 
     pub fn composer_delete_right(&mut self) {
-        if !self.processing {
+        if !self.processing() {
             self.composer.delete_next_char();
         }
     }
 
     pub fn composer_delete_word_left(&mut self) {
-        if !self.processing {
+        if !self.processing() {
             self.composer.delete_word();
         }
     }
 
     pub fn composer_delete_word_right(&mut self) {
-        if !self.processing {
+        if !self.processing() {
             self.composer.delete_next_word();
         }
     }
 
     pub fn composer_cursor_left(&mut self) {
-        if !self.processing {
+        if !self.processing() {
             self.composer
                 .move_cursor(ratatui_textarea::CursorMove::Back);
         }
     }
 
     pub fn composer_cursor_right(&mut self) {
-        if !self.processing {
+        if !self.processing() {
             self.composer
                 .move_cursor(ratatui_textarea::CursorMove::Forward);
         }
     }
 
     pub fn composer_cursor_word_left(&mut self) {
-        if !self.processing {
+        if !self.processing() {
             self.composer
                 .move_cursor(ratatui_textarea::CursorMove::WordBack);
         }
     }
 
     pub fn composer_cursor_word_right(&mut self) {
-        if !self.processing {
+        if !self.processing() {
             self.composer
                 .move_cursor(ratatui_textarea::CursorMove::WordForward);
         }
     }
 
     pub fn composer_cursor_home(&mut self) {
-        if !self.processing {
+        if !self.processing() {
             self.composer
                 .move_cursor(ratatui_textarea::CursorMove::Head);
         }
     }
 
     pub fn composer_cursor_end(&mut self) {
-        if !self.processing {
+        if !self.processing() {
             self.composer.move_cursor(ratatui_textarea::CursorMove::End);
         }
     }
@@ -824,10 +822,9 @@ impl State {
 
     pub fn submit_composer(&mut self) {
         let url = self.composer.lines().join("");
-        if self.processing || url.trim().is_empty() {
+        if self.processing() || url.trim().is_empty() {
             return;
         }
-        self.processing = true;
         composer::set_themed_textarea_cursor_visible(&mut self.composer, false);
         self.current_task = Some(self.article_service.process_url(self.user_id, url.trim()));
     }
@@ -950,38 +947,37 @@ impl State {
         let mut banner = None;
         loop {
             match self.event_rx.try_recv() {
+                // Every session hears every event; another user's is not
+                // this session's.
+                Ok(event) if event.user_id() != self.user_id => {}
                 Ok(event) => match event {
-                    ArticleEvent::Created {
-                        user_id, reward, ..
-                    } if self.user_id == user_id => {
+                    ArticleEvent::Created { reward, .. } => {
                         self.current_task = None;
                         self.composing = false;
-                        self.processing = false;
                         self.composer = new_news_textarea();
                         banner = Some(news_share_banner("Article shared!", reward));
                     }
-                    ArticleEvent::Failed { user_id, error, .. } if self.user_id == user_id => {
+                    ArticleEvent::Failed { error, .. } => {
                         self.current_task = None;
-                        self.processing = false;
                         composer::set_themed_textarea_cursor_visible(
                             &mut self.composer,
                             self.composing,
                         );
                         banner = Some(Banner::error(&format!("Failed: {}", error)));
                     }
-                    ArticleEvent::Deleted { user_id } if self.user_id == user_id => {
+                    ArticleEvent::Deleted { .. } => {
                         // The delete cascaded through the shelf; re-read it.
                         self.queue_shelf_step(ShelfStep::Load);
                         banner = Some(Banner::success("Article deleted."));
                     }
-                    ArticleEvent::SavesLoaded { user_id, saved } if self.user_id == user_id => {
+                    ArticleEvent::SavesLoaded { saved, .. } => {
                         self.saved_articles = saved;
                         self.rebuild_display();
                     }
-                    ArticleEvent::SaveRefused { user_id } if self.user_id == user_id => {
+                    ArticleEvent::SaveRefused { .. } => {
                         banner = Some(save_banner(NewsSaveOutcome::Full));
                     }
-                    ArticleEvent::ReadsLoaded { user_id, reads } if self.user_id == user_id => {
+                    ArticleEvent::ReadsLoaded { reads, .. } => {
                         // Reads only grow, so a load merges: two writes'
                         // loads landing in either order never take a read
                         // back, and neither does a load older than a mark
@@ -1008,7 +1004,6 @@ impl State {
                             self.marker = read_ids.clone();
                         }
                     }
-                    _ => (),
                 },
                 Err(broadcast::error::TryRecvError::Empty) => break,
                 // Skipped events are gone; the receiver resumes at the oldest

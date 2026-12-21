@@ -1,8 +1,8 @@
 use super::{
-    ThumbnailSlot, TweetIdentity, display_author, handle_from_author_url, is_ai_blocklisted_url,
-    is_youtube_url, plan_thumbnails, ready_thumbnails, truncate_for_chat,
-    tweet_date_from_oembed_html, tweet_status_id, tweet_summary, tweet_text_from_oembed_html,
-    tweet_title, video_stories,
+    ThumbnailSlot, TweetIdentity, awaits_fetch, display_author, handle_from_author_url,
+    is_ai_blocklisted_url, is_youtube_url, land_thumbnail, plan_thumbnails, ready_thumbnails,
+    truncate_for_chat, tweet_date_from_oembed_html, tweet_status_id, tweet_summary,
+    tweet_text_from_oembed_html, tweet_title, video_stories,
 };
 use late_core::models::article::{Article, ArticleFeedItem};
 use late_core::models::article_body::BodyStatus;
@@ -311,4 +311,32 @@ fn a_thumbnail_is_fetched_once_and_forgotten_when_its_story_leaves() {
     assert!(plan_thumbnails(&mut slots, &videos[1..2]).is_empty());
     assert!(ready(&slots).is_empty(), "the story that left is forgotten");
     assert_eq!(plan_thumbnails(&mut slots, &videos), videos[..1]);
+}
+
+/// A fetch answers only for a story still waiting on one. A story that left
+/// the snapshot is neither fetched nor given its answer, and a story that
+/// left and came back while an older fetch was out keeps the first answer:
+/// a late failure never takes a landed thumbnail away.
+#[test]
+fn a_thumbnail_lands_once_and_only_while_its_story_waits() {
+    let (story, gone) = (Uuid::from_u128(1), Uuid::from_u128(2));
+    let landed = || ThumbnailSlot::Ready(Arc::new(image::RgbaImage::new(1, 1)));
+    let ready = |slots: &HashMap<Uuid, ThumbnailSlot>| {
+        ready_thumbnails(slots).into_keys().collect::<Vec<_>>()
+    };
+    let mut slots = HashMap::new();
+    plan_thumbnails(&mut slots, &[(story, "aaa".to_string())]);
+
+    assert!(awaits_fetch(&slots, story));
+    assert!(
+        !awaits_fetch(&slots, gone),
+        "a story that left is not fetched"
+    );
+    land_thumbnail(&mut slots, gone, landed());
+    assert!(ready(&slots).is_empty(), "and its answer lands nowhere");
+
+    land_thumbnail(&mut slots, story, landed());
+    assert!(!awaits_fetch(&slots, story), "answered");
+    land_thumbnail(&mut slots, story, ThumbnailSlot::Failed);
+    assert_eq!(ready(&slots), vec![story], "a late failure changes nothing");
 }

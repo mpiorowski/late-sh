@@ -20,6 +20,7 @@ use ratatui::{
     text::{Line, Span, Text},
     widgets::Paragraph,
 };
+use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -69,14 +70,16 @@ const BULLET_HANG: usize = 2;
 
 /// One row of the list as drawn: its text, and the slice of art that sits
 /// at its right.
-pub(crate) struct ListRow {
+pub(crate) struct ListRow<'a> {
     pub(crate) line: Line<'static>,
-    pub(crate) art: Option<RowArt>,
+    pub(crate) art: Option<RowArt<'a>>,
 }
 
 /// A row's slice of its story's art, and the columns the whole art takes.
-pub(crate) struct RowArt {
-    pub(crate) line: Line<'static>,
+/// A picture's row is borrowed from the session's painted thumbnail: only
+/// the rows a draw shows are ever copied.
+pub(crate) struct RowArt<'a> {
+    pub(crate) line: Cow<'a, Line<'static>>,
     pub(crate) width: u16,
 }
 
@@ -91,7 +94,7 @@ enum Art<'a> {
     Picture(&'a [Line<'static>]),
 }
 
-impl Art<'_> {
+impl<'a> Art<'a> {
     /// The columns the art itself takes.
     fn width(self) -> usize {
         match self {
@@ -112,22 +115,25 @@ impl Art<'_> {
     /// Its slices, one a row, beside a story `rows` rows tall. Ascii art is
     /// cut to the story. A picture comes whole: cut short it reads as
     /// broken, so the story is padded to it instead.
-    fn pieces(self, rows: usize) -> Vec<Line<'static>> {
+    fn pieces(self, rows: usize) -> Vec<Cow<'a, Line<'static>>> {
         match self {
             Self::None => Vec::new(),
             Self::Ascii(ascii_art) => ascii_preview_if_fit(ascii_art, usize::from(ART_WIDTH), rows)
                 .into_iter()
                 .map(|piece| {
-                    Line::from(Span::styled(piece, Style::default().fg(theme::AMBER_DIM())))
+                    Cow::Owned(Line::from(Span::styled(
+                        piece,
+                        Style::default().fg(theme::AMBER_DIM()),
+                    )))
                 })
                 .collect(),
-            Self::Picture(picture) => picture.to_vec(),
+            Self::Picture(picture) => picture.iter().map(Cow::Borrowed).collect(),
         }
     }
 }
 
-pub(crate) struct ListLayout {
-    pub(crate) rows: Vec<ListRow>,
+pub(crate) struct ListLayout<'a> {
+    pub(crate) rows: Vec<ListRow<'a>>,
     /// The rows of the selected story: highlighted, and the ones a draw
     /// must keep in view.
     pub(crate) selected: Range<usize>,
@@ -174,7 +180,7 @@ pub fn draw_article_list(frame: &mut Frame, area: Rect, view: &ArticleListView<'
         if let Some(art) = row.art {
             let art_x = list_area.right().saturating_sub(art.width);
             let art_area = Rect::new(art_x, y, art.width, 1);
-            frame.render_widget(Paragraph::new(art.line).style(style), art_area);
+            frame.render_widget(Paragraph::new(art.line.into_owned()).style(style), art_area);
         }
     }
 }
@@ -186,8 +192,8 @@ pub fn draw_article_list(frame: &mut Frame, area: Rect, view: &ArticleListView<'
 /// when the list is wide enough: a video's thumbnail once the session has
 /// painted it, the story padded to the picture's rows, else its ascii art)
 /// with a plain rule between stories.
-pub(crate) fn lay_out(view: &ArticleListView<'_>, width: u16) -> ListLayout {
-    let mut rows: Vec<ListRow> = Vec::new();
+pub(crate) fn lay_out<'a>(view: &ArticleListView<'a>, width: u16) -> ListLayout<'a> {
+    let mut rows: Vec<ListRow<'a>> = Vec::new();
     let mut stories: Vec<Range<usize>> = Vec::with_capacity(view.articles.len());
     let selected_index = view
         .selected_index
@@ -254,8 +260,8 @@ pub(crate) fn lay_out(view: &ArticleListView<'_>, width: u16) -> ListLayout {
 /// The compact list: one row a story in the same order as the full list,
 /// the shelf last with no rules, each row the title behind its unread
 /// dot, then `· example.com · 4m` dim, the title giving way first.
-pub(crate) fn lay_out_compact(view: &ArticleListView<'_>, width: u16) -> ListLayout {
-    let mut rows: Vec<ListRow> = Vec::new();
+pub(crate) fn lay_out_compact(view: &ArticleListView<'_>, width: u16) -> ListLayout<'static> {
+    let mut rows: Vec<ListRow<'static>> = Vec::new();
     let mut selected = 0..0;
     let selected_index = view
         .selected_index
@@ -415,7 +421,7 @@ fn story_rows(
 /// `━━ label ━━━…` across the width: a tile title rule's shape, drawn heavy
 /// so a section stands out from the light rules between stories, in the
 /// News list's own colours (a bold dim amber label on `BORDER`).
-fn section_rule(label: &str, width: usize) -> ListRow {
+fn section_rule(label: &str, width: usize) -> ListRow<'static> {
     let lead = "━━ ";
     let used = text_layout::width(lead) + text_layout::width(label) + 1;
     let tail = "━".repeat(width.saturating_sub(used));
@@ -435,7 +441,7 @@ fn section_rule(label: &str, width: usize) -> ListRow {
 }
 
 /// The `───…` that parts one story from the next, in `BORDER`.
-fn story_rule(width: usize) -> ListRow {
+fn story_rule(width: usize) -> ListRow<'static> {
     ListRow {
         line: Line::from(Span::styled(
             "─".repeat(width),
@@ -547,7 +553,7 @@ pub(crate) fn lounge_card_lines(
                     let used: usize = spans.iter().map(Span::width).sum();
                     let mut spans = spans;
                     spans.push(Span::raw(" ".repeat(text_width - used + 1)));
-                    spans.extend(piece.spans);
+                    spans.extend(piece.into_owned().spans);
                     Line::from(spans)
                 }
                 None => Line::from(spans),
