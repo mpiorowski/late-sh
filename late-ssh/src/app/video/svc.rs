@@ -104,10 +104,11 @@ pub(crate) fn stream_keys(app: &App) -> StreamKeys {
     }
 }
 
-/// F4. On a stream the chat pane seated last frame, its picture there
-/// takes the next step: small, mid, full, off (`State::cycle_picture`). A
-/// stream left with its picture off and the house music for sound, in its
-/// own room, is stopped: nothing of it reaches the user (`stop_unreached`).
+/// F4. On a stream the chat pane seated last frame, its picture takes
+/// the next step, in that pane and every other: small, mid, full, off
+/// (`State::cycle_picture`). A stream left with its picture off and the
+/// house music for sound is stopped: nothing of it reaches the user
+/// (`stop_unreached`).
 /// With no stream playing, in a live stream's room, it plays that one
 /// with a picture.
 pub(crate) fn cycle_picture(app: &mut App) {
@@ -128,9 +129,9 @@ pub(crate) fn cycle_picture(app: &mut App) {
     }
 }
 
-/// F4 or F5 left the stream out of sight and out of hearing in its own
-/// room: that is leaving it, so it stops like a `/watch` would stop it.
-/// True when it did.
+/// F4 or F5 left the stream out of sight and out of hearing: that is
+/// leaving it, so it stops like a `/watch` would stop it. True when it
+/// did.
 fn stop_unreached(app: &mut App) -> bool {
     let unreached = app.video.unreached_stream();
     if unreached {
@@ -156,8 +157,8 @@ pub(crate) fn sound_switch(app: &App) -> Option<StreamSound> {
 
 /// F5, from any page while a stream plays here: its own audio, or the
 /// house music instead (`sound_switch`). The choice lasts for the session.
-/// The house music over a stream whose picture is off in its own room
-/// stops it (`stop_unreached`). With no stream playing, in a live stream's
+/// The house music over a stream whose picture is off stops it
+/// (`stop_unreached`). With no stream playing, in a live stream's
 /// room, it plays that one with its own sound.
 pub(crate) fn toggle_sound(app: &mut App) {
     match (

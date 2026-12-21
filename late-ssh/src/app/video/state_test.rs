@@ -1117,14 +1117,14 @@ fn a_playing_stream_is_seated_in_any_room_and_a_dead_one_only_in_its_own() {
     assert_eq!(place(&state, OTHER_ROOM), None);
 }
 
-/// F4 walks a stream's picture small, mid, full, off and round again, in
-/// the pane that seats it. Its own room starts at mid and every other room
-/// at small, and each keeps its own step for the session: the next stream
-/// opens the same way. Where no pane seats one (nothing playing, no chat
-/// on screen, full screen) the key is not ours. A picture that is off is
-/// hidden on the CLI and takes the screen from nobody.
+/// F4 walks a stream's picture small, mid, full, off and round again,
+/// from whichever pane seats it. The picture starts small and is one
+/// choice for the session: every room's pane shows the same step, and the
+/// next stream opens the same way. Where no pane seats one (nothing
+/// playing, no chat on screen, full screen) the key is not ours. A picture
+/// that is off is hidden on the CLI and takes the screen from nobody.
 #[test]
-fn f4_walks_the_picture_in_the_pane_that_seats_it() {
+fn f4_walks_the_one_picture_every_pane_shows() {
     let now = Instant::now();
     let mut state = State::default();
     assert_eq!(state.cycle_picture(), None, "nothing is playing");
@@ -1143,23 +1143,24 @@ fn f4_walks_the_picture_in_the_pane_that_seats_it() {
     assert_eq!(
         walked,
         vec![
+            StreamPicture::Small,
             StreamPicture::Mid,
             StreamPicture::Full,
             StreamPicture::Off,
             StreamPicture::Small,
-            StreamPicture::Mid,
         ]
-    );
-    assert_eq!(
-        picture_in(&state, OTHER_ROOM),
-        StreamPicture::Small,
-        "another room keeps its own step"
     );
 
     // Off: the pane seats it with no picture, and the CLI hides it.
-    state.cycle_picture();
-    state.cycle_picture();
+    for _ in 0..3 {
+        state.cycle_picture();
+    }
     assert_eq!(picture_in(&state, STREAM_ROOM), StreamPicture::Off);
+    assert_eq!(
+        picture_in(&state, OTHER_ROOM),
+        StreamPicture::Off,
+        "off here is off everywhere"
+    );
     state.begin_frame();
     seat(&state, STREAM_ROOM, Rect::default());
     assert_eq!(
@@ -1168,60 +1169,62 @@ fn f4_walks_the_picture_in_the_pane_that_seats_it() {
     );
     assert!(!state.on_screen(), "nothing to look at");
 
+    // Pressed in another room, it is the same picture that steps.
     state.begin_frame();
     seat(&state, OTHER_ROOM, STREAM_SEAT);
     assert_eq!(
         state.cycle_picture(),
-        Some((StreamPlace::Elsewhere, StreamPicture::Mid))
+        Some((StreamPlace::Elsewhere, StreamPicture::Small))
     );
-    assert_eq!(picture_in(&state, OTHER_ROOM), StreamPicture::Mid);
-    assert_eq!(picture_in(&state, STREAM_ROOM), StreamPicture::Off);
+    assert_eq!(picture_in(&state, OTHER_ROOM), StreamPicture::Small);
+    assert_eq!(picture_in(&state, STREAM_ROOM), StreamPicture::Small);
 
     // Full screen is no pane: the key waits for one.
     state.player_mut().expect("player").toggle_size();
     assert_eq!(state.cycle_picture(), None);
     state.player_mut().expect("player").toggle_size();
 
+    state.begin_frame();
+    seat(&state, OTHER_ROOM, STREAM_SEAT);
+    state.cycle_picture();
     state.open_player(stream_request(), None, now);
-    assert_eq!(picture_in(&state, STREAM_ROOM), StreamPicture::Off);
     assert_eq!(
-        picture_in(&state, OTHER_ROOM),
+        picture_in(&state, STREAM_ROOM),
         StreamPicture::Mid,
         "the session's choice outlives the play"
     );
 }
 
-/// A stream seated in its own room with its picture off and the house
-/// music for sound reaches the user neither way: it is unreached, which is
-/// what stops it. Seated in another room the same two choices only put it
-/// out of the way. While they stand, no stream room plays by itself, and
-/// asking for the picture (F4) or the sound (F5) is what lets one again.
+/// A stream with its picture off and the house music for sound reaches
+/// the user neither way: it is unreached, which is what stops it, in any
+/// room and on any page, since both choices are the session's. While they
+/// stand, no stream room plays by itself.
 #[test]
-fn a_stream_neither_seen_nor_heard_in_its_own_room_is_unreached() {
+fn a_stream_neither_seen_nor_heard_is_unreached_wherever_the_user_is() {
     let now = Instant::now();
     let mut state = watching_stream(now);
     state.cli_messages();
     assert!(!state.unreached_stream());
 
     // Mid, full, off: heard and not seen.
-    state.cycle_picture();
-    state.cycle_picture();
+    for _ in 0..3 {
+        state.cycle_picture();
+    }
+    assert_eq!(picture_in(&state, STREAM_ROOM), StreamPicture::Off);
     assert!(!state.unreached_stream(), "its sound still plays");
     state.toggle_sound();
     assert_eq!(state.sound(), StreamSound::Music);
     assert!(state.unreached_stream());
 
     state.begin_frame();
-    assert!(!state.unreached_stream(), "no pane seats it");
+    assert!(state.unreached_stream(), "on a page with no chat pane");
     seat(&state, OTHER_ROOM, STREAM_SEAT);
-    assert!(
-        !state.unreached_stream(),
-        "another room has its own picture"
-    );
+    assert!(state.unreached_stream(), "in another room");
 
-    // Nothing of it would reach the user in its room: it does not start
-    // there by itself either.
+    // Nothing of it would reach the user: it does not start by itself
+    // either, and with nothing open there is nothing to stop.
     state.close();
+    assert!(!state.unreached_stream());
     assert_eq!(state.may_auto_start(Some(STREAM_ROOM)), None);
 }
 
@@ -1235,8 +1238,9 @@ fn a_stream_asked_for_again_is_not_left_unseen_and_unheard() {
     // Stopped by the two keys: the picture off, the house music on.
     let stopped = || {
         let mut state = watching_stream(now);
-        state.cycle_picture();
-        state.cycle_picture();
+        for _ in 0..3 {
+            state.cycle_picture();
+        }
         state.toggle_sound();
         assert!(state.unreached_stream());
         state.close();

@@ -466,8 +466,8 @@ interaction mode ignores mouse reports.
 | `Ctrl+R` | Full repaint (redo inside the chat composer) |
 | `m`, `+`/`=`, `-`/`_` | Paired client mute and volume |
 | `` ` `` | Workspace cycle (`app/workspace/CONTEXT.md`) |
-| `F4` | A stream's picture in the chat pane that seats it: small, mid, full, off; in a live stream's room with nothing playing it starts that stream. Games and Realm keep their own `F4` (`app/video/CONTEXT.md`, "Live streams") |
-| `F5` | While a stream plays here, seen or only heard: its own sound or the house music; in a live stream's room with nothing playing it starts that stream. The house music over a picture that is off in the stream's own room stops it (`app/video/CONTEXT.md`, "Live streams") |
+| `F4` | A stream's picture, the same in every chat pane that seats it: small, mid, full, off; in a live stream's room with nothing playing it starts that stream. Games and Realm keep their own `F4` (`app/video/CONTEXT.md`, "Live streams") |
+| `F5` | While a stream plays here, seen or only heard: its own sound or the house music; in a live stream's room with nothing playing it starts that stream. The house music over a picture that is off stops it (`app/video/CONTEXT.md`, "Live streams") |
 | `/settings` `/lobby` `/edit` `/redraw` `/guide` `/picker` `/shop` | Composer fallbacks for chords a terminal swallows; each runs the key's function |
 | `/layout` | Home's layouts from any composer, Home first: `/layout` lists them, `/layout <name or 1-9>` loads one, `/layout save <name>` saves the page as one |
 | `Esc` | Close the top modal |

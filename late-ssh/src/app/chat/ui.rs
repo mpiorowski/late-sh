@@ -5271,7 +5271,7 @@ fn followed_stream_line(
 /// The stream playing inline: its black rectangle at the top of `area`
 /// (the paired CLI draws the picture there), one row under it, and the
 /// rest handed back for the messages. The picture is as tall as F4 has it
-/// for this pane (`stream_picture_rows`), none at all when off. In the
+/// (`stream_picture_rows`), none at all when off. In the
 /// stream's own room the row under it is a plain `rule`, there only while
 /// both a picture and messages are; in any other it is the stream's own
 /// line (`followed_stream_line`), which stays even with the picture off,

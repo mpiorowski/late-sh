@@ -84,9 +84,9 @@ pub(crate) struct State {
     /// stream by itself. Off after the stream was stopped (`/watch`, or F4
     /// and F5 leaving nothing of it), on again once one is asked for.
     streams: StreamSwitch,
-    /// F4: how much of a pane a stream's picture takes, in its own room
-    /// and in every other. Kept for the session.
-    pictures: StreamPictures,
+    /// F4: how much of a pane a stream's picture takes, whichever pane
+    /// seats it. Kept for the session.
+    picture: StreamPicture,
     /// F5: what a stream playing here sounds like, its own audio or the
     /// house music. Kept for the session, so every stream after the switch
     /// plays the same way.
@@ -102,10 +102,12 @@ pub(crate) struct State {
 }
 
 /// How much of a chat pane a stream's picture takes: F4's four steps, in
-/// the order the key walks them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// the order the key walks them. One choice for the session, the same in
+/// every pane that seats the stream.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum StreamPicture {
-    /// A short strip over the messages.
+    /// A short strip over the messages. Where every session starts.
+    #[default]
     Small,
     /// A 16:9 picture as wide as the pane, the messages under it.
     Mid,
@@ -143,41 +145,6 @@ pub(crate) enum StreamPlace {
     OwnRoom,
     /// Any other room: the stream followed the user there.
     Elsewhere,
-}
-
-/// F4's choice for each place, so the picture a stream has in its own room
-/// is not the one it drags into every other.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct StreamPictures {
-    own_room: StreamPicture,
-    elsewhere: StreamPicture,
-}
-
-impl Default for StreamPictures {
-    /// The stream's room is where it is watched; anywhere else it is a
-    /// guest.
-    fn default() -> Self {
-        Self {
-            own_room: StreamPicture::Mid,
-            elsewhere: StreamPicture::Small,
-        }
-    }
-}
-
-impl StreamPictures {
-    fn at(self, place: StreamPlace) -> StreamPicture {
-        match place {
-            StreamPlace::OwnRoom => self.own_room,
-            StreamPlace::Elsewhere => self.elsewhere,
-        }
-    }
-
-    fn cycle(&mut self, place: StreamPlace) {
-        match place {
-            StreamPlace::OwnRoom => self.own_room = self.own_room.next(),
-            StreamPlace::Elsewhere => self.elsewhere = self.elsewhere.next(),
-        }
-    }
 }
 
 /// What F4 and F5 do for this session right now, for the stream row's
@@ -248,7 +215,7 @@ impl State {
                 (WatchSource::LiveStream(ticket), WatchSize::Small) => Some(InlineSlot {
                     player,
                     room_id: ticket.room_id,
-                    pictures: self.pictures,
+                    picture: self.picture,
                 }),
                 (WatchSource::LiveStream(_), WatchSize::Full)
                 | (WatchSource::NewsArticle(_) | WatchSource::ChatLink, _) => None,
@@ -258,27 +225,28 @@ impl State {
     }
 
     /// F4 on a stream a pane seated last frame: its picture there takes
-    /// the next of F4's steps, and the choice is the session's for that
-    /// place. Returns the place and the size it went to; `None` where no
+    /// the next of F4's steps, and the choice is the session's, the same
+    /// in every pane. Returns where the key was pressed and the size the
+    /// picture went to; `None` where no
     /// pane seated one (a video, full screen, a page with no chat), and the
     /// key is not ours.
     pub(crate) fn cycle_picture(&mut self) -> Option<(StreamPlace, StreamPicture)> {
         let place = self
             .inline_slot()
             .and_then(|slot| slot.player.seated_in.get())?;
-        self.pictures.cycle(place);
-        Some((place, self.pictures.at(place)))
+        self.picture = self.picture.next();
+        Some((place, self.picture))
     }
 
     /// A stream was asked for with nothing playing: the session's switch
     /// goes on, and what was asked for is not left off. A picture that
-    /// was off in the stream's own room comes back small, F4's step after
-    /// off; the sound comes back as the stream's own.
+    /// was off comes back small, F4's step after off; the sound comes back
+    /// as the stream's own.
     pub(crate) fn asked(&mut self, ask: StreamAsk) {
         self.streams = StreamSwitch::On;
-        match (ask, self.pictures.own_room) {
+        match (ask, self.picture) {
             (StreamAsk::Command | StreamAsk::Picture, StreamPicture::Off) => {
-                self.pictures.cycle(StreamPlace::OwnRoom)
+                self.picture = self.picture.next()
             }
             (
                 StreamAsk::Command | StreamAsk::Picture,
@@ -288,29 +256,22 @@ impl State {
         }
     }
 
-    /// Whether a stream reaches the user in its own room as the session
-    /// has it: by its picture, or by its sound.
-    fn reaches_own_room(&self) -> bool {
-        match (self.pictures.own_room, self.sound) {
+    /// Whether a stream reaches the user as the session has it: by its
+    /// picture, or by its sound. Both are the session's, so the answer is
+    /// the same in every room and on every page.
+    fn reaches_user(&self) -> bool {
+        match (self.picture, self.sound) {
             (StreamPicture::Off, StreamSound::Music) => false,
             (StreamPicture::Off, StreamSound::Stream)
             | (StreamPicture::Small | StreamPicture::Mid | StreamPicture::Full, _) => true,
         }
     }
 
-    /// A stream open here that the last frame seated in its own room, with
-    /// its picture off and the house music for sound: the user sits in
-    /// front of it and gets nothing of it, so it stops (`svc`). Seated
-    /// anywhere else, or on no pane at all, it is only out of the way and
-    /// plays on.
+    /// A stream open here with its picture off and the house music for
+    /// sound: nothing of it reaches the user anywhere, so it stops
+    /// (`svc`). Only F4 or F5 can leave it so.
     pub(crate) fn unreached_stream(&self) -> bool {
-        let seated = self
-            .inline_slot()
-            .and_then(|slot| slot.player.seated_in.get());
-        match seated {
-            Some(StreamPlace::OwnRoom) => !self.reaches_own_room(),
-            Some(StreamPlace::Elsewhere) | None => false,
-        }
+        self.stream_room().is_some() && !self.reaches_user()
     }
 
     /// What a stream playing here sounds like (F5).
@@ -357,7 +318,7 @@ impl State {
         if self.auto_declined != room_id {
             self.auto_declined = None;
         }
-        if !self.reaches_own_room() {
+        if !self.reaches_user() {
             return None;
         }
         match (self.streams, room_id) {
@@ -516,7 +477,7 @@ pub(crate) enum WatchSource {
 pub struct InlineSlot<'a> {
     player: &'a Player,
     room_id: Uuid,
-    pictures: StreamPictures,
+    picture: StreamPicture,
 }
 
 impl<'a> InlineSlot<'a> {
@@ -556,7 +517,7 @@ impl StreamSeat<'_> {
 
     /// How much of this pane the picture takes (F4).
     pub(crate) fn picture(&self) -> StreamPicture {
-        self.slot.pictures.at(self.place)
+        self.slot.picture
     }
 
     /// Who is streaming, for the line a pane outside the stream's room

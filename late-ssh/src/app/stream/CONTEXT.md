@@ -174,11 +174,11 @@ Cross-domain touchpoints:
   `toggle_stream`): a live stream room on screen plays its stream by itself
   in the terminal, inline in the chat pane, between the header and the
   messages, so the chat stays usable, and the picture follows the user into
-  every other Home room. F4 sizes the picture (small, mid, full, off, kept
-  apart for the stream's own room and the rest), F5 plays the house music
+  every other Home room. F4 sizes the picture (small where it starts, mid,
+  full, off; one choice for every room), F5 plays the house music
   instead of the stream's own audio (and back), and a click on the picture
-  takes it full screen. The picture off with the house music, in the
-  stream's own room, stops the stream and keeps stream rooms quiet until F4
+  takes it full screen. The picture off with the house music stops the
+  stream and keeps stream rooms quiet until F4
   or F5 asks for one again; a bare `/watch` does the same stop and start
   (`video/CONTEXT.md`, "Live streams"). It is the News
   video player underneath. `StreamService::cli_watch` hands it
@@ -403,7 +403,7 @@ Cross-domain touchpoints:
 - `video/state_test.rs`: a live stream sits in a chat pane until taken
   full screen, follows into any room's pane while it plays, hides its
   picture and plays on when no pane seats it, stops when F4 and F5 leave
-  nothing of it in its own room and comes back seen or heard when asked
+  nothing of it and comes back seen or heard when asked
   for again,
   starts by itself while the switch is on, plays from its ticket
   (`video_play_stream`), has no pause, seek or position, ends when the

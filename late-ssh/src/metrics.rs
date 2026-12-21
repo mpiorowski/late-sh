@@ -2253,7 +2253,7 @@ mod inner {
             meter()
                 .u64_counter("late_ssh_stream_picture_switches_total")
                 .with_description(
-                    "F4 steps of a stream's picture in a chat pane, by where the pane stands to the stream (own_room, elsewhere) and the size it went to: small, mid, full, off",
+                    "F4 steps of a stream's picture, by where the key was pressed (own_room: the stream's room, elsewhere: a room it followed the user into) and the size it went to: small, mid, full, off",
                 )
                 .build()
         })
@@ -3974,8 +3974,9 @@ mod inner {
         stream_sound_switches_total().add(1, &[KeyValue::new("sound", stream_sound_label(sound))]);
     }
 
-    /// Off against the sizes, by place, is whether people want the picture
-    /// trailing them into other rooms or only its sound.
+    /// The picture is one choice for the session; `place` is where the
+    /// key was pressed, so it says whether people size it in the stream's
+    /// room or once it has followed them out.
     pub(crate) fn record_stream_picture_switch(place: StreamPlace, picture: StreamPicture) {
         let place = match place {
             StreamPlace::OwnRoom => "own_room",

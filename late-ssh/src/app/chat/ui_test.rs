@@ -3596,8 +3596,8 @@ fn watching_inline() -> crate::app::video::state::State {
 }
 
 /// A stream playing inline takes its rows between the header and the
-/// messages: a black rectangle as wide as the pane and at most three
-/// fifths of it tall, a rule under it, and the chat keeps the rest. The
+/// messages: a black rectangle as wide as the pane, the small strip a
+/// stream opens at, a rule under it, and the chat keeps the rest. The
 /// player hears exactly where the rectangle is (the CLI draws there), and
 /// the frame records the live stream room it drew, which is what lets a
 /// stream start by itself.
@@ -3630,10 +3630,10 @@ fn room_header_seats_an_inline_stream_above_the_messages() {
         })
         .unwrap();
 
-    // Stream row, its closing rule, 22 picture rows, the rule under them.
+    // Stream row, its closing rule, 10 picture rows, the rule under them.
     let slot = video.inline_slot().expect("inline");
-    assert_eq!(slot.body(), Rect::new(0, 2, 120, 22));
-    assert_eq!(remaining, Rect::new(0, 25, 120, 15));
+    assert_eq!(slot.body(), Rect::new(0, 2, 120, 10));
+    assert_eq!(remaining, Rect::new(0, 13, 120, 27));
     assert_eq!(
         drawn.get(),
         Some(stream.room_id),
@@ -3641,17 +3641,17 @@ fn room_header_seats_an_inline_stream_above_the_messages() {
     );
 
     let buf = terminal.backend().buffer();
-    assert!(row_text(buf, 13, 120).contains("connecting…"));
-    assert!(row_text(buf, 24, 120).starts_with('\u{2500}'));
+    assert!(row_text(buf, 7, 120).contains("connecting…"));
+    assert!(row_text(buf, 12, 120).starts_with('\u{2500}'));
 }
 
-/// F4 walks the picture through its four sizes in the stream's own room,
-/// which opens at mid: full takes every row under the header, with no rule
-/// and no rows left for the messages; off takes none and leaves no rule
-/// either; small is a ten-row strip. A frame that needs the messages' rows
-/// (an overlay, the composer's suggestions, a selected message) gets them
-/// from a full picture for as long as it does, while the header goes on
-/// saying where F4 stands.
+/// F4 walks the picture through its four sizes, from small where it
+/// opens: a ten-row strip; mid, 16:9 over the messages; full, every row
+/// under the header, with no rule and no rows left for the messages; off,
+/// none and no rule either. A frame that needs the messages' rows (an
+/// overlay, the composer's suggestions, a selected message) gets them from
+/// a full picture for as long as it does, while the header goes on saying
+/// where F4 stands.
 #[test]
 fn f4_walks_an_inline_stream_through_its_sizes() {
     use ratatui::{Terminal, backend::TestBackend, layout::Rect};
@@ -3689,7 +3689,13 @@ fn f4_walks_an_inline_stream_through_its_sizes() {
         )
     };
 
+    let small = (Rect::new(0, 2, 120, 10), Rect::new(0, 13, 120, 27));
+    let (picture, messages, hint) = draw(&video, false);
+    assert_eq!((picture, messages), small);
+    assert!(hint.contains("F4 picture: small"), "{hint:?}");
+
     let mid = (Rect::new(0, 2, 120, 22), Rect::new(0, 25, 120, 15));
+    assert!(video.cycle_picture().is_some());
     let (picture, messages, hint) = draw(&video, false);
     assert_eq!((picture, messages), mid);
     assert!(hint.contains("F4 picture: mid"), "{hint:?}");
@@ -3720,16 +3726,8 @@ fn f4_walks_an_inline_stream_through_its_sizes() {
     assert!(hint.contains("F4 picture: off"), "{hint:?}");
 
     assert!(video.cycle_picture().is_some());
-    let (picture, messages, hint) = draw(&video, false);
-    assert_eq!(
-        (picture, messages),
-        (Rect::new(0, 2, 120, 10), Rect::new(0, 13, 120, 27))
-    );
-    assert!(hint.contains("F4 picture: small"), "{hint:?}");
-
-    assert!(video.cycle_picture().is_some());
     let (picture, messages, _) = draw(&video, false);
-    assert_eq!((picture, messages), mid);
+    assert_eq!((picture, messages), small);
 }
 
 /// A pane with one row and no room for a picture keeps that row for its
