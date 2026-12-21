@@ -4936,7 +4936,7 @@ impl RoomHeader<'_> {
 /// F5's place, since the two keys together are what stop a stream. With
 /// nothing playing they read `F4 watch · F5 listen`; a pending stream has
 /// nothing to play. A row too tight for both keeps F4's part (the
-/// command's, for a CLI with no F5). When the keys and the URL do not both
+/// command's, for a playing CLI with no F5). When the keys and the URL do not both
 /// fit, such a session keeps the keys and loses the URL: the stream is
 /// already in front of it.
 ///
@@ -4984,7 +4984,16 @@ fn stream_header_line(
                 },
             )
         }
-        (StreamKeys::Stopped, true) => Some("F4 watch · F5 listen".to_string()),
+        (StreamKeys::Stopped, true) => {
+            let both = "F4 watch · F5 listen";
+            Some(
+                match status_width + text_layout::width(both) + 2 <= width {
+                    true => both,
+                    false => "F4 watch",
+                }
+                .to_string(),
+            )
+        }
         (StreamKeys::Unavailable, _) | (StreamKeys::Playing(_) | StreamKeys::Stopped, false) => {
             None
         }
@@ -5267,7 +5276,8 @@ fn followed_stream_line(
 /// both a picture and messages are; in any other it is the stream's own
 /// line (`followed_stream_line`), which stays even with the picture off,
 /// since nothing else in that room says a stream is playing or how to
-/// bring it back. The seat hears where the rectangle landed, an empty one
+/// bring it back; it yields only a pane's single row, with no picture
+/// over it, to the messages. The seat hears where the rectangle landed, an empty one
 /// included, since being seated at all is what keeps the watch alive.
 fn draw_inline_stream(
     frame: &mut Frame,
@@ -5308,9 +5318,14 @@ fn draw_inline_stream(
             );
         }
     }
-    let under = match seat.place() {
-        StreamPlace::OwnRoom => (rows > 0).then_some(rule),
-        StreamPlace::Elsewhere => Some(followed_stream_line(seat, keys, area.width as usize)),
+    let under = match (seat.place(), rows, area.height) {
+        (StreamPlace::OwnRoom, 0, _) => None,
+        (StreamPlace::OwnRoom, _, _) => Some(rule),
+        // With no picture and a single row, the row is the messages'.
+        (StreamPlace::Elsewhere, 0, 0 | 1) => None,
+        (StreamPlace::Elsewhere, _, _) => {
+            Some(followed_stream_line(seat, keys, area.width as usize))
+        }
     };
     // The row under the picture and the messages, when there are rows left.
     match (under, area.height - rows) {

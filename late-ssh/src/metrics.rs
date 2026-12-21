@@ -3981,11 +3981,17 @@ mod inner {
             StreamPlace::OwnRoom => "own_room",
             StreamPlace::Elsewhere => "elsewhere",
         };
+        let picture = match picture {
+            StreamPicture::Small => "small",
+            StreamPicture::Mid => "mid",
+            StreamPicture::Full => "full",
+            StreamPicture::Off => "off",
+        };
         stream_picture_switches_total().add(
             1,
             &[
                 KeyValue::new("place", place),
-                KeyValue::new("picture", picture.label()),
+                KeyValue::new("picture", picture),
             ],
         );
     }

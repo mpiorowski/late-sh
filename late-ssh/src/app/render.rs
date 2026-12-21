@@ -491,7 +491,6 @@ impl App {
         self.bonsai.canvas_hit.set(None);
         self.own_chat_undrawn.set(false);
         self.chat.last_composer_rect.set(None);
-        self.chat.last_stream_room_drawn.set(None);
         self.video.begin_frame();
         // `last_composer_viewport_top` is intentionally NOT reset here: it
         // replays ratatui-textarea's minimal-scroll rule, which needs the
@@ -503,11 +502,14 @@ impl App {
         self.leaderboard_page.clear_hit_regions();
         // A modal over the page would sit under the picture the CLI draws,
         // so no pane gives the stream a seat while one is up: its picture
-        // hides and it plays on (`video::state::Seat`).
+        // hides and it plays on (`video::state::Seat`). Home's two popups
+        // (the layouts list, the tile picker) are drawn over the tiles
+        // without being app-wide modals, and hide it the same way.
+        let home_popup_open = self.layout_list.is_some() || self.home.kind_picker.is_some();
         let stream_video = self
             .video
             .inline_slot()
-            .filter(|_| !foreground_overlay_open);
+            .filter(|_| !foreground_overlay_open && !home_popup_open);
 
         // Init theme and layout sync — preview settings-modal draft live while open.
         let artboard_disclaimer_visible = self.artboard_disclaimer_visible();
@@ -947,7 +949,7 @@ impl App {
             translation_hidden: &self.chat.translation_hidden,
             spoilers_revealed: &self.chat.spoilers_revealed,
             active_poll: dashboard_active_poll,
-            stream_room_drawn: Some(&self.chat.last_stream_room_drawn),
+            stream_room_drawn: Some(self.video.stream_row_drawn()),
             stream_video,
             stream_keys,
             inline_images: &self.chat.inline_image_cache,
@@ -1134,7 +1136,7 @@ impl App {
             work_unread_count,
             work_view,
             work_state: Some(&self.chat.work),
-            stream_room_drawn: Some(&self.chat.last_stream_room_drawn),
+            stream_room_drawn: Some(self.video.stream_row_drawn()),
             stream_video,
             stream_keys,
             keep_composer_focused: self.profile_state.profile().keep_composer_focused,

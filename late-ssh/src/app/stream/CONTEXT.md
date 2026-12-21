@@ -153,8 +153,9 @@ Cross-domain touchpoints:
   detection swallows the pane border `│` or the `────` rule below it and
   hands the clicker a 404), and the stream-room arm in `select_room_slot`
   (lazy join on first open). The header also records the room whose live
-  stream row it drew in `ChatState::last_stream_room_drawn` (reset every
-  frame), which is where a stream starts playing by itself. A bare
+  stream row it drew in the cell the video state owns
+  (`video::state::State::stream_row_drawn`, reset every frame), which is
+  where a stream starts, by itself or by F4 and F5. A bare
   `/watch` records `StreamWatchRequest::Toggle` (carrying the selected
   room when its stream is live), `/watch @user` records
   `StreamWatchRequest::User`, and `App::tick_stream` consumes either. The
@@ -399,8 +400,11 @@ Cross-domain touchpoints:
   a bare `/watch` always records the toggle, carrying the selected room
   only while its stream is live, and `/watch @user` stays the browser
   request.
-- `video/state_test.rs`: a live stream sits in its room until taken full
-  screen, hides its picture and plays on when its room leaves the screen,
+- `video/state_test.rs`: a live stream sits in a chat pane until taken
+  full screen, follows into any room's pane while it plays, hides its
+  picture and plays on when no pane seats it, stops when F4 and F5 leave
+  nothing of it in its own room and comes back seen or heard when asked
+  for again,
   starts by itself while the switch is on, plays from its ticket
   (`video_play_stream`), has no pause, seek or position, ends when the
   stream does, offers its watch page when it fails, and never prints its

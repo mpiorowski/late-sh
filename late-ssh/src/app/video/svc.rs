@@ -11,8 +11,8 @@ use late_core::models::user::TerminalImagesMode;
 use uuid::Uuid;
 
 use super::state::{
-    LiveTicket, Player, SetupInputs, StreamKeys, StreamSwitch, WatchOutcome, WatchRequest,
-    WatchSource,
+    LiveTicket, Player, SetupInputs, StreamAsk, StreamKeys, StreamSwitch, WatchOutcome,
+    WatchRequest, WatchSource,
 };
 use crate::app::audio::client_state::Capability;
 use crate::app::common::primitives::Banner;
@@ -57,11 +57,12 @@ pub(crate) fn watch(app: &mut App, request: WatchRequest) -> Watched {
     }
 }
 
-/// Who asked for a stream: the user, who is told when it cannot play, or
-/// the room coming on screen, which stays quiet about it.
+/// Who asked for a stream: the user (a command is told when it cannot
+/// play, a key stays quiet), or the room coming on screen, which stays
+/// quiet about it too.
 #[derive(Clone, Copy)]
 enum Asked {
-    Typed,
+    By(StreamAsk),
     Auto,
 }
 
@@ -69,14 +70,11 @@ enum Asked {
 /// F5 do the same and more. While a stream plays (seen in a chat pane, or
 /// only heard) it stops it and turns the switch off: no stream room plays
 /// by itself until one is asked for again. Typed in a live stream's room
-/// with nothing playing, it turns the switch on and plays that stream now.
+/// with nothing playing, it plays that stream now, with a picture.
 pub(crate) fn toggle_stream(app: &mut App, room_here: Option<Uuid>) {
     match (app.video.playing_stream_room(), room_here) {
         (Some(_), _) => stop_stream(app),
-        (None, Some(room_id)) => {
-            app.video.set_streams(StreamSwitch::On);
-            start_stream(app, room_id, Asked::Typed);
-        }
+        (None, Some(room_id)) => start_stream(app, room_id, Asked::By(StreamAsk::Command)),
         (None, None) => {
             app.banner = Some(Banner::error(
                 "Usage: /watch @user, or /watch inside a live stream room",
@@ -113,7 +111,10 @@ pub(crate) fn stream_keys(app: &App) -> StreamKeys {
 /// With no stream playing, in a live stream's room, it plays that one
 /// with a picture.
 pub(crate) fn cycle_picture(app: &mut App) {
-    match (app.video.playing_stream_room(), live_room_on_screen(app)) {
+    match (
+        app.video.playing_stream_room(),
+        app.video.stream_row_drawn().get(),
+    ) {
         (Some(_), _) => {
             let Some((place, picture)) = app.video.cycle_picture() else {
                 return;
@@ -122,12 +123,8 @@ pub(crate) fn cycle_picture(app: &mut App) {
             tracing::info!(?place, ?picture, "stream picture switched");
             stop_unreached(app);
         }
-        (None, Some(room_id)) if can_play_stream(app) => {
-            app.video.want_picture();
-            app.video.set_streams(StreamSwitch::On);
-            start_stream(app, room_id, Asked::Typed);
-        }
-        (None, Some(_) | None) => {}
+        (None, Some(room_id)) => start_stream(app, room_id, Asked::By(StreamAsk::Picture)),
+        (None, None) => {}
     }
 }
 
@@ -163,21 +160,14 @@ pub(crate) fn sound_switch(app: &App) -> Option<StreamSound> {
 /// stops it (`stop_unreached`). With no stream playing, in a live stream's
 /// room, it plays that one with its own sound.
 pub(crate) fn toggle_sound(app: &mut App) {
-    match (app.video.playing_stream_room(), live_room_on_screen(app)) {
+    match (
+        app.video.playing_stream_room(),
+        app.video.stream_row_drawn().get(),
+    ) {
         (Some(_), _) => switch_sound(app),
-        (None, Some(room_id)) if can_play_stream(app) => {
-            app.video.want_sound();
-            app.video.set_streams(StreamSwitch::On);
-            start_stream(app, room_id, Asked::Typed);
-        }
-        (None, Some(_) | None) => {}
+        (None, Some(room_id)) => start_stream(app, room_id, Asked::By(StreamAsk::Sound)),
+        (None, None) => {}
     }
-}
-
-/// The live stream room the chat pane drew last frame, the one a key
-/// pressed now is about (`auto_watch` is handed the same room).
-fn live_room_on_screen(app: &App) -> Option<Uuid> {
-    app.chat.last_stream_room_drawn.get()
 }
 
 fn switch_sound(app: &mut App) {
@@ -200,12 +190,13 @@ fn switch_sound(app: &mut App) {
     lose_unless(app, delivered);
 }
 
-/// Every tick: the live stream room on screen (`drawn`, from the chat
-/// pane's last frame) plays its stream by itself, taking over from the
-/// stream of another room. Not with the switch off, not under a modal
+/// Every tick: the live stream room on screen (the one whose stream row
+/// the chat pane's last frame drew) plays its stream by itself, taking
+/// over from the stream of another room. Not with the switch off, not under a modal
 /// (a video, a setup box, help), not twice for a stream that is already
 /// open here, and not for a session that cannot play one.
-pub(crate) fn auto_watch(app: &mut App, drawn: Option<Uuid>) {
+pub(crate) fn auto_watch(app: &mut App) {
+    let drawn = app.video.stream_row_drawn().get();
     let Some(room_id) = app.video.may_auto_start(drawn) else {
         return;
     };
@@ -222,20 +213,34 @@ pub(crate) fn auto_watch(app: &mut App, drawn: Option<Uuid>) {
 }
 
 /// Play `room_id`'s stream in the player, received by the paired CLI
-/// itself. A session whose CLI cannot play it gets one line pointing at
-/// the browser when it asked, and nothing else: it either plays here or it
-/// does not.
+/// itself. The one place a stream starts, so every way of asking for one
+/// meets the same rules. A session whose CLI cannot play it gets one line
+/// pointing at the browser when it typed the command, and nothing else: it
+/// either plays here or it does not. A key says nothing when it cannot,
+/// and does nothing under a modal: the room behind a video or the help is
+/// not the page the key was pressed on. An ask that passes turns the
+/// session's switch on and brings back what it asked for
+/// (`State::asked`).
 fn start_stream(app: &mut App, room_id: Uuid, asked: Asked) {
     let refuse = |app: &mut App, message: &str| match asked {
-        Asked::Typed => app.banner = Some(Banner::error(message)),
-        Asked::Auto => {}
+        Asked::By(StreamAsk::Command) => app.banner = Some(Banner::error(message)),
+        Asked::By(StreamAsk::Picture | StreamAsk::Sound) | Asked::Auto => {}
     };
+    match (asked, app.foreground_overlay_open()) {
+        (Asked::By(StreamAsk::Picture | StreamAsk::Sound), true) => return,
+        (Asked::By(StreamAsk::Picture | StreamAsk::Sound), false)
+        | (Asked::By(StreamAsk::Command) | Asked::Auto, _) => {}
+    }
     if !can_play_stream(app) {
         refuse(
             app,
             "Can't play streams in this terminal. Watch in your browser with /watch @user.",
         );
         return;
+    }
+    match asked {
+        Asked::By(ask) => app.video.asked(ask),
+        Asked::Auto => {}
     }
     let watcher_id = format!("cli-{}", app.presence.session_id());
     let viewer_voice_channel = app.voice.current_room(app.user_id);
@@ -263,7 +268,7 @@ fn start_stream(app: &mut App, room_id: Uuid, asked: Asked) {
     // unasked: it would be their sound again, a moment late.
     match (asked, watch.streamer_id == app.user_id) {
         (Asked::Auto, true) => return,
-        (Asked::Auto, false) | (Asked::Typed, _) => {}
+        (Asked::Auto, false) | (Asked::By(_), _) => {}
     }
     app.stream_service
         .note_viewer_in_room(room_id, app.user_id, &app.username);

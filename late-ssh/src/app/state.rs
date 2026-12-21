@@ -4169,7 +4169,7 @@ impl App {
             }
         }
         // A live stream room on screen plays its stream by itself.
-        crate::app::video::svc::auto_watch(self, self.chat.last_stream_room_drawn.get());
+        crate::app::video::svc::auto_watch(self);
 
         // Walking into a stream room counts as arriving at the stream. No
         // banner for the viewer: they can see where they are.

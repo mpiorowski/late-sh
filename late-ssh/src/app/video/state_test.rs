@@ -163,8 +163,8 @@ fn sync_replaces_an_older_play() {
                 media: WantedMedia::Url {
                     url: URL,
                     start_s: 1391,
+                    rect,
                 },
-                seat: Seat::At(rect),
             })
         ),
         vec![
@@ -396,7 +396,8 @@ fn a_resumed_play_starts_before_the_saved_position_and_says_so() {
             .map(|wanted| wanted.media),
         Some(WantedMedia::Url {
             url: URL,
-            start_s: 1391
+            start_s: 1391,
+            rect: player.drawn().body,
         }),
         "the rewind lands on the sentence that was playing"
     );
@@ -1079,6 +1080,9 @@ fn a_stream_no_pane_seats_hides_its_picture_and_plays_on() {
     assert!(!state.unseen_dead_stream(), "on screen, saying why");
     state.begin_frame();
     assert!(state.unseen_dead_stream());
+    // Seated with no rectangle (its picture off): nobody can read why.
+    seat(&state, STREAM_ROOM, Rect::default());
+    assert!(state.unseen_dead_stream());
 }
 
 /// The stream follows the user: any room's pane seats it while it plays,
@@ -1215,26 +1219,60 @@ fn a_stream_neither_seen_nor_heard_in_its_own_room_is_unreached() {
         "another room has its own picture"
     );
 
+    // Nothing of it would reach the user in its room: it does not start
+    // there by itself either.
     state.close();
     assert_eq!(state.may_auto_start(Some(STREAM_ROOM)), None);
-    state.want_picture();
+}
+
+/// Asking for a stream again brings back what was asked for, so the play
+/// it starts reaches the user: a bare `/watch` and F4 a picture that was
+/// off, F5 the stream's own sound. Each turns the session's switch back
+/// on.
+#[test]
+fn a_stream_asked_for_again_is_not_left_unseen_and_unheard() {
+    let now = Instant::now();
+    // Stopped by the two keys: the picture off, the house music on.
+    let stopped = || {
+        let mut state = watching_stream(now);
+        state.cycle_picture();
+        state.cycle_picture();
+        state.toggle_sound();
+        assert!(state.unreached_stream());
+        state.close();
+        state.set_streams(StreamSwitch::Off);
+        state
+    };
+
+    for ask in [StreamAsk::Command, StreamAsk::Picture] {
+        let mut state = stopped();
+        state.asked(ask);
+        assert_eq!(
+            state.may_auto_start(Some(STREAM_ROOM)),
+            Some(STREAM_ROOM),
+            "{ask:?}"
+        );
+        state.open_player(stream_request(), None, now);
+        assert_eq!(
+            picture_in(&state, STREAM_ROOM),
+            StreamPicture::Small,
+            "{ask:?}: off comes back small"
+        );
+        assert_eq!(state.sound(), StreamSound::Music, "{ask:?}");
+        state.asked(ask);
+        assert_eq!(
+            picture_in(&state, STREAM_ROOM),
+            StreamPicture::Small,
+            "{ask:?}: a picture that is on stays as it is"
+        );
+    }
+
+    let mut state = stopped();
+    state.asked(StreamAsk::Sound);
+    assert_eq!(state.sound(), StreamSound::Stream);
     assert_eq!(state.may_auto_start(Some(STREAM_ROOM)), Some(STREAM_ROOM));
     state.open_player(stream_request(), None, now);
-    assert_eq!(
-        picture_in(&state, STREAM_ROOM),
-        StreamPicture::Small,
-        "off comes back small"
-    );
-    assert_eq!(state.sound(), StreamSound::Music);
-    state.want_picture();
-    assert_eq!(
-        picture_in(&state, STREAM_ROOM),
-        StreamPicture::Small,
-        "a picture that is on stays as it is"
-    );
-
-    state.want_sound();
-    assert_eq!(state.sound(), StreamSound::Stream);
+    assert_eq!(picture_in(&state, STREAM_ROOM), StreamPicture::Off);
 }
 
 /// A viewer who joins the stream's voice channel mid-play already hears

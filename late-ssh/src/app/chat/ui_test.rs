@@ -154,6 +154,9 @@ fn stream_header_says_what_the_keys_do_for_a_session_that_can_play() {
     );
     let tight = text(&stream, StreamKeys::Stopped, None, 50);
     assert!(tight.ends_with("F4 watch · F5 listen"), "got {tight:?}");
+    // Too tight for both keys: F4's stays.
+    let tighter = text(&stream, StreamKeys::Stopped, None, 26);
+    assert!(tighter.ends_with("F4 watch"), "got {tighter:?}");
     assert!(!tight.contains("watch:"), "got {tight:?}");
 
     let mut pending = live_stream_view(url);
@@ -3727,6 +3730,48 @@ fn f4_walks_an_inline_stream_through_its_sizes() {
     assert!(video.cycle_picture().is_some());
     let (picture, messages, _) = draw(&video, false);
     assert_eq!((picture, messages), mid);
+}
+
+/// A pane with one row and no room for a picture keeps that row for its
+/// messages: the followed stream's line does not take the last of them.
+#[test]
+fn a_followed_stream_leaves_a_one_row_pane_to_its_messages() {
+    use crate::app::video::state::StreamKeys;
+    use crate::paired_clients::StreamSound;
+    use ratatui::{Terminal, backend::TestBackend, layout::Rect};
+    let video = watching_inline();
+    let mut terminal = Terminal::new(TestBackend::new(120, 4)).expect("term");
+    let mut left_for_messages = |area: Rect| {
+        video.begin_frame();
+        let mut remaining = area;
+        terminal
+            .draw(|f| {
+                remaining = super::draw_room_header(
+                    f,
+                    area,
+                    super::RoomHeader {
+                        drawn: None,
+                        video: video
+                            .inline_slot()
+                            .and_then(|slot| slot.in_room(Uuid::from_u128(77))),
+                        messages_in_use: true,
+                        keys: StreamKeys::Playing(Some(StreamSound::Stream)),
+                        stream: None,
+                        voice: None,
+                        row: None,
+                    },
+                )
+            })
+            .unwrap();
+        remaining
+    };
+    let one_row = Rect::new(0, 0, 120, 1);
+    assert_eq!(left_for_messages(one_row), one_row);
+    // Two rows: the line, and a row of messages under it.
+    assert_eq!(
+        left_for_messages(Rect::new(0, 0, 120, 2)),
+        Rect::new(0, 1, 120, 1)
+    );
 }
 
 /// A stream follows the user into any other room's pane, where it opens
