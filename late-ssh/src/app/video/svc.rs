@@ -11,7 +11,7 @@ use late_core::models::user::TerminalImagesMode;
 use uuid::Uuid;
 
 use super::state::{
-    LiveTicket, Player, SetupInputs, StreamSwitch, SwitchHint, WatchOutcome, WatchRequest,
+    LiveTicket, Player, SetupInputs, StreamKeys, StreamSwitch, WatchOutcome, WatchRequest,
     WatchSource,
 };
 use crate::app::audio::client_state::Capability;
@@ -65,20 +65,14 @@ enum Asked {
     Auto,
 }
 
-/// A bare `/watch`, the session's stream switch. While a stream plays
-/// (seen in its room, or only heard from another) it stops it and turns
-/// the switch off: no stream room plays by itself until it is typed again.
-/// Typed in a live stream's room with nothing playing, it turns the switch
-/// on and plays that stream now.
+/// A bare `/watch`, the session's stream switch by its older name; F4 and
+/// F5 do the same and more. While a stream plays (seen in a chat pane, or
+/// only heard) it stops it and turns the switch off: no stream room plays
+/// by itself until one is asked for again. Typed in a live stream's room
+/// with nothing playing, it turns the switch on and plays that stream now.
 pub(crate) fn toggle_stream(app: &mut App, room_here: Option<Uuid>) {
     match (app.video.playing_stream_room(), room_here) {
-        (Some(_), _) => {
-            close(app);
-            app.video.set_streams(StreamSwitch::Off);
-            app.banner = Some(Banner::info(
-                "Stream off. /watch in a live stream room turns it back on.",
-            ));
-        }
+        (Some(_), _) => stop_stream(app),
         (None, Some(room_id)) => {
             app.video.set_streams(StreamSwitch::On);
             start_stream(app, room_id, Asked::Typed);
@@ -91,14 +85,61 @@ pub(crate) fn toggle_stream(app: &mut App, room_here: Option<Uuid>) {
     }
 }
 
-/// What the stream row tells this session about `/watch`: the same
-/// reading of the player and the gate that `toggle_stream` acts on.
-pub(crate) fn switch_hint(app: &App) -> SwitchHint {
+/// The stream is stopped: the player goes, and no stream room plays by
+/// itself until one is asked for (F4, F5 or `/watch` in a live stream's
+/// room).
+fn stop_stream(app: &mut App) {
+    close(app);
+    app.video.set_streams(StreamSwitch::Off);
+    app.banner = Some(Banner::info(
+        "Stream off. F4 or F5 in a live stream room brings it back.",
+    ));
+}
+
+/// What the stream row tells this session about F4 and F5: the same
+/// reading of the player and the gate that the two keys act on.
+pub(crate) fn stream_keys(app: &App) -> StreamKeys {
     match (app.video.playing_stream_room(), can_play_stream(app)) {
-        (Some(_), _) => SwitchHint::Stop(sound_switch(app)),
-        (None, true) => SwitchHint::Play,
-        (None, false) => SwitchHint::Unavailable,
+        (Some(_), _) => StreamKeys::Playing(sound_switch(app)),
+        (None, true) => StreamKeys::Stopped,
+        (None, false) => StreamKeys::Unavailable,
     }
+}
+
+/// F4. On a stream the chat pane seated last frame, its picture there
+/// takes the next step: small, mid, full, off (`State::cycle_picture`). A
+/// stream left with its picture off and the house music for sound, in its
+/// own room, is stopped: nothing of it reaches the user (`stop_unreached`).
+/// With no stream playing, in a live stream's room, it plays that one
+/// with a picture.
+pub(crate) fn cycle_picture(app: &mut App) {
+    match (app.video.playing_stream_room(), live_room_on_screen(app)) {
+        (Some(_), _) => {
+            let Some((place, picture)) = app.video.cycle_picture() else {
+                return;
+            };
+            metrics::record_stream_picture_switch(place, picture);
+            tracing::info!(?place, ?picture, "stream picture switched");
+            stop_unreached(app);
+        }
+        (None, Some(room_id)) if can_play_stream(app) => {
+            app.video.want_picture();
+            app.video.set_streams(StreamSwitch::On);
+            start_stream(app, room_id, Asked::Typed);
+        }
+        (None, Some(_) | None) => {}
+    }
+}
+
+/// F4 or F5 left the stream out of sight and out of hearing in its own
+/// room: that is leaving it, so it stops like a `/watch` would stop it.
+/// True when it did.
+fn stop_unreached(app: &mut App) -> bool {
+    let unreached = app.video.unreached_stream();
+    if unreached {
+        stop_stream(app);
+    }
+    unreached
 }
 
 /// What a stream playing here sounds like, when F5 can switch it: a
@@ -118,7 +159,28 @@ pub(crate) fn sound_switch(app: &App) -> Option<StreamSound> {
 
 /// F5, from any page while a stream plays here: its own audio, or the
 /// house music instead (`sound_switch`). The choice lasts for the session.
+/// The house music over a stream whose picture is off in its own room
+/// stops it (`stop_unreached`). With no stream playing, in a live stream's
+/// room, it plays that one with its own sound.
 pub(crate) fn toggle_sound(app: &mut App) {
+    match (app.video.playing_stream_room(), live_room_on_screen(app)) {
+        (Some(_), _) => switch_sound(app),
+        (None, Some(room_id)) if can_play_stream(app) => {
+            app.video.want_sound();
+            app.video.set_streams(StreamSwitch::On);
+            start_stream(app, room_id, Asked::Typed);
+        }
+        (None, Some(_) | None) => {}
+    }
+}
+
+/// The live stream room the chat pane drew last frame, the one a key
+/// pressed now is about (`auto_watch` is handed the same room).
+fn live_room_on_screen(app: &App) -> Option<Uuid> {
+    app.chat.last_stream_room_drawn.get()
+}
+
+fn switch_sound(app: &mut App) {
     if sound_switch(app).is_none() {
         return;
     }
@@ -126,6 +188,9 @@ pub(crate) fn toggle_sound(app: &mut App) {
     let sound = app.video.sound();
     metrics::record_stream_sound_switch(sound);
     tracing::info!(?sound, "stream sound switched");
+    if stop_unreached(app) {
+        return;
+    }
     let Some(message) = message else {
         return;
     };
@@ -305,9 +370,9 @@ pub(crate) fn close(app: &mut App) {
 }
 
 /// Take the player off the page: Esc and `[x]` in it, a page change,
-/// another modal opening. A full-screen stream goes back to its room and
-/// plays on (`/watch` is what stops a stream), and one already there is
-/// left alone; anything else closes.
+/// another modal opening. A full-screen stream goes back to the chat pane
+/// and plays on (F4 and F5 are what stop a stream), and one already there
+/// is left alone; anything else closes.
 pub(crate) fn dismiss(app: &mut App) {
     let back_in_room = app.video.player_mut().is_some_and(Player::back_inline);
     if !back_in_room && app.video.modal().is_some() {

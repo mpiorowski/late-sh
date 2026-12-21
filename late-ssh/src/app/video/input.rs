@@ -2,10 +2,11 @@
 //! a minute with Shift), restart and mute to the paired CLI and toggles
 //! its size; the setup box only copies and closes. Everything else, mouse
 //! included, is swallowed, so nothing reaches the page under the video.
-//! A live stream is only here while full screen (inline in its room it is
-//! no modal, and this module never sees a key): `f`, Esc and `[x]` send it
-//! back, still playing. The one thing an inline stream answers is a click
-//! on its picture (`click_inline_stream`).
+//! A live stream is only here while full screen (inline in a chat pane it
+//! is no modal, and this module never sees a key): `f`, Esc and `[x]` send
+//! it back, still playing. The one thing an inline stream answers here is a
+//! click on its picture (`click_inline_stream`); F4 and F5 are the root's
+//! (`svc::cycle_picture`, `svc::toggle_sound`).
 
 use ratatui::layout::Position;
 
@@ -75,7 +76,7 @@ pub(crate) fn handle_input(app: &mut App, event: &ParsedInput) {
     }
 }
 
-/// A click at 0-based `x`, `y` on a stream playing inline in its room
+/// A click at 0-based `x`, `y` on a stream playing inline in a chat pane
 /// takes it full screen (`f` or Esc there comes back). True when the click
 /// was on the picture.
 pub(crate) fn click_inline_stream(app: &mut App, x: u16, y: u16) -> bool {

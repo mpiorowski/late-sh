@@ -157,7 +157,8 @@ pub enum ParsedInput {
     /// F4 (SS3 `ESC O S`, CSI `ESC [ 14 ~`): show or hide the chat beside a
     /// game, Realm's board and an open watch here, and the watchable doors'
     /// own pane (which read it off raw input, `door::spectate::input::is_f4`);
-    /// and the messages under a stream playing inline in its room.
+    /// and the size of a stream's picture in the chat pane that seats it
+    /// (`video::svc::cycle_picture`).
     F4,
     /// F5 (CSI `ESC [ 15 ~`): a stream playing here sounds like itself, or
     /// the house music plays instead (`video::svc::toggle_sound`).
@@ -1136,18 +1137,17 @@ fn handle_parsed_input_inner(app: &mut App, event: ParsedInput) {
         | ParsedInput::AltDigit(_) => {}
         // F4 shows or hides the chat beside a game. Realm's own handler
         // takes it (above); an open watch's chat column takes it here, past
-        // the composer gate, so F4 closes it from the composer too. In a
-        // room whose stream plays inline it hides the messages under the
-        // picture, which then takes the whole pane.
+        // the composer gate, so F4 closes it from the composer too. Anywhere
+        // else it is the stream's picture: its size in the chat pane that
+        // seats it, or the way to start one in a live stream's room.
         ParsedInput::F4 if ctx.screen == Screen::Games => {
             crate::app::door::spectate::input::toggle_watch_chat(app);
         }
-        ParsedInput::F4 => {
-            app.video.toggle_stream_pane();
-        }
+        ParsedInput::F4 => crate::app::video::svc::cycle_picture(app),
         // F5 switches a stream playing here, seen or only heard, between
         // its own audio and the house music, from any page that lets the key
-        // through, composer included.
+        // through, composer included; in a live stream's room with nothing
+        // playing it starts that stream.
         ParsedInput::F5 => crate::app::video::svc::toggle_sound(app),
         // Mouse events feed global hit tests first, then vertical wheel
         // fallback for screens that scroll outside richer local handlers.

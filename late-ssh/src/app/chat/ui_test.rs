@@ -117,7 +117,7 @@ fn stream_header_never_lets_the_watch_url_touch_the_right_edge() {
     let width = 80;
     let line = stream_header_line(
         &live_stream_view(url),
-        crate::app::video::state::SwitchHint::Unavailable,
+        crate::app::video::state::StreamKeys::Unavailable,
         None,
         width,
     );
@@ -133,98 +133,80 @@ fn stream_header_never_lets_the_watch_url_touch_the_right_edge() {
     assert!(text.ends_with(&format!("{url} ")), "got {text:?}");
 }
 
-/// A session that can play the stream in its terminal is told what `/watch`
-/// does right now, ahead of the watch URL; in a row too tight for both it
-/// keeps the switch, not the link. A pending stream has nothing to switch.
+/// A session that can play the stream in its terminal is told what F4 and
+/// F5 hold or do, ahead of the watch URL; in a row too tight for both it
+/// keeps the keys, not the link. A pending stream has nothing to play.
 #[test]
-fn stream_header_says_what_watch_does_for_a_session_that_can_play() {
-    use crate::app::video::state::SwitchHint;
+fn stream_header_says_what_the_keys_do_for_a_session_that_can_play() {
+    use crate::app::video::state::{StreamKeys, StreamPicture};
+    use crate::paired_clients::StreamSound;
     let url = "https://late.sh/live/abc123";
-    let text = |stream: &crate::app::stream::registry::LiveStreamView, switch, width| {
-        stream_header_line(stream, switch, None, width).to_string()
+    let text = |stream: &crate::app::stream::registry::LiveStreamView, keys, picture, width| {
+        stream_header_line(stream, keys, picture, width).to_string()
     };
     let stream = live_stream_view(url);
 
-    let playing = text(&stream, SwitchHint::Stop(None), 120);
+    // Nothing playing: the two keys are how it starts.
+    let stopped = text(&stream, StreamKeys::Stopped, None, 120);
     assert!(
-        playing.ends_with(&format!("/watch to stop · watch: {url} ")),
-        "got {playing:?}"
+        stopped.ends_with(&format!("F4 watch · F5 listen · watch: {url} ")),
+        "got {stopped:?}"
     );
-    let off = text(&stream, SwitchHint::Play, 120);
-    assert!(
-        off.ends_with(&format!("/watch to play · watch: {url} ")),
-        "got {off:?}"
-    );
-
-    let tight = text(&stream, SwitchHint::Stop(None), 50);
-    assert!(tight.ends_with("/watch to stop"), "got {tight:?}");
+    let tight = text(&stream, StreamKeys::Stopped, None, 50);
+    assert!(tight.ends_with("F4 watch · F5 listen"), "got {tight:?}");
     assert!(!tight.contains("watch:"), "got {tight:?}");
 
     let mut pending = live_stream_view(url);
     pending.live = false;
-    let waiting = text(&pending, SwitchHint::Play, 120);
-    assert!(!waiting.contains("/watch"), "got {waiting:?}");
+    let waiting = text(&pending, StreamKeys::Stopped, None, 120);
+    assert!(!waiting.contains("F4"), "got {waiting:?}");
 
-    // In the room whose stream plays inline, the switch opens with what F4
-    // does to the chat under the picture.
-    use crate::app::video::state::StreamPane;
-    let here =
-        |pane| stream_header_line(&stream, SwitchHint::Stop(None), Some(pane), 50).to_string();
-    let shared = here(StreamPane::WithChat);
+    // Playing and seated in this pane, with a CLI that can switch the
+    // sound: each key reads as the state it holds.
+    let playing = |picture, sound, width| text(&stream, StreamKeys::Playing(sound), picture, width);
+    let both = playing(Some(StreamPicture::Mid), Some(StreamSound::Stream), 60);
     assert!(
-        shared.ends_with("F4 hide chat · /watch to stop"),
-        "got {shared:?}"
+        both.ends_with("F4 picture: mid · F5 sound: stream"),
+        "got {both:?}"
     );
-    let alone = here(StreamPane::Alone);
+    assert!(!both.contains("/watch"), "got {both:?}");
+    let unseen = playing(Some(StreamPicture::Off), Some(StreamSound::Music), 60);
     assert!(
-        alone.ends_with("F4 show chat · /watch to stop"),
-        "got {alone:?}"
-    );
-
-    // A CLI that can switch the stream's sound adds what F5 does, after
-    // F4, and from any live stream room while one plays here.
-    use crate::paired_clients::StreamSound;
-    let sounding = |sound, pane| {
-        stream_header_line(&stream, SwitchHint::Stop(Some(sound)), pane, 60).to_string()
-    };
-    let hearing_stream = sounding(StreamSound::Stream, Some(StreamPane::WithChat));
-    assert!(
-        hearing_stream.ends_with("F4 hide chat · F5 hear music · /watch to stop"),
-        "got {hearing_stream:?}"
-    );
-    let hearing_music = sounding(StreamSound::Music, None);
-    assert!(
-        hearing_music.ends_with("F5 hear stream · /watch to stop"),
-        "got {hearing_music:?}"
+        unseen.ends_with("F4 picture: off · F5 sound: music"),
+        "got {unseen:?}"
     );
 
-    // A row too tight for the whole switch loses F5's part first, then
-    // F4's, and never the `/watch` that stops the stream.
-    let tight = |width| {
-        stream_header_line(
-            &stream,
-            SwitchHint::Stop(Some(StreamSound::Stream)),
-            Some(StreamPane::WithChat),
-            width,
-        )
-        .to_string()
-    };
-    let without_sound = tight(50);
+    // Not seated here (a modal over the pane): the sound alone.
+    let unseated = playing(None, Some(StreamSound::Music), 60);
+    assert!(unseated.ends_with("F5 sound: music"), "got {unseated:?}");
+    assert!(!unseated.contains("F4"), "got {unseated:?}");
+
+    // A CLI with no F5 cannot stop a stream with the keys: it keeps the
+    // command that does.
+    let no_f5 = playing(Some(StreamPicture::Small), None, 60);
     assert!(
-        without_sound.ends_with("F4 hide chat · /watch to stop"),
-        "got {without_sound:?}"
+        no_f5.ends_with("F4 picture: small · /watch to stop"),
+        "got {no_f5:?}"
     );
-    assert!(!without_sound.contains("F5"), "got {without_sound:?}");
-    let stop_only = tight(30);
-    assert!(stop_only.ends_with("/watch to stop"), "got {stop_only:?}");
-    assert!(!stop_only.contains("F4"), "got {stop_only:?}");
+
+    // Too tight for both: F4's part where F5 goes, the command where
+    // there is no F5.
+    let tight = playing(Some(StreamPicture::Mid), Some(StreamSound::Stream), 40);
+    assert!(tight.ends_with("F4 picture: mid"), "got {tight:?}");
+    assert!(!tight.contains("F5"), "got {tight:?}");
+    let tight_no_f5 = playing(Some(StreamPicture::Mid), None, 40);
+    assert!(
+        tight_no_f5.ends_with("/watch to stop"),
+        "got {tight_no_f5:?}"
+    );
+    assert!(!tight_no_f5.contains("F4"), "got {tight_no_f5:?}");
 }
 
 #[test]
 fn stream_header_drops_the_watch_url_when_the_row_is_too_tight() {
     let line = stream_header_line(
         &live_stream_view("https://late.sh/live/abc123"),
-        crate::app::video::state::SwitchHint::Unavailable,
+        crate::app::video::state::StreamKeys::Unavailable,
         None,
         30,
     );
@@ -1531,7 +1513,7 @@ fn chat_view<'a>(
         work_state: None,
         stream_room_drawn: None,
         stream_video: None,
-        stream_switch: crate::app::video::state::SwitchHint::Unavailable,
+        stream_keys: crate::app::video::state::StreamKeys::Unavailable,
         stream_playing: None,
         keep_composer_focused: false,
         composer_rect_slot: None,
@@ -3525,7 +3507,7 @@ fn room_header_puts_the_topic_left_and_the_rules_hint_right() {
                     messages_in_use: false,
                     drawn: None,
                     video: None,
-                    switch: crate::app::video::state::SwitchHint::Unavailable,
+                    keys: crate::app::video::state::StreamKeys::Unavailable,
                     stream: None,
                     voice: None,
                     row: super::room_topic(&room).map(|text| super::TopicRow {
@@ -3570,7 +3552,7 @@ fn room_header_is_absent_without_a_topic_or_voice() {
                     messages_in_use: false,
                     drawn: None,
                     video: None,
-                    switch: crate::app::video::state::SwitchHint::Unavailable,
+                    keys: crate::app::video::state::StreamKeys::Unavailable,
                     stream: None,
                     voice: None,
                     row: super::room_topic(&room).map(|text| super::TopicRow {
@@ -3633,8 +3615,10 @@ fn room_header_seats_an_inline_stream_above_the_messages() {
                 super::RoomHeader {
                     messages_in_use: false,
                     drawn: Some(&drawn),
-                    video: video.inline_slot(),
-                    switch: crate::app::video::state::SwitchHint::Unavailable,
+                    video: video
+                        .inline_slot()
+                        .and_then(|slot| slot.in_room(stream.room_id)),
+                    keys: crate::app::video::state::StreamKeys::Unavailable,
                     stream: Some(&stream),
                     voice: None,
                     row: None,
@@ -3658,13 +3642,15 @@ fn room_header_seats_an_inline_stream_above_the_messages() {
     assert!(row_text(buf, 24, 120).starts_with('\u{2500}'));
 }
 
-/// F4 gives the stream the whole pane: the picture takes every row under
-/// the header, with no rule and no rows left for the messages, and F4 again
-/// brings them back. A frame that needs the messages' rows (an overlay, the
-/// composer's suggestions, a selected message) gets them for as long as it
-/// does, while the header goes on saying which way F4 goes.
+/// F4 walks the picture through its four sizes in the stream's own room,
+/// which opens at mid: full takes every row under the header, with no rule
+/// and no rows left for the messages; off takes none and leaves no rule
+/// either; small is a ten-row strip. A frame that needs the messages' rows
+/// (an overlay, the composer's suggestions, a selected message) gets them
+/// from a full picture for as long as it does, while the header goes on
+/// saying where F4 stands.
 #[test]
-fn f4_gives_an_inline_stream_the_messages_rows_and_back() {
+fn f4_walks_an_inline_stream_through_its_sizes() {
     use ratatui::{Terminal, backend::TestBackend, layout::Rect};
     let mut video = watching_inline();
     let stream = live_stream_view("https://late.sh/live/abc123");
@@ -3681,9 +3667,11 @@ fn f4_gives_an_inline_stream_the_messages_rows_and_back() {
                     area,
                     super::RoomHeader {
                         drawn: None,
-                        video: video.inline_slot(),
+                        video: video
+                            .inline_slot()
+                            .and_then(|slot| slot.in_room(stream.room_id)),
                         messages_in_use,
-                        switch: crate::app::video::state::SwitchHint::Stop(None),
+                        keys: crate::app::video::state::StreamKeys::Playing(None),
                         stream: Some(&stream),
                         voice: None,
                         row: None,
@@ -3698,27 +3686,165 @@ fn f4_gives_an_inline_stream_the_messages_rows_and_back() {
         )
     };
 
-    let shared = (Rect::new(0, 2, 120, 22), Rect::new(0, 25, 120, 15));
+    let mid = (Rect::new(0, 2, 120, 22), Rect::new(0, 25, 120, 15));
     let (picture, messages, hint) = draw(&video, false);
-    assert_eq!((picture, messages), shared);
-    assert!(hint.contains("F4 hide chat"), "{hint:?}");
+    assert_eq!((picture, messages), mid);
+    assert!(hint.contains("F4 picture: mid"), "{hint:?}");
 
-    video.toggle_stream_pane();
+    assert!(video.cycle_picture().is_some());
     let (picture, messages, hint) = draw(&video, false);
     assert_eq!(
         (picture, messages),
         (Rect::new(0, 2, 120, 38), Rect::new(0, 40, 120, 0)),
         "every row under the header, none for the messages"
     );
-    assert!(hint.contains("F4 show chat"), "{hint:?}");
+    assert!(hint.contains("F4 picture: full"), "{hint:?}");
 
     let (picture, messages, hint) = draw(&video, true);
-    assert_eq!((picture, messages), shared, "the frame needs the rows");
-    assert!(hint.contains("F4 show chat"), "the choice stands: {hint:?}");
+    assert_eq!((picture, messages), mid, "the frame needs the rows");
+    assert!(
+        hint.contains("F4 picture: full"),
+        "the choice stands: {hint:?}"
+    );
 
-    video.toggle_stream_pane();
+    assert!(video.cycle_picture().is_some());
+    let (picture, messages, hint) = draw(&video, false);
+    assert_eq!(
+        (picture, messages),
+        (Rect::new(0, 2, 120, 0), Rect::new(0, 2, 120, 38)),
+        "no picture and no rule: the messages start under the header"
+    );
+    assert!(hint.contains("F4 picture: off"), "{hint:?}");
+
+    assert!(video.cycle_picture().is_some());
+    let (picture, messages, hint) = draw(&video, false);
+    assert_eq!(
+        (picture, messages),
+        (Rect::new(0, 2, 120, 10), Rect::new(0, 13, 120, 27))
+    );
+    assert!(hint.contains("F4 picture: small"), "{hint:?}");
+
+    assert!(video.cycle_picture().is_some());
     let (picture, messages, _) = draw(&video, false);
-    assert_eq!((picture, messages), shared);
+    assert_eq!((picture, messages), mid);
+}
+
+/// A stream follows the user into any other room's pane, where it opens
+/// small. That room has no stream row, so one line under the picture says
+/// whose stream it is and where the two keys stand, and it keeps its row
+/// through every size, off included: nothing else there says a stream is
+/// playing. A full picture stops one row short for it.
+#[test]
+fn a_stream_followed_into_another_room_sits_over_its_own_line() {
+    use crate::app::video::state::StreamKeys;
+    use crate::paired_clients::StreamSound;
+    use ratatui::{Terminal, backend::TestBackend, layout::Rect};
+    let mut video = watching_inline();
+    let elsewhere = Uuid::from_u128(77);
+    let mut terminal = Terminal::new(TestBackend::new(120, 40)).expect("term");
+    let area = Rect::new(0, 0, 120, 40);
+    // The picture's rectangle, the rows the messages keep, the row under
+    // the picture.
+    let mut draw = |video: &crate::app::video::state::State, keys| {
+        video.begin_frame();
+        let mut remaining = area;
+        terminal
+            .draw(|f| {
+                remaining = super::draw_room_header(
+                    f,
+                    area,
+                    super::RoomHeader {
+                        drawn: None,
+                        video: video.inline_slot().and_then(|slot| slot.in_room(elsewhere)),
+                        messages_in_use: false,
+                        keys,
+                        stream: None,
+                        voice: None,
+                        row: None,
+                    },
+                )
+            })
+            .unwrap();
+        let picture = video.inline_slot().expect("inline").body();
+        let under = row_text(terminal.backend().buffer(), picture.bottom(), 120);
+        (picture, remaining, under)
+    };
+    let keys = StreamKeys::Playing(Some(StreamSound::Stream));
+
+    let (picture, messages, under) = draw(&video, keys);
+    assert_eq!(
+        (picture, messages),
+        (Rect::new(0, 0, 120, 10), Rect::new(0, 11, 120, 29))
+    );
+    assert!(
+        under.starts_with("── ● @mat live · F4 picture: small · F5 sound: stream ─"),
+        "{under:?}"
+    );
+    assert!(under.ends_with('─'), "the rule runs to the edge: {under:?}");
+
+    // A CLI that cannot switch the sound: no F5 to offer.
+    let (_, _, under) = draw(&video, StreamKeys::Playing(None));
+    assert!(
+        under.starts_with("── ● @mat live · F4 picture: small ─"),
+        "{under:?}"
+    );
+
+    assert!(video.cycle_picture().is_some());
+    let (picture, messages, under) = draw(&video, keys);
+    assert_eq!(
+        (picture, messages),
+        (Rect::new(0, 0, 120, 24), Rect::new(0, 25, 120, 15))
+    );
+    assert!(under.contains("F4 picture: mid"), "{under:?}");
+
+    assert!(video.cycle_picture().is_some());
+    let (picture, messages, under) = draw(&video, keys);
+    assert_eq!(
+        (picture, messages),
+        (Rect::new(0, 0, 120, 39), Rect::new(0, 40, 120, 0)),
+        "full leaves the line its row"
+    );
+    assert!(under.contains("F4 picture: full"), "{under:?}");
+
+    assert!(video.cycle_picture().is_some());
+    let (picture, messages, under) = draw(&video, keys);
+    assert_eq!(
+        (picture, messages),
+        (Rect::new(0, 0, 120, 0), Rect::new(0, 1, 120, 39)),
+        "off keeps the line and gives the rest back"
+    );
+    assert!(under.contains("@mat live · F4 picture: off"), "{under:?}");
+}
+
+/// The line under a followed stream gives up F5's part first in a narrow
+/// pane, then F4's, and is a plain rule where not even the name fits.
+#[test]
+fn a_followed_streams_line_sheds_its_keys_before_its_name() {
+    use crate::app::video::state::StreamKeys;
+    use crate::paired_clients::StreamSound;
+    let video = watching_inline();
+    let seat = video
+        .inline_slot()
+        .and_then(|slot| slot.in_room(Uuid::from_u128(77)))
+        .expect("a playing stream is seated anywhere");
+    let line = |width| {
+        super::followed_stream_line(seat, StreamKeys::Playing(Some(StreamSound::Music)), width)
+            .to_string()
+    };
+    let rule = |cells: usize| "─".repeat(cells);
+    assert_eq!(
+        line(56),
+        format!(
+            "── ● @mat live · F4 picture: small · F5 sound: music {}",
+            rule(3)
+        )
+    );
+    assert_eq!(
+        line(40),
+        format!("── ● @mat live · F4 picture: small {}", rule(5))
+    );
+    assert_eq!(line(30), format!("── ● @mat live {}", rule(15)));
+    assert_eq!(line(10), rule(10));
 }
 
 /// A pane too short for a picture worth drawing gives the stream no rows
@@ -3740,8 +3866,10 @@ fn room_header_gives_a_stream_no_rows_in_a_pane_too_short_for_it() {
                 super::RoomHeader {
                     messages_in_use: false,
                     drawn: Some(&drawn),
-                    video: video.inline_slot(),
-                    switch: crate::app::video::state::SwitchHint::Unavailable,
+                    video: video
+                        .inline_slot()
+                        .and_then(|slot| slot.in_room(stream.room_id)),
+                    keys: crate::app::video::state::StreamKeys::Unavailable,
                     stream: Some(&stream),
                     voice: None,
                     row: None,
@@ -3769,7 +3897,7 @@ fn room_header_omits_the_hint_when_there_are_no_rules() {
                     messages_in_use: false,
                     drawn: None,
                     video: None,
-                    switch: crate::app::video::state::SwitchHint::Unavailable,
+                    keys: crate::app::video::state::StreamKeys::Unavailable,
                     stream: None,
                     voice: None,
                     row: super::room_topic(&room).map(|text| super::TopicRow {
@@ -3880,7 +4008,7 @@ fn stream_header_clips_the_title_rather_than_drop_the_watch_url() {
 
     let line = super::stream_header_line(
         &stream,
-        crate::app::video::state::SwitchHint::Unavailable,
+        crate::app::video::state::StreamKeys::Unavailable,
         None,
         WIDTH,
     );
@@ -3909,7 +4037,7 @@ fn stream_header_drops_the_watcher_count_before_the_watch_url() {
 
     let line = super::stream_header_line(
         &stream,
-        crate::app::video::state::SwitchHint::Unavailable,
+        crate::app::video::state::StreamKeys::Unavailable,
         None,
         WIDTH,
     );
@@ -3921,7 +4049,7 @@ fn stream_header_drops_the_watcher_count_before_the_watch_url() {
     // One column higher than the floor the count needs, it comes back.
     let roomy = super::stream_header_line(
         &stream,
-        crate::app::video::state::SwitchHint::Unavailable,
+        crate::app::video::state::StreamKeys::Unavailable,
         None,
         73,
     )
@@ -3935,7 +4063,7 @@ fn stream_header_keeps_a_short_title_whole() {
     let stream = live_stream("bug hunt", "https://late.sh/live/abc");
     let text = super::stream_header_line(
         &stream,
-        crate::app::video::state::SwitchHint::Unavailable,
+        crate::app::video::state::StreamKeys::Unavailable,
         None,
         80,
     )

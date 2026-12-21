@@ -146,8 +146,8 @@ Cross-domain touchpoints:
   `Ctrl+/` room picker lists the same live streams as `#{username}-live`,
   pickable before joining), the `▶LIVE` author
   presence badge (live streams only), the stream header block above the
-  room's chat (title, watcher count, the `/watch to stop` / `/watch to
-  play` hint for a session that can play it in the terminal, watch-URL
+  room's chat (title, watcher count, the F4 and F5 hints for a session
+  that can play it in the terminal, watch-URL
   nudge; the URL carries a
   trailing space so it never lands in the last column, where terminal link
   detection swallows the pane border `│` or the `────` rule below it and
@@ -169,14 +169,17 @@ Cross-domain touchpoints:
   + the `open_url` capability (xdg-open/open/cmd start: the browser, for
   `/watch @user` and the `/golive` console, whose `getDisplayMedia` needs a
   real one).
-- `app/video` (`video::svc::auto_watch`, `toggle_stream`): a live stream
-  room on screen plays its stream by itself in the terminal, inline in the
-  room's own pane, between the header and the messages, so the chat stays
-  usable; F4 hides the messages so the picture takes the whole pane, F5
-  plays the house music instead of the stream's own audio (and back), and a
-  click on the picture takes it full screen. A bare `/watch` is
-  the session's switch: it stops the stream and keeps stream rooms quiet
-  until typed again (`video/CONTEXT.md`, "Live streams"). It is the News
+- `app/video` (`video::svc::auto_watch`, `cycle_picture`, `toggle_sound`,
+  `toggle_stream`): a live stream room on screen plays its stream by itself
+  in the terminal, inline in the chat pane, between the header and the
+  messages, so the chat stays usable, and the picture follows the user into
+  every other Home room. F4 sizes the picture (small, mid, full, off, kept
+  apart for the stream's own room and the rest), F5 plays the house music
+  instead of the stream's own audio (and back), and a click on the picture
+  takes it full screen. The picture off with the house music, in the
+  stream's own room, stops the stream and keeps stream rooms quiet until F4
+  or F5 asks for one again; a bare `/watch` does the same stop and start
+  (`video/CONTEXT.md`, "Live streams"). It is the News
   video player underneath. `StreamService::cli_watch` hands it
   what the paired CLI needs: the watch page's subscribe-only ticket
   (`watch_grant`, under a `cli-{session}` watcher id), the title and
@@ -192,10 +195,10 @@ Cross-domain touchpoints:
   second asks `cli_voices` whether the room's voices still belong in the
   stream: a viewer who joins or leaves the stream's voice channel mid-play
   gets `PairControlMessage::VideoVoices`, so they never hear the room twice
-  or not at all. Leaving the
-  room, or opening a modal over it, only hides the picture
-  (`PairControlMessage::VideoHide`): the stream plays on, heard, and the
-  viewer still counts as watching. A session whose CLI cannot play it (no
+  or not at all. Leaving for a
+  page with no chat, opening a modal over the pane, or F4's `off` only
+  hides the picture (`PairControlMessage::VideoHide`): the stream plays on,
+  heard, and the viewer still counts as watching. A session whose CLI cannot play it (no
   CLI, an older one, no kitty-graphics terminal, tmux, no mpv) sees
   nothing start, and one banner pointing at `/watch @user` if it types
   `/watch`: there is no fallback.
@@ -387,10 +390,11 @@ Cross-domain touchpoints:
   with no half-registered stream left behind, an expired row does not block
   (expiry is read-time only), and lifting the ban restores `/golive`; the
   watch URL carries `?voices=off` only when asked.
-- `chat/ui_test.rs::stream_header_says_what_watch_does_for_a_session_that_can_play`:
-  a live stream's row leads its right side with `/watch to stop` or
-  `/watch to play`, keeps that switch over the link in a row too tight for
-  both, and says nothing about `/watch` while pending.
+- `chat/ui_test.rs::stream_header_says_what_the_keys_do_for_a_session_that_can_play`:
+  a live stream's row leads its right side with the state of F4 and F5
+  while one plays (`/watch to stop` for a CLI with no F5) or `F4 watch · F5
+  listen`, keeps the keys over the link in a row too tight for both, and
+  says nothing about them while pending.
 - `chat/state_internal_test.rs::bare_watch_toggles_streams_with_the_selected_rooms_live_stream`:
   a bare `/watch` always records the toggle, carrying the selected room
   only while its stream is live, and `/watch @user` stays the browser

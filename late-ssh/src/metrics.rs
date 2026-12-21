@@ -44,7 +44,7 @@ use crate::app::pet::svc::{PetAction, PetActionResult, TreatBeat, VisitBeat};
 use crate::app::pot::svc::{PotRefusal, PotReminderOutcome};
 use crate::app::presence::svc::PulseSampleOutcome;
 use crate::app::referral::svc::{NewcomerMinuteResult, ReferralAttachOutcome, ReferralSettlement};
-use crate::app::video::state::{WatchOutcome, WatchSource};
+use crate::app::video::state::{StreamPicture, StreamPlace, WatchOutcome, WatchSource};
 use crate::ircd::conn::{IrcHistoryOutcome, IrcHistoryRequest};
 use crate::paired_clients::StreamSound;
 use crate::pg_listener::Refresh;
@@ -917,7 +917,10 @@ mod inner {
         SshRejectReason, SummaryResult, TailorBeat, ThumbnailFetch, TranslationResult,
         VizWireBands, WatchDoor,
     };
-    use super::{BodyFetchOutcome, BodyStatus, StreamSound, WatchOutcome, WatchSource};
+    use super::{
+        BodyFetchOutcome, BodyStatus, StreamPicture, StreamPlace, StreamSound, WatchOutcome,
+        WatchSource,
+    };
     use super::{BonsaiAction, BonsaiActionResult};
     use super::{CalendarAnnouncement, CalendarOp, CalendarRefusalKind, CalendarWrite};
     use super::{
@@ -2239,6 +2242,18 @@ mod inner {
                 .u64_counter("late_ssh_stream_sound_switches_total")
                 .with_description(
                     "F5 switches of a stream playing in the terminal, by the sound it went to: stream, music",
+                )
+                .build()
+        })
+    }
+
+    fn stream_picture_switches_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_stream_picture_switches_total")
+                .with_description(
+                    "F4 steps of a stream's picture in a chat pane, by where the pane stands to the stream (own_room, elsewhere) and the size it went to: small, mid, full, off",
                 )
                 .build()
         })
@@ -3959,6 +3974,22 @@ mod inner {
         stream_sound_switches_total().add(1, &[KeyValue::new("sound", stream_sound_label(sound))]);
     }
 
+    /// Off against the sizes, by place, is whether people want the picture
+    /// trailing them into other rooms or only its sound.
+    pub(crate) fn record_stream_picture_switch(place: StreamPlace, picture: StreamPicture) {
+        let place = match place {
+            StreamPlace::OwnRoom => "own_room",
+            StreamPlace::Elsewhere => "elsewhere",
+        };
+        stream_picture_switches_total().add(
+            1,
+            &[
+                KeyValue::new("place", place),
+                KeyValue::new("picture", picture.label()),
+            ],
+        );
+    }
+
     fn news_save_label(outcome: NewsSaveOutcome) -> &'static str {
         match outcome {
             NewsSaveOutcome::Saved => "saved",
@@ -5358,7 +5389,10 @@ mod inner {
         SshRejectReason, SummaryResult, TailorBeat, ThumbnailFetch, TranslationResult,
         VizWireBands, WatchDoor,
     };
-    use super::{BodyFetchOutcome, BodyStatus, StreamSound, WatchOutcome, WatchSource};
+    use super::{
+        BodyFetchOutcome, BodyStatus, StreamPicture, StreamPlace, StreamSound, WatchOutcome,
+        WatchSource,
+    };
     use super::{BonsaiAction, BonsaiActionResult};
     use super::{CalendarAnnouncement, CalendarOp, CalendarRefusalKind, CalendarWrite};
     use super::{
@@ -5485,6 +5519,7 @@ mod inner {
     pub fn record_news_reader_opened(_status: BodyStatus) {}
     pub(crate) fn record_video_watch(_source: &WatchSource, _outcome: WatchOutcome) {}
     pub(crate) fn record_stream_sound_switch(_sound: StreamSound) {}
+    pub(crate) fn record_stream_picture_switch(_place: StreamPlace, _picture: StreamPicture) {}
     pub fn record_pulse_sample(_outcome: PulseSampleOutcome) {}
     pub fn record_news_save(_outcome: NewsSaveOutcome) {}
     pub fn record_news_card(_outcome: NewsCardOutcome) {}
