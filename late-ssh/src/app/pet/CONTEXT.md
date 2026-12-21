@@ -71,8 +71,8 @@ left it, and glad they are back.
   treat eaten that day, one that waited from the day before, changes
   none of it. Both are gone at the day's end. A baby shows the title
   only (its tail has that cell); an egg shows neither. On the rug it is
-  the pet's style, and a pet fed today wins the first tied beat
-  (`spar/CONTEXT.md`).
+  the pet's style, and a pet fed today takes the first tied beat from
+  one that was not, unless restlessness evens it (`spar/CONTEXT.md`).
 - **The bond.** The first treat given, toy play (five fetches) or spar
   started of a UTC day is a bond day. Shown in the care box, and it is a
   pet's chance to hold on at the edge of a rug (`spar/CONTEXT.md`).
@@ -87,7 +87,11 @@ left it, and glad they are back.
   that day will have (`Growth::play`), so the order of the two commands
   never costs a day. Days together, not calendar days: staying away never
   makes it restless, and an owner who does comes back to a pet that
-  missed them. It is a mood; nothing goes down. The service says when a
+  missed them. Nothing goes down, but it fights worse: a restless pet
+  is one down on the first tied beat of a rug bout, as a treat today is
+  one up (`spar/CONTEXT.md`), read when the bout is posted with the
+  starter's today counted, so the spar that settles it is fought
+  restless. The service says when a
   play settled it (`Did::Played { settled }`), and the session's banner
   follows that.
 - **Visits.** Anyone can pet someone else's pet from chat (`/pet @user` or
@@ -408,7 +412,7 @@ rug bouts are in `spar/CONTEXT.md`.
   the door clock, five fetches settling a restless pet, snapshot ordering, the portrait, a stay from the call
   to the end of its hour.
 - `modal_ui_test.rs`: long care rows wrap under their label inside the
-  care box, a restless pet's play row, the spar rows naming which stance
+  care box, a restless pet's play and boost rows, the spar rows naming which stance
   beats which and what gives a pet a boost, a fed pet's own style marked,
   the holder's crown.
 - `ui_test.rs`: both drawings of every part of every species, whole;

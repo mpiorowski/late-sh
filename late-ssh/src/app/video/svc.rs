@@ -14,11 +14,12 @@ use super::state::{
     LiveTicket, Player, SetupInputs, StreamSwitch, SwitchHint, WatchOutcome, WatchRequest,
     WatchSource,
 };
+use crate::app::audio::client_state::Capability;
 use crate::app::common::primitives::Banner;
 use crate::app::files::terminal_image::TerminalImageProtocol;
 use crate::app::state::App;
 use crate::metrics;
-use crate::paired_clients::{PairControlMessage, VideoControl, VideoReport};
+use crate::paired_clients::{PairControlMessage, StreamSound, VideoControl, VideoReport};
 
 /// Why a live play was given up on.
 #[derive(Clone, Copy, Debug)]
@@ -94,10 +95,44 @@ pub(crate) fn toggle_stream(app: &mut App, room_here: Option<Uuid>) {
 /// reading of the player and the gate that `toggle_stream` acts on.
 pub(crate) fn switch_hint(app: &App) -> SwitchHint {
     match (app.video.playing_stream_room(), can_play_stream(app)) {
-        (Some(_), _) => SwitchHint::Stop,
+        (Some(_), _) => SwitchHint::Stop(sound_switch(app)),
         (None, true) => SwitchHint::Play,
         (None, false) => SwitchHint::Unavailable,
     }
+}
+
+/// What a stream playing here sounds like, when F5 can switch it: a
+/// stream plays, seen or only heard, and the paired CLI advertises
+/// `stream_sound`. `None` otherwise, and the hints say nothing about F5.
+pub(crate) fn sound_switch(app: &App) -> Option<StreamSound> {
+    app.video.playing_stream_room()?;
+    let switchable = app
+        .paired_client_registry
+        .as_ref()
+        .is_some_and(|registry| registry.has_cli_with(&app.session_token, Capability::StreamSound));
+    match switchable {
+        true => Some(app.video.sound()),
+        false => None,
+    }
+}
+
+/// F5, from any page while a stream plays here: its own audio, or the
+/// house music instead (`sound_switch`). The choice lasts for the session.
+pub(crate) fn toggle_sound(app: &mut App) {
+    if sound_switch(app).is_none() {
+        return;
+    }
+    let message = app.video.toggle_sound();
+    let sound = app.video.sound();
+    metrics::record_stream_sound_switch(sound);
+    tracing::info!(?sound, "stream sound switched");
+    let Some(message) = message else {
+        return;
+    };
+    let delivered = app.paired_client_registry.as_ref().is_some_and(|registry| {
+        registry.send_control_to_stream_sound_cli(&app.session_token, message)
+    });
+    lose_unless(app, delivered);
 }
 
 /// Every tick: the live stream room on screen (`drawn`, from the chat
@@ -209,7 +244,7 @@ pub(crate) fn can_play(app: &App) -> bool {
     let video_cli = app
         .paired_client_registry
         .as_ref()
-        .is_some_and(|registry| registry.has_video_cli(&app.session_token));
+        .is_some_and(|registry| registry.has_cli_with(&app.session_token, Capability::Video));
     let images_on = match app.profile_state.profile().terminal_images {
         TerminalImagesMode::Auto | TerminalImagesMode::Sixel => true,
         TerminalImagesMode::Off => false,
@@ -224,7 +259,7 @@ fn can_play_stream(app: &App) -> bool {
     let stream_cli = app
         .paired_client_registry
         .as_ref()
-        .is_some_and(|registry| registry.has_video_stream_cli(&app.session_token));
+        .is_some_and(|registry| registry.has_cli_with(&app.session_token, Capability::VideoStream));
     let images_on = match app.profile_state.profile().terminal_images {
         TerminalImagesMode::Auto | TerminalImagesMode::Sixel => true,
         TerminalImagesMode::Off => false,
@@ -414,6 +449,12 @@ fn deliver(app: &mut App, message: PairControlMessage) {
         .paired_client_registry
         .as_ref()
         .is_some_and(|registry| registry.send_control_to_video_cli(&app.session_token, message));
+    lose_unless(app, delivered);
+}
+
+/// A control no CLI took means the pairing is gone: the play is lost at
+/// once, not when the silence deadline finds it.
+fn lose_unless(app: &mut App, delivered: bool) {
     if delivered {
         return;
     }

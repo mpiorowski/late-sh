@@ -17,10 +17,10 @@ use ratatui::layout::{Constraint, Flex, Layout, Rect};
 use uuid::Uuid;
 
 use crate::app::audio::client_state::{
-    ClientAudioState, ClientPlatform, ClientSshMode, VideoBlocker,
+    Capability, ClientAudioState, ClientPlatform, ClientSshMode, VideoBlocker,
 };
 use crate::app::files::terminal_image::TerminalImageProtocol;
-use crate::paired_clients::{PairControlMessage, VideoControl, VideoReport};
+use crate::paired_clients::{PairControlMessage, StreamSound, VideoControl, VideoReport};
 
 /// A playing or paused play with no `video_state` for this long has lost
 /// its CLI. A starting one is exempt: the CLI reports `starting` once and
@@ -75,6 +75,10 @@ pub(crate) struct State {
     /// The session's `/watch` switch: whether a live stream room plays its
     /// stream by itself.
     streams: StreamSwitch,
+    /// F5: what a stream playing here sounds like, its own audio or the
+    /// house music. Kept for the session, so every stream after the switch
+    /// plays the same way.
+    sound: StreamSound,
     /// The room whose stream did not start by itself (not live any more, no
     /// ticket), so it is not asked again every tick. Forgotten once another
     /// room, or none, is on screen.
@@ -96,7 +100,8 @@ pub(crate) enum StreamPane {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SwitchHint {
     /// A stream is playing here, seen or only heard: `/watch` stops it.
-    Stop,
+    /// With what it sounds like when the paired CLI can switch that (F5).
+    Stop(Option<StreamSound>),
     /// Nothing is playing and this session can play one: `/watch` does.
     Play,
     /// This session cannot play streams in the terminal: the watch URL is
@@ -157,6 +162,39 @@ impl State {
     pub(crate) fn toggle_stream_pane(&mut self) {
         if let Some(player) = self.player_mut() {
             player.toggle_stream_pane();
+        }
+    }
+
+    /// What a stream playing here sounds like (F5).
+    pub(crate) fn sound(&self) -> StreamSound {
+        self.sound
+    }
+
+    /// F5, with a stream open here: it plays its own audio, or the house
+    /// music instead. The choice is the session's; the message is for a
+    /// play the CLI already has, and one it was not told about yet carries
+    /// the choice itself. Nothing changes with no stream open: a video has
+    /// no sound to switch.
+    pub(crate) fn toggle_sound(&mut self) -> Option<PairControlMessage> {
+        let player = match &self.modal {
+            Some(WatchModal::Player(player)) => player,
+            Some(WatchModal::Setup(_)) | None => return None,
+        };
+        match &player.source {
+            WatchSource::LiveStream(_) => {}
+            WatchSource::NewsArticle(_) | WatchSource::ChatLink => return None,
+        }
+        self.sound = match self.sound {
+            StreamSound::Stream => StreamSound::Music,
+            StreamSound::Music => StreamSound::Stream,
+        };
+        let play_id = self.live_play?.play_id;
+        match player.play_id == play_id {
+            true => Some(PairControlMessage::VideoSound {
+                play_id,
+                sound: self.sound,
+            }),
+            false => None,
         }
     }
 
@@ -287,7 +325,7 @@ impl State {
     /// records the player's body.
     pub(crate) fn cli_messages(&mut self) -> Vec<PairControlMessage> {
         let wanted = match &self.modal {
-            Some(WatchModal::Player(player)) => player.wanted(),
+            Some(WatchModal::Player(player)) => player.wanted(self.sound),
             Some(WatchModal::Setup(_)) | None => None,
         };
         sync(&mut self.live_play, wanted)
@@ -509,7 +547,10 @@ pub(crate) enum WantedMedia<'a> {
         /// Where to begin: zero, or the saved position less the rewind.
         start_s: u64,
     },
-    Stream(&'a LiveTicket),
+    Stream {
+        ticket: &'a LiveTicket,
+        sound: StreamSound,
+    },
 }
 
 /// What the player leaves behind for the next watch of its video, decided
@@ -755,8 +796,9 @@ impl Player {
     }
 
     /// The play the CLI should be running: this one, in the last drawn
-    /// body, while mpv is up and there is a body to hold it.
-    pub(crate) fn wanted(&self) -> Option<WantedPlay<'_>> {
+    /// body, while mpv is up and there is a body to hold it. A stream plays
+    /// with the session's `sound`; a video ignores it.
+    pub(crate) fn wanted(&self, sound: StreamSound) -> Option<WantedPlay<'_>> {
         let body = self.drawn.get().body;
         if !self.status.is_live() {
             return None;
@@ -770,9 +812,11 @@ impl Player {
                 },
                 Seat::At(body),
             ),
-            (WatchSource::LiveStream(ticket), true) => (WantedMedia::Stream(ticket), Seat::Hidden),
+            (WatchSource::LiveStream(ticket), true) => {
+                (WantedMedia::Stream { ticket, sound }, Seat::Hidden)
+            }
             (WatchSource::LiveStream(ticket), false) => {
-                (WantedMedia::Stream(ticket), Seat::At(body))
+                (WantedMedia::Stream { ticket, sound }, Seat::At(body))
             }
         };
         Some(WantedPlay {
@@ -1016,8 +1060,12 @@ impl Player {
     }
 
     /// `key hint` pairs in the order they drop off when the width runs
-    /// short: the last one goes first. `Esc` is drawn after them.
-    pub(crate) fn footer_hints(&self) -> Vec<(&'static str, &'static str)> {
+    /// short: the last one goes first. `Esc` is drawn after them. `sound`
+    /// is what a stream sounds like when the paired CLI can switch it (F5).
+    pub(crate) fn footer_hints(
+        &self,
+        sound: Option<StreamSound>,
+    ) -> Vec<(&'static str, &'static str)> {
         let size = (
             "f",
             match self.size {
@@ -1034,7 +1082,14 @@ impl Player {
                 ("m", "mute"),
                 size,
             ],
-            WatchSource::LiveStream(_) => vec![("m", "mute"), ("f", "back to chat")],
+            WatchSource::LiveStream(_) => match sound {
+                Some(sound) => vec![
+                    ("m", "mute"),
+                    ("f", "back to chat"),
+                    ("F5", sound_hint(sound)),
+                ],
+                None => vec![("m", "mute"), ("f", "back to chat")],
+            },
         }
     }
 }
@@ -1109,16 +1164,25 @@ fn play_message(wanted: WantedPlay<'_>, rect: Rect) -> PairControlMessage {
             rows: rect.height,
             start_s,
         },
-        WantedMedia::Stream(ticket) => PairControlMessage::VideoPlayStream {
+        WantedMedia::Stream { ticket, sound } => PairControlMessage::VideoPlayStream {
             play_id: wanted.play_id,
             livekit_url: ticket.livekit_url.clone(),
             token: ticket.token.clone(),
             voices: ticket.voices,
+            sound,
             left: rect.x,
             top: rect.y,
             cols: rect.width,
             rows: rect.height,
         },
+    }
+}
+
+/// What F5 does to a stream sounding like `sound`, for the hints.
+pub(crate) fn sound_hint(sound: StreamSound) -> &'static str {
+    match sound {
+        StreamSound::Stream => "hear music",
+        StreamSound::Music => "hear stream",
     }
 }
 
@@ -1264,7 +1328,7 @@ impl SetupBox {
         // A CLI that knows about video reports either the capability or
         // what blocks it; one that reports neither predates it.
         let reports = match &inputs.cli {
-            Some(cli) => cli.supports_video() || !cli.video_blockers.is_empty(),
+            Some(cli) => cli.supports(Capability::Video) || !cli.video_blockers.is_empty(),
             None => false,
         };
 

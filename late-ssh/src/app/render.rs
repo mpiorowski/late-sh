@@ -388,6 +388,8 @@ struct DrawContext<'a> {
     news_reader: Option<&'a chat::news::reader::state::ReaderModal>,
     piece_modal: Option<&'a crate::app::artboard::gallery::card::state::PieceModal>,
     video_modal: Option<&'a crate::app::video::state::WatchModal>,
+    /// What a stream playing here sounds like, when F5 can switch it.
+    video_sound: Option<crate::paired_clients::StreamSound>,
     is_draining: bool,
     icon_picker_open: bool,
     icon_picker_state: &'a icon_picker::IconPickerState,
@@ -468,6 +470,7 @@ impl App {
         let own_chat_open = crate::app::door::spectate::input::open_own_chat_game(self);
         let foreground_overlay_open = self.foreground_overlay_open();
         let stream_switch = crate::app::video::svc::switch_hint(self);
+        let video_sound = crate::app::video::svc::sound_switch(self);
         // Read before the views borrow `self` mutably below.
         let hears_music = self.paired_client_state().is_some();
         let crate::app::door::spectate::chat::WatcherCounts {
@@ -1995,6 +1998,7 @@ impl App {
                         news_reader,
                         piece_modal,
                         video_modal,
+                        video_sound,
                         is_draining: self.is_draining.load(std::sync::atomic::Ordering::Relaxed),
                         icon_picker_open: self.icon_picker_open,
                         icon_picker_state: &self.icon_picker_state,
@@ -3072,7 +3076,7 @@ impl App {
 
         // Over the whole terminal, not the app frame: Full is every cell.
         if let Some(modal) = ctx.video_modal {
-            crate::app::video::ui::draw(frame, area, modal);
+            crate::app::video::ui::draw(frame, area, modal, ctx.video_sound);
         }
 
         if ctx.room_search_modal_open {

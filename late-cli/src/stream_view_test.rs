@@ -99,14 +99,24 @@ fn blit_lands_each_plane_at_the_placement() {
     assert_eq!(frame, expected);
 }
 
-/// The stream's own audio always plays; the room's voices only when the
-/// ticket asks, so a viewer in the voice channel never hears them twice.
+/// The room's voices play only when the ticket asks, whatever the sound,
+/// so a viewer in the voice channel never hears them twice.
 #[test]
 fn voices_play_only_when_the_ticket_asks() {
-    assert!(keep_audio(false, "stream-01a1bb93"));
-    assert!(keep_audio(true, "stream-01a1bb93"));
-    assert!(keep_audio(true, "01a1bb93-5b50-7f09"));
-    assert!(!keep_audio(false, "01a1bb93-5b50-7f09"));
+    for sound in [StreamSound::Stream, StreamSound::Music] {
+        assert!(keep_audio(true, sound, "01a1bb93-5b50-7f09"));
+        assert!(!keep_audio(false, sound, "01a1bb93-5b50-7f09"));
+    }
+}
+
+/// The stream's own audio plays unless the house music plays instead, and
+/// the voices flag never decides it.
+#[test]
+fn the_streams_own_audio_follows_the_sound_switch() {
+    for voices in [true, false] {
+        assert!(keep_audio(voices, StreamSound::Stream, "stream-01a1bb93"));
+        assert!(!keep_audio(voices, StreamSound::Music, "stream-01a1bb93"));
+    }
 }
 
 /// The ticket's token is a credential and stays out of every log line.
@@ -116,6 +126,7 @@ fn ticket_debug_hides_the_token() {
         livekit_url: "wss://rtc.late.sh".to_string(),
         token: "secret-jwt".to_string(),
         voices: true,
+        sound: StreamSound::Stream,
     };
     let shown = format!("{ticket:?}");
     assert!(shown.contains("wss://rtc.late.sh"));

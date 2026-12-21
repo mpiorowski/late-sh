@@ -29,7 +29,7 @@ use super::{
     config::{open_state_log, state_log_path},
     latency::LatencySample,
     mpris::{DesktopCommand, DesktopMedia, IcecastTrack, MediaSource, RadioTrack, YoutubeTrack},
-    stream_view::StreamTicket,
+    stream_view::{StreamSound, StreamTicket},
     video::{
         self, PlaceOutcome, VideoBlocker, VideoControl, VideoPlayer, VideoRect, VideoSource,
         VideoState, VideoUpdate,
@@ -148,6 +148,10 @@ enum PairControlMessage {
         /// Whether the room's voices play here too; false when the viewer
         /// already hears them in the voice channel.
         voices: bool,
+        /// The stream's own audio or the house music; a server from before
+        /// the switch sends none, which is the stream's.
+        #[serde(default)]
+        sound: StreamSound,
         left: u16,
         top: u16,
         cols: u16,
@@ -174,6 +178,13 @@ enum PairControlMessage {
     VideoVoices {
         play_id: u64,
         voices: bool,
+    },
+    /// Whether a playing live stream plays its own audio or the house
+    /// music (the server's F5). Advertised via the `stream_sound`
+    /// capability.
+    VideoSound {
+        play_id: u64,
+        sound: StreamSound,
     },
     VideoStop {
         play_id: u64,
@@ -211,8 +222,9 @@ const BASE_CAPABILITIES: &[&str] = &["clipboard_image", "youtube", "voice", "ope
 const BASE_CAPABILITIES: &[&str] = &[];
 
 /// `video` joins the base list only when nothing blocks it, `video_stream`
-/// when nothing but a missing yt-dlp does (a stream never calls it),
-/// `reconnect` only in a mode that can redial.
+/// and `stream_sound` (`video_sound`) when nothing but a missing yt-dlp
+/// does (a stream never calls it), and `reconnect` only in a mode that can
+/// redial.
 fn client_capabilities(client: &PairClientInfo) -> Vec<&'static str> {
     let mut capabilities = BASE_CAPABILITIES.to_vec();
     if client.video_blockers.is_empty() {
@@ -220,6 +232,7 @@ fn client_capabilities(client: &PairClientInfo) -> Vec<&'static str> {
     }
     if video::can_play_streams(&client.video_blockers) {
         capabilities.push("video_stream");
+        capabilities.push("stream_sound");
     }
     if client.reconnect {
         capabilities.push("reconnect");
@@ -345,7 +358,7 @@ impl WebviewPlaybackController {
         }
         // Windows/macOS run the webview in-process via the `webview-pair`
         // subcommand. Everywhere else it is the standalone `late-webview`
-        // binary, so `late` itself never links WebKitGTK/GTK — a missing
+        // binary, so `late` itself never links WebKitGTK/GTK: a missing
         // webview stack must degrade to "no embedded YouTube", never to
         // "late does not start".
         #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -897,7 +910,7 @@ async fn pair_session_loop(
                 if let Some(update) = runtime.video.poll().await {
                     report_video(ws, update).await?;
                 }
-                silence_for_video(runtime.video.is_active(), playback, runtime.webview);
+                silence_for_video(runtime.video.silences_house(), playback, runtime.webview);
                 runtime.webview.maintain_helper(
                     playback.muted.load(Ordering::Relaxed),
                     playback.volume_percent.load(Ordering::Relaxed),
@@ -961,6 +974,13 @@ async fn pair_session_loop(
                                 runtime.handoff,
                             )
                             .await?;
+                        // Whatever the message did to the player, the house
+                        // audio follows it here, once, for every control.
+                        silence_for_video(
+                            runtime.video.silences_house(),
+                            playback,
+                            runtime.webview,
+                        );
                         if should_send_state {
                             send_client_state(ws, client, playback).await?;
                         }
@@ -1035,8 +1055,11 @@ async fn handle_pair_control(
 ) -> Result<bool> {
     let control = match serde_json::from_str::<PairControlMessage>(text) {
         Ok(control) => control,
-        Err(_) => {
-            warn!(payload = %text, "ignoring unsupported pair websocket event");
+        // The reason, never the payload: a stream's play carries a
+        // credential (`StreamTicket`), and serde names the event or the
+        // field it could not read.
+        Err(error) => {
+            warn!(error = %error, "ignoring unsupported pair websocket event");
             return Ok(false);
         }
     };
@@ -1206,7 +1229,6 @@ async fn handle_pair_control(
             info!(play_id, url = %url, ?rect, start_s, "starting video");
             let update = video.play(play_id, VideoSource::Url { url, start_s }, rect);
             report_video(ws, update).await?;
-            silence_for_video(video.is_active(), playback, webview);
             Ok(false)
         }
         PairControlMessage::VideoPlayStream {
@@ -1214,6 +1236,7 @@ async fn handle_pair_control(
             livekit_url,
             token,
             voices,
+            sound,
             left,
             top,
             cols,
@@ -1225,15 +1248,15 @@ async fn handle_pair_control(
                 cols,
                 rows,
             };
-            info!(play_id, livekit_url = %livekit_url, voices, ?rect, "starting stream");
+            info!(play_id, livekit_url = %livekit_url, voices, ?sound, ?rect, "starting stream");
             let ticket = StreamTicket {
                 livekit_url,
                 token,
                 voices,
+                sound,
             };
             let update = video.play(play_id, VideoSource::Stream(ticket), rect);
             report_video(ws, update).await?;
-            silence_for_video(video.is_active(), playback, webview);
             Ok(false)
         }
         PairControlMessage::VideoPlace {
@@ -1256,14 +1279,12 @@ async fn handle_pair_control(
                 PlaceOutcome::Unchanged => {}
                 PlaceOutcome::Failed(update) => report_video(ws, update).await?,
             }
-            silence_for_video(video.is_active(), playback, webview);
             Ok(false)
         }
         PairControlMessage::VideoControl { play_id, control } => {
             if let Some(update) = video.control(play_id, control).await {
                 report_video(ws, update).await?;
             }
-            silence_for_video(video.is_active(), playback, webview);
             Ok(false)
         }
         PairControlMessage::VideoHide { play_id } => {
@@ -1273,7 +1294,6 @@ async fn handle_pair_control(
                     warn!(play_id, error = %err, "failed to clear the last video frame");
                 }
             }
-            silence_for_video(video.is_active(), playback, webview);
             Ok(false)
         }
         PairControlMessage::VideoVoices { play_id, voices } => {
@@ -1281,11 +1301,15 @@ async fn handle_pair_control(
             video.set_voices(play_id, voices);
             Ok(false)
         }
+        PairControlMessage::VideoSound { play_id, sound } => {
+            info!(play_id, ?sound, "stream sound changed");
+            video.set_sound(play_id, sound);
+            Ok(false)
+        }
         PairControlMessage::VideoStop { play_id } => {
             if let Some(update) = video.stop(play_id).await {
                 report_video(ws, update).await?;
             }
-            silence_for_video(video.is_active(), playback, webview);
             Ok(false)
         }
         PairControlMessage::Reconnect { resume } => {
@@ -1331,18 +1355,17 @@ fn log_and_settle_video_update(update: &VideoUpdate) {
     }
 }
 
-/// Hold the house audio silent while a video plays and bring it back after.
+/// Hold the house audio silent while a video plays, or a stream plays its
+/// own audio (`VideoPlayer::silences_house`), and bring it back after.
 /// Local and temporary: nothing goes to the server, so the user's stored
 /// mute and the music dock stay as they were.
 fn silence_for_video(
-    video_active: bool,
+    silence: bool,
     playback: &PlaybackState<'_>,
     webview: &mut WebviewPlaybackController,
 ) {
-    let was_active = playback
-        .silenced_for_video
-        .swap(video_active, Ordering::Relaxed);
-    match (was_active, video_active) {
+    let was_silenced = playback.silenced_for_video.swap(silence, Ordering::Relaxed);
+    match (was_silenced, silence) {
         (false, true) => {
             webview.suspend_for_video();
             info!("silenced local audio for video");
@@ -1523,6 +1546,7 @@ fn apply_audio_pair_control(
         | PairControlMessage::VideoControl { .. }
         | PairControlMessage::VideoHide { .. }
         | PairControlMessage::VideoVoices { .. }
+        | PairControlMessage::VideoSound { .. }
         | PairControlMessage::VideoStop { .. }
         | PairControlMessage::Reconnect { .. } => {}
     }

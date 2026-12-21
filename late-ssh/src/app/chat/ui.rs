@@ -4914,9 +4914,12 @@ impl RoomHeader<'_> {
 /// while one plays, `/watch to play` otherwise; a pending stream has
 /// nothing to switch), then the watch URL. `pane` is this room's stream
 /// playing inline here: its switch opens with what F4 does to the chat
-/// under it (`F4 hide chat`, `F4 show chat`). When both do not fit, such a
-/// session keeps the switch and loses the URL: the stream is already in
-/// front of it.
+/// under it (`F4 hide chat`, `F4 show chat`). A stream playing here whose
+/// sound the paired CLI can switch adds what F5 does (`F5 hear music`,
+/// `F5 hear stream`), seen or only heard. A row too tight for all of the
+/// switch loses F5's part, then F4's, and keeps `/watch to stop`. When the
+/// switch and the URL do not both fit, such a session keeps the switch and
+/// loses the URL: the stream is already in front of it.
 ///
 /// The link is the point of the row, so it is measured first and everything
 /// else is fitted around it: the title clips to what is left, and the watcher
@@ -4932,15 +4935,47 @@ fn stream_header_line(
     pane: Option<crate::app::video::state::StreamPane>,
     width: usize,
 ) -> Line<'static> {
-    use crate::app::video::state::{StreamPane, SwitchHint};
-    let switch = match (switch, stream.live, pane) {
-        (SwitchHint::Stop, true, Some(StreamPane::WithChat)) => {
-            Some("F4 hide chat · /watch to stop")
+    use crate::app::video::state::{StreamPane, SwitchHint, sound_hint};
+    let status = if stream.live {
+        Span::styled(
+            "● LIVE ",
+            Style::default()
+                .fg(theme::ERROR())
+                .add_modifier(Modifier::BOLD),
+        )
+    } else {
+        Span::styled("○ starting… ", Style::default().fg(theme::TEXT_DIM()))
+    };
+    let status_width = status.width();
+    let switch = match (switch, stream.live) {
+        (SwitchHint::Stop(sound), true) => {
+            let stop = "/watch to stop";
+            let pane = match pane {
+                Some(StreamPane::WithChat) => Some("F4 hide chat"),
+                Some(StreamPane::Alone) => Some("F4 show chat"),
+                None => None,
+            };
+            let sound = sound.map(|sound| format!("F5 {}", sound_hint(sound)));
+            let with_sound = pane
+                .into_iter()
+                .chain(sound.as_deref())
+                .chain([stop])
+                .collect::<Vec<&str>>()
+                .join(" · ");
+            let with_pane = pane
+                .into_iter()
+                .chain([stop])
+                .collect::<Vec<&str>>()
+                .join(" · ");
+            let fits = |keys: &str| status_width + text_layout::width(keys) + 2 <= width;
+            Some(match (fits(&with_sound), fits(&with_pane)) {
+                (true, _) => with_sound,
+                (false, true) => with_pane,
+                (false, false) => stop.to_string(),
+            })
         }
-        (SwitchHint::Stop, true, Some(StreamPane::Alone)) => Some("F4 show chat · /watch to stop"),
-        (SwitchHint::Stop, true, None) => Some("/watch to stop"),
-        (SwitchHint::Play, true, _) => Some("/watch to play"),
-        (SwitchHint::Unavailable, _, _) | (SwitchHint::Stop | SwitchHint::Play, false, _) => None,
+        (SwitchHint::Play, true) => Some("/watch to play".to_string()),
+        (SwitchHint::Unavailable, _) | (SwitchHint::Stop(_) | SwitchHint::Play, false) => None,
     }
     .map(|text| Span::styled(text, Style::default().fg(theme::TEXT_DIM())));
     let link = if stream.watch_url.is_empty() {
@@ -4961,16 +4996,6 @@ fn stream_header_line(
         ]
     };
 
-    let status = if stream.live {
-        Span::styled(
-            "● LIVE ",
-            Style::default()
-                .fg(theme::ERROR())
-                .add_modifier(Modifier::BOLD),
-        )
-    } else {
-        Span::styled("○ starting… ", Style::default().fg(theme::TEXT_DIM()))
-    };
     let watching = stream.live.then(|| {
         Span::styled(
             format!(" · {} watching", stream.watching),
@@ -4978,7 +5003,6 @@ fn stream_header_line(
         )
     });
 
-    let status_width = status.width();
     let width_of = |spans: &[Span<'static>]| spans.iter().map(Span::width).sum::<usize>();
     let hint = match (switch, link.is_empty()) {
         (None, _) => link,

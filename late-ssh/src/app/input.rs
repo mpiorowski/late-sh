@@ -159,6 +159,9 @@ pub enum ParsedInput {
     /// own pane (which read it off raw input, `door::spectate::input::is_f4`);
     /// and the messages under a stream playing inline in its room.
     F4,
+    /// F5 (CSI `ESC [ 15 ~`): a stream playing here sounds like itself, or
+    /// the house music plays instead (`video::svc::toggle_sound`).
+    F5,
     PageUp,
     PageDown,
     End,
@@ -438,6 +441,7 @@ impl Perform for VtCollector {
             // console encode End as 4~; xterm uses 8~. Home is parsed below
             // for text inputs and surfaces that opt into it.
             '~' if p0 == Some(14) => self.events.push(ParsedInput::F4),
+            '~' if p0 == Some(15) => self.events.push(ParsedInput::F5),
             '~' if p0 == Some(5) => self.events.push(ParsedInput::PageUp),
             '~' if p0 == Some(6) => self.events.push(ParsedInput::PageDown),
             '~' if p0 == Some(4) || p0 == Some(8) => self.events.push(ParsedInput::End),
@@ -1141,6 +1145,10 @@ fn handle_parsed_input_inner(app: &mut App, event: ParsedInput) {
         ParsedInput::F4 => {
             app.video.toggle_stream_pane();
         }
+        // F5 switches a stream playing here, seen or only heard, between
+        // its own audio and the house music, from any page that lets the key
+        // through, composer included.
+        ParsedInput::F5 => crate::app::video::svc::toggle_sound(app),
         // Mouse events feed global hit tests first, then vertical wheel
         // fallback for screens that scroll outside richer local handlers.
         ParsedInput::Mouse(mouse) => {

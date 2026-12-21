@@ -172,7 +172,8 @@ Cross-domain touchpoints:
 - `app/video` (`video::svc::auto_watch`, `toggle_stream`): a live stream
   room on screen plays its stream by itself in the terminal, inline in the
   room's own pane, between the header and the messages, so the chat stays
-  usable; F4 hides the messages so the picture takes the whole pane, and a
+  usable; F4 hides the messages so the picture takes the whole pane, F5
+  plays the house music instead of the stream's own audio (and back), and a
   click on the picture takes it full screen. A bare `/watch` is
   the session's switch: it stops the stream and keeps stream rooms quiet
   until typed again (`video/CONTEXT.md`, "Live streams"). It is the News
@@ -408,11 +409,11 @@ Cross-domain touchpoints:
   the `♪` marker.
 - `stream/svc_test.rs::a_viewer_in_the_streams_voice_channel_gets_no_voices_with_the_stream`:
   the one voices rule, for the page and the CLI.
-- `late-cli/src/ws_test.rs`: `video_play_stream`, `video_hide` and
-  `video_voices` deserialize from their wire names. `late-cli/src/video_test.rs`: the mpv command line for a stream,
+- `late-cli/src/ws_test.rs`: `video_play_stream`, `video_hide`,
+  `video_voices` and `video_sound` deserialize from their wire names. `late-cli/src/video_test.rs`: the mpv command line for a stream,
   and `video_stream` needing everything but yt-dlp.
   `late-cli/src/stream_view_test.rs`: the canvas, the fit, the composed
-  frame, and the voices rule.
+  frame, and which audio plays (the voices rule and the sound switch).
 - `chat/svc_test.rs::mod_stream_ban_ends_the_live_stream_and_persists_the_block`:
   `/mod ban stream` tears a live stream out of the registry and writes the
   row; `/mod unban stream` clears it.

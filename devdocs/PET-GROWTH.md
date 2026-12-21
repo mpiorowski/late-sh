@@ -21,8 +21,10 @@ actions, and "day 40 is day 4". So nothing here is upkeep.
   left it, and glad.
 - **Play, never upkeep.** Everything the owner can do gives something;
   skipping all of it costs nothing but a mood: three days together with
-  no play and the pet reads restless, on its owner's profile too, until
-  one play settles it. Nothing is lost by it.
+  no play and the pet reads restless, on its owner's profile too, and
+  is one down on the first tied beat on the rug, until one play settles
+  it.
+  Nothing kept is lost by it.
 - **Play is clicks and keys on the tile and in the care box.** What an
   owner rarely changes (the name, the animal, away and out, the reset)
   is a slash command, so no key in the care box can undo a pet.
@@ -82,11 +84,11 @@ told nothing on their next key. Each is another domain's surface
 
 ### What moves a bout
 
-Today a treat is the biggest edge in a bout (a pet fed today against one
-that was not, about 62 in 100 against 33), and a treat is a game won
-that day: a daily ask. The open design is to move that edge to play: a
-restless pet (nobody played with it in `RESTLESS_DAYS`) fights worse and
-looks it on its profile, and a treat does nothing on the rug. Not built.
+A treat today and play both move a bout, by the same edge (the first
+tied beat, about 61 in 100 against 33): a fed pet takes it from a hungry
+one, a settled pet from a restless one. A treat is a game won that day:
+a daily ask. The open design is to move the whole edge to play, so a
+treat does nothing on the rug. Not built.
 
 ### Small debts
 

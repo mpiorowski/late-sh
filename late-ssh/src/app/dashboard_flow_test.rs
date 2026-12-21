@@ -2004,7 +2004,13 @@ fn report_paired_cli(
                 client_kind: ClientKind::Cli,
                 ssh_mode: ClientSshMode::Native,
                 platform: ClientPlatform::Linux,
-                capabilities: capabilities.iter().map(|c| c.to_string()).collect(),
+                capabilities: capabilities
+                    .iter()
+                    .map(|name| {
+                        crate::app::audio::client_state::Capability::parse(name)
+                            .expect("a capability this server knows")
+                    })
+                    .collect(),
                 video_blockers: blockers.to_vec(),
                 muted: false,
                 volume_percent: 30,

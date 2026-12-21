@@ -6,7 +6,8 @@
 //! never lost; a stage is entered and never left; a bond day is kept.
 //! Only the owner's own `reset` starts a pet over. A pet nobody
 //! plays with grows restless (`unplayed_days`): a mood, which one play
-//! settles, never a loss.
+//! settles, never a loss of anything kept. It puts the pet one down on
+//! the first tied beat of a rug bout (`spar::state::Fighter::pep`).
 //!
 //! The days make an egg ready to hatch, and treats eaten make a hatched pet
 //! ready for each stage after (`need_for`). Its owner's pick enters the

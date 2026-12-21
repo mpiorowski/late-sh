@@ -118,6 +118,51 @@ impl VideoBlocker {
     }
 }
 
+/// One thing a paired client says it can do, as it reports them in
+/// `client_state.capabilities` (`late-cli/src/ws.rs` and the webview helper
+/// own the lists).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Capability {
+    ClipboardImage,
+    /// The webview helper's one capability, and a CLI's that can host it.
+    Youtube,
+    Voice,
+    OpenUrl,
+    /// Every precondition for playing a News video in the terminal held
+    /// when the CLI started.
+    Video,
+    /// The CLI can receive a live stream itself and play it in the
+    /// terminal (everything `video` needs but yt-dlp).
+    VideoStream,
+    /// The CLI can switch a playing stream between its own audio and the
+    /// house music (`video_sound`).
+    StreamSound,
+    /// A native-mode CLI that can take a drain handoff (`app/handoff`) and
+    /// dial the new pod on its own.
+    Reconnect,
+}
+
+impl Capability {
+    /// The wire string a client sends. `None` for a string this server
+    /// does not know: a newer client than the server, which releases on
+    /// its own schedule, so the caller drops it with a warn instead of
+    /// failing.
+    pub fn parse(wire: &str) -> Option<Self> {
+        match wire {
+            "clipboard_image" => Some(Self::ClipboardImage),
+            "youtube" => Some(Self::Youtube),
+            "voice" => Some(Self::Voice),
+            "open_url" => Some(Self::OpenUrl),
+            "video" => Some(Self::Video),
+            "video_stream" => Some(Self::VideoStream),
+            "stream_sound" => Some(Self::StreamSound),
+            "reconnect" => Some(Self::Reconnect),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ClientAudioState {
     pub client_kind: ClientKind,
@@ -126,7 +171,7 @@ pub struct ClientAudioState {
     #[serde(default)]
     pub platform: ClientPlatform,
     #[serde(default)]
-    pub capabilities: Vec<String>,
+    pub capabilities: Vec<Capability>,
     /// Present only when `video` is not in `capabilities`.
     #[serde(default)]
     pub video_blockers: Vec<VideoBlocker>,
@@ -149,65 +194,10 @@ impl Default for ClientAudioState {
 }
 
 impl ClientAudioState {
-    pub fn supports_clipboard_image(&self) -> bool {
-        self.client_kind == ClientKind::Cli
-            && self
-                .capabilities
-                .iter()
-                .any(|capability| capability == "clipboard_image")
-    }
-
-    pub fn supports_youtube_playback(&self) -> bool {
-        self.capabilities
-            .iter()
-            .any(|capability| capability == "youtube")
-    }
-
-    pub fn supports_voice(&self) -> bool {
-        self.client_kind == ClientKind::Cli
-            && self
-                .capabilities
-                .iter()
-                .any(|capability| capability == "voice")
-    }
-
-    pub fn supports_open_url(&self) -> bool {
-        self.client_kind == ClientKind::Cli
-            && self
-                .capabilities
-                .iter()
-                .any(|capability| capability == "open_url")
-    }
-
-    /// The `video_stream` capability: the CLI can receive a live stream
-    /// itself and play it in the terminal (everything `video` needs but
-    /// yt-dlp).
-    pub fn supports_video_stream(&self) -> bool {
-        self.client_kind == ClientKind::Cli
-            && self
-                .capabilities
-                .iter()
-                .any(|capability| capability == "video_stream")
-    }
-
-    /// The `video` capability: every precondition for playing a News video
-    /// in the terminal held when the CLI started.
-    pub fn supports_video(&self) -> bool {
-        self.client_kind == ClientKind::Cli
-            && self
-                .capabilities
-                .iter()
-                .any(|capability| capability == "video")
-    }
-
-    /// The `reconnect` capability: a native-mode CLI that can take a drain
-    /// handoff (`app/handoff`) and dial the new pod on its own.
-    pub fn supports_reconnect(&self) -> bool {
-        self.client_kind == ClientKind::Cli
-            && self
-                .capabilities
-                .iter()
-                .any(|capability| capability == "reconnect")
+    /// Whether this is a paired CLI advertising `capability`. The webview
+    /// helper's own list never passes: every gate here is about the CLI.
+    pub fn supports(&self, capability: Capability) -> bool {
+        self.client_kind == ClientKind::Cli && self.capabilities.contains(&capability)
     }
 
     pub(crate) fn cli_usage_labels(&self) -> Option<(&'static str, &'static str)> {

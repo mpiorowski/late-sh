@@ -65,6 +65,7 @@ pub(crate) fn handle_input(app: &mut App, event: &ParsedInput) {
         ParsedInput::Byte(b'm') | ParsedInput::Char('m') if player => {
             svc::send_control(app, VideoControl::ToggleMute);
         }
+        ParsedInput::F5 if player => svc::toggle_sound(app),
         ParsedInput::Byte(b'f') | ParsedInput::Char('f') => {
             if let Some(player) = app.video.player_mut() {
                 player.toggle_size();

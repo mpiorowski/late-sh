@@ -23,7 +23,7 @@ use late_core::models::user::{LandingPage, TerminalImagesMode};
 
 use crate::{
     app::activity::event::ActivityEvent,
-    app::audio::client_state::ClientAudioState,
+    app::audio::client_state::{Capability, ClientAudioState},
     app::files::inline_image::InlineImageSymbolMode,
     app::files::terminal_image::{
         TerminalImageProtocol, TerminalImageRenderState, da1_probe, iterm2_capabilities_probe,
@@ -3945,7 +3945,7 @@ impl App {
     pub fn paired_cli_supports_voice(&self) -> bool {
         self.paired_client_registry
             .as_ref()
-            .is_some_and(|registry| registry.has_voice_cli(&self.session_token))
+            .is_some_and(|registry| registry.has_cli_with(&self.session_token, Capability::Voice))
     }
 
     /// The voice channel the user can currently join, based on the visible

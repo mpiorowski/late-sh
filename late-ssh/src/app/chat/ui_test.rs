@@ -145,7 +145,7 @@ fn stream_header_says_what_watch_does_for_a_session_that_can_play() {
     };
     let stream = live_stream_view(url);
 
-    let playing = text(&stream, SwitchHint::Stop, 120);
+    let playing = text(&stream, SwitchHint::Stop(None), 120);
     assert!(
         playing.ends_with(&format!("/watch to stop · watch: {url} ")),
         "got {playing:?}"
@@ -156,7 +156,7 @@ fn stream_header_says_what_watch_does_for_a_session_that_can_play() {
         "got {off:?}"
     );
 
-    let tight = text(&stream, SwitchHint::Stop, 50);
+    let tight = text(&stream, SwitchHint::Stop(None), 50);
     assert!(tight.ends_with("/watch to stop"), "got {tight:?}");
     assert!(!tight.contains("watch:"), "got {tight:?}");
 
@@ -168,7 +168,8 @@ fn stream_header_says_what_watch_does_for_a_session_that_can_play() {
     // In the room whose stream plays inline, the switch opens with what F4
     // does to the chat under the picture.
     use crate::app::video::state::StreamPane;
-    let here = |pane| stream_header_line(&stream, SwitchHint::Stop, Some(pane), 50).to_string();
+    let here =
+        |pane| stream_header_line(&stream, SwitchHint::Stop(None), Some(pane), 50).to_string();
     let shared = here(StreamPane::WithChat);
     assert!(
         shared.ends_with("F4 hide chat · /watch to stop"),
@@ -179,6 +180,44 @@ fn stream_header_says_what_watch_does_for_a_session_that_can_play() {
         alone.ends_with("F4 show chat · /watch to stop"),
         "got {alone:?}"
     );
+
+    // A CLI that can switch the stream's sound adds what F5 does, after
+    // F4, and from any live stream room while one plays here.
+    use crate::paired_clients::StreamSound;
+    let sounding = |sound, pane| {
+        stream_header_line(&stream, SwitchHint::Stop(Some(sound)), pane, 60).to_string()
+    };
+    let hearing_stream = sounding(StreamSound::Stream, Some(StreamPane::WithChat));
+    assert!(
+        hearing_stream.ends_with("F4 hide chat · F5 hear music · /watch to stop"),
+        "got {hearing_stream:?}"
+    );
+    let hearing_music = sounding(StreamSound::Music, None);
+    assert!(
+        hearing_music.ends_with("F5 hear stream · /watch to stop"),
+        "got {hearing_music:?}"
+    );
+
+    // A row too tight for the whole switch loses F5's part first, then
+    // F4's, and never the `/watch` that stops the stream.
+    let tight = |width| {
+        stream_header_line(
+            &stream,
+            SwitchHint::Stop(Some(StreamSound::Stream)),
+            Some(StreamPane::WithChat),
+            width,
+        )
+        .to_string()
+    };
+    let without_sound = tight(50);
+    assert!(
+        without_sound.ends_with("F4 hide chat · /watch to stop"),
+        "got {without_sound:?}"
+    );
+    assert!(!without_sound.contains("F5"), "got {without_sound:?}");
+    let stop_only = tight(30);
+    assert!(stop_only.ends_with("/watch to stop"), "got {stop_only:?}");
+    assert!(!stop_only.contains("F4"), "got {stop_only:?}");
 }
 
 #[test]
@@ -3631,7 +3670,7 @@ fn f4_gives_an_inline_stream_the_messages_rows_and_back() {
                         drawn: None,
                         video: video.inline_slot(),
                         messages_in_use,
-                        switch: crate::app::video::state::SwitchHint::Stop,
+                        switch: crate::app::video::state::SwitchHint::Stop(None),
                         stream: Some(&stream),
                         voice: None,
                         row: None,
