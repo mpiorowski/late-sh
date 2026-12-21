@@ -17,7 +17,7 @@ use late_ssh::{
     app::audio::now_playing::svc::NowPlayingService,
     app::audio::svc::AudioService,
     app::chat::feeds::svc::FeedService,
-    app::chat::news::svc::ArticleService,
+    app::chat::news::svc::{ArticleService, ThumbnailSource},
     app::chat::notifications::svc::NotificationService,
     app::chat::showcase::svc::ShowcaseService,
     app::chat::svc::ChatService,
@@ -211,7 +211,7 @@ async fn main() -> anyhow::Result<()> {
         db.clone(),
         ai_service.clone(),
         chat_service.clone(),
-        late_ssh::app::chat::news::svc::ThumbnailSource::Youtube,
+        ThumbnailSource::Youtube,
     );
     let calendar_service = late_ssh::app::calendar::svc::CalendarService::new(db.clone())
         .with_activity(activity_publisher.clone());

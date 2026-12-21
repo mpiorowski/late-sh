@@ -8,7 +8,7 @@ use uuid::Uuid;
 use super::State;
 use crate::app::ai::svc::AiService;
 use crate::app::chat::feeds::svc::FeedService;
-use crate::app::chat::news::svc::ArticleService;
+use crate::app::chat::news::svc::{ArticleService, ThumbnailSource};
 use crate::app::chat::notifications::svc::NotificationService;
 use crate::app::chat::svc::ChatService;
 use crate::test_helpers::new_test_db;
@@ -63,7 +63,7 @@ async fn entries_run_oldest_to_newest_and_the_cursor_holds_its_entry() {
         db.clone(),
         AiService::new(false, None),
         chat,
-        crate::app::chat::news::svc::ThumbnailSource::Off,
+        ThumbnailSource::Off,
     );
     let mut state = State::new(FeedService::new(db), articles, Uuid::from_u128(2_000));
 
@@ -110,7 +110,7 @@ async fn an_entry_already_in_news_reads_as_shared() {
         db.clone(),
         AiService::new(false, None),
         chat,
-        crate::app::chat::news::svc::ThumbnailSource::Off,
+        ThumbnailSource::Off,
     );
     let mut events = articles.subscribe_events();
     let mut state = State::new(FeedService::new(db), articles, user.id);

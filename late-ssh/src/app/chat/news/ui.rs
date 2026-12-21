@@ -221,13 +221,14 @@ pub(crate) fn lay_out(view: &ArticleListView<'_>, width: u16) -> ListLayout {
         let pieces = art.pieces(lines.len());
         lines.resize(lines.len().max(pieces.len()), Line::default());
         let mut pieces = pieces.into_iter();
+        let art_width = art.width() as u16;
         let start = rows.len();
         for line in lines {
             rows.push(ListRow {
                 line,
                 art: pieces.next().map(|line| RowArt {
                     line,
-                    width: art.width() as u16,
+                    width: art_width,
                 }),
             });
         }

@@ -23,7 +23,7 @@ use crate::app::arcade::twenty_forty_eight::svc::TwentyFortyEightService;
 use crate::app::arcade::word_wheel::svc::WordWheelService;
 use crate::app::artboard::provenance::ArtboardProvenance;
 use crate::app::bonsai::svc::BonsaiService;
-use crate::app::chat::news::svc::ArticleService;
+use crate::app::chat::news::svc::{ArticleService, ThumbnailSource};
 use crate::app::chat::notifications::svc::NotificationService;
 use crate::app::chat::svc::ChatService;
 use crate::app::games::chips::svc::ChipService;
@@ -303,7 +303,7 @@ pub fn test_app_state(db: Db, config: Config) -> State {
         db.clone(),
         ai_service.clone(),
         chat_service.clone(),
-        crate::app::chat::news::svc::ThumbnailSource::Off,
+        ThumbnailSource::Off,
     );
     let feed_service = crate::app::chat::feeds::svc::FeedService::new(db.clone());
     let showcase_service = crate::app::chat::showcase::svc::ShowcaseService::new(db.clone());
@@ -641,7 +641,7 @@ fn make_app_with_chat_service_and_permissions(
             db.clone(),
             AiService::new(false, None),
             chat_service.clone(),
-            crate::app::chat::news::svc::ThumbnailSource::Off,
+            ThumbnailSource::Off,
         ),
         calendar_service: crate::app::calendar::svc::CalendarService::new(db.clone()),
         feed_service: crate::app::chat::feeds::svc::FeedService::new(db.clone()),
@@ -969,7 +969,7 @@ pub fn make_app_with_paired_client(
             db.clone(),
             AiService::new(false, None),
             chat_service.clone(),
-            crate::app::chat::news::svc::ThumbnailSource::Off,
+            ThumbnailSource::Off,
         ),
         calendar_service: crate::app::calendar::svc::CalendarService::new(db.clone()),
         feed_service: crate::app::chat::feeds::svc::FeedService::new(db.clone()),
