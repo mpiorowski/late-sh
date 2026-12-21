@@ -1,11 +1,11 @@
 //! The watch modal: a YouTube video (a News story, or a link in a chat
 //! message) or a live stream (inline in the chat pane on screen) played
-//! inside the user's own terminal by their paired CLI's `mpv`, or, when their setup
-//! cannot play a video, the setup box naming what is missing. Pure state:
-//! the player holds the play as the CLI last reported it and the rectangle
-//! its last draw reserved; `sync` turns that into the pair messages the CLI
-//! needs, and `svc.rs` sends them. Not a frame of video passes through the
-//! server.
+//! inside the user's own terminal by their paired CLI's `mpv`, or, when
+//! their setup cannot play a video, the setup box naming what is missing.
+//! Pure state: the player holds the play as the CLI last reported it and
+//! the rectangle its last draw reserved; `sync` turns that into the pair
+//! messages the CLI needs, and `svc.rs` sends them. Not a frame of video
+//! passes through the server.
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -144,7 +144,7 @@ pub(crate) enum StreamPlace {
 /// F4's choice for each place, so the picture a stream has in its own room
 /// is not the one it drags into every other.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct StreamPictures {
+struct StreamPictures {
     own_room: StreamPicture,
     elsewhere: StreamPicture,
 }
@@ -161,7 +161,7 @@ impl Default for StreamPictures {
 }
 
 impl StreamPictures {
-    pub(crate) fn at(self, place: StreamPlace) -> StreamPicture {
+    fn at(self, place: StreamPlace) -> StreamPicture {
         match place {
             StreamPlace::OwnRoom => self.own_room,
             StreamPlace::Elsewhere => self.elsewhere,

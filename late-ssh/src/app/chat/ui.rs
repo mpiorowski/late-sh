@@ -4968,23 +4968,15 @@ fn stream_header_line(
     let status_width = status.width();
     let switch = match (keys, stream.live) {
         (StreamKeys::Playing(sound), true) => {
-            let picture = picture.map(picture_key);
-            let (last, tight) = match (sound, &picture) {
-                (Some(sound), Some(picture)) => {
-                    (format!("F5 {}", sound_label(sound)), picture.clone())
-                }
-                (Some(sound), None) => {
-                    let sound = format!("F5 {}", sound_label(sound));
-                    (sound.clone(), sound)
-                }
-                (None, _) => ("/watch to stop".to_string(), "/watch to stop".to_string()),
+            let last = match sound {
+                Some(sound) => format!("F5 {}", sound_label(sound)),
+                None => "/watch to stop".to_string(),
             };
-            let both = picture
-                .iter()
-                .map(String::as_str)
-                .chain([last.as_str()])
-                .collect::<Vec<&str>>()
-                .join(" · ");
+            let (both, tight) = match (picture.map(picture_key), sound) {
+                (Some(picture), Some(_)) => (format!("{picture} · {last}"), picture),
+                (Some(picture), None) => (format!("{picture} · {last}"), last),
+                (None, _) => (last.clone(), last),
+            };
             Some(
                 match status_width + text_layout::width(&both) + 2 <= width {
                     true => both,
@@ -5238,13 +5230,13 @@ fn followed_stream_line(
     const LEAD: &str = "\u{2500}\u{2500} ";
     const MARK: &str = "● ";
     let name = format!("@{} live", seat.streamer());
-    let picture = picture_key(seat.picture());
-    let sound = match keys {
-        StreamKeys::Playing(Some(sound)) => Some(format!("F5 {}", sound_label(sound))),
+    let with_picture = format!("{name} · {}", picture_key(seat.picture()));
+    let with_sound = match keys {
+        StreamKeys::Playing(Some(sound)) => {
+            Some(format!("{with_picture} · F5 {}", sound_label(sound)))
+        }
         StreamKeys::Playing(None) | StreamKeys::Stopped | StreamKeys::Unavailable => None,
     };
-    let with_picture = format!("{name} · {picture}");
-    let with_sound = sound.map(|sound| format!("{with_picture} · {sound}"));
     // The lead, the mark, the text, and one cell before the rule resumes.
     let taken =
         |text: &str| LEAD.chars().count() + MARK.chars().count() + text_layout::width(text) + 1;
