@@ -1,5 +1,6 @@
 //! The News room's list: the reader's shelf above the feed, every story
-//! with its link, its summary and its art, a rule between stories. Every
+//! with its link, its summary and its art (a video's thumbnail once the
+//! session has painted it), a rule between stories. Every
 //! row is laid out first (`lay_out`, pure) and the draw paints the window
 //! of rows that keeps the selected story in view.
 
@@ -40,6 +41,9 @@ pub struct ArticleListView<'a> {
     pub marker: &'a HashSet<Uuid>,
     /// Where the reader left each video they are partway through.
     pub watch_positions: &'a HashMap<Uuid, WatchPosition>,
+    /// The video stories' thumbnails as this terminal paints them, by
+    /// article id (`news::State::pictures`).
+    pub pictures: &'a HashMap<Uuid, Vec<Line<'static>>>,
     pub mine_only: bool,
     /// The first row the last draw showed. The list only scrolls when the
     /// selection would leave the window, so it is carried from draw to draw.
@@ -53,7 +57,7 @@ const GUTTER: usize = 2;
 /// with its source and age, no link, summary or art. A small Home tile
 /// bound to News reads as a headlines strip this way.
 pub(crate) const COMPACT_UNDER_ROWS: u16 = 12;
-/// The art beside each story, the width the service draws it at.
+/// The ascii art beside each story, the width the service draws it at.
 const ART_WIDTH: u16 = 12;
 /// Narrower than this a story keeps its whole width for text.
 const ART_MIN_LIST_WIDTH: u16 = 90;
@@ -67,7 +71,59 @@ const BULLET_HANG: usize = 2;
 /// at its right.
 pub(crate) struct ListRow {
     pub(crate) line: Line<'static>,
-    pub(crate) art: Option<String>,
+    pub(crate) art: Option<RowArt>,
+}
+
+/// A row's slice of its story's art, and the columns the whole art takes.
+pub(crate) struct RowArt {
+    pub(crate) line: Line<'static>,
+    pub(crate) width: u16,
+}
+
+/// What a story shows at its right.
+#[derive(Clone, Copy)]
+enum Art<'a> {
+    /// Nothing: the story keeps its whole width for text.
+    None,
+    /// The ascii art it was shared with.
+    Ascii(&'a str),
+    /// Its video's thumbnail, as this terminal paints it.
+    Picture(&'a [Line<'static>]),
+}
+
+impl Art<'_> {
+    /// The columns the art itself takes.
+    fn width(self) -> usize {
+        match self {
+            Self::None => 0,
+            Self::Ascii(_) => usize::from(ART_WIDTH),
+            Self::Picture(picture) => picture.iter().map(Line::width).max().unwrap_or(0),
+        }
+    }
+
+    /// The columns it takes from the text: itself and the gap before it.
+    fn columns(self) -> usize {
+        match self {
+            Self::None => 0,
+            Self::Ascii(_) | Self::Picture(_) => self.width() + 1,
+        }
+    }
+
+    /// Its slices, one a row, beside a story `rows` rows tall. Ascii art is
+    /// cut to the story. A picture comes whole: cut short it reads as
+    /// broken, so the story is padded to it instead.
+    fn pieces(self, rows: usize) -> Vec<Line<'static>> {
+        match self {
+            Self::None => Vec::new(),
+            Self::Ascii(ascii_art) => ascii_preview_if_fit(ascii_art, usize::from(ART_WIDTH), rows)
+                .into_iter()
+                .map(|piece| {
+                    Line::from(Span::styled(piece, Style::default().fg(theme::AMBER_DIM())))
+                })
+                .collect(),
+            Self::Picture(picture) => picture.to_vec(),
+        }
+    }
 }
 
 pub(crate) struct ListLayout {
@@ -110,18 +166,15 @@ pub fn draw_article_list(frame: &mut Frame, area: Rect, view: &ArticleListView<'
     if let Some(scroll) = view.scroll {
         scroll.set(offset);
     }
-    let art_x = list_area.right().saturating_sub(ART_WIDTH);
     for (row_index, row) in rows.into_iter().enumerate().skip(offset).take(height) {
         let y = list_area.y + (row_index - offset) as u16;
         let row_area = Rect::new(list_area.x, y, list_area.width, 1);
         let style = theme::row_style(selected.contains(&row_index));
         frame.render_widget(Paragraph::new(row.line).style(style), row_area);
         if let Some(art) = row.art {
-            let art_area = Rect::new(art_x, y, ART_WIDTH, 1);
-            frame.render_widget(
-                Paragraph::new(art).style(style.fg(theme::AMBER_DIM())),
-                art_area,
-            );
+            let art_x = list_area.right().saturating_sub(art.width);
+            let art_area = Rect::new(art_x, y, art.width, 1);
+            frame.render_widget(Paragraph::new(art.line).style(style), art_area);
         }
     }
 }
@@ -130,7 +183,9 @@ pub fn draw_article_list(frame: &mut Frame, area: Rect, view: &ArticleListView<'
 /// one over the shelf under it when there is a shelf, and every story whole (its
 /// title, then who shared it, when, where, and what reading it takes, then
 /// its link and up to three bullets of its summary, its art beside them
-/// when the list is wide enough) with a plain rule between stories.
+/// when the list is wide enough: a video's thumbnail once the session has
+/// painted it, the story padded to the picture's rows, else its ascii art)
+/// with a plain rule between stories.
 pub(crate) fn lay_out(view: &ArticleListView<'_>, width: u16) -> ListLayout {
     let mut rows: Vec<ListRow> = Vec::new();
     let mut stories: Vec<Range<usize>> = Vec::with_capacity(view.articles.len());
@@ -141,12 +196,6 @@ pub(crate) fn lay_out(view: &ArticleListView<'_>, width: u16) -> ListLayout {
     let shelf_start = view.articles.len() - view.saved_len;
     let full_width = usize::from(width);
     let with_art = width >= ART_MIN_LIST_WIDTH;
-    let art_columns = if with_art {
-        usize::from(ART_WIDTH) + 1
-    } else {
-        0
-    };
-    let text_width = full_width.saturating_sub(GUTTER + art_columns);
 
     for (index, item) in view.articles.iter().enumerate() {
         // A section's rule heads its first story; any other story is
@@ -161,19 +210,25 @@ pub(crate) fn lay_out(view: &ArticleListView<'_>, width: u16) -> ListLayout {
         } else if index > 0 {
             rows.push(story_rule(full_width));
         }
+        let art = match (with_art, view.pictures.get(&item.article.id)) {
+            (false, _) => Art::None,
+            (true, Some(picture)) => Art::Picture(picture),
+            (true, None) => Art::Ascii(&item.article.ascii_art),
+        };
+        let text_width = full_width.saturating_sub(GUTTER + art.columns());
         let mut lines = story_rows(item, view, index >= shelf_start, text_width);
         lines.extend(detail_rows(&item.article, text_width));
-        let art = if with_art {
-            ascii_preview_if_fit(&item.article.ascii_art, usize::from(ART_WIDTH), lines.len())
-        } else {
-            Vec::new()
-        };
-        let mut art = art.into_iter();
+        let pieces = art.pieces(lines.len());
+        lines.resize(lines.len().max(pieces.len()), Line::default());
+        let mut pieces = pieces.into_iter();
         let start = rows.len();
         for line in lines {
             rows.push(ListRow {
                 line,
-                art: art.next(),
+                art: pieces.next().map(|line| RowArt {
+                    line,
+                    width: art.width() as u16,
+                }),
             });
         }
         stories.push(start..rows.len());
@@ -412,19 +467,31 @@ fn bullet_rows(point: &str, width: usize) -> Vec<String> {
 
 /// The #lounge card is this wide at least before its art goes beside it.
 const LOUNGE_ART_MIN_WIDTH: usize = 40;
+/// And this wide before a video's thumbnail does: the picture is wider
+/// than the ascii art, and narrower than this it would leave the text a
+/// sliver. Under it a video card keeps its ascii art.
+const LOUNGE_PICTURE_MIN_WIDTH: usize = 60;
 
 /// A News share's card in #lounge, drawn in place of its message's line
 /// (`📰 Title url`), in `width` columns: the title, up to three bullets of
 /// the summary one row each, where it is from and what it takes, and the
 /// line that sends the room to News; the story's art at the right when the
-/// card is wide enough. Chat lays the rows under the author's header.
-pub(crate) fn lounge_card_lines(item: &ArticleFeedItem, width: usize) -> Vec<Line<'static>> {
+/// card is wide enough. `picture` is its video's thumbnail as this terminal
+/// paints it (`news::State::pictures`): it takes the art's place on a card
+/// wide enough for it, the card padded to its rows. Chat lays the rows
+/// under the author's header.
+pub(crate) fn lounge_card_lines(
+    item: &ArticleFeedItem,
+    picture: Option<&[Line<'static>]>,
+    width: usize,
+) -> Vec<Line<'static>> {
     let article = &item.article;
-    let with_art = width >= LOUNGE_ART_MIN_WIDTH;
-    let text_width = match with_art {
-        true => width.saturating_sub(usize::from(ART_WIDTH) + 1),
-        false => width,
+    let art = match picture {
+        Some(picture) if width >= LOUNGE_PICTURE_MIN_WIDTH => Art::Picture(picture),
+        Some(_) | None if width >= LOUNGE_ART_MIN_WIDTH => Art::Ascii(&article.ascii_art),
+        Some(_) | None => Art::None,
     };
+    let text_width = width.saturating_sub(art.columns());
     let faint = Style::default().fg(theme::TEXT_FAINT());
 
     let mut rows: Vec<Vec<Span<'static>>> = vec![vec![Span::styled(
@@ -468,20 +535,18 @@ pub(crate) fn lounge_card_lines(item: &ArticleFeedItem, width: usize) -> Vec<Lin
         ),
     ]);
 
-    let art = match with_art {
-        true => ascii_preview_if_fit(&article.ascii_art, usize::from(ART_WIDTH), rows.len()),
-        false => Vec::new(),
-    };
-    let mut art = art.into_iter();
+    let pieces = art.pieces(rows.len());
+    rows.resize(rows.len().max(pieces.len()), Vec::new());
+    let mut pieces = pieces.into_iter();
     rows.into_iter()
         .map(|spans| {
             let spans = text_layout::clip_spans(spans, text_width);
-            match art.next() {
+            match pieces.next() {
                 Some(piece) => {
                     let used: usize = spans.iter().map(Span::width).sum();
                     let mut spans = spans;
                     spans.push(Span::raw(" ".repeat(text_width - used + 1)));
-                    spans.push(Span::styled(piece, Style::default().fg(theme::AMBER_DIM())));
+                    spans.extend(piece.spans);
                     Line::from(spans)
                 }
                 None => Line::from(spans),

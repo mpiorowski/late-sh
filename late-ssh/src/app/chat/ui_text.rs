@@ -230,8 +230,12 @@ pub(super) fn wrap_message_to_lines(
 /// The #lounge card a message draws as, in place of its line.
 #[derive(Clone, Copy)]
 pub(super) enum LoungeCard<'a> {
-    /// A News share, drawn from its story.
-    News(&'a ArticleFeedItem),
+    /// A News share, drawn from its story. `picture`: its video's
+    /// thumbnail, once this session has painted it.
+    News {
+        item: &'a ArticleFeedItem,
+        picture: Option<&'a [Line<'static>]>,
+    },
     /// A hung Artboard piece, drawn from the piece. `gated`: the viewer
     /// still has the Artboard content disclaimer on, so the card names the
     /// piece without showing it.
@@ -270,7 +274,7 @@ pub(super) fn wrap_chat_entry_to_lines(
     // line (`📰 Title url`), so the line itself shows nothing under the
     // header, gets no link preview, and is never translated.
     let body = match card {
-        Some(LoungeCard::News(_) | LoungeCard::Piece { .. } | LoungeCard::Spar { .. }) => "",
+        Some(LoungeCard::News { .. } | LoungeCard::Piece { .. } | LoungeCard::Spar { .. }) => "",
         None => body,
     };
     let report_payload = system_text
@@ -316,7 +320,9 @@ pub(super) fn wrap_chat_entry_to_lines(
     };
 
     let card_lines = match card {
-        Some(LoungeCard::News(item)) => Some(lounge_card_lines(item, width.saturating_sub(1))),
+        Some(LoungeCard::News { item, picture }) => {
+            Some(lounge_card_lines(item, picture, width.saturating_sub(1)))
+        }
         Some(LoungeCard::Piece { piece, gated }) => {
             Some(piece_card_lines(piece, width.saturating_sub(1), gated))
         }

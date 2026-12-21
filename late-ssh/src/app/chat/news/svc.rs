@@ -1,6 +1,9 @@
 use super::body::{self, BodyFetchError, BodyFetchFailure, ReadableBody};
 use crate::app::ai::svc::AiService;
+use crate::app::audio::thumbnail::Thumbnail;
+use crate::app::audio::youtube::YoutubeClient;
 use crate::app::chat::svc::{ChatService, SendError, Wording};
+use crate::app::video::state::youtube_video_id;
 use crate::metrics;
 use crate::pg_listener::{Channel, Refresh, Signal, read_until_ok};
 use anyhow::{Context, Result};
@@ -9,6 +12,7 @@ use late_core::models::article::{
     NEWS_LOUNGE_CARD_LIMIT, ShareRefusal,
 };
 use late_core::{
+    MutexRecover,
     db::Db,
     models::{
         article::{Article, ArticleParams},
@@ -68,12 +72,57 @@ pub struct ArticleService {
     snapshot_tx: watch::Sender<ArticleSnapshot>,
     snapshot_rx: watch::Receiver<ArticleSnapshot>,
     evt_tx: broadcast::Sender<ArticleEvent>,
+    thumbnail_source: ThumbnailSource,
+    /// Fetches a video story's thumbnail (`ThumbnailSource::Youtube`). The
+    /// image host is public, so it carries no API key.
+    youtube: YoutubeClient,
+    /// Where each of the snapshot's video stories stands, by article id:
+    /// fetched once per replica as a story first shows up in a snapshot.
+    thumbnail_slots: Arc<std::sync::Mutex<HashMap<Uuid, ThumbnailSlot>>>,
+    thumbnails_tx: watch::Sender<StoryThumbnails>,
+    thumbnails_rx: watch::Receiver<StoryThumbnails>,
+}
+
+/// The fetched thumbnails of the snapshot's video stories, by article id:
+/// what each session paints for its own terminal
+/// (`news::State::refresh_pictures`).
+pub(crate) type StoryThumbnails = Arc<HashMap<Uuid, Thumbnail>>;
+
+/// Where a video story's thumbnail comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThumbnailSource {
+    /// YouTube's image host.
+    Youtube,
+    /// Nowhere: every story keeps its ascii art. A test's service takes
+    /// this, so it never calls out.
+    Off,
+}
+
+enum ThumbnailSlot {
+    Fetching,
+    Ready(Thumbnail),
+    /// The fetch failed; the story keeps its ascii art and is not retried
+    /// while it sits in the snapshot.
+    Failed,
+}
+
+/// How one thumbnail fetch ended, for `metrics::record_news_thumbnail`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NewsThumbnailFetch {
+    Fetched,
+    Failed,
 }
 
 impl ArticleService {
-    pub fn new(db: Db, ai_service: AiService, chat_service: ChatService) -> Self {
+    pub fn new(
+        db: Db,
+        ai_service: AiService,
+        chat_service: ChatService,
+        thumbnail_source: ThumbnailSource,
+    ) -> Self {
         let (snapshot_tx, snapshot_rx) = watch::channel(ArticleSnapshot::default());
         let (evt_tx, _) = broadcast::channel(512);
+        let (thumbnails_tx, thumbnails_rx) = watch::channel(StoryThumbnails::default());
 
         Self {
             db,
@@ -84,6 +133,11 @@ impl ArticleService {
             snapshot_tx,
             snapshot_rx,
             evt_tx,
+            thumbnail_source,
+            youtube: YoutubeClient::new(None),
+            thumbnail_slots: Arc::new(std::sync::Mutex::new(HashMap::new())),
+            thumbnails_tx,
+            thumbnails_rx,
         }
     }
     /// Swap the body fetch's client, for a test that serves its page from
@@ -99,6 +153,15 @@ impl ArticleService {
     }
     pub fn subscribe_events(&self) -> broadcast::Receiver<ArticleEvent> {
         self.evt_tx.subscribe()
+    }
+    pub(crate) fn subscribe_thumbnails(&self) -> watch::Receiver<StoryThumbnails> {
+        self.thumbnails_rx.clone()
+    }
+    /// Put thumbnails on the watch as if they had been fetched, for a test
+    /// of what a session paints.
+    #[cfg(test)]
+    pub(crate) fn set_thumbnails(&self, thumbnails: HashMap<Uuid, Thumbnail>) {
+        self.thumbnails_tx.send_replace(Arc::new(thumbnails));
     }
 
     fn publish_snapshot(&self, snapshot: ArticleSnapshot) -> Result<()> {
@@ -285,14 +348,80 @@ impl ArticleService {
                     .map(|message_id| (message_id, item))
             })
             .collect::<HashMap<_, _>>();
+        let videos = video_stories(articles.iter().chain(lounge_cards.values()));
 
         self.publish_snapshot(ArticleSnapshot {
             user_id: None, // Global feed
             articles,
             lounge_cards: Arc::new(lounge_cards),
         })?;
+        match self.thumbnail_source {
+            ThumbnailSource::Youtube => self.refresh_thumbnails(&videos),
+            ThumbnailSource::Off => {}
+        }
 
         Ok(())
+    }
+
+    /// Keep the thumbnails in step with the snapshot's video stories
+    /// (`plan_thumbnails`), then fetch the ones seen for the first time, in
+    /// `videos`' order and one at a time. Nobody waits on a fetch, so its
+    /// failure is logged and counted here.
+    fn refresh_thumbnails(&self, videos: &[(Uuid, String)]) {
+        let to_fetch = {
+            let mut slots = self.thumbnail_slots.lock_recover();
+            let to_fetch = plan_thumbnails(&mut slots, videos);
+            self.publish_thumbnails(&slots);
+            to_fetch
+        };
+        if to_fetch.is_empty() {
+            return;
+        }
+        let service = self.clone();
+        tokio::spawn(async move {
+            for (article_id, video_id) in to_fetch {
+                let slot = match service.youtube.fetch_thumbnail(&video_id).await {
+                    Ok(image) => {
+                        metrics::record_news_thumbnail(NewsThumbnailFetch::Fetched);
+                        ThumbnailSlot::Ready(Arc::new(image))
+                    }
+                    Err(error) => {
+                        metrics::record_news_thumbnail(NewsThumbnailFetch::Failed);
+                        tracing::warn!(error = ?error, %article_id, %video_id, "failed to fetch news thumbnail");
+                        ThumbnailSlot::Failed
+                    }
+                };
+                service.settle_thumbnail(article_id, slot);
+            }
+        });
+    }
+
+    /// Put a finished fetch in its story's slot and publish what is ready.
+    fn settle_thumbnail(&self, article_id: Uuid, slot: ThumbnailSlot) {
+        let mut slots = self.thumbnail_slots.lock_recover();
+        // A story that left the snapshot while its fetch ran was forgotten
+        // by `plan_thumbnails`; it stays forgotten.
+        if let Some(entry) = slots.get_mut(&article_id) {
+            *entry = slot;
+        }
+        self.publish_thumbnails(&slots);
+    }
+
+    /// Publish the ready thumbnails when a story joined or left them. A
+    /// story's thumbnail never changes while its slot lives, so the ids are
+    /// the whole comparison. Called with the slots locked, so two publishes
+    /// land in the order their slots changed.
+    fn publish_thumbnails(&self, slots: &HashMap<Uuid, ThumbnailSlot>) {
+        let ready = ready_thumbnails(slots);
+        self.thumbnails_tx.send_if_modified(|published| {
+            let same =
+                published.len() == ready.len() && ready.keys().all(|id| published.contains_key(id));
+            if same {
+                return false;
+            }
+            *published = Arc::new(ready);
+            true
+        });
     }
 
     /// Feed rows into cards: the sharer's username joins each one.
@@ -1364,6 +1493,55 @@ pub enum NewsSaveOutcome {
     Saved,
     Unsaved,
     Full,
+}
+
+/// The video stories among `items` (the feed and the cards, a story in both
+/// named twice), newest share first, each with its video's id. A channel
+/// or a playlist page is no video (`video::state::youtube_video_id`).
+fn video_stories<'a>(items: impl Iterator<Item = &'a ArticleFeedItem>) -> Vec<(Uuid, String)> {
+    let mut videos: Vec<(&Article, String)> = items
+        .filter_map(|item| {
+            youtube_video_id(&item.article.url).map(|video_id| (&item.article, video_id))
+        })
+        .collect();
+    videos.sort_by_key(|(article, _)| std::cmp::Reverse(article.created));
+    videos
+        .into_iter()
+        .map(|(article, video_id)| (article.id, video_id))
+        .collect()
+}
+
+/// Bring `slots` in step with the snapshot's video stories: forget the ones
+/// that left, and mark each story seen for the first time as fetching.
+/// Returns the stories to fetch, in `videos`' order.
+fn plan_thumbnails(
+    slots: &mut HashMap<Uuid, ThumbnailSlot>,
+    videos: &[(Uuid, String)],
+) -> Vec<(Uuid, String)> {
+    let in_snapshot: HashSet<Uuid> = videos.iter().map(|(article_id, _)| *article_id).collect();
+    slots.retain(|article_id, _| in_snapshot.contains(article_id));
+    let mut to_fetch = Vec::new();
+    for (article_id, video_id) in videos {
+        match slots.get(article_id) {
+            Some(ThumbnailSlot::Fetching | ThumbnailSlot::Ready(_) | ThumbnailSlot::Failed) => {}
+            None => {
+                slots.insert(*article_id, ThumbnailSlot::Fetching);
+                to_fetch.push((*article_id, video_id.clone()));
+            }
+        }
+    }
+    to_fetch
+}
+
+/// The thumbnails that have landed.
+fn ready_thumbnails(slots: &HashMap<Uuid, ThumbnailSlot>) -> HashMap<Uuid, Thumbnail> {
+    slots
+        .iter()
+        .filter_map(|(article_id, slot)| match slot {
+            ThumbnailSlot::Ready(thumbnail) => Some((*article_id, thumbnail.clone())),
+            ThumbnailSlot::Fetching | ThumbnailSlot::Failed => None,
+        })
+        .collect()
 }
 
 /// How a share's card in #lounge went (`ArticleService::post_lounge_card`),

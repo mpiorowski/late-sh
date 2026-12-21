@@ -5624,6 +5624,11 @@ impl ChatState {
             self.clear_inline_image_previews();
             self.inline_image_render_settings = settings;
         }
+        // A video story's thumbnail is painted for this terminal too, and a
+        // #lounge card draws it: a new picture is new rows.
+        if self.news.refresh_pictures(settings) {
+            self.context_epoch += 1;
+        }
 
         let Some(rx) = self.inline_image_rx.as_mut() else {
             return;

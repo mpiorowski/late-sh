@@ -361,6 +361,7 @@ fn a_rented_title_renders_after_the_author_name_in_chat() {
         message_gilds: &message_gilds,
         inline_images: &inline_images,
         news_cards: &HashMap::new(),
+        news_pictures: &HashMap::new(),
         gallery_cards: &HashMap::new(),
         spar_cards: &HashMap::new(),
         artboard_gated: false,
@@ -466,6 +467,7 @@ fn the_ladder_marks_glue_to_the_name_ahead_of_the_title() {
         message_gilds: &message_gilds,
         inline_images: &inline_images,
         news_cards: &HashMap::new(),
+        news_pictures: &HashMap::new(),
         gallery_cards: &HashMap::new(),
         spar_cards: &HashMap::new(),
         artboard_gated: false,
@@ -578,6 +580,7 @@ fn plain_glyphs_drops_nerd_font_icons_from_the_body_and_the_reaction_chips() {
             message_gilds: &message_gilds,
             inline_images: &inline_images,
             news_cards: &HashMap::new(),
+            news_pictures: &HashMap::new(),
             gallery_cards: &HashMap::new(),
             spar_cards: &HashMap::new(),
             artboard_gated: false,
@@ -667,6 +670,7 @@ fn spoilers_render_masked_until_revealed() {
             message_gilds: &HashMap::new(),
             inline_images: &HashMap::new(),
             news_cards: &HashMap::new(),
+            news_pictures: &HashMap::new(),
             gallery_cards: &HashMap::new(),
             spar_cards: &HashMap::new(),
             artboard_gated: false,
@@ -749,6 +753,7 @@ fn chat_rows_cache_key_changes_when_theme_changes() {
         message_gilds: &message_gilds,
         inline_images: &inline_images,
         news_cards: &HashMap::new(),
+        news_pictures: &HashMap::new(),
         gallery_cards: &HashMap::new(),
         spar_cards: &HashMap::new(),
         artboard_gated: false,
@@ -795,6 +800,7 @@ fn chat_rows_cache_key_changes_with_any_version_counter() {
     let translation_hidden = HashSet::new();
     let spoilers_revealed = HashSet::new();
     let news_cards = HashMap::new();
+    let news_pictures = HashMap::new();
     let gallery_cards = HashMap::new();
     let spar_cards = HashMap::new();
     let username_lookup = UsernameLookup::new(&usernames, None);
@@ -821,6 +827,7 @@ fn chat_rows_cache_key_changes_with_any_version_counter() {
         message_gilds: &message_gilds,
         inline_images: &inline_images,
         news_cards: &news_cards,
+        news_pictures: &news_pictures,
         gallery_cards: &gallery_cards,
         spar_cards: &spar_cards,
         artboard_gated: false,
@@ -924,6 +931,7 @@ fn editing_a_grouped_message_gives_it_its_own_header() {
         message_gilds: &message_gilds,
         inline_images: &inline_images,
         news_cards: &HashMap::new(),
+        news_pictures: &HashMap::new(),
         gallery_cards: &HashMap::new(),
         spar_cards: &HashMap::new(),
         artboard_gated: false,
@@ -1166,6 +1174,7 @@ fn mentions_replies_and_headlines_paint_a_background_wash() {
         message_gilds: &message_gilds,
         inline_images: &inline_images,
         news_cards: &HashMap::new(),
+        news_pictures: &HashMap::new(),
         gallery_cards: &HashMap::new(),
         spar_cards: &HashMap::new(),
         artboard_gated: false,
@@ -1268,6 +1277,7 @@ fn background_wash_fills_the_whole_row_width() {
         message_gilds: &message_gilds,
         inline_images: &inline_images,
         news_cards: &HashMap::new(),
+        news_pictures: &HashMap::new(),
         gallery_cards: &HashMap::new(),
         spar_cards: &HashMap::new(),
         artboard_gated: false,
@@ -1340,6 +1350,7 @@ fn chat_view<'a>(
     news_composer: &'a TextArea<'static>,
 ) -> ChatRenderInput<'a> {
     static INLINE_IMAGES: OnceLock<HashMap<Uuid, InlinePreview>> = OnceLock::new();
+    static NEWS_PICTURES: OnceLock<HashMap<Uuid, Vec<Line<'static>>>> = OnceLock::new();
     static NEWS_CARDS: OnceLock<HashMap<Uuid, late_core::models::article::ArticleFeedItem>> =
         OnceLock::new();
     static GALLERY_CARDS: OnceLock<
@@ -1409,6 +1420,7 @@ fn chat_view<'a>(
             selected_index: 0,
             marker: NEWS_MARKER.get_or_init(HashSet::new),
             watch_positions: NEWS_WATCH_POSITIONS.get_or_init(HashMap::new),
+            pictures: NEWS_PICTURES.get_or_init(HashMap::new),
             mine_only: false,
             scroll: None,
         },
@@ -1436,6 +1448,7 @@ fn chat_view<'a>(
         message_gilds: MESSAGE_GILDS.get_or_init(HashMap::new),
         inline_images: INLINE_IMAGES.get_or_init(HashMap::new),
         news_cards: NEWS_CARDS.get_or_init(HashMap::new),
+        news_pictures: NEWS_PICTURES.get_or_init(HashMap::new),
         gallery_cards: GALLERY_CARDS.get_or_init(HashMap::new),
         spar_cards: SPAR_CARDS.get_or_init(HashMap::new),
         artboard_gated: false,
@@ -4063,6 +4076,7 @@ fn the_you_left_rule_draws_above_the_first_message_past_the_left_app_mark() {
             message_gilds: &message_gilds,
             inline_images: &inline_images,
             news_cards: &HashMap::new(),
+            news_pictures: &HashMap::new(),
             gallery_cards: &HashMap::new(),
             spar_cards: &HashMap::new(),
             artboard_gated: false,
@@ -4275,6 +4289,7 @@ fn the_wire_seats_a_runners_portrait_beside_their_message() {
         message_gilds: &message_gilds,
         inline_images: &inline_images,
         news_cards: &HashMap::new(),
+        news_pictures: &HashMap::new(),
         gallery_cards: &HashMap::new(),
         spar_cards: &HashMap::new(),
         artboard_gated: false,

@@ -1282,6 +1282,7 @@ async fn editing_a_news_card_is_refused() {
         test_db.db.clone(),
         AiService::new(false, None),
         service.clone(),
+        crate::app::chat::news::svc::ThumbnailSource::Off,
     );
     let article = Article::create_by_user_id(
         &client,

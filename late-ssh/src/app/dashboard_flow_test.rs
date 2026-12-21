@@ -631,9 +631,14 @@ async fn enter_on_a_lounge_card_opens_the_reader() {
         test_db.db.clone(),
         NotificationService::new(test_db.db.clone()),
     );
-    ArticleService::new(test_db.db.clone(), AiService::new(false, None), chat)
-        .post_lounge_card(&article)
-        .await;
+    ArticleService::new(
+        test_db.db.clone(),
+        AiService::new(false, None),
+        chat,
+        crate::app::chat::news::svc::ThumbnailSource::Off,
+    )
+    .post_lounge_card(&article)
+    .await;
     let mut app = make_app(test_db.db.clone(), me.id, "lounge-card-flow-it");
     app.resize(160, 40).expect("resize test terminal");
     wait_for_render_contains(&mut app, "share a link in News").await;
@@ -924,9 +929,14 @@ async fn r_in_the_reader_replies_to_the_storys_lounge_card() {
         test_db.db.clone(),
         NotificationService::new(test_db.db.clone()),
     );
-    ArticleService::new(test_db.db.clone(), AiService::new(false, None), chat)
-        .post_lounge_card(&article)
-        .await;
+    ArticleService::new(
+        test_db.db.clone(),
+        AiService::new(false, None),
+        chat,
+        crate::app::chat::news::svc::ThumbnailSource::Off,
+    )
+    .post_lounge_card(&article)
+    .await;
     let card = ChatMessage::list_recent(&client, lounge.id, 1)
         .await
         .expect("list lounge")

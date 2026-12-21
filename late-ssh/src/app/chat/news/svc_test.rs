@@ -1,5 +1,5 @@
 use crate::app::ai::svc::AiService;
-use crate::app::chat::news::svc::ArticleService;
+use crate::app::chat::news::svc::{ArticleService, ThumbnailSource};
 use crate::app::chat::notifications::svc::NotificationService;
 use crate::app::chat::svc::{ChatService, Wording};
 use late_core::models::{
@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 fn make_article_service(db: late_core::db::Db) -> ArticleService {
     let chat = ChatService::new(db.clone(), NotificationService::new(db.clone()));
-    ArticleService::new(db, AiService::new(false, None), chat)
+    ArticleService::new(db, AiService::new(false, None), chat, ThumbnailSource::Off)
 }
 
 fn article_params(user_id: Uuid, url: &str, title: &str) -> ArticleParams {

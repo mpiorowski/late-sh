@@ -2,6 +2,7 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use ratatui::text::Line;
 use ratatui_textarea::{TextArea, WrapMode};
 use tokio::sync::{broadcast, oneshot, watch};
 use tokio::task::JoinHandle;
@@ -34,7 +35,11 @@ pub fn news_share_banner(lead: &str, reward: NewsShareReward) -> Banner {
 }
 
 use super::reader::state::{ReaderBody, ReaderModal};
-use super::svc::{ArticleService, BodyLoad, BodyReply, NewsSaveOutcome, ShelfStep};
+use super::svc::{
+    ArticleService, BodyLoad, BodyReply, NewsSaveOutcome, ShelfStep, StoryThumbnails,
+};
+use crate::app::audio::booth::live::render_picture;
+use crate::app::files::inline_image::InlineImageRenderSettings;
 use crate::app::video::state::{WatchMemory, WatchRequest, WatchSource, is_watchable};
 
 /// This session's news reads: the ids of the snapshot's articles the
@@ -113,6 +118,11 @@ pub struct NewsTick {
     /// The #lounge cards were replaced: chat's rows draw them.
     pub cards_changed: bool,
 }
+
+/// Thumbnails painted in one tick at most. The symbols are picked cell by
+/// cell, and a session that opens on a feed full of videos has every one
+/// of them to paint: spread over a few ticks, none of them stalls.
+const PICTURES_PER_TICK: usize = 4;
 
 /// The banner for an `s`, from what it did to the shelf. Both `s` surfaces
 /// (the News room and the reader) and a save the service refused read this.
@@ -206,6 +216,18 @@ pub struct State {
     processing: bool,
     current_task: Option<tokio::task::AbortHandle>,
     reader: Option<OpenReader>,
+    thumbnails_rx: watch::Receiver<StoryThumbnails>,
+    /// The service's thumbnails as of the last `refresh_pictures`.
+    thumbnails: StoryThumbnails,
+    /// The snapshot's video stories as this session's terminal paints
+    /// them, by article id: the picture a story shows in place of its
+    /// ascii art, kept so no frame renders one.
+    pictures: HashMap<Uuid, Vec<Line<'static>>>,
+    /// The terminal settings `pictures` were painted for.
+    picture_settings: InlineImageRenderSettings,
+    /// Thumbnails still to paint, oldest share first: the newest is taken
+    /// off the end.
+    to_paint: Vec<Uuid>,
 }
 
 /// The reader on screen, the story it is on, and its outstanding body
@@ -224,6 +246,7 @@ impl State {
     pub fn new(article_service: ArticleService, user_id: Uuid, is_admin: bool) -> Self {
         let snapshot_rx = article_service.subscribe_snapshot();
         let event_rx = article_service.subscribe_events();
+        let thumbnails_rx = article_service.subscribe_thumbnails();
         article_service.list_articles_task();
         article_service.load_reads_task(user_id);
         let first_shelf_load = article_service.shelf_task(user_id, ShelfStep::Load, None);
@@ -252,6 +275,11 @@ impl State {
             processing: false,
             current_task: None,
             reader: None,
+            thumbnails_rx,
+            thumbnails: StoryThumbnails::default(),
+            pictures: HashMap::new(),
+            picture_settings: InlineImageRenderSettings::default(),
+            to_paint: Vec::new(),
         }
     }
 
@@ -302,6 +330,60 @@ impl State {
     /// Every #lounge card this session knows, by the card's message id.
     pub(crate) fn lounge_cards(&self) -> &HashMap<Uuid, ArticleFeedItem> {
         &self.lounge_cards
+    }
+
+    /// The video stories' pictures, by article id (`refresh_pictures`).
+    pub(crate) fn pictures(&self) -> &HashMap<Uuid, Vec<Line<'static>>> {
+        &self.pictures
+    }
+
+    /// Keep the pictures in step with the service's thumbnails and this
+    /// terminal's `settings`: a story that left drops its picture, new
+    /// settings repaint every one, and up to `PICTURES_PER_TICK` of what is
+    /// missing are painted, the newest share first. True when a picture
+    /// came or went.
+    pub(crate) fn refresh_pictures(&mut self, settings: InlineImageRenderSettings) -> bool {
+        let mut changed = false;
+        let landed = self.thumbnails_rx.has_changed().unwrap_or(false);
+        let repaint = settings != self.picture_settings;
+        if landed || repaint {
+            self.thumbnails = self.thumbnails_rx.borrow_and_update().clone();
+            self.picture_settings = settings;
+            let before = self.pictures.len();
+            match repaint {
+                true => self.pictures.clear(),
+                false => self
+                    .pictures
+                    .retain(|article_id, _| self.thumbnails.contains_key(article_id)),
+            }
+            changed = self.pictures.len() != before;
+            // Ids are UUID v7, so this is oldest share first.
+            self.to_paint = self
+                .thumbnails
+                .keys()
+                .filter(|article_id| !self.pictures.contains_key(article_id))
+                .copied()
+                .collect();
+            self.to_paint.sort_unstable();
+        }
+        for _ in 0..PICTURES_PER_TICK {
+            let Some(article_id) = self.to_paint.pop() else {
+                break;
+            };
+            let thumbnail = &self.thumbnails[&article_id];
+            match render_picture(thumbnail, settings) {
+                Ok(lines) => {
+                    self.pictures.insert(article_id, lines);
+                    changed = true;
+                }
+                // Left with its ascii art until the thumbnails or the
+                // settings next change.
+                Err(error) => {
+                    tracing::warn!(error = ?error, %article_id, "failed to render news thumbnail");
+                }
+            }
+        }
+        changed
     }
 
     /// The story a #lounge message is the card of, if it is one.

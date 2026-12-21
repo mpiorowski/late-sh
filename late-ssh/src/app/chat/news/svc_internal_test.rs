@@ -1,9 +1,13 @@
 use super::{
-    TweetIdentity, display_author, handle_from_author_url, is_ai_blocklisted_url, is_youtube_url,
-    truncate_for_chat, tweet_date_from_oembed_html, tweet_status_id, tweet_summary,
-    tweet_text_from_oembed_html, tweet_title,
+    ThumbnailSlot, TweetIdentity, display_author, handle_from_author_url, is_ai_blocklisted_url,
+    is_youtube_url, plan_thumbnails, ready_thumbnails, truncate_for_chat,
+    tweet_date_from_oembed_html, tweet_status_id, tweet_summary, tweet_text_from_oembed_html,
+    tweet_title, video_stories,
 };
+use late_core::models::article::{Article, ArticleFeedItem};
+use late_core::models::article_body::BodyStatus;
 use std::collections::HashMap;
+use std::sync::Arc;
 use uuid::Uuid;
 
 /// The exact `html` X returns for a post with a video attached, entities and
@@ -230,4 +234,81 @@ fn post_card_survives_missing_author_and_date() {
         tweet_summary(&identity),
         "• hello\n• Posted by an X account on X."
     );
+}
+
+fn shared(id: u128, url: &str, minutes: i64) -> ArticleFeedItem {
+    let created = chrono::DateTime::parse_from_rfc3339("2026-09-23T12:00:00Z")
+        .expect("a date")
+        .with_timezone(&chrono::Utc)
+        + chrono::Duration::minutes(minutes);
+    ArticleFeedItem {
+        article: Article {
+            id: Uuid::from_u128(id),
+            created,
+            updated: created,
+            lounge_message_id: None,
+            user_id: Uuid::from_u128(900),
+            url: url.to_string(),
+            title: "Title".to_string(),
+            summary: "Summary".to_string(),
+            ascii_art: "...".to_string(),
+        },
+        author_username: "author".to_string(),
+        body: BodyStatus::Unavailable,
+    }
+}
+
+/// Only a story that is one video gets a thumbnail: a page and a YouTube
+/// channel get none. The newest share comes first, since that is the order
+/// they are fetched in.
+#[test]
+fn the_video_stories_are_the_single_videos_newest_first() {
+    let items = [
+        shared(1, "https://example.com/page", 40),
+        shared(2, "https://www.youtube.com/watch?v=9_ZcoRae1kk", 10),
+        shared(3, "https://youtu.be/dQw4w9WgXcQ", 30),
+        shared(4, "https://www.youtube.com/@somechannel", 20),
+    ];
+
+    assert_eq!(
+        video_stories(items.iter()),
+        vec![
+            (Uuid::from_u128(3), "dQw4w9WgXcQ".to_string()),
+            (Uuid::from_u128(2), "9_ZcoRae1kk".to_string()),
+        ]
+    );
+}
+
+/// A story's thumbnail is fetched once, when it first shows up: a story in
+/// both the feed and the cards is one fetch, and one that is fetching,
+/// landed or failed is left alone. A story that left is forgotten, so it is
+/// fetched again when it comes back.
+#[test]
+fn a_thumbnail_is_fetched_once_and_forgotten_when_its_story_leaves() {
+    let (first, second) = (Uuid::from_u128(1), Uuid::from_u128(2));
+    let videos = vec![
+        (first, "aaa".to_string()),
+        (second, "bbb".to_string()),
+        (first, "aaa".to_string()),
+    ];
+    let mut slots = HashMap::new();
+    let ready = |slots: &HashMap<Uuid, ThumbnailSlot>| {
+        ready_thumbnails(slots).into_keys().collect::<Vec<_>>()
+    };
+
+    assert_eq!(plan_thumbnails(&mut slots, &videos), videos[..2]);
+    assert!(plan_thumbnails(&mut slots, &videos).is_empty(), "fetching");
+    assert!(ready(&slots).is_empty());
+
+    slots.insert(
+        first,
+        ThumbnailSlot::Ready(Arc::new(image::RgbaImage::new(1, 1))),
+    );
+    slots.insert(second, ThumbnailSlot::Failed);
+    assert!(plan_thumbnails(&mut slots, &videos).is_empty());
+    assert_eq!(ready(&slots), vec![first]);
+
+    assert!(plan_thumbnails(&mut slots, &videos[1..2]).is_empty());
+    assert!(ready(&slots).is_empty(), "the story that left is forgotten");
+    assert_eq!(plan_thumbnails(&mut slots, &videos), videos[..1]);
 }
