@@ -182,6 +182,9 @@ pub struct DashboardChatView<'a> {
     /// News shares' #lounge cards by message id: those messages draw as
     /// the card.
     pub news_cards: &'a HashMap<Uuid, ArticleFeedItem>,
+    /// The cards' video thumbnails as this terminal paints them, by
+    /// article id (`news::State::pictures`).
+    pub news_pictures: &'a HashMap<Uuid, Vec<Line<'static>>>,
     /// Hung Artboard pieces' #lounge cards by message id: those messages
     /// draw as the piece.
     pub gallery_cards: &'a HashMap<Uuid, GalleryPiece>,
@@ -1217,6 +1220,7 @@ pub fn draw_dashboard_chat_card(
                 message_gilds: view.message_gilds,
                 inline_images: view.inline_images,
                 news_cards: view.news_cards,
+                news_pictures: view.news_pictures,
                 gallery_cards: view.gallery_cards,
                 spar_cards: view.spar_cards,
                 artboard_gated: view.artboard_gated,
@@ -1319,6 +1323,9 @@ struct ChatRowsContext<'a> {
     /// News shares' #lounge cards by message id (`news::State::lounge_cards`):
     /// those messages draw as the card.
     news_cards: &'a HashMap<Uuid, ArticleFeedItem>,
+    /// The cards' video thumbnails as this terminal paints them, by
+    /// article id (`news::State::pictures`).
+    news_pictures: &'a HashMap<Uuid, Vec<Line<'static>>>,
     /// Hung Artboard pieces' #lounge cards by message id: those messages
     /// draw as the piece.
     gallery_cards: &'a HashMap<Uuid, GalleryPiece>,
@@ -2007,7 +2014,10 @@ fn ensure_chat_rows_cache(
                 ctx.gallery_cards.get(&msg.id),
                 ctx.spar_cards.get(&msg.id),
             ) {
-                (Some(item), _, _) => Some(LoungeCard::News(item)),
+                (Some(item), _, _) => Some(LoungeCard::News {
+                    item,
+                    picture: ctx.news_pictures.get(&item.article.id).map(Vec::as_slice),
+                }),
                 (None, Some(piece), _) => Some(LoungeCard::Piece {
                     piece,
                     gated: ctx.artboard_gated,
@@ -3131,6 +3141,9 @@ pub struct ChatRenderInput<'a> {
     /// News shares' #lounge cards by message id: those messages draw as
     /// the card.
     pub news_cards: &'a HashMap<Uuid, ArticleFeedItem>,
+    /// The cards' video thumbnails as this terminal paints them, by
+    /// article id (`news::State::pictures`).
+    pub news_pictures: &'a HashMap<Uuid, Vec<Line<'static>>>,
     /// Hung Artboard pieces' #lounge cards by message id: those messages
     /// draw as the piece.
     pub gallery_cards: &'a HashMap<Uuid, GalleryPiece>,
@@ -3351,6 +3364,9 @@ pub struct EmbeddedRoomChatView<'a> {
     /// News shares' #lounge cards by message id: those messages draw as
     /// the card.
     pub news_cards: &'a HashMap<Uuid, ArticleFeedItem>,
+    /// The cards' video thumbnails as this terminal paints them, by
+    /// article id (`news::State::pictures`).
+    pub news_pictures: &'a HashMap<Uuid, Vec<Line<'static>>>,
     /// Hung Artboard pieces' #lounge cards by message id: those messages
     /// draw as the piece.
     pub gallery_cards: &'a HashMap<Uuid, GalleryPiece>,
@@ -3568,6 +3584,7 @@ fn draw_embedded_messages(
             message_gilds: view.message_gilds,
             inline_images: view.inline_images,
             news_cards: view.news_cards,
+            news_pictures: view.news_pictures,
             gallery_cards: view.gallery_cards,
             spar_cards: view.spar_cards,
             artboard_gated: view.artboard_gated,
@@ -5398,6 +5415,7 @@ fn draw_selected_content(
                     message_gilds: view.message_gilds,
                     inline_images: view.inline_images,
                     news_cards: view.news_cards,
+                    news_pictures: view.news_pictures,
                     gallery_cards: view.gallery_cards,
                     spar_cards: view.spar_cards,
                     artboard_gated: view.artboard_gated,

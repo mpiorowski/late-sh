@@ -22,7 +22,7 @@ use crate::app::bonsai::svc::BonsaiActionResult;
 use crate::app::calendar::svc::{CalendarAnnouncement, CalendarOp, CalendarWrite};
 use crate::app::chat::headline::Headline;
 use crate::app::chat::news::svc::{
-    BodyFetchOutcome, NewsCardOutcome, NewsSaveOutcome, XMediaLookup,
+    BodyFetchOutcome, NewsCardOutcome, NewsSaveOutcome, NewsThumbnailFetch, XMediaLookup,
 };
 use crate::app::chat::svc::{GildRefusal, SendRefusal};
 use crate::app::clubhouse::nightcap::svc::{NightcapHouseFailure, NightcapOrderResult};
@@ -927,7 +927,7 @@ mod inner {
     use super::{ComebackBeat, ComebackMoment};
     use super::{IrcHistoryOutcome, IrcHistoryRequest};
     use super::{NewcomerMinuteResult, ReferralAttachOutcome, ReferralSettlement, ReferralSource};
-    use super::{NewsCardOutcome, NewsSaveOutcome, XMediaLookup};
+    use super::{NewsCardOutcome, NewsSaveOutcome, NewsThumbnailFetch, XMediaLookup};
     use super::{PetAction, PetActionResult, TreatBeat, VisitBeat};
     use super::{PollOutcome, PolledFeed};
     use super::{SparBellLabel, SparCornerLabel, SparPayoutLabel, SparStartLabel};
@@ -2275,6 +2275,18 @@ mod inner {
                 .u64_counter("late_ssh_news_cards_total")
                 .with_description(
                     "News share cards in #lounge by outcome: posted, refused (room rules), post_failed, link_failed (posted but not pointed at its story)",
+                )
+                .build()
+        })
+    }
+
+    fn news_thumbnails_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_news_thumbnails_total")
+                .with_description(
+                    "YouTube thumbnail fetches for News video stories, once per story per replica",
                 )
                 .build()
         })
@@ -3991,6 +4003,16 @@ mod inner {
         news_cards_total().add(1, &[KeyValue::new("outcome", news_card_label(outcome))]);
     }
 
+    /// A failed fetch leaves the story its ascii art until it leaves the
+    /// snapshot or the replica restarts.
+    pub fn record_news_thumbnail(outcome: NewsThumbnailFetch) {
+        let outcome = match outcome {
+            NewsThumbnailFetch::Fetched => "fetched",
+            NewsThumbnailFetch::Failed => "failed",
+        };
+        news_thumbnails_total().add(1, &[KeyValue::new("outcome", outcome)]);
+    }
+
     fn gallery_card_label(outcome: GalleryCardOutcome) -> &'static str {
         match outcome {
             GalleryCardOutcome::Posted => "posted",
@@ -5346,7 +5368,7 @@ mod inner {
     use super::{ComebackBeat, ComebackMoment};
     use super::{IrcHistoryOutcome, IrcHistoryRequest};
     use super::{NewcomerMinuteResult, ReferralAttachOutcome, ReferralSettlement, ReferralSource};
-    use super::{NewsCardOutcome, NewsSaveOutcome, XMediaLookup};
+    use super::{NewsCardOutcome, NewsSaveOutcome, NewsThumbnailFetch, XMediaLookup};
     use super::{PetAction, PetActionResult, TreatBeat, VisitBeat};
     use super::{PollOutcome, PolledFeed};
     use super::{SparBellLabel, SparCornerLabel, SparPayoutLabel, SparStartLabel};
@@ -5466,6 +5488,7 @@ mod inner {
     pub fn record_pulse_sample(_outcome: PulseSampleOutcome) {}
     pub fn record_news_save(_outcome: NewsSaveOutcome) {}
     pub fn record_news_card(_outcome: NewsCardOutcome) {}
+    pub fn record_news_thumbnail(_outcome: NewsThumbnailFetch) {}
     pub fn record_gallery_card(_outcome: GalleryCardOutcome) {}
     pub fn record_gallery_vote_call(_outcome: VoteCallOutcome) {}
     pub fn record_song_queued(_reward: SongQueueReward) {}

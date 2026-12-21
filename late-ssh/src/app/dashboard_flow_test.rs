@@ -598,7 +598,7 @@ async fn the_headline_on_a_booth_track_that_left_the_booth_changes_nothing() {
 #[tokio::test]
 async fn enter_on_a_lounge_card_opens_the_reader() {
     use crate::app::ai::svc::AiService;
-    use crate::app::chat::news::svc::ArticleService;
+    use crate::app::chat::news::svc::{ArticleService, ThumbnailSource};
     use crate::app::chat::notifications::svc::NotificationService;
     use crate::app::chat::svc::ChatService;
     use late_core::models::article::{Article, ArticleParams};
@@ -631,9 +631,14 @@ async fn enter_on_a_lounge_card_opens_the_reader() {
         test_db.db.clone(),
         NotificationService::new(test_db.db.clone()),
     );
-    ArticleService::new(test_db.db.clone(), AiService::new(false, None), chat)
-        .post_lounge_card(&article)
-        .await;
+    ArticleService::new(
+        test_db.db.clone(),
+        AiService::new(false, None),
+        chat,
+        ThumbnailSource::Off,
+    )
+    .post_lounge_card(&article)
+    .await;
     let mut app = make_app(test_db.db.clone(), me.id, "lounge-card-flow-it");
     app.resize(160, 40).expect("resize test terminal");
     wait_for_render_contains(&mut app, "share a link in News").await;
@@ -891,7 +896,7 @@ async fn a_piece_taken_down_behind_the_disclaimer_does_not_open() {
 #[tokio::test]
 async fn r_in_the_reader_replies_to_the_storys_lounge_card() {
     use crate::app::ai::svc::AiService;
-    use crate::app::chat::news::svc::ArticleService;
+    use crate::app::chat::news::svc::{ArticleService, ThumbnailSource};
     use crate::app::chat::notifications::svc::NotificationService;
     use crate::app::chat::svc::ChatService;
     use late_core::models::article::{Article, ArticleParams};
@@ -924,9 +929,14 @@ async fn r_in_the_reader_replies_to_the_storys_lounge_card() {
         test_db.db.clone(),
         NotificationService::new(test_db.db.clone()),
     );
-    ArticleService::new(test_db.db.clone(), AiService::new(false, None), chat)
-        .post_lounge_card(&article)
-        .await;
+    ArticleService::new(
+        test_db.db.clone(),
+        AiService::new(false, None),
+        chat,
+        ThumbnailSource::Off,
+    )
+    .post_lounge_card(&article)
+    .await;
     let card = ChatMessage::list_recent(&client, lounge.id, 1)
         .await
         .expect("list lounge")

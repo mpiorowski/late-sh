@@ -1267,7 +1267,7 @@ async fn fill_room_task_rejects_private_room() {
 #[tokio::test]
 async fn editing_a_news_card_is_refused() {
     use crate::app::ai::svc::AiService;
-    use crate::app::chat::news::svc::ArticleService;
+    use crate::app::chat::news::svc::{ArticleService, ThumbnailSource};
     use late_core::models::article::{Article, ArticleParams};
 
     let test_db = new_test_db().await;
@@ -1282,6 +1282,7 @@ async fn editing_a_news_card_is_refused() {
         test_db.db.clone(),
         AiService::new(false, None),
         service.clone(),
+        ThumbnailSource::Off,
     );
     let article = Article::create_by_user_id(
         &client,

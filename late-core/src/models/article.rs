@@ -130,12 +130,30 @@ impl Article {
     }
 
     /// Delete a share and hand back the row as it went, `None` when it was
-    /// already gone. The card pointer is read by the delete itself, so a
-    /// card linked while the delete ran is never missed.
-    pub async fn delete_returning(client: &Client, id: Uuid) -> Result<Option<Self>> {
-        let row = client
-            .query_opt("DELETE FROM articles WHERE id = $1 RETURNING *", &[&id])
-            .await?;
+    /// already gone or is not `deleter`'s to take down: the sharer is named
+    /// in the statement itself, never checked beside it. The card pointer
+    /// is read by the delete too, so a card linked while the delete ran is
+    /// never missed.
+    pub async fn delete_returning(
+        client: &Client,
+        id: Uuid,
+        deleter: ArticleDeleter,
+    ) -> Result<Option<Self>> {
+        let row = match deleter {
+            ArticleDeleter::Sharer(user_id) => {
+                client
+                    .query_opt(
+                        "DELETE FROM articles WHERE id = $1 AND user_id = $2 RETURNING *",
+                        &[&id, &user_id],
+                    )
+                    .await?
+            }
+            ArticleDeleter::Staff => {
+                client
+                    .query_opt("DELETE FROM articles WHERE id = $1 RETURNING *", &[&id])
+                    .await?
+            }
+        };
         Ok(row.map(Self::from))
     }
 
@@ -376,6 +394,15 @@ impl std::fmt::Display for ArticleFailure {
     }
 }
 
+/// Who is taking a share down (`Article::delete_returning`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArticleDeleter {
+    /// The user who shared it: only their own share goes.
+    Sharer(Uuid),
+    /// Staff, who take down anyone's.
+    Staff,
+}
+
 #[derive(Clone, Debug)]
 pub enum ArticleEvent {
     Created {
@@ -419,4 +446,19 @@ pub enum ArticleEvent {
     SaveRefused {
         user_id: Uuid,
     },
+}
+
+impl ArticleEvent {
+    /// The user the event is about. Every session hears every event and
+    /// takes its own.
+    pub fn user_id(&self) -> Uuid {
+        match self {
+            ArticleEvent::Created { user_id, .. }
+            | ArticleEvent::Failed { user_id, .. }
+            | ArticleEvent::Deleted { user_id }
+            | ArticleEvent::ReadsLoaded { user_id, .. }
+            | ArticleEvent::SavesLoaded { user_id, .. }
+            | ArticleEvent::SaveRefused { user_id } => *user_id,
+        }
+    }
 }

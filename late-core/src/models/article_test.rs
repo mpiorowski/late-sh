@@ -1,8 +1,8 @@
 use crate::{
     models::{
         article::{
-            Article, ArticleParams, NEWS_SHARE_MAX_PAID_PER_DAY, NEWS_SHARE_REWARD_CHIPS,
-            NewsShareReward,
+            Article, ArticleDeleter, ArticleParams, NEWS_SHARE_MAX_PAID_PER_DAY,
+            NEWS_SHARE_REWARD_CHIPS, NewsShareReward,
         },
         chips::{INITIAL_CHIP_BALANCE, UserChips},
         user::{User, UserParams},
@@ -229,4 +229,49 @@ async fn balance(client: &tokio_postgres::Client, user_id: uuid::Uuid) -> i64 {
         .expect("chips lookup")
         .expect("chips row")
         .balance
+}
+
+/// A share goes for its sharer and for staff, never for another user: the
+/// delete names the sharer in its own statement and hands the row back.
+#[tokio::test]
+async fn a_share_is_deleted_by_its_sharer_or_staff_only() {
+    let test_db = test_db().await;
+    let client = test_db.db.get().await.expect("db client");
+    let sharer = create_test_user(&test_db.db, "delete-sharer").await;
+    let other = create_test_user(&test_db.db, "delete-other").await;
+    let first = Article::create_by_user_id(
+        &client,
+        sharer.id,
+        share_params(sharer.id, "https://example.com/delete-one"),
+    )
+    .await
+    .expect("first share");
+    let second = Article::create_by_user_id(
+        &client,
+        sharer.id,
+        share_params(sharer.id, "https://example.com/delete-two"),
+    )
+    .await
+    .expect("second share");
+
+    let refused = Article::delete_returning(&client, first.id, ArticleDeleter::Sharer(other.id))
+        .await
+        .expect("delete as another user");
+    assert!(refused.is_none());
+    assert!(
+        Article::get(&client, first.id)
+            .await
+            .expect("reload the share")
+            .is_some(),
+        "another user's delete leaves the share"
+    );
+
+    let own = Article::delete_returning(&client, first.id, ArticleDeleter::Sharer(sharer.id))
+        .await
+        .expect("delete as the sharer");
+    assert_eq!(own.map(|article| article.id), Some(first.id));
+    let staff = Article::delete_returning(&client, second.id, ArticleDeleter::Staff)
+        .await
+        .expect("delete as staff");
+    assert_eq!(staff.map(|article| article.id), Some(second.id));
 }

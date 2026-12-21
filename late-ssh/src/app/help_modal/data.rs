@@ -1724,7 +1724,8 @@ fn news_help_lines() -> Vec<String> {
             "",
             "Notes",
             "  summaries are intentionally compact for terminal reading",
-            "  thumbnails only render when they fit the layout",
+            "  a story's art shows at its right when the list or the #lounge card is wide enough",
+            "  a YouTube story shows its video's thumbnail there in place of the ascii art",
             "  the room acts like a curated backlog, not high-speed chat",
         ]
         .into_iter()

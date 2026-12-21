@@ -3,7 +3,7 @@ use super::{
     is_unread_at, move_index, news_unread_label, unread_in_snapshot,
 };
 use crate::app::ai::svc::AiService;
-use crate::app::chat::news::svc::{ArticleService, NewsSaveOutcome};
+use crate::app::chat::news::svc::{ArticleService, NewsSaveOutcome, ThumbnailSource};
 use crate::app::chat::notifications::svc::NotificationService;
 use crate::app::chat::svc::ChatService;
 use crate::test_helpers::{new_test_db, wait_until};
@@ -22,7 +22,7 @@ const OTHER: Uuid = Uuid::from_u128(200);
 
 fn article_service(db: late_core::db::Db) -> ArticleService {
     let chat = ChatService::new(db.clone(), NotificationService::new(db.clone()));
-    ArticleService::new(db, AiService::new(false, None), chat)
+    ArticleService::new(db, AiService::new(false, None), chat, ThumbnailSource::Off)
 }
 
 fn at(minutes: i64) -> DateTime<Utc> {
@@ -657,4 +657,58 @@ async fn a_body_answer_reaches_only_the_session_that_asked() {
         7,
         "the phone's answer must not reach the laptop"
     );
+}
+
+/// The service's thumbnails become this terminal's pictures, six rows of
+/// 21 columns each: the newest shares first and a few a tick, so a feed
+/// full of videos never stalls one. New terminal settings repaint them, and
+/// a story that left the snapshot drops its picture.
+#[tokio::test]
+async fn thumbnails_are_painted_newest_first_a_few_a_tick() {
+    use crate::app::audio::thumbnail::{THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH};
+    use crate::app::files::inline_image::{InlineImageRenderSettings, InlineImageSymbolMode};
+
+    let test_db = new_test_db().await;
+    let service = article_service(test_db.db.clone());
+    let mut state = State::new(service.clone(), READER, false);
+    let thumbnail = || {
+        std::sync::Arc::new(image::RgbaImage::from_pixel(
+            THUMBNAIL_WIDTH,
+            THUMBNAIL_HEIGHT,
+            image::Rgba([200, 30, 30, 255]),
+        ))
+    };
+    let stories: Vec<Uuid> = (1..=5).map(Uuid::from_u128).collect();
+    let painted = |state: &State| {
+        let mut ids: Vec<Uuid> = state.pictures().keys().copied().collect();
+        ids.sort_unstable();
+        ids
+    };
+    let settings = InlineImageRenderSettings::default();
+
+    assert!(!state.refresh_pictures(settings), "nothing fetched yet");
+
+    service.set_thumbnails(stories.iter().map(|id| (*id, thumbnail())).collect());
+    assert!(state.refresh_pictures(settings));
+    assert_eq!(painted(&state), stories[1..], "the four newest first");
+    assert!(state.refresh_pictures(settings));
+    assert_eq!(painted(&state), stories);
+    assert!(!state.refresh_pictures(settings), "all painted");
+    for picture in state.pictures().values() {
+        assert_eq!(picture.len(), 6);
+        assert!(picture.iter().all(|row| row.width() == 21), "{picture:?}");
+    }
+
+    let octants = InlineImageRenderSettings {
+        symbol_mode: InlineImageSymbolMode::Octant,
+        background_rgb: None,
+    };
+    assert!(state.refresh_pictures(octants));
+    assert_eq!(painted(&state), stories[1..], "repainted from the start");
+    assert!(state.refresh_pictures(octants));
+    assert_eq!(painted(&state), stories);
+
+    service.set_thumbnails(HashMap::from([(stories[0], thumbnail())]));
+    assert!(state.refresh_pictures(octants));
+    assert_eq!(painted(&state), stories[..1]);
 }

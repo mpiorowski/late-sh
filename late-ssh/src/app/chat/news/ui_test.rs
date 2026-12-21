@@ -8,10 +8,27 @@ use chrono::Utc;
 use late_core::models::article::{Article, ArticleFeedItem};
 use late_core::models::article_body::BodyStatus;
 use late_core::models::article_read::WatchPosition;
-use ratatui::{Terminal, backend::TestBackend};
+use ratatui::{Terminal, backend::TestBackend, text::Line};
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
 use uuid::Uuid;
+
+const VIDEO_URL: &str = "https://www.youtube.com/watch?v=9_ZcoRae1kk";
+
+/// No story has a picture.
+fn no_pictures() -> &'static HashMap<Uuid, Vec<Line<'static>>> {
+    static NONE: OnceLock<HashMap<Uuid, Vec<Line<'static>>>> = OnceLock::new();
+    NONE.get_or_init(HashMap::new)
+}
+
+/// A painted thumbnail's shape, six rows of 21 columns, each row its own
+/// digit so a test can tell which one sits where.
+fn picture() -> Vec<Line<'static>> {
+    (0..6)
+        .map(|row| Line::from(row.to_string().repeat(21)))
+        .collect()
+}
 
 fn card(body: BodyStatus) -> ArticleFeedItem {
     card_at("https://example.com/listen-notify", body)
@@ -68,6 +85,7 @@ fn view<'a>(
         selected_index,
         marker,
         watch_positions,
+        pictures: no_pictures(),
         mine_only: false,
         scroll: None,
     }
@@ -294,7 +312,10 @@ fn a_lounge_card_is_the_story_beside_its_art() {
             .collect()
     };
 
-    let rows: Vec<String> = lounge_card_lines(&item, 60).iter().map(text).collect();
+    let rows: Vec<String> = lounge_card_lines(&item, None, 60)
+        .iter()
+        .map(text)
+        .collect();
     let beside = |words: &str, art: &str| {
         let pad = 47 - text_layout::width(words);
         format!("{words}{} {art}", " ".repeat(pad))
@@ -311,7 +332,10 @@ fn a_lounge_card_is_the_story_beside_its_art() {
         ]
     );
 
-    let rows: Vec<String> = lounge_card_lines(&item, 24).iter().map(text).collect();
+    let rows: Vec<String> = lounge_card_lines(&item, None, 24)
+        .iter()
+        .map(text)
+        .collect();
     assert_eq!(
         rows,
         vec![
@@ -322,6 +346,104 @@ fn a_lounge_card_is_the_story_beside_its_art() {
             "example.com · 7 min rea…".to_string(),
             "share a link in News · …".to_string(),
         ]
+    );
+}
+
+/// A video card wide enough shows its painted thumbnail where the ascii art
+/// was, the card padded to the picture's six rows so it is never cut. One
+/// column narrower it keeps its ascii art, cut to the card's own rows.
+#[test]
+fn a_video_card_shows_its_picture_in_place_of_its_ascii_art() {
+    let mut item = card_at(VIDEO_URL, BodyStatus::Unavailable);
+    item.article.summary = "• one".to_string();
+    item.article.ascii_art = "aaaa\nbbbb\ncccc\ndddd\neeee\nffff".to_string();
+    let picture = picture();
+    let text = |line: &Line<'_>| -> String {
+        line.spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect()
+    };
+    let beside = |text_width: usize, words: &str, art: &str| {
+        let pad = text_width - text_layout::width(words);
+        format!("{words}{} {art}", " ".repeat(pad))
+    };
+
+    let rows: Vec<String> = lounge_card_lines(&item, Some(&picture), 60)
+        .iter()
+        .map(text)
+        .collect();
+    assert_eq!(
+        rows,
+        vec![
+            beside(38, "📰 Why LISTEN/NOTIFY stops scaling", &"0".repeat(21)),
+            beside(38, "• one", &"1".repeat(21)),
+            beside(38, "youtube.com · watch · Enter to open", &"2".repeat(21)),
+            beside(38, "share a link in News · +500 chips", &"3".repeat(21)),
+            beside(38, "", &"4".repeat(21)),
+            beside(38, "", &"5".repeat(21)),
+        ]
+    );
+
+    let rows: Vec<String> = lounge_card_lines(&item, Some(&picture), 59)
+        .iter()
+        .map(text)
+        .collect();
+    assert_eq!(
+        rows,
+        vec![
+            beside(46, "📰 Why LISTEN/NOTIFY stops scaling", "aaaa"),
+            beside(46, "• one", "bbbb"),
+            beside(46, "youtube.com · watch · Enter to open", "cccc"),
+            beside(46, "share a link in News · +500 chips", "dddd"),
+        ]
+    );
+}
+
+/// In the list a video story's painted thumbnail takes the art's place at
+/// the right, 21 columns against the ascii art's 12, the story padded to
+/// its six rows; the story under it has no picture and keeps its ascii art.
+/// A list too narrow for art shows neither and pads nothing.
+#[test]
+fn a_video_story_shows_its_picture_in_place_of_its_ascii_art() {
+    let mut video = card_at(VIDEO_URL, BodyStatus::Unavailable);
+    video.article.summary = "• one".to_string();
+    video.article.ascii_art = "aaaa\nbbbb\ncccc\ndddd\neeee\nffff".to_string();
+    let mut page = card(BodyStatus::Pending);
+    page.article.ascii_art = "gggg\nhhhh".to_string();
+    let pictures = HashMap::from([(video.article.id, picture())]);
+    let articles = [video, page];
+    let marker = HashSet::new();
+    let positions = HashMap::new();
+    let list = ArticleListView {
+        pictures: &pictures,
+        ..view(&articles, 0, 0, &marker, &positions)
+    };
+
+    let rows = drawn(&list, 100, 16);
+    for (row, digit) in ["0", "1", "2", "3", "4", "5"].iter().enumerate() {
+        assert!(rows[row].ends_with(&digit.repeat(21)), "{:?}", rows[row]);
+        assert_eq!(
+            text_layout::width(rows[row].as_str()),
+            100,
+            "{:?}",
+            rows[row]
+        );
+    }
+    assert_eq!(rows[4], format!("{}{}", " ".repeat(79), "4".repeat(21)));
+    assert_eq!(rows[5], format!("{}{}", " ".repeat(79), "5".repeat(21)));
+    assert_eq!(rows[6], "─".repeat(100));
+    assert!(rows.iter().all(|row| !row.contains("aaaa")), "{rows:?}");
+    assert!(rows[7].ends_with("gggg"), "{:?}", rows[7]);
+    assert_eq!(text_layout::width(rows[7].as_str()), 92, "{:?}", rows[7]);
+
+    let rows = drawn(&list, 80, 16);
+    assert!(rows[3].starts_with("  • one"), "{:?}", rows[3]);
+    assert_eq!(rows[4], "─".repeat(80));
+    assert!(
+        rows.iter()
+            .all(|row| !row.contains("00000") && !row.contains("gggg")),
+        "{rows:?}"
     );
 }
 
