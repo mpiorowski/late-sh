@@ -173,11 +173,11 @@ pub struct DashboardChatView<'a> {
     /// Receives the room whose live stream row this frame drew: where a
     /// stream may start playing by itself (`video::svc::auto_watch`).
     pub stream_room_drawn: Option<&'a std::cell::Cell<Option<Uuid>>>,
-    /// The stream playing inline, when one is: its room's pane reserves
-    /// the picture's rows under the stream header.
+    /// The stream playing inline, when one is: the pane reserves the
+    /// picture's rows under its header, whatever room it shows.
     pub stream_video: Option<crate::app::video::state::InlineSlot<'a>>,
-    /// What a bare `/watch` would do for this session, for the stream row.
-    pub stream_switch: crate::app::video::state::SwitchHint,
+    /// What F4 and F5 do for this session, for the stream row.
+    pub stream_keys: crate::app::video::state::StreamKeys,
     pub inline_images: &'a HashMap<Uuid, InlinePreview>,
     /// News shares' #lounge cards by message id: those messages draw as
     /// the card.
@@ -1173,12 +1173,12 @@ pub fn draw_dashboard_chat_card(
             drawn: view.stream_room_drawn,
             video: view
                 .room
-                .and_then(|room| view.stream_video.filter(|slot| slot.room_id() == room.id)),
+                .and_then(|room| view.stream_video?.in_room(room.id)),
             messages_in_use: view.overlay.is_some()
                 || view.image_modal.is_some()
                 || view.mention_active
                 || view.selected_message_id.is_some(),
-            switch: view.stream_switch,
+            keys: view.stream_keys,
             voice,
             row: view.room.and_then(room_topic).map(|text| TopicRow {
                 text,
@@ -3237,11 +3237,11 @@ pub struct ChatRenderInput<'a> {
     /// Receives the room whose live stream row this frame drew: where a
     /// stream may start playing by itself (`video::svc::auto_watch`).
     pub stream_room_drawn: Option<&'a std::cell::Cell<Option<Uuid>>>,
-    /// The stream playing inline, when one is: its room's pane reserves
-    /// the picture's rows under the stream header.
+    /// The stream playing inline, when one is: the pane reserves the
+    /// picture's rows under its header, whatever room it shows.
     pub stream_video: Option<crate::app::video::state::InlineSlot<'a>>,
-    /// What a bare `/watch` would do for this session, for the stream row.
-    pub stream_switch: crate::app::video::state::SwitchHint,
+    /// What F4 and F5 do for this session, for the stream row.
+    pub stream_keys: crate::app::video::state::StreamKeys,
     /// The room whose stream this session is playing, seen or only heard:
     /// its rail row says so, since the sound may come from another room.
     pub stream_playing: Option<Uuid>,
@@ -4896,16 +4896,17 @@ struct RoomHeader<'a> {
     /// Told the room whose live stream row is drawn this frame: a stream
     /// starts playing by itself only where its room is on screen.
     drawn: Option<&'a std::cell::Cell<Option<Uuid>>>,
-    /// This room's stream playing inline: the picture's rows go under the
-    /// header block, above the messages.
-    video: Option<crate::app::video::state::InlineSlot<'a>>,
+    /// The stream playing inline, this room's or one that followed the
+    /// user here: the picture's rows go under the header block, above the
+    /// messages.
+    video: Option<crate::app::video::state::StreamSeat<'a>>,
     /// Whether this frame needs the messages' rows: something is drawn
     /// over them (an overlay, an image, the composer's suggestions) or a
-    /// message is selected. A stream that has the pane alone (F4) shares it
-    /// for as long as that lasts.
+    /// message is selected. A stream that has the whole pane (F4's `full`)
+    /// shares it for as long as that lasts.
     messages_in_use: bool,
-    /// What `/watch` would do, for the stream row's hint.
-    switch: crate::app::video::state::SwitchHint,
+    /// What F4 and F5 do, for the stream's hints.
+    keys: crate::app::video::state::StreamKeys,
     voice: Option<crate::app::voice::ui::VoiceRoomView<'a>>,
     row: Option<TopicRow<'a>>,
 }
@@ -4926,17 +4927,18 @@ impl RoomHeader<'_> {
 }
 
 /// The stream row of the header: `● LIVE title · 3 watching` on the left,
-/// and flushed right what to do about it: the `/watch` switch for a
-/// session that can play the stream in its terminal (`/watch to stop`
-/// while one plays, `/watch to play` otherwise; a pending stream has
-/// nothing to switch), then the watch URL. `pane` is this room's stream
-/// playing inline here: its switch opens with what F4 does to the chat
-/// under it (`F4 hide chat`, `F4 show chat`). A stream playing here whose
-/// sound the paired CLI can switch adds what F5 does (`F5 hear music`,
-/// `F5 hear stream`), seen or only heard. A row too tight for all of the
-/// switch loses F5's part, then F4's, and keeps `/watch to stop`. When the
-/// switch and the URL do not both fit, such a session keeps the switch and
-/// loses the URL: the stream is already in front of it.
+/// and flushed right what to do about it: the two keys for a session that
+/// can play the stream in its terminal, then the watch URL. While one
+/// plays here the keys read as the state they hold, `F4 picture: mid` and
+/// `F5 sound: stream`: `picture` is this room's stream seated in this
+/// pane (F4 walks small, mid, full, off), and the sound shows when the
+/// paired CLI can switch it. A CLI that cannot gets `/watch to stop` in
+/// F5's place, since the two keys together are what stop a stream. With
+/// nothing playing they read `F4 watch · F5 listen`; a pending stream has
+/// nothing to play. A row too tight for both keeps F4's part (the
+/// command's, for a playing CLI with no F5). When the keys and the URL do not both
+/// fit, such a session keeps the keys and loses the URL: the stream is
+/// already in front of it.
 ///
 /// The link is the point of the row, so it is measured first and everything
 /// else is fitted around it: the title clips to what is left, and the watcher
@@ -4948,11 +4950,11 @@ impl RoomHeader<'_> {
 /// the link to show at all.
 fn stream_header_line(
     stream: &crate::app::stream::registry::LiveStreamView,
-    switch: crate::app::video::state::SwitchHint,
-    pane: Option<crate::app::video::state::StreamPane>,
+    keys: crate::app::video::state::StreamKeys,
+    picture: Option<crate::app::video::state::StreamPicture>,
     width: usize,
 ) -> Line<'static> {
-    use crate::app::video::state::{StreamPane, SwitchHint, sound_hint};
+    use crate::app::video::state::{StreamKeys, sound_label};
     let status = if stream.live {
         Span::styled(
             "● LIVE ",
@@ -4964,35 +4966,37 @@ fn stream_header_line(
         Span::styled("○ starting… ", Style::default().fg(theme::TEXT_DIM()))
     };
     let status_width = status.width();
-    let switch = match (switch, stream.live) {
-        (SwitchHint::Stop(sound), true) => {
-            let stop = "/watch to stop";
-            let pane = match pane {
-                Some(StreamPane::WithChat) => Some("F4 hide chat"),
-                Some(StreamPane::Alone) => Some("F4 show chat"),
-                None => None,
+    let switch = match (keys, stream.live) {
+        (StreamKeys::Playing(sound), true) => {
+            let last = match sound {
+                Some(sound) => format!("F5 {}", sound_label(sound)),
+                None => "/watch to stop".to_string(),
             };
-            let sound = sound.map(|sound| format!("F5 {}", sound_hint(sound)));
-            let with_sound = pane
-                .into_iter()
-                .chain(sound.as_deref())
-                .chain([stop])
-                .collect::<Vec<&str>>()
-                .join(" · ");
-            let with_pane = pane
-                .into_iter()
-                .chain([stop])
-                .collect::<Vec<&str>>()
-                .join(" · ");
-            let fits = |keys: &str| status_width + text_layout::width(keys) + 2 <= width;
-            Some(match (fits(&with_sound), fits(&with_pane)) {
-                (true, _) => with_sound,
-                (false, true) => with_pane,
-                (false, false) => stop.to_string(),
-            })
+            let (both, tight) = match (picture.map(picture_key), sound) {
+                (Some(picture), Some(_)) => (format!("{picture} · {last}"), picture),
+                (Some(picture), None) => (format!("{picture} · {last}"), last),
+                (None, _) => (last.clone(), last),
+            };
+            Some(
+                match status_width + text_layout::width(&both) + 2 <= width {
+                    true => both,
+                    false => tight,
+                },
+            )
         }
-        (SwitchHint::Play, true) => Some("/watch to play".to_string()),
-        (SwitchHint::Unavailable, _) | (SwitchHint::Stop(_) | SwitchHint::Play, false) => None,
+        (StreamKeys::Stopped, true) => {
+            let both = "F4 watch · F5 listen";
+            Some(
+                match status_width + text_layout::width(both) + 2 <= width {
+                    true => both,
+                    false => "F4 watch",
+                }
+                .to_string(),
+            )
+        }
+        (StreamKeys::Unavailable, _) | (StreamKeys::Playing(_) | StreamKeys::Stopped, false) => {
+            None
+        }
     }
     .map(|text| Span::styled(text, Style::default().fg(theme::TEXT_DIM())));
     let link = if stream.watch_url.is_empty() {
@@ -5062,6 +5066,7 @@ fn stream_header_line(
 /// voice nor a topic (most of them) is left untouched, and the header yields
 /// entirely rather than squeeze the message area below one row.
 fn draw_room_header(frame: &mut Frame, area: Rect, header: RoomHeader<'_>) -> Rect {
+    use crate::app::video::state::StreamPlace;
     let rule_width = area.width.max(1) as usize;
     let rule = || {
         Line::from(Span::styled(
@@ -5074,7 +5079,14 @@ fn draw_room_header(frame: &mut Frame, area: Rect, header: RoomHeader<'_>) -> Re
         // No header rows (or no room for them): the stream still gets its
         // seat, straight under the pane's top.
         return match header.video {
-            Some(slot) => draw_inline_stream(frame, area, slot, header.messages_in_use, rule()),
+            Some(seat) => draw_inline_stream(
+                frame,
+                area,
+                seat,
+                header.keys,
+                header.messages_in_use,
+                rule(),
+            ),
             None => area,
         };
     }
@@ -5093,10 +5105,16 @@ fn draw_room_header(frame: &mut Frame, area: Rect, header: RoomHeader<'_>) -> Re
         if let (Some(drawn), true) = (header.drawn, stream.live) {
             drawn.set(Some(stream.room_id));
         }
+        // The picture's size reads on this row only for this room's own
+        // stream; one that followed the user here has its line under it.
+        let picture = header.video.and_then(|seat| match seat.place() {
+            StreamPlace::OwnRoom => Some(seat.picture()),
+            StreamPlace::Elsewhere => None,
+        });
         lines.push(padded(stream_header_line(
             stream,
-            header.switch,
-            header.video.map(|slot| slot.pane()),
+            header.keys,
+            picture,
             width,
         )));
     }
@@ -5142,7 +5160,14 @@ fn draw_room_header(frame: &mut Frame, area: Rect, header: RoomHeader<'_>) -> Re
         ..area
     };
     match header.video {
-        Some(slot) => draw_inline_stream(frame, below, slot, header.messages_in_use, rule()),
+        Some(seat) => draw_inline_stream(
+            frame,
+            below,
+            seat,
+            header.keys,
+            header.messages_in_use,
+            rule(),
+        ),
         None => below,
     }
 }
@@ -5151,6 +5176,9 @@ fn draw_room_header(frame: &mut Frame, area: Rect, header: RoomHeader<'_>) -> Re
 const INLINE_STREAM_MIN_ROWS: u16 = 6;
 /// The fewest message rows the picture leaves under it.
 const INLINE_STREAM_MIN_CHAT_ROWS: u16 = 6;
+/// The rows of a small picture (F4), where the pane has them: about twice
+/// the height of the YouTube helper's window.
+const INLINE_STREAM_SMALL_ROWS: u16 = 10;
 
 /// Rows for a stream's picture in a pane of `width` by `height` cells: a
 /// 16:9 picture as wide as the pane (a cell is about twice as tall as it
@@ -5168,67 +5196,147 @@ fn inline_stream_rows(width: u16, height: u16) -> u16 {
     }
 }
 
+/// Rows for a picture at F4's `picture` in `area`, `under` of whose rows
+/// the line under the picture keeps. `mid` is `inline_stream_rows`, and
+/// `small` never more than that. `full` is every row left, so it fits
+/// where a shared pane has no room for a picture (under
+/// `INLINE_STREAM_MIN_ROWS` neither does); it falls back to `mid` in a
+/// frame that needs the messages' rows (`messages_in_use`).
+fn stream_picture_rows(
+    picture: crate::app::video::state::StreamPicture,
+    area: Rect,
+    under: u16,
+    messages_in_use: bool,
+) -> u16 {
+    use crate::app::video::state::StreamPicture;
+    let mid = inline_stream_rows(area.width, area.height);
+    let full = area.height.saturating_sub(under);
+    match (picture, messages_in_use) {
+        (StreamPicture::Off, _) => 0,
+        (StreamPicture::Small, _) => mid.min(INLINE_STREAM_SMALL_ROWS),
+        (StreamPicture::Full, false) if full >= INLINE_STREAM_MIN_ROWS => full,
+        (StreamPicture::Mid | StreamPicture::Full, _) => mid,
+    }
+}
+
+/// `F4 picture: mid`, the state F4 holds for a stream seated in a pane.
+fn picture_key(picture: crate::app::video::state::StreamPicture) -> String {
+    format!("F4 picture: {}", picture.label())
+}
+
+/// The line under a stream that followed the user into another room,
+/// where no header row speaks for it: a rule carrying whose stream it is
+/// and the state of the two keys, `── ● @neb live · F4 picture: small · F5
+/// sound: stream ──`. F5's part shows when the paired CLI can switch the
+/// sound, and is the first to go in a narrow pane, then F4's; a pane too
+/// narrow for the name gets a plain rule.
+fn followed_stream_line(
+    seat: crate::app::video::state::StreamSeat<'_>,
+    keys: crate::app::video::state::StreamKeys,
+    width: usize,
+) -> Line<'static> {
+    use crate::app::video::state::{StreamKeys, sound_label};
+    const LEAD: &str = "\u{2500}\u{2500} ";
+    const MARK: &str = "● ";
+    let name = format!("@{} live", seat.streamer());
+    let with_picture = format!("{name} · {}", picture_key(seat.picture()));
+    let with_sound = match keys {
+        StreamKeys::Playing(Some(sound)) => {
+            Some(format!("{with_picture} · F5 {}", sound_label(sound)))
+        }
+        StreamKeys::Playing(None) | StreamKeys::Stopped | StreamKeys::Unavailable => None,
+    };
+    // The lead, the mark, the text, and one cell before the rule resumes.
+    let taken =
+        |text: &str| LEAD.chars().count() + MARK.chars().count() + text_layout::width(text) + 1;
+    let text = with_sound
+        .into_iter()
+        .chain([with_picture, name])
+        .find(|text| taken(text) <= width);
+    let rule = Style::default().fg(theme::BORDER_DIM());
+    match text {
+        Some(text) => {
+            let rest = width - taken(&text);
+            Line::from(vec![
+                Span::styled(LEAD, rule),
+                Span::styled(MARK, Style::default().fg(theme::ERROR())),
+                Span::styled(text, Style::default().fg(theme::TEXT_DIM())),
+                Span::styled(format!(" {}", "\u{2500}".repeat(rest)), rule),
+            ])
+        }
+        None => Line::from(Span::styled("\u{2500}".repeat(width), rule)),
+    }
+}
+
 /// The stream playing inline: its black rectangle at the top of `area`
-/// (the paired CLI draws the picture there), a rule under it, and the rest
-/// handed back for the messages. A stream that has the pane alone (F4)
-/// takes every row of `area`, with no rule and nothing left for them, so
-/// it fits where a shared pane has no room for a picture; under
-/// `INLINE_STREAM_MIN_ROWS` neither does. It shares the pane all the same
-/// in a frame that needs the messages' rows (`messages_in_use`). The slot
-/// hears where the rectangle landed, an empty one included, since being
-/// drawn at all is what keeps the watch alive.
+/// (the paired CLI draws the picture there), one row under it, and the
+/// rest handed back for the messages. The picture is as tall as F4 has it
+/// (`stream_picture_rows`), none at all when off. In the
+/// stream's own room the row under it is a plain `rule`, there only while
+/// both a picture and messages are; in any other it is the stream's own
+/// line (`followed_stream_line`), which stays even with the picture off,
+/// since nothing else in that room says a stream is playing or how to
+/// bring it back; it yields only a pane's single row, with no picture
+/// over it, to the messages. The seat hears where the rectangle landed, an empty one
+/// included, since being seated at all is what keeps the watch alive.
 fn draw_inline_stream(
     frame: &mut Frame,
     area: Rect,
-    slot: crate::app::video::state::InlineSlot<'_>,
+    seat: crate::app::video::state::StreamSeat<'_>,
+    keys: crate::app::video::state::StreamKeys,
     messages_in_use: bool,
     rule: Line<'static>,
 ) -> Rect {
-    use crate::app::video::state::StreamPane;
-    let alone = match (slot.pane(), messages_in_use) {
-        (StreamPane::Alone, false) => area.height >= INLINE_STREAM_MIN_ROWS,
-        (StreamPane::Alone, true) | (StreamPane::WithChat, _) => false,
+    use crate::app::video::state::StreamPlace;
+    let line_rows = match seat.place() {
+        StreamPlace::OwnRoom => 0,
+        StreamPlace::Elsewhere => area.height.min(1),
     };
-    let rows = match alone {
-        true => area.height,
-        false => inline_stream_rows(area.width, area.height),
-    };
+    let rows = stream_picture_rows(seat.picture(), area, line_rows, messages_in_use);
     let picture = Rect {
         height: rows,
         ..area
     };
-    slot.place(picture);
-    if rows == 0 {
-        return area;
-    }
-    frame.render_widget(
-        Block::default().style(Style::default().bg(ratatui::style::Color::Black)),
-        picture,
-    );
-    if let Some(caption) = slot.caption() {
+    seat.drawn_at(picture);
+    if rows > 0 {
         frame.render_widget(
-            Paragraph::new(caption).centered().style(
-                Style::default()
-                    .fg(theme::TEXT_DIM())
-                    .bg(ratatui::style::Color::Black),
-            ),
-            Rect {
-                y: picture.y + rows / 2,
-                height: 1,
-                ..picture
-            },
+            Block::default().style(Style::default().bg(ratatui::style::Color::Black)),
+            picture,
         );
+        if let Some(caption) = seat.caption() {
+            frame.render_widget(
+                Paragraph::new(caption).centered().style(
+                    Style::default()
+                        .fg(theme::TEXT_DIM())
+                        .bg(ratatui::style::Color::Black),
+                ),
+                Rect {
+                    y: picture.y + rows / 2,
+                    height: 1,
+                    ..picture
+                },
+            );
+        }
     }
-    // The rule and the messages, when the picture left them rows.
-    match area.height - rows {
-        0 => Rect {
+    let under = match (seat.place(), rows, area.height) {
+        (StreamPlace::OwnRoom, 0, _) => None,
+        (StreamPlace::OwnRoom, _, _) => Some(rule),
+        // With no picture and a single row, the row is the messages'.
+        (StreamPlace::Elsewhere, 0, 0 | 1) => None,
+        (StreamPlace::Elsewhere, _, _) => {
+            Some(followed_stream_line(seat, keys, area.width as usize))
+        }
+    };
+    // The row under the picture and the messages, when there are rows left.
+    match (under, area.height - rows) {
+        (None, left) | (Some(_), left @ 0) => Rect {
             y: area.y + rows,
-            height: 0,
+            height: left,
             ..area
         },
-        under => {
+        (Some(line), left) => {
             frame.render_widget(
-                Paragraph::new(rule),
+                Paragraph::new(line),
                 Rect {
                     y: area.y + rows,
                     height: 1,
@@ -5237,7 +5345,7 @@ fn draw_inline_stream(
             );
             Rect {
                 y: area.y + rows + 1,
-                height: under - 1,
+                height: left - 1,
                 ..area
             }
         }
@@ -5361,12 +5469,12 @@ fn draw_selected_content(
                         .iter()
                         .find(|stream| stream.room_id == room.id),
                     drawn: view.stream_room_drawn,
-                    video: view.stream_video.filter(|slot| slot.room_id() == room.id),
+                    video: view.stream_video.and_then(|slot| slot.in_room(room.id)),
                     messages_in_use: view.overlay.is_some()
                         || view.image_modal.is_some()
                         || view.mention_active
                         || view.selected_message_id.is_some(),
-                    switch: view.stream_switch,
+                    keys: view.stream_keys,
                     voice,
                     row: room_topic(room).map(|text| TopicRow {
                         text,

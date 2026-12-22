@@ -163,8 +163,8 @@ fn sync_replaces_an_older_play() {
                 media: WantedMedia::Url {
                     url: URL,
                     start_s: 1391,
+                    rect,
                 },
-                seat: Seat::At(rect),
             })
         ),
         vec![
@@ -396,7 +396,8 @@ fn a_resumed_play_starts_before_the_saved_position_and_says_so() {
             .map(|wanted| wanted.media),
         Some(WantedMedia::Url {
             url: URL,
-            start_s: 1391
+            start_s: 1391,
+            rect: player.drawn().body,
         }),
         "the rewind lands on the sentence that was playing"
     );
@@ -931,16 +932,35 @@ fn stream_request() -> WatchRequest {
 
 /// Where the room's pane seats the stream in these tests.
 const STREAM_SEAT: Rect = Rect::new(31, 4, 120, 33);
+/// A room the stream does not belong to.
+const OTHER_ROOM: Uuid = Uuid::from_u128(2);
+
+/// `room_id`'s pane seats the stream this frame, its picture at `body`.
+fn seat(state: &State, room_id: Uuid, body: Rect) {
+    state
+        .inline_slot()
+        .expect("a stream opens inline")
+        .in_room(room_id)
+        .expect("the pane seats a playing stream")
+        .drawn_at(body);
+}
+
+/// The picture F4 has for the stream in `room_id`'s pane.
+fn picture_in(state: &State, room_id: Uuid) -> StreamPicture {
+    state
+        .inline_slot()
+        .expect("inline")
+        .in_room(room_id)
+        .expect("seated")
+        .picture()
+}
 
 /// A session watching a stream (play 1), drawn once by its room's pane.
 fn watching_stream(now: Instant) -> State {
     let mut state = State::default();
     state.open_player(stream_request(), None, now);
     state.begin_frame();
-    state
-        .inline_slot()
-        .expect("a stream opens inline")
-        .place(STREAM_SEAT);
+    seat(&state, STREAM_ROOM, STREAM_SEAT);
     state
 }
 
@@ -959,9 +979,11 @@ fn a_live_stream_sits_in_its_room_until_taken_full_screen() {
     state.begin_frame();
     assert!(!state.on_screen(), "no pane drew it: only heard");
     let slot = state.inline_slot().expect("a stream opens inline");
-    assert_eq!(slot.room_id(), STREAM_ROOM);
-    assert_eq!(slot.caption(), Some("connecting…".to_string()));
-    slot.place(STREAM_SEAT);
+    let own = slot.in_room(STREAM_ROOM).expect("its room seats it");
+    assert_eq!(own.place(), StreamPlace::OwnRoom);
+    assert_eq!(own.streamer(), "mat");
+    assert_eq!(own.caption(), Some("connecting…".to_string()));
+    own.drawn_at(STREAM_SEAT);
     assert_eq!(slot.body(), STREAM_SEAT);
     assert!(state.on_screen());
 
@@ -978,27 +1000,52 @@ fn a_live_stream_sits_in_its_room_until_taken_full_screen() {
     );
 }
 
-/// A stream whose room goes off screen (another room, another page, a
-/// modal over it) is not stopped: its picture is hidden and it plays on,
-/// and coming back is a move like any other. It starts only once a pane
-/// has somewhere to draw it. Once it has stopped playing, unseen, nothing
-/// is left to keep.
+/// A stream no pane seats (another page, a modal over the chat) is not
+/// stopped: its picture is hidden and it plays on, and a pane seating it
+/// again is a move like any other. One that opens with nowhere to draw
+/// starts heard and unseen: the CLI has no such start, so the play goes
+/// out for the terminal's corner with the hide right behind it. Once it
+/// has stopped playing, unseen, nothing is left to keep.
 #[test]
-fn a_stream_off_screen_hides_its_picture_and_plays_on() {
+fn a_stream_no_pane_seats_hides_its_picture_and_plays_on() {
     let now = Instant::now();
     let mut state = State::default();
     state.open_player(stream_request(), None, now);
     state.begin_frame();
-    assert_eq!(state.cli_messages(), Vec::new(), "nowhere to draw it yet");
-
-    state.inline_slot().expect("inline").place(STREAM_SEAT);
-    assert!(matches!(
-        state.cli_messages().as_slice(),
-        [PairControlMessage::VideoPlayStream { play_id: 1, .. }]
-    ));
+    assert_eq!(
+        state.cli_messages(),
+        vec![
+            PairControlMessage::VideoPlayStream {
+                play_id: 1,
+                livekit_url: "wss://rtc.late.sh".to_string(),
+                token: "secret-jwt".to_string(),
+                voices: false,
+                sound: StreamSound::Stream,
+                left: 0,
+                top: 0,
+                cols: 32,
+                rows: 9,
+            },
+            PairControlMessage::VideoHide { play_id: 1 },
+        ],
+        "nowhere to draw it: heard, not seen"
+    );
     assert_eq!(state.playing_stream_room(), Some(STREAM_ROOM));
 
-    // A frame that does not draw the room.
+    state.begin_frame();
+    seat(&state, STREAM_ROOM, STREAM_SEAT);
+    assert_eq!(
+        state.cli_messages(),
+        vec![PairControlMessage::VideoPlace {
+            play_id: 1,
+            left: 31,
+            top: 4,
+            cols: 120,
+            rows: 33,
+        }]
+    );
+
+    // A frame that draws no chat pane.
     state.begin_frame();
     assert_eq!(
         state.cli_messages(),
@@ -1009,12 +1056,9 @@ fn a_stream_off_screen_hides_its_picture_and_plays_on() {
     assert_eq!(state.cli_messages(), Vec::new(), "hidden once");
     assert_eq!(state.playing_stream_room(), Some(STREAM_ROOM));
 
-    // Back in the room, in a pane that moved.
+    // Seated again, in a pane that moved.
     state.begin_frame();
-    state
-        .inline_slot()
-        .expect("inline")
-        .place(Rect::new(31, 6, 100, 28));
+    seat(&state, STREAM_ROOM, Rect::new(31, 6, 100, 28));
     assert_eq!(
         state.cli_messages(),
         vec![PairControlMessage::VideoPlace {
@@ -1036,40 +1080,203 @@ fn a_stream_off_screen_hides_its_picture_and_plays_on() {
     assert!(!state.unseen_dead_stream(), "on screen, saying why");
     state.begin_frame();
     assert!(state.unseen_dead_stream());
+    // Seated with no rectangle (its picture off): nobody can read why.
+    seat(&state, STREAM_ROOM, Rect::default());
+    assert!(state.unseen_dead_stream());
 }
 
-/// F4 hides the chat under a stream only where that stream is drawn: with
-/// its room off screen, full screen, or nothing playing, the key changes
-/// nothing. The choice lasts for the play; the next one opens with the chat.
+/// The stream follows the user: any room's pane seats it while it plays,
+/// its own room as `OwnRoom` and every other as `Elsewhere`. Once it is
+/// over only its own room does, so it is closed when that room leaves the
+/// screen instead of trailing its last line through every room.
 #[test]
-fn f4_takes_the_pane_only_for_a_stream_drawn_in_its_room() {
+fn a_playing_stream_is_seated_in_any_room_and_a_dead_one_only_in_its_own() {
     let now = Instant::now();
-    let pane = |state: &State| state.inline_slot().expect("inline").pane();
+    let mut state = watching_stream(now);
+    let place = |state: &State, room_id: Uuid| {
+        state
+            .inline_slot()
+            .expect("inline")
+            .in_room(room_id)
+            .map(|seat| seat.place())
+    };
+    assert_eq!(place(&state, STREAM_ROOM), Some(StreamPlace::OwnRoom));
+    assert_eq!(place(&state, OTHER_ROOM), Some(StreamPlace::Elsewhere));
+
+    state.begin_frame();
+    seat(&state, OTHER_ROOM, STREAM_SEAT);
+    assert!(state.on_screen(), "seen in the other room");
+
+    state.player_mut().expect("player").apply(
+        &VideoReport::Failed {
+            message: "stream viewer failed".to_string(),
+        },
+        now,
+    );
+    assert_eq!(place(&state, STREAM_ROOM), Some(StreamPlace::OwnRoom));
+    assert_eq!(place(&state, OTHER_ROOM), None);
+}
+
+/// F4 walks a stream's picture small, mid, full, off and round again,
+/// from whichever pane seats it. The picture starts small and is one
+/// choice for the session: every room's pane shows the same step, and the
+/// next stream opens the same way. Where no pane seats one (nothing
+/// playing, no chat on screen, full screen) the key is not ours. A picture
+/// that is off is hidden on the CLI and takes the screen from nobody.
+#[test]
+fn f4_walks_the_one_picture_every_pane_shows() {
+    let now = Instant::now();
     let mut state = State::default();
-    state.toggle_stream_pane();
-    assert!(state.inline_slot().is_none(), "nothing is playing");
+    assert_eq!(state.cycle_picture(), None, "nothing is playing");
 
     state.open_player(stream_request(), None, now);
     state.begin_frame();
-    state.toggle_stream_pane();
-    assert_eq!(pane(&state), StreamPane::WithChat, "its room is off screen");
+    assert_eq!(state.cycle_picture(), None, "no pane seats it");
 
-    state.inline_slot().expect("inline").place(STREAM_SEAT);
-    state.toggle_stream_pane();
-    assert_eq!(pane(&state), StreamPane::Alone);
+    seat(&state, STREAM_ROOM, STREAM_SEAT);
+    state.cli_messages();
+    let mut walked = vec![picture_in(&state, STREAM_ROOM)];
+    for _ in 0..4 {
+        assert!(state.cycle_picture().is_some());
+        walked.push(picture_in(&state, STREAM_ROOM));
+    }
+    assert_eq!(
+        walked,
+        vec![
+            StreamPicture::Small,
+            StreamPicture::Mid,
+            StreamPicture::Full,
+            StreamPicture::Off,
+            StreamPicture::Small,
+        ]
+    );
 
-    // Full screen has no chat to hide: the key waits for the room.
+    // Off: the pane seats it with no picture, and the CLI hides it.
+    for _ in 0..3 {
+        state.cycle_picture();
+    }
+    assert_eq!(picture_in(&state, STREAM_ROOM), StreamPicture::Off);
+    assert_eq!(
+        picture_in(&state, OTHER_ROOM),
+        StreamPicture::Off,
+        "off here is off everywhere"
+    );
+    state.begin_frame();
+    seat(&state, STREAM_ROOM, Rect::default());
+    assert_eq!(
+        state.cli_messages(),
+        vec![PairControlMessage::VideoHide { play_id: 1 }]
+    );
+    assert!(!state.on_screen(), "nothing to look at");
+
+    // Pressed in another room, it is the same picture that steps.
+    state.begin_frame();
+    seat(&state, OTHER_ROOM, STREAM_SEAT);
+    assert_eq!(
+        state.cycle_picture(),
+        Some((StreamPlace::Elsewhere, StreamPicture::Small))
+    );
+    assert_eq!(picture_in(&state, OTHER_ROOM), StreamPicture::Small);
+    assert_eq!(picture_in(&state, STREAM_ROOM), StreamPicture::Small);
+
+    // Full screen is no pane: the key waits for one.
     state.player_mut().expect("player").toggle_size();
-    state.toggle_stream_pane();
+    assert_eq!(state.cycle_picture(), None);
     state.player_mut().expect("player").toggle_size();
-    assert_eq!(pane(&state), StreamPane::Alone);
 
+    state.begin_frame();
+    seat(&state, OTHER_ROOM, STREAM_SEAT);
+    state.cycle_picture();
     state.open_player(stream_request(), None, now);
     assert_eq!(
-        pane(&state),
-        StreamPane::WithChat,
-        "a new play opens with the chat"
+        picture_in(&state, STREAM_ROOM),
+        StreamPicture::Mid,
+        "the session's choice outlives the play"
     );
+}
+
+/// A stream with its picture off and the house music for sound reaches
+/// the user neither way: it is unreached, which is what stops it, in any
+/// room and on any page, since both choices are the session's. While they
+/// stand, no stream room plays by itself.
+#[test]
+fn a_stream_neither_seen_nor_heard_is_unreached_wherever_the_user_is() {
+    let now = Instant::now();
+    let mut state = watching_stream(now);
+    state.cli_messages();
+    assert!(!state.unreached_stream());
+
+    // Mid, full, off: heard and not seen.
+    for _ in 0..3 {
+        state.cycle_picture();
+    }
+    assert_eq!(picture_in(&state, STREAM_ROOM), StreamPicture::Off);
+    assert!(!state.unreached_stream(), "its sound still plays");
+    state.toggle_sound();
+    assert_eq!(state.sound(), StreamSound::Music);
+    assert!(state.unreached_stream());
+
+    state.begin_frame();
+    assert!(state.unreached_stream(), "on a page with no chat pane");
+    seat(&state, OTHER_ROOM, STREAM_SEAT);
+    assert!(state.unreached_stream(), "in another room");
+
+    // Nothing of it would reach the user: it does not start by itself
+    // either, and with nothing open there is nothing to stop.
+    state.close();
+    assert!(!state.unreached_stream());
+    assert_eq!(state.may_auto_start(Some(STREAM_ROOM)), None);
+}
+
+/// Asking for a stream again brings back what was asked for, so the play
+/// it starts reaches the user: a bare `/watch` and F4 a picture that was
+/// off, F5 the stream's own sound. Each turns the session's switch back
+/// on.
+#[test]
+fn a_stream_asked_for_again_is_not_left_unseen_and_unheard() {
+    let now = Instant::now();
+    // Stopped by the two keys: the picture off, the house music on.
+    let stopped = || {
+        let mut state = watching_stream(now);
+        for _ in 0..3 {
+            state.cycle_picture();
+        }
+        state.toggle_sound();
+        assert!(state.unreached_stream());
+        state.close();
+        state.set_streams(StreamSwitch::Off);
+        state
+    };
+
+    for ask in [StreamAsk::Command, StreamAsk::Picture] {
+        let mut state = stopped();
+        state.asked(ask);
+        assert_eq!(
+            state.may_auto_start(Some(STREAM_ROOM)),
+            Some(STREAM_ROOM),
+            "{ask:?}"
+        );
+        state.open_player(stream_request(), None, now);
+        assert_eq!(
+            picture_in(&state, STREAM_ROOM),
+            StreamPicture::Small,
+            "{ask:?}: off comes back small"
+        );
+        assert_eq!(state.sound(), StreamSound::Music, "{ask:?}");
+        state.asked(ask);
+        assert_eq!(
+            picture_in(&state, STREAM_ROOM),
+            StreamPicture::Small,
+            "{ask:?}: a picture that is on stays as it is"
+        );
+    }
+
+    let mut state = stopped();
+    state.asked(StreamAsk::Sound);
+    assert_eq!(state.sound(), StreamSound::Stream);
+    assert_eq!(state.may_auto_start(Some(STREAM_ROOM)), Some(STREAM_ROOM));
+    state.open_player(stream_request(), None, now);
+    assert_eq!(picture_in(&state, STREAM_ROOM), StreamPicture::Off);
 }
 
 /// A viewer who joins the stream's voice channel mid-play already hears
@@ -1104,7 +1311,7 @@ fn a_playing_stream_follows_the_viewer_into_and_out_of_voice() {
     unsent.open_player(stream_request(), None, now);
     unsent.player_mut().expect("player").set_voices(true);
     unsent.begin_frame();
-    unsent.inline_slot().expect("inline").place(STREAM_SEAT);
+    seat(&unsent, STREAM_ROOM, STREAM_SEAT);
     assert!(matches!(
         unsent.cli_messages().as_slice(),
         [PairControlMessage::VideoPlayStream {
@@ -1127,7 +1334,7 @@ fn f5_switches_a_streams_sound_for_the_session() {
     unsent.open_player(stream_request(), None, now);
     assert_eq!(unsent.toggle_sound(), None, "the CLI has no play yet");
     unsent.begin_frame();
-    unsent.inline_slot().expect("inline").place(STREAM_SEAT);
+    seat(&unsent, STREAM_ROOM, STREAM_SEAT);
     assert!(matches!(
         unsent.cli_messages().as_slice(),
         [PairControlMessage::VideoPlayStream {
@@ -1150,7 +1357,7 @@ fn f5_switches_a_streams_sound_for_the_session() {
 
     state.open_player(stream_request(), None, now);
     state.begin_frame();
-    state.inline_slot().expect("inline").place(STREAM_SEAT);
+    seat(&state, STREAM_ROOM, STREAM_SEAT);
     assert!(matches!(
         state.cli_messages().as_slice(),
         [
@@ -1184,12 +1391,12 @@ fn f5_switches_a_streams_sound_for_the_session() {
     );
 }
 
-/// The session's `/watch` switch is on until turned off. A room whose
+/// The session's stream switch is on until a stream is stopped. A room whose
 /// stream would not start by itself is left alone while it stays on
 /// screen, and asked again the next time it is entered.
 #[test]
 fn a_stream_room_starts_by_itself_while_the_switch_is_on() {
-    let other_room = Uuid::from_u128(2);
+    let other_room = OTHER_ROOM;
     let mut state = State::default();
     assert_eq!(state.may_auto_start(Some(STREAM_ROOM)), Some(STREAM_ROOM));
     assert_eq!(state.may_auto_start(None), None, "no stream room on screen");
@@ -1250,11 +1457,15 @@ fn a_live_stream_has_no_pause_seek_or_position() {
     );
     assert_eq!(
         player.footer_hints(Some(StreamSound::Stream)),
-        vec![("m", "mute"), ("f", "back to chat"), ("F5", "hear music")]
+        vec![
+            ("m", "mute"),
+            ("f", "back to chat"),
+            ("F5", "sound: stream")
+        ]
     );
     assert_eq!(
         player.footer_hints(Some(StreamSound::Music)),
-        vec![("m", "mute"), ("f", "back to chat"), ("F5", "hear stream")]
+        vec![("m", "mute"), ("f", "back to chat"), ("F5", "sound: music")]
     );
 
     assert_eq!(
@@ -1336,7 +1547,12 @@ fn a_failed_stream_offers_its_watch_page() {
     );
     // Inline, the same line sits where the picture would be.
     assert_eq!(
-        state.inline_slot().expect("inline").caption(),
+        state
+            .inline_slot()
+            .expect("inline")
+            .in_room(STREAM_ROOM)
+            .expect("its room")
+            .caption(),
         Some(format!("Watch on the web: {WATCH_PAGE}"))
     );
 }

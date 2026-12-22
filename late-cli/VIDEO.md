@@ -24,7 +24,7 @@ Client to server, on every state change and once a second while playing or pause
 { "event": "video_state", "play_id": 7, "state": "stopped" }
 ```
 
-Live streams. A live stream's room plays the stream through the same mpv, in a rectangle the server places inside the room's pane (or over the whole terminal, full screen; the CLI cannot tell and does not care), with no browser and no webview (WebKitGTK ships without WebRTC on Arch and the other distros checked, so a webview window can never show it). Only to a CLI that advertised `video_stream`:
+Live streams. A live stream plays through the same mpv, in a rectangle the server places inside the chat pane on screen (or over the whole terminal, full screen; the CLI cannot tell and does not care), with no browser and no webview (WebKitGTK ships without WebRTC on Arch and the other distros checked, so a webview window can never show it). Only to a CLI that advertised `video_stream`:
 
 ```json
 { "event": "video_play_stream", "play_id": 8, "livekit_url": "wss://rtc.late.sh", "token": "<jwt>", "voices": true, "sound": "stream", "left": 10, "top": 3, "cols": 100, "rows": 28 }
@@ -48,13 +48,13 @@ Live streams. A live stream's room plays the stream through the same mpv, in a r
   The viewer drops or takes back the stream's own audio on the spot (`StreamFeed::set_sound`; one `keep_audio` rule decides every track by `voices` and `sound`), and the house audio follows at once (`VideoPlayer::silences_house`).
 - `video_control` carries only `toggle_mute` for a stream (the server sends nothing else), and the mute is the viewer's, not mpv's; any other control is dropped. There is no pause, seek or resume.
 - `video_state` is the same: `starting` until mpv has a first frame, then `playing` once a second with a `position_s` that counts frames at a nominal 30 fps and a `duration_s` that grows with it (mpv's view of a pipe), neither of which the server shows. A viewer that cannot join its room, or loses it, reports `failed` (`VideoFailure::Stream`, checked before mpv's own exit, since the viewer closing stdin is what ends mpv); the viewer's task stores the reason and logs nothing, so the pair loop's one `match` is where it is logged. The stream ending is the server's to notice (its registry); it sends `video_stop`.
-- Hiding. A stream outlives its picture: when its room leaves the screen the server sends
+- Hiding. A stream outlives its picture: when no chat pane has a seat for it (a page with none, a modal over it, the user's F4 at `off`) the server sends
 
   ```json
   { "event": "video_hide", "play_id": 8 }
   ```
 
-  and the play carries on with no mpv (`Show::Stream { screen: None }`): mpv is killed and its last frame settled, the viewer stays in the room and its sound plays on, and it unsubscribes from the video track, so a stream only listened to costs no video bandwidth or decoding (`StreamFeed::hide_picture`). While hidden the CLI still reports `playing` once a second (position 0), which is what keeps the server from counting the play lost. The next `video_place` brings the picture back the way a new size does: a fresh mpv in that rectangle, on a canvas sized for it, fed by the same viewer (`StreamFeed::show_picture` resubscribes). `video_hide` for a URL play is dropped: a video has no life without its mpv. The house audio stays as `sound` has it for as long as the play exists, hidden or not.
+  and the play carries on with no mpv (`Show::Stream { screen: None }`): mpv is killed and its last frame settled, the viewer stays in the room and its sound plays on, and it unsubscribes from the video track, so a stream only listened to costs no video bandwidth or decoding (`StreamFeed::hide_picture`). While hidden the CLI still reports `playing` once a second (position 0), which is what keeps the server from counting the play lost. The next `video_place` brings the picture back the way a new size does: a fresh mpv in that rectangle, on a canvas sized for it, fed by the same viewer (`StreamFeed::show_picture` resubscribes). `video_hide` for a URL play is dropped: a video has no life without its mpv. There is no message for a stream that starts with no picture, so the server sends its `video_play_stream` for the terminal's top left corner with the `video_hide` right behind it: mpv is spawned and killed between two messages. A frame needs the viewer to have joined its room first, so none is expected to be drawn, though nothing in the protocol guarantees it, and the one thing written is the settle delete at that corner cell. The house audio stays as `sound` has it for as long as the play exists, hidden or not.
 - Leaving: dropping the play drops the `StreamFeed`, which closes its room connection.
 
 `ended`, `failed`, and `stopped` are final: mpv is gone and whatever it left in the terminal is settled, so the server can re-assert its own terminal modes (see "Terminal residue"). `message` is for the server's log, never shown raw.

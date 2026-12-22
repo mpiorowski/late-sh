@@ -1,11 +1,11 @@
 //! The watch modal: a YouTube video (a News story, or a link in a chat
-//! message) or a live stream (inline in its room's pane) played inside the
-//! user's own terminal by their paired CLI's `mpv`, or, when their setup
-//! cannot play a video, the setup box naming what is missing. Pure state:
-//! the player holds the play as the CLI last reported it and the rectangle
-//! its last draw reserved; `sync` turns that into the pair messages the CLI
-//! needs, and `svc.rs` sends them. Not a frame of video passes through the
-//! server.
+//! message) or a live stream (inline in the chat pane on screen) played
+//! inside the user's own terminal by their paired CLI's `mpv`, or, when
+//! their setup cannot play a video, the setup box naming what is missing.
+//! Pure state: the player holds the play as the CLI last reported it and
+//! the rectangle its last draw reserved; `sync` turns that into the pair
+//! messages the CLI needs, and `svc.rs` sends them. Not a frame of video
+//! passes through the server.
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -46,6 +46,14 @@ const WINDOW_HEIGHT_PERMILLE: u16 = 900;
 const WINDOW_MAX_WIDTH: u16 = 160;
 /// The window's header: title and meta on one row, then a rule.
 const WINDOW_HEADER_ROWS: u16 = 2;
+/// Where a stream that starts with no picture is told to draw. The paired
+/// CLI has no way to start one unseen, so the play goes out for this
+/// rectangle with the hide right behind it (`sync`): the CLI takes the
+/// picture down before a frame of it arrives. The terminal's top left
+/// corner, since the one thing the CLI then writes is a delete of the
+/// images under that cell, and the frame's border is all that is ever
+/// there.
+const UNSEEN_START: Rect = Rect::new(0, 0, 32, 9);
 
 /// The video id in `url`, the one rule for what the player plays, from
 /// News and chat alike: a YouTube link to one video (the booth's parse,
@@ -72,9 +80,13 @@ pub(crate) struct State {
     /// Where each chat link was left partway through, by URL. Kept for the
     /// session only: a chat link has no row to store it on.
     link_positions: HashMap<String, WatchPosition>,
-    /// The session's `/watch` switch: whether a live stream room plays its
-    /// stream by itself.
+    /// The session's stream switch: whether a live stream room plays its
+    /// stream by itself. Off after the stream was stopped (`/watch`, or F4
+    /// and F5 leaving nothing of it), on again once one is asked for.
     streams: StreamSwitch,
+    /// F4: how much of a pane a stream's picture takes, whichever pane
+    /// seats it. Kept for the session.
+    picture: StreamPicture,
     /// F5: what a stream playing here sounds like, its own audio or the
     /// house music. Kept for the session, so every stream after the switch
     /// plays the same way.
@@ -83,33 +95,86 @@ pub(crate) struct State {
     /// ticket), so it is not asked again every tick. Forgotten once another
     /// room, or none, is on screen.
     auto_declined: Option<Uuid>,
+    /// The room whose live stream row the chat pane drew last frame: where
+    /// a stream may start, by itself or by F4 and F5. The pane writes it
+    /// (`stream_row_drawn`), `begin_frame` clears it.
+    stream_row_drawn: Cell<Option<Uuid>>,
 }
 
-/// How a stream playing inline shares its room's pane with the messages.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum StreamPane {
-    /// The picture on top, the room's messages under it.
-    WithChat,
-    /// The picture takes the messages' rows too: the chat is hidden until
-    /// F4 brings it back.
-    Alone,
+/// How much of a chat pane a stream's picture takes: F4's four steps, in
+/// the order the key walks them. One choice for the session, the same in
+/// every pane that seats the stream.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum StreamPicture {
+    /// A short strip over the messages. Where every session starts.
+    #[default]
+    Small,
+    /// A 16:9 picture as wide as the pane, the messages under it.
+    Mid,
+    /// Every row of the pane: the messages are hidden.
+    Full,
+    /// No picture. The stream plays on, heard and not seen.
+    Off,
 }
 
-/// What a bare `/watch` would do for this session right now, for the
-/// stream row's hint (`svc::switch_hint`).
+impl StreamPicture {
+    fn next(self) -> Self {
+        match self {
+            Self::Small => Self::Mid,
+            Self::Mid => Self::Full,
+            Self::Full => Self::Off,
+            Self::Off => Self::Small,
+        }
+    }
+
+    /// The word the hints show after `F4 picture:`.
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Small => "small",
+            Self::Mid => "mid",
+            Self::Full => "full",
+            Self::Off => "off",
+        }
+    }
+}
+
+/// Where a pane that seats a stream stands to it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SwitchHint {
-    /// A stream is playing here, seen or only heard: `/watch` stops it.
+pub(crate) enum StreamPlace {
+    /// The stream's own room, whose header carries its row.
+    OwnRoom,
+    /// Any other room: the stream followed the user there.
+    Elsewhere,
+}
+
+/// What F4 and F5 do for this session right now, for the stream row's
+/// hints (`svc::stream_keys`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StreamKeys {
+    /// A stream is playing here, seen or only heard: F4 sizes its picture.
     /// With what it sounds like when the paired CLI can switch that (F5).
-    Stop(Option<StreamSound>),
-    /// Nothing is playing and this session can play one: `/watch` does.
-    Play,
+    Playing(Option<StreamSound>),
+    /// Nothing is playing and this session can play one: F4 watches it,
+    /// F5 listens to it.
+    Stopped,
     /// This session cannot play streams in the terminal: the watch URL is
-    /// its way in, and the row says nothing about `/watch`.
+    /// its way in, and the row says nothing about the keys.
     Unavailable,
 }
 
-/// The session's `/watch` switch. On until the user turns it off.
+/// How a stream was asked for with nothing playing, and so what the user
+/// wants of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StreamAsk {
+    /// A bare `/watch`: to watch it.
+    Command,
+    /// F4: its picture.
+    Picture,
+    /// F5: its sound.
+    Sound,
+}
+
+/// The session's stream switch. On until a stream is stopped.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum StreamSwitch {
     #[default]
@@ -119,7 +184,7 @@ pub(crate) enum StreamSwitch {
 
 impl State {
     /// The modal over the page, the one that takes every key and click. A
-    /// live stream sitting inline in its room's pane is not one.
+    /// live stream sitting inline in a chat pane is not one.
     pub(crate) fn modal(&self) -> Option<&WatchModal> {
         match self.inline_slot() {
             Some(_) => None,
@@ -132,23 +197,25 @@ impl State {
         self.modal.is_some()
     }
 
-    /// Whether the video has the screen: the modal, or an inline stream the
-    /// last frame drew. A stream only heard (its room off screen) does not.
+    /// Whether the video has the screen: the modal, or an inline stream
+    /// whose picture the last frame drew. A stream only heard (no chat
+    /// pane on screen, or its picture off) does not.
     pub(crate) fn on_screen(&self) -> bool {
         match self.inline_slot() {
-            Some(slot) => slot.player.inline_placed.get(),
+            Some(slot) => !slot.body().is_empty(),
             None => self.modal.is_some(),
         }
     }
 
-    /// The inline stream's seat, for the pane of the room it belongs to: a
-    /// live stream at its small size.
+    /// The inline stream's seat, for the chat pane on screen: a live
+    /// stream at its small size.
     pub(crate) fn inline_slot(&self) -> Option<InlineSlot<'_>> {
         match &self.modal {
             Some(WatchModal::Player(player)) => match (&player.source, player.size) {
                 (WatchSource::LiveStream(ticket), WatchSize::Small) => Some(InlineSlot {
                     player,
                     room_id: ticket.room_id,
+                    picture: self.picture,
                 }),
                 (WatchSource::LiveStream(_), WatchSize::Full)
                 | (WatchSource::NewsArticle(_) | WatchSource::ChatLink, _) => None,
@@ -157,12 +224,54 @@ impl State {
         }
     }
 
-    /// F4: the messages under a stream drawn inline go, or come back
-    /// (`Player::toggle_stream_pane`). With no player the key is not ours.
-    pub(crate) fn toggle_stream_pane(&mut self) {
-        if let Some(player) = self.player_mut() {
-            player.toggle_stream_pane();
+    /// F4 on a stream a pane seated last frame: its picture there takes
+    /// the next of F4's steps, and the choice is the session's, the same
+    /// in every pane. Returns where the key was pressed and the size the
+    /// picture went to; `None` where no
+    /// pane seated one (a video, full screen, a page with no chat), and the
+    /// key is not ours.
+    pub(crate) fn cycle_picture(&mut self) -> Option<(StreamPlace, StreamPicture)> {
+        let place = self
+            .inline_slot()
+            .and_then(|slot| slot.player.seated_in.get())?;
+        self.picture = self.picture.next();
+        Some((place, self.picture))
+    }
+
+    /// A stream was asked for with nothing playing: the session's switch
+    /// goes on, and what was asked for is not left off. A picture that
+    /// was off comes back small, F4's step after off; the sound comes back
+    /// as the stream's own.
+    pub(crate) fn asked(&mut self, ask: StreamAsk) {
+        self.streams = StreamSwitch::On;
+        match (ask, self.picture) {
+            (StreamAsk::Command | StreamAsk::Picture, StreamPicture::Off) => {
+                self.picture = self.picture.next()
+            }
+            (
+                StreamAsk::Command | StreamAsk::Picture,
+                StreamPicture::Small | StreamPicture::Mid | StreamPicture::Full,
+            ) => {}
+            (StreamAsk::Sound, _) => self.sound = StreamSound::Stream,
         }
+    }
+
+    /// Whether a stream reaches the user as the session has it: by its
+    /// picture, or by its sound. Both are the session's, so the answer is
+    /// the same in every room and on every page.
+    fn reaches_user(&self) -> bool {
+        match (self.picture, self.sound) {
+            (StreamPicture::Off, StreamSound::Music) => false,
+            (StreamPicture::Off, StreamSound::Stream)
+            | (StreamPicture::Small | StreamPicture::Mid | StreamPicture::Full, _) => true,
+        }
+    }
+
+    /// A stream open here with its picture off and the house music for
+    /// sound: nothing of it reaches the user anywhere, so it stops
+    /// (`svc`). Only F4 or F5 can leave it so.
+    pub(crate) fn unreached_stream(&self) -> bool {
+        self.stream_room().is_some() && !self.reaches_user()
     }
 
     /// What a stream playing here sounds like (F5).
@@ -202,11 +311,15 @@ impl State {
         self.streams = streams;
     }
 
-    /// Whether `room_id`'s stream may start by itself now. Remembers the
+    /// Whether `room_id`'s stream may start by itself now: the switch is
+    /// on and something of it would reach the user there. Remembers the
     /// room on screen: a refusal lasts while that room stays there.
     pub(crate) fn may_auto_start(&mut self, room_id: Option<Uuid>) -> Option<Uuid> {
         if self.auto_declined != room_id {
             self.auto_declined = None;
+        }
+        if !self.reaches_user() {
+            return None;
         }
         match (self.streams, room_id) {
             (StreamSwitch::On, Some(room_id)) if self.auto_declined.is_none() => Some(room_id),
@@ -242,22 +355,32 @@ impl State {
         }
     }
 
-    /// The start of a frame: an inline stream forgets where it was drawn,
-    /// so a frame that does not draw its room leaves it nowhere, and its
-    /// picture is hidden (`Seat::Hidden`) while the stream plays on.
+    /// The cell the chat pane writes the room of the live stream row it
+    /// draws into, and the keys and the automatic start read after the
+    /// frame.
+    pub(crate) fn stream_row_drawn(&self) -> &Cell<Option<Uuid>> {
+        &self.stream_row_drawn
+    }
+
+    /// The start of a frame: no live stream row is drawn yet, and an
+    /// inline stream forgets where it was drawn, so a frame that draws no
+    /// chat pane leaves it nowhere, and its picture is hidden
+    /// (`Seat::Hidden`) while the stream plays on.
     pub(crate) fn begin_frame(&self) {
+        self.stream_row_drawn.set(None);
         if let Some(slot) = self.inline_slot() {
             slot.player.drawn.set(WatchLayout::default());
-            slot.player.inline_placed.set(false);
+            slot.player.seated_in.set(None);
         }
     }
 
-    /// An inline stream that is over (failed, lost, ended) and that the
-    /// last frame did not draw: nothing plays and nobody is looking at why,
-    /// so it goes. One that is playing stays, heard and not seen.
+    /// An inline stream that is over (failed, lost, ended) and whose
+    /// rectangle the last frame did not draw (no pane seated it, or its
+    /// picture is off): nothing plays and nobody can read why, so it goes.
+    /// One that is playing stays, heard and not seen.
     pub(crate) fn unseen_dead_stream(&self) -> bool {
         self.inline_slot()
-            .is_some_and(|slot| !slot.player.inline_placed.get() && !slot.player.status.is_live())
+            .is_some_and(|slot| slot.body().is_empty() && !slot.player.status.is_live())
     }
 
     pub(crate) fn player_mut(&mut self) -> Option<&mut Player> {
@@ -341,55 +464,87 @@ pub(crate) enum WatchSource {
     /// A YouTube link in a chat message: the position lives on this
     /// session's `State` and goes with it.
     ChatLink,
-    /// A live stream, playing in its room. Nothing to pause,
+    /// A live stream, playing in the chat pane on screen. Nothing to pause,
     /// seek or resume; the CLI receives it itself with this ticket instead
     /// of handing mpv a URL.
     LiveStream(LiveTicket),
 }
 
-/// A live stream's seat in its room's pane, handed to the chat UI for one
-/// frame: the pane reserves the rows, paints them black and reports the
-/// rectangle back, which is what the CLI is then told to draw in.
+/// A live stream's seat in the chat pane on screen, handed to the chat UI
+/// for one frame. Any room's pane takes it (`in_room`), so the picture
+/// follows the user from room to room.
 #[derive(Clone, Copy)]
 pub struct InlineSlot<'a> {
     player: &'a Player,
     room_id: Uuid,
+    picture: StreamPicture,
 }
 
-impl InlineSlot<'_> {
-    pub(crate) fn room_id(&self) -> Uuid {
-        self.room_id
+impl<'a> InlineSlot<'a> {
+    /// The seat `room_id`'s pane gives this stream: its own room always,
+    /// any other only while it plays. A stream that is over is read in its
+    /// own room and nowhere else, so it goes once that room is off screen
+    /// (`State::unseen_dead_stream`).
+    pub(crate) fn in_room(self, room_id: Uuid) -> Option<StreamSeat<'a>> {
+        let place = match (self.room_id == room_id, self.player.status.is_live()) {
+            (true, _) => StreamPlace::OwnRoom,
+            (false, true) => StreamPlace::Elsewhere,
+            (false, false) => return None,
+        };
+        Some(StreamSeat { slot: self, place })
     }
 
-    /// Whether the picture shares the pane with the messages (F4).
-    pub(crate) fn pane(&self) -> StreamPane {
-        self.player.stream_pane
+    /// Where a pane last drew the stream's picture, for the click that
+    /// takes it full screen.
+    pub(crate) fn body(&self) -> Rect {
+        self.player.drawn.get().body
+    }
+}
+
+/// The slot as one room's pane takes it: the pane reserves the picture's
+/// rows, paints them black and reports the rectangle back (`drawn_at`),
+/// which is what the CLI is then told to draw in.
+#[derive(Clone, Copy)]
+pub(crate) struct StreamSeat<'a> {
+    slot: InlineSlot<'a>,
+    place: StreamPlace,
+}
+
+impl StreamSeat<'_> {
+    pub(crate) fn place(&self) -> StreamPlace {
+        self.place
     }
 
-    /// The pane drew the stream's rectangle at `body` this frame. An empty
-    /// one (a pane too small to hold a picture) still counts as drawn.
-    pub(crate) fn place(&self, body: Rect) {
-        self.player.inline_placed.set(true);
-        self.player.drawn.set(WatchLayout {
+    /// How much of this pane the picture takes (F4).
+    pub(crate) fn picture(&self) -> StreamPicture {
+        self.slot.picture
+    }
+
+    /// Who is streaming, for the line a pane outside the stream's room
+    /// draws under it.
+    pub(crate) fn streamer(&self) -> &str {
+        &self.slot.player.author
+    }
+
+    /// The pane seated the stream this frame, its picture at `body`. An
+    /// empty one (the picture off, or a pane too small to hold it) still
+    /// counts as seated.
+    pub(crate) fn drawn_at(&self, body: Rect) {
+        let player = self.slot.player;
+        player.seated_in.set(Some(self.place));
+        player.drawn.set(WatchLayout {
             body,
             ..WatchLayout::default()
         });
     }
 
-    /// Where the pane last drew the stream, for the click that takes it
-    /// full screen.
-    pub(crate) fn body(&self) -> Rect {
-        self.player.drawn.get().body
-    }
-
     /// The line the rectangle shows while there is no picture in it.
     pub(crate) fn caption(&self) -> Option<String> {
-        match self.player.status {
+        let player = self.slot.player;
+        match player.status {
             WatchStatus::Starting => Some("connecting…".to_string()),
             WatchStatus::Playing(_) | WatchStatus::Paused(_) => None,
-            WatchStatus::Ended | WatchStatus::Failed | WatchStatus::Lost => {
-                self.player.fallback_line()
-            }
+            WatchStatus::Ended | WatchStatus::Failed | WatchStatus::Lost => player.fallback_line(),
         }
     }
 }
@@ -455,8 +610,8 @@ pub(crate) enum WatchModal {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WatchSize {
     /// Where a player opens. A video's is the window, a centered box over
-    /// the page with the TUI visible around it. A live stream's is its
-    /// room's pane (`InlineSlot`), since the room's chat is half of
+    /// the page with the TUI visible around it. A live stream's is the
+    /// chat pane on screen (`InlineSlot`), since the chat is half of
     /// watching one; it never has the window.
     Small,
     /// The whole terminal but the footer row.
@@ -518,9 +673,10 @@ pub(crate) struct WatchLayout {
 pub(crate) enum Seat {
     /// Drawn in this rectangle.
     At(Rect),
-    /// Nowhere: a live stream playing on, heard and not seen, while its
-    /// room's pane is off screen or under a modal. A video is never
-    /// hidden; with nowhere to draw it does not play at all.
+    /// Nowhere: a live stream playing on, heard and not seen, while no
+    /// chat pane is on screen, one is under a modal, or its picture is off
+    /// (F4). A video is never hidden; with nowhere to draw it does not
+    /// play at all.
     Hidden,
 }
 
@@ -536,21 +692,32 @@ pub(crate) struct LivePlay {
 pub(crate) struct WantedPlay<'a> {
     pub play_id: u64,
     pub media: WantedMedia<'a>,
-    pub seat: Seat,
 }
 
-/// What the CLI is told to play.
+/// What the CLI is told to play, and where: a video always in a
+/// rectangle, a stream in one or hidden.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WantedMedia<'a> {
     Url {
         url: &'a str,
         /// Where to begin: zero, or the saved position less the rewind.
         start_s: u64,
+        rect: Rect,
     },
     Stream {
         ticket: &'a LiveTicket,
         sound: StreamSound,
+        seat: Seat,
     },
+}
+
+impl WantedMedia<'_> {
+    fn seat(self) -> Seat {
+        match self {
+            WantedMedia::Url { rect, .. } => Seat::At(rect),
+            WantedMedia::Stream { seat, .. } => seat,
+        }
+    }
 }
 
 /// What the player leaves behind for the next watch of its video, decided
@@ -575,9 +742,6 @@ pub(crate) struct Player {
     author: String,
     shared_at: DateTime<Utc>,
     size: WatchSize,
-    /// F4's choice for a stream playing inline: whether its room's messages
-    /// keep their rows under the picture. Every play opens with the chat.
-    stream_pane: StreamPane,
     play_id: u64,
     status: WatchStatus,
     /// Whether `Played` was already reported for this play.
@@ -599,8 +763,9 @@ pub(crate) struct Player {
     /// The layout the last draw produced: the `[x]` hit target and the
     /// rectangle `wanted` offers the CLI.
     drawn: Cell<WatchLayout>,
-    /// Whether the room's pane drew the inline rectangle this frame.
-    inline_placed: Cell<bool>,
+    /// The pane that seated the inline stream this frame, by where it
+    /// stands to the stream; none when no pane did.
+    seated_in: Cell<Option<StreamPlace>>,
 }
 
 impl Player {
@@ -613,14 +778,13 @@ impl Player {
         resume_from: Option<WatchPosition>,
     ) -> Self {
         Self {
-            inline_placed: Cell::new(false),
+            seated_in: Cell::new(None),
             source: request.source,
             url: request.url,
             title: request.title,
             author: request.author,
             shared_at: request.shared_at,
             size: WatchSize::Small,
-            stream_pane: StreamPane::WithChat,
             play_id,
             status: WatchStatus::Starting,
             played: false,
@@ -684,23 +848,6 @@ impl Player {
             WatchSize::Small => WatchSize::Full,
             WatchSize::Full => WatchSize::Small,
         };
-    }
-
-    /// F4 on a stream its room's pane drew last frame: the messages under
-    /// the picture go, or come back. Anywhere else (a video, full screen,
-    /// the room off screen) nothing changes.
-    fn toggle_stream_pane(&mut self) {
-        match (&self.source, self.size, self.inline_placed.get()) {
-            (WatchSource::LiveStream(_), WatchSize::Small, true) => {
-                self.stream_pane = match self.stream_pane {
-                    StreamPane::WithChat => StreamPane::Alone,
-                    StreamPane::Alone => StreamPane::WithChat,
-                };
-            }
-            (WatchSource::LiveStream(_), WatchSize::Small, false)
-            | (WatchSource::LiveStream(_), WatchSize::Full, _)
-            | (WatchSource::NewsArticle(_) | WatchSource::ChatLink, _, _) => {}
-        }
     }
 
     /// Esc on a full-screen live stream goes back to its room instead of
@@ -803,26 +950,27 @@ impl Player {
         if !self.status.is_live() {
             return None;
         }
-        let (media, seat) = match (&self.source, body.is_empty()) {
+        let media = match (&self.source, body.is_empty()) {
             (WatchSource::NewsArticle(_) | WatchSource::ChatLink, true) => return None,
-            (WatchSource::NewsArticle(_) | WatchSource::ChatLink, false) => (
-                WantedMedia::Url {
-                    url: &self.url,
-                    start_s: self.start_s(),
-                },
-                Seat::At(body),
-            ),
-            (WatchSource::LiveStream(ticket), true) => {
-                (WantedMedia::Stream { ticket, sound }, Seat::Hidden)
-            }
-            (WatchSource::LiveStream(ticket), false) => {
-                (WantedMedia::Stream { ticket, sound }, Seat::At(body))
-            }
+            (WatchSource::NewsArticle(_) | WatchSource::ChatLink, false) => WantedMedia::Url {
+                url: &self.url,
+                start_s: self.start_s(),
+                rect: body,
+            },
+            (WatchSource::LiveStream(ticket), true) => WantedMedia::Stream {
+                ticket,
+                sound,
+                seat: Seat::Hidden,
+            },
+            (WatchSource::LiveStream(ticket), false) => WantedMedia::Stream {
+                ticket,
+                sound,
+                seat: Seat::At(body),
+            },
         };
         Some(WantedPlay {
             play_id: self.play_id,
             media,
-            seat,
         })
     }
 
@@ -1086,7 +1234,7 @@ impl Player {
                 Some(sound) => vec![
                     ("m", "mute"),
                     ("f", "back to chat"),
-                    ("F5", sound_hint(sound)),
+                    ("F5", sound_label(sound)),
                 ],
                 None => vec![("m", "mute"), ("f", "back to chat")],
             },
@@ -1122,40 +1270,40 @@ pub(crate) fn sync(
         ),
         None => (None, None),
     };
-    let message = match (seated, wanted.seat) {
-        // A play starts where it can be drawn: a stream wanted before its
-        // room is on screen waits for the pane.
-        (None, Seat::Hidden) => {
-            *live = None;
-            return stop.into_iter().collect();
-        }
-        (None, Seat::At(rect)) => Some(play_message(wanted, rect)),
-        (Some(Seat::Hidden), Seat::Hidden) => None,
-        (Some(Seat::At(old)), Seat::At(rect)) if old == rect => None,
+    let hide = PairControlMessage::VideoHide {
+        play_id: wanted.play_id,
+    };
+    let seat = wanted.media.seat();
+    let messages = match (seated, seat) {
+        // A stream starts heard and not seen (its picture off, no room for
+        // one, a modal over the pane): the play and its hide in one breath
+        // (`UNSEEN_START`). Only a stream is ever hidden.
+        (None, Seat::Hidden) => vec![play_message(wanted, UNSEEN_START), hide],
+        (None, Seat::At(rect)) => vec![play_message(wanted, rect)],
+        (Some(Seat::Hidden), Seat::Hidden) => Vec::new(),
+        (Some(Seat::At(old)), Seat::At(rect)) if old == rect => Vec::new(),
         // Out of hiding is a move like any other: the CLI draws again.
         (Some(Seat::At(_) | Seat::Hidden), Seat::At(rect)) => {
-            Some(PairControlMessage::VideoPlace {
+            vec![PairControlMessage::VideoPlace {
                 play_id: wanted.play_id,
                 left: rect.x,
                 top: rect.y,
                 cols: rect.width,
                 rows: rect.height,
-            })
+            }]
         }
-        (Some(Seat::At(_)), Seat::Hidden) => Some(PairControlMessage::VideoHide {
-            play_id: wanted.play_id,
-        }),
+        (Some(Seat::At(_)), Seat::Hidden) => vec![hide],
     };
     *live = Some(LivePlay {
         play_id: wanted.play_id,
-        seat: wanted.seat,
+        seat,
     });
-    stop.into_iter().chain(message).collect()
+    stop.into_iter().chain(messages).collect()
 }
 
 fn play_message(wanted: WantedPlay<'_>, rect: Rect) -> PairControlMessage {
     match wanted.media {
-        WantedMedia::Url { url, start_s } => PairControlMessage::VideoPlay {
+        WantedMedia::Url { url, start_s, .. } => PairControlMessage::VideoPlay {
             play_id: wanted.play_id,
             url: url.to_string(),
             left: rect.x,
@@ -1164,7 +1312,7 @@ fn play_message(wanted: WantedPlay<'_>, rect: Rect) -> PairControlMessage {
             rows: rect.height,
             start_s,
         },
-        WantedMedia::Stream { ticket, sound } => PairControlMessage::VideoPlayStream {
+        WantedMedia::Stream { ticket, sound, .. } => PairControlMessage::VideoPlayStream {
             play_id: wanted.play_id,
             livekit_url: ticket.livekit_url.clone(),
             token: ticket.token.clone(),
@@ -1178,11 +1326,12 @@ fn play_message(wanted: WantedPlay<'_>, rect: Rect) -> PairControlMessage {
     }
 }
 
-/// What F5 does to a stream sounding like `sound`, for the hints.
-pub(crate) fn sound_hint(sound: StreamSound) -> &'static str {
+/// What a stream sounds like, for the hints beside F5: the state, since
+/// F4's beside it has four steps and no one word for its next.
+pub(crate) fn sound_label(sound: StreamSound) -> &'static str {
     match sound {
-        StreamSound::Stream => "hear music",
-        StreamSound::Music => "hear stream",
+        StreamSound::Stream => "sound: stream",
+        StreamSound::Music => "sound: music",
     }
 }
 

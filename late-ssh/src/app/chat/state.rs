@@ -972,11 +972,6 @@ pub struct ChatState {
     /// interior mutable through the immutable view references used in
     /// rendering. Reset to `None` at the start of every frame.
     pub(crate) last_composer_rect: Cell<Option<Rect>>,
-    /// The room whose live stream row the latest render drew, for the
-    /// stream that starts playing by itself (`video::svc::auto_watch`);
-    /// same frame reset as `last_composer_rect`. `None` when no live
-    /// stream row was drawn.
-    pub(crate) last_stream_room_drawn: Cell<Option<Uuid>>,
     /// Top visible wrapped composer row, updated on every render that draws
     /// the composer. Mouse clicks use this to map visible rows back to the
     /// underlying multiline composer when `ratatui_textarea` has scrolled.
@@ -1429,7 +1424,6 @@ impl ChatState {
             next_cup_variant: 0,
             next_slap_tool: 0,
             last_composer_rect: Cell::new(None),
-            last_stream_room_drawn: Cell::new(None),
             last_composer_viewport_top: Cell::new(None),
             last_composer_click: None,
             last_chat_hit_layout: Cell::new(None),
