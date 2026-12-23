@@ -515,6 +515,9 @@ async fn late_time_counts_active_seconds_only() {
     let client = test_db.db.get().await.expect("db client");
     let mut late_time_after = async |idle: Duration| {
         app.last_active_at = Instant::now() - idle;
+        // A minute since the last mark, so the tick has a known span to
+        // report, never just the moments the test itself took.
+        app.attention_mark = Instant::now() - Duration::from_secs(60);
         app.last_one_hz_index = None;
         app.tick();
         app.leaderboard_service
@@ -532,8 +535,8 @@ async fn late_time_counts_active_seconds_only() {
     assert_eq!(late_time_after(idle).await, connected);
     let active = late_time_after(Duration::from_secs(4 * 60)).await;
     assert!(
-        active > connected,
-        "active time counts: {connected} then {active}"
+        active >= connected + 30_000,
+        "the active minute counts, less what setup already had: {connected} then {active}"
     );
     assert_eq!(late_time_after(idle).await, active);
 }

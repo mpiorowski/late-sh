@@ -90,11 +90,12 @@ from a person, the same split as the attention metrics:
   Connecting, pings and other client traffic count nothing.
 
 Both call `LeaderboardService::note_active(user_id, span_start, span_end)`.
-Overlapping reports from a user's sessions on one process merge, so a moment
-counts once. Ghost users never enter this path.
+Overlapping reports from a user's sessions on one process merge, in whichever
+order they arrive, so a moment counts once. Ghost users never enter this path.
 
 The accumulator keeps wall-clock spans: each closed or checkpointed stretch
-is one span of activity, in the UTC month it began. It checkpoints on the same
+is one span of activity, cut at a UTC month start so each month is credited
+its own time. It checkpoints on the same
 five-minute timer as the leaderboard, performs no DB work when activity is
 reported, and hands every span to `apply_online_time_batch`
 (`late-core/src/models/leaderboard.rs`) in one transaction; no pending time
@@ -116,8 +117,9 @@ Tracking starts with migrations 142-143, the counted spans with 274; neither
 has an invented backfill. The tables hold no line between active time and the
 idle time counted before Late Time left it out, so all-time totals keep that
 older idle time, and the totals counted before 274 keep the old overlap
-overcount. The regular checkpoint bounds month-boundary spill to five
-minutes while Postgres is healthy. A hard process crash can lose the current
+overcount. A flush lands up to one checkpoint after the time it carries
+(later from a draining pod), so last month's total can still grow for a few
+minutes past a rollover. A hard process crash can lose the current
 interval since the last checkpoint.
 
 ## Data model (roster-generated)

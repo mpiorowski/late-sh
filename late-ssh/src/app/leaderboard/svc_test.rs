@@ -276,16 +276,18 @@ fn late_time_checkpoints_one_continuous_stretch_of_activity() {
     );
     tracker.acknowledge(follow_up.batch.id);
 
-    // Across midnight: a segment counts in the month it began, the next
-    // checkpoint's in September.
+    // Across midnight at a month's end: each month gets its own seconds.
     let midnight = at(1, 0, 0);
     tracker.note_active(user_id, midnight - secs(10), midnight + secs(20));
-    let spill = tracker.begin_batch().expect("the segment across midnight");
+    let across = tracker.begin_batch().expect("the stretch across midnight");
     assert_eq!(
-        spill.batch.increments,
-        vec![span(august, midnight - secs(10), midnight + secs(20))]
+        across.batch.increments,
+        vec![
+            span(august, midnight - secs(10), midnight),
+            span(september, midnight, midnight + secs(20)),
+        ]
     );
-    tracker.acknowledge(spill.batch.id);
+    tracker.acknowledge(across.batch.id);
     tracker.note_active(user_id, midnight + secs(20), midnight + secs(45));
     let next = tracker.begin_batch().expect("a September segment");
     assert_eq!(
@@ -322,6 +324,37 @@ fn late_time_leaves_the_idle_gap_between_two_stretches_out() {
         span_end: start + secs(to),
     };
     assert_eq!(batch.batch.increments, vec![span(0, 10), span(20, 25)]);
+}
+
+/// Two sessions report on their own clocks, so the later span can land
+/// first: an IRC message's five minutes, then the seconds a TUI session had
+/// just finished. Either order credits the same stretch.
+#[test]
+fn late_time_counts_the_same_whichever_report_lands_first() {
+    let user_id = Uuid::from_u128(12);
+    let secs = chrono::Duration::seconds;
+    let start = at(2, 12, 0);
+    let reports = [
+        (start, start + secs(6)),
+        (start + secs(5), start + secs(305)),
+    ];
+    let credited = |order: [usize; 2]| {
+        let tracker = OnlineTimeTracker::default();
+        for index in order {
+            let (span_start, span_end) = reports[index];
+            tracker.note_active(user_id, span_start, span_end);
+        }
+        tracker.begin_batch().expect("one stretch").batch.increments
+    };
+    let whole = vec![OnlineTimeIncrement {
+        user_id,
+        month_start: month(2026, 9),
+        span_start: start,
+        span_end: start + secs(305),
+    }];
+
+    assert_eq!(credited([0, 1]), whole);
+    assert_eq!(credited([1, 0]), whole);
 }
 
 fn placement(username: &str, category: &str, rank: i32, score_value: i64) -> AwardRollEntry {

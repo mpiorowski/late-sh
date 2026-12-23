@@ -316,22 +316,8 @@ impl ProfileAward {
         award_badge(&self.category, self.rank)
     }
 
-    pub fn label(&self) -> &'static str {
-        award_category_label(&self.category)
-    }
-
     pub fn month_label(&self) -> String {
         month_label(self.period_month)
-    }
-
-    pub fn description(&self) -> String {
-        format!(
-            "{} #{} · {} · {}",
-            self.label(),
-            self.rank,
-            format_score_value(&self.category, self.score_value),
-            self.month_label()
-        )
     }
 }
 
@@ -603,7 +589,7 @@ pub async fn snapshot_previous_month_profile_awards(
              -- it: every later pass (the 24h fallback, a restart, another
              -- replica) inserts nothing for that board and pays nothing.
              -- Last month's inputs keep moving after the rollover: a mod
-             -- takes a gallery piece down, active time spills in for one
+             -- takes a gallery piece down, active time lands late for one
              -- checkpoint, a player beats their best and it leaves the
              -- window. `ON CONFLICT` alone would not hold the line, because
              -- the conflict key includes the user: whoever a later ranking

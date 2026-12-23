@@ -94,8 +94,9 @@ pub enum InvitationClaim {
 ///
 /// Tenure is time at the keys, not account age: an account that signed up
 /// a year ago and left is not invested, one that lived here for a week
-/// of evenings is. Read from the Late Time leaderboard's table, which
-/// leaves idle time out (about four fifths of a connection). Two hours:
+/// of evenings is. Read from the Late Time leaderboard's all-time total,
+/// which leaves idle time out (about four fifths of a connection) and still
+/// holds the connected time counted before it did. Two hours:
 /// the ladder is paced for a week of daily connects, and a gate an
 /// hour-a-day person needs months to pass would make that pacing moot for
 /// everyone but old-timers.
@@ -216,28 +217,6 @@ impl FirstContactGate {
             BioStanding::Pending => GateVerdict::BioPending,
             BioStanding::Failed => GateVerdict::BioFailed,
         }
-    }
-
-    /// Whether bootstrap should claim a bio screen for this session. The
-    /// two free legs come first: a screen is a paid AI call, and a person
-    /// without the hours or the touched settings cannot pass the gate
-    /// whatever the verdict says, so their bio is not read until they can.
-    pub(crate) fn needs_bio_screen(&self) -> bool {
-        if !self.tenure_and_settings_pass() {
-            return false;
-        }
-        match self.bio {
-            BioStanding::Unscreened => true,
-            BioStanding::TooShort
-            | BioStanding::AiOff
-            | BioStanding::Pending
-            | BioStanding::Passed
-            | BioStanding::Failed => false,
-        }
-    }
-
-    fn tenure_and_settings_pass(&self) -> bool {
-        self.active_hours >= ACTIVE_MIN_HOURS && self.touched_settings >= TOUCHED_SETTINGS_MIN
     }
 
     /// Nothing passes, and nothing is worth screening: what test apps use

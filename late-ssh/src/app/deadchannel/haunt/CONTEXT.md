@@ -65,7 +65,8 @@ Who is haunted (GAME.md, "the eligibility gate is a whisper campaign"):
 every session. Stages 2-4
 arm when the gate passes: at least `ACTIVE_MIN_HOURS` (2) of lifetime
 active time (`user_online_time.total_milliseconds`, the
-Late Time leaderboard's table, idle time left out, one primary-key read at bootstrap;
+Late Time leaderboard's all-time total: time at the keys, plus the connected
+time counted before the board left idle time out; one primary-key read at bootstrap;
 account age is not tenure, hours spent here are), at least
 `TOUCHED_SETTINGS_MIN` (2) keys from the
 closed `TOUCHED_SETTINGS_KEYS` list in late-core `user.rs` (in practice one

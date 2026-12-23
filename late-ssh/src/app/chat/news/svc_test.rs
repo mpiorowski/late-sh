@@ -79,7 +79,6 @@ async fn list_articles_publishes_snapshot_with_seeded_articles() {
     assert_eq!(snapshot.articles.len(), 1);
     assert_eq!(snapshot.articles[0].article.title, "First Post");
     assert_eq!(snapshot.articles[0].author_username, "article-author");
-    assert!(snapshot.user_id.is_none(), "global feed has no target");
 }
 
 #[tokio::test]

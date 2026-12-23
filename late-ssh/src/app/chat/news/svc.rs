@@ -351,7 +351,6 @@ impl ArticleService {
         let videos = video_stories(articles.iter().chain(lounge_cards.values()));
 
         let snapshot = ArticleSnapshot {
-            user_id: None, // Global feed
             articles,
             lounge_cards: Arc::new(lounge_cards),
         };
@@ -769,7 +768,7 @@ impl ArticleService {
         // 1. Quick checks, acquired and released before the slow AI work:
         //    the link is not in News already (first, so an RSS entry whose
         //    link is there is still marked shared), and the sharer is not
-        //    inside their cooldown, so a refused share never pays for the AI.
+        //    inside their cooldown, so a share refused here never pays for the AI.
         tracing::info!(%url, "checking article url");
         {
             let client = self.db.get().await?;

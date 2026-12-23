@@ -332,7 +332,6 @@ pub const ARTICLES_CHANGED_CHANNEL: &str = "articles_changed";
 
 #[derive(Clone, Default)]
 pub struct ArticleSnapshot {
-    pub user_id: Option<Uuid>,
     pub articles: Vec<ArticleFeedItem>,
     /// The newest shares with a card in #lounge, by the card's message id.
     /// Shared, so a session taking the snapshot copies a pointer.
@@ -414,7 +413,7 @@ impl std::fmt::Display for ShareRefusal {
                 f,
                 "One share every {} minutes, next in {} min",
                 NEWS_SHARE_COOLDOWN.as_secs() / 60,
-                remaining.as_secs().div_ceil(60).max(1)
+                remaining.as_millis().div_ceil(60_000).max(1)
             ),
         }
     }

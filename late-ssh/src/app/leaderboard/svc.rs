@@ -5,7 +5,7 @@ use std::{
 };
 
 use anyhow::Result;
-use chrono::{DateTime, Datelike, Months, NaiveDate, Timelike, Utc};
+use chrono::{DateTime, Datelike, Months, NaiveDate, NaiveTime, Timelike, Utc};
 use late_core::db::Db;
 use late_core::models::leaderboard::{
     CountedSpan, LeaderboardData, OnlineTimeIncrement, apply_online_time_batch,
@@ -115,7 +115,7 @@ struct OnlineTimeState {
     /// span continues it exactly; one still empty at the following
     /// checkpoint is dropped.
     open: HashMap<Uuid, CountedSpan>,
-    /// Closed stretches not yet flushed, each in the UTC month it began.
+    /// Closed stretches not yet flushed, cut at UTC month starts.
     pending: Vec<OnlineTimeIncrement>,
     /// Retained until Postgres confirms it. A retry resends the same spans,
     /// which earn nothing the first attempt committed (`counted_spans`).
@@ -132,9 +132,13 @@ struct OnlineTimeTracker {
 const ACTIVE_SPAN_SLACK: Duration = Duration::from_secs(1);
 
 impl OnlineTimeTracker {
-    /// Extend the user's open stretch to `span_end`, or close it and open a
+    /// Join the span into the user's open stretch, or close that and open a
     /// new one when `span_start` lies past it. Overlapping reports (two
-    /// sessions in the same second) count once.
+    /// sessions in the same second, a TUI second inside an IRC message's
+    /// window) count once, whichever lands first: a report that begins
+    /// before the stretch moves its start back. That can send time a
+    /// checkpoint already flushed a second time, which the flush credits
+    /// once.
     fn note_active(&self, user_id: Uuid, span_start: DateTime<Utc>, span_end: DateTime<Utc>) {
         let mut state = self.state.lock().expect("online time tracker poisoned");
         let OnlineTimeState { open, pending, .. } = &mut *state;
@@ -144,6 +148,7 @@ impl OnlineTimeTracker {
         };
         match open.get_mut(&user_id) {
             Some(stretch) if span_start <= stretch.end + ACTIVE_SPAN_SLACK => {
+                stretch.start = stretch.start.min(span_start);
                 stretch.end = stretch.end.max(span_end);
             }
             Some(stretch) => {
@@ -208,19 +213,24 @@ fn month_start_of(at: DateTime<Utc>) -> NaiveDate {
         .expect("every UTC month has a first day")
 }
 
-/// Queue `span` as one stretch of activity in the UTC month it began in, so
-/// a segment that crosses midnight at a month's end counts in the month it
-/// started (a checkpoint bounds that spill to one flush interval).
+/// Queue `span` as stretches of activity, cut at each UTC month start so
+/// every month is credited its own time, whatever checkpoint it lands in.
 fn add_interval(pending: &mut Vec<OnlineTimeIncrement>, user_id: Uuid, span: CountedSpan) {
-    if span.end <= span.start {
-        return;
+    let mut span_start = span.start;
+    while span_start < span.end {
+        let month_start = month_start_of(span_start);
+        let next_month = (month_start + Months::new(1))
+            .and_time(NaiveTime::MIN)
+            .and_utc();
+        let span_end = span.end.min(next_month);
+        pending.push(OnlineTimeIncrement {
+            user_id,
+            month_start,
+            span_start,
+            span_end,
+        });
+        span_start = span_end;
     }
-    pending.push(OnlineTimeIncrement {
-        user_id,
-        month_start: month_start_of(span.start),
-        span_start: span.start,
-        span_end: span.end,
-    });
 }
 
 /// What woke the refresh loop.
