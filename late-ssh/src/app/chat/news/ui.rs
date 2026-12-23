@@ -6,13 +6,14 @@
 
 use crate::app::chat::list_ui::{draw_mine_only_status, filtered_list_areas, scroll_offset};
 use crate::app::chat::news::reader::state::domain_label;
-use crate::app::chat::news::state::is_unread;
+use crate::app::chat::news::state::{CardForm, card_form, is_unread};
 use crate::app::chat::ui_text::format_news_ascii_art_for_display;
 use crate::app::common::markdown::wrap_plain_line;
 use crate::app::common::primitives::format_relative_time_short;
 use crate::app::common::text_layout;
 use crate::app::common::theme;
 use crate::app::video::state::{is_watchable, position_label};
+use chrono::{DateTime, Utc};
 use ratatui::{
     Frame,
     layout::Rect,
@@ -480,23 +481,31 @@ const LOUNGE_ART_MIN_WIDTH: usize = 40;
 const LOUNGE_PICTURE_MIN_WIDTH: usize = 60;
 
 /// A News share's card in #lounge, drawn in place of its message's line
-/// (`📰 Title url`), in `width` columns: the title, up to three bullets of
-/// the summary one row each, where it is from and what it takes, and the
-/// line that sends the room to News; the story's art at the right when the
-/// card is wide enough. `picture` is its video's thumbnail as this terminal
-/// paints it (`news::State::pictures`): it takes the art's place on a card
-/// wide enough for it, the card padded to its rows. Chat lays the rows
-/// under the author's header.
+/// (`📰 Title url`), in `width` columns. Fresh (`card_form` at `now_utc`):
+/// the title, up to three bullets of the summary one row each, where it is
+/// from and what it takes, and the line that sends the room to News; the
+/// story's art at the right when the card is wide enough. `picture` is its
+/// video's thumbnail as this terminal paints it (`news::State::pictures`):
+/// it takes the art's place on a card wide enough for it, the card padded
+/// to its rows. Folded: the title and where it is from, the whole width
+/// and no art. Chat lays the rows under the author's header.
 pub(crate) fn lounge_card_lines(
     item: &ArticleFeedItem,
     picture: Option<&[Line<'static>]>,
     width: usize,
+    now_utc: DateTime<Utc>,
 ) -> Vec<Line<'static>> {
     let article = &item.article;
-    let art = match picture {
-        Some(picture) if width >= LOUNGE_PICTURE_MIN_WIDTH => Art::Picture(picture),
-        Some(_) | None if width >= LOUNGE_ART_MIN_WIDTH => Art::Ascii(&article.ascii_art),
-        Some(_) | None => Art::None,
+    let form = card_form(item, now_utc);
+    let art = match (form, picture) {
+        (CardForm::Folded, _) => Art::None,
+        (CardForm::Fresh, Some(picture)) if width >= LOUNGE_PICTURE_MIN_WIDTH => {
+            Art::Picture(picture)
+        }
+        (CardForm::Fresh, Some(_) | None) if width >= LOUNGE_ART_MIN_WIDTH => {
+            Art::Ascii(&article.ascii_art)
+        }
+        (CardForm::Fresh, Some(_) | None) => Art::None,
     };
     let text_width = width.saturating_sub(art.columns());
     let faint = Style::default().fg(theme::TEXT_FAINT());
@@ -507,14 +516,19 @@ pub(crate) fn lounge_card_lines(
             .fg(theme::AMBER())
             .add_modifier(Modifier::BOLD),
     )]];
-    for point in summary_points(&article.summary)
-        .iter()
-        .take(SUMMARY_BULLETS)
-    {
-        rows.push(vec![Span::styled(
-            text_layout::ellipsize(&format!("• {point}"), text_width),
-            Style::default().fg(theme::CHAT_BODY()),
-        )]);
+    match form {
+        CardForm::Fresh => {
+            for point in summary_points(&article.summary)
+                .iter()
+                .take(SUMMARY_BULLETS)
+            {
+                rows.push(vec![Span::styled(
+                    text_layout::ellipsize(&format!("• {point}"), text_width),
+                    Style::default().fg(theme::CHAT_BODY()),
+                )]);
+            }
+        }
+        CardForm::Folded => {}
     }
 
     let mut meta = vec![Span::styled(domain_label(&article.url), faint)];
@@ -534,13 +548,16 @@ pub(crate) fn lounge_card_lines(
     }
     meta.push(Span::styled(" · Enter to open", faint));
     rows.push(meta);
-    rows.push(vec![
-        Span::styled("share a link in News · ", faint),
-        Span::styled(
-            format!("+{NEWS_SHARE_REWARD_CHIPS} chips"),
-            Style::default().fg(theme::AMBER_DIM()),
-        ),
-    ]);
+    match form {
+        CardForm::Fresh => rows.push(vec![
+            Span::styled("share a link in News · ", faint),
+            Span::styled(
+                format!("+{NEWS_SHARE_REWARD_CHIPS} chips"),
+                Style::default().fg(theme::AMBER_DIM()),
+            ),
+        ]),
+        CardForm::Folded => {}
+    }
 
     let pieces = art.pieces(rows.len());
     rows.resize(rows.len().max(pieces.len()), Vec::new());

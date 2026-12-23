@@ -312,7 +312,7 @@ fn a_lounge_card_is_the_story_beside_its_art() {
             .collect()
     };
 
-    let rows: Vec<String> = lounge_card_lines(&item, None, 60)
+    let rows: Vec<String> = lounge_card_lines(&item, None, 60, item.article.created)
         .iter()
         .map(text)
         .collect();
@@ -332,7 +332,7 @@ fn a_lounge_card_is_the_story_beside_its_art() {
         ]
     );
 
-    let rows: Vec<String> = lounge_card_lines(&item, None, 24)
+    let rows: Vec<String> = lounge_card_lines(&item, None, 24, item.article.created)
         .iter()
         .map(text)
         .collect();
@@ -345,6 +345,37 @@ fn a_lounge_card_is_the_story_beside_its_art() {
             "• three".to_string(),
             "example.com · 7 min rea…".to_string(),
             "share a link in News · …".to_string(),
+        ]
+    );
+}
+
+/// A card past its ten fresh minutes is folded to two rows, the title and
+/// where it is from, at the whole width: no bullets, no line for News, and
+/// neither its art nor its thumbnail. A minute earlier it is still whole.
+#[test]
+fn an_old_lounge_card_folds_to_its_title_and_where_it_is_from() {
+    let mut item = card_at(VIDEO_URL, BodyStatus::Unavailable);
+    item.article.ascii_art = "aaaa\nbbbb\ncccc\ndddd\neeee\nffff".to_string();
+    let picture = picture();
+    let rows_at = |minutes: i64| -> Vec<String> {
+        let now = item.article.created + chrono::Duration::minutes(minutes);
+        lounge_card_lines(&item, Some(&picture), 60, now)
+            .iter()
+            .map(|line| {
+                line.spans
+                    .iter()
+                    .map(|span| span.content.as_ref())
+                    .collect()
+            })
+            .collect()
+    };
+
+    assert_eq!(rows_at(9).len(), 6, "still the whole card");
+    assert_eq!(
+        rows_at(10),
+        vec![
+            "📰 Why LISTEN/NOTIFY stops scaling".to_string(),
+            "youtube.com · watch · Enter to open".to_string(),
         ]
     );
 }
@@ -369,7 +400,7 @@ fn a_video_card_shows_its_picture_in_place_of_its_ascii_art() {
         format!("{words}{} {art}", " ".repeat(pad))
     };
 
-    let rows: Vec<String> = lounge_card_lines(&item, Some(&picture), 60)
+    let rows: Vec<String> = lounge_card_lines(&item, Some(&picture), 60, item.article.created)
         .iter()
         .map(text)
         .collect();
@@ -385,7 +416,7 @@ fn a_video_card_shows_its_picture_in_place_of_its_ascii_art() {
         ]
     );
 
-    let rows: Vec<String> = lounge_card_lines(&item, Some(&picture), 59)
+    let rows: Vec<String> = lounge_card_lines(&item, Some(&picture), 59, item.article.created)
         .iter()
         .map(text)
         .collect();

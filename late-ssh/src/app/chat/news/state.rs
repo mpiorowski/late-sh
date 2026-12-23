@@ -2,6 +2,7 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use chrono::{DateTime, Utc};
 use ratatui::text::Line;
 use ratatui_textarea::{TextArea, WrapMode};
 use tokio::sync::{broadcast, oneshot, watch};
@@ -10,8 +11,8 @@ use uuid::Uuid;
 
 use crate::app::common::{composer, primitives::Banner};
 use late_core::models::article::{
-    ArticleEvent, ArticleFeedItem, ArticleSnapshot, NEWS_FEED_LIMIT, NEWS_SHARE_MAX_PAID_PER_DAY,
-    NEWS_SHARE_REWARD_CHIPS, NewsShareReward,
+    ArticleEvent, ArticleFeedItem, ArticleSnapshot, NEWS_FEED_LIMIT, NEWS_SHARE_COOLDOWN,
+    NEWS_SHARE_MAX_PAID_PER_DAY, NEWS_SHARE_REWARD_CHIPS, NewsShareReward,
 };
 use late_core::models::article_body::BodyStatus;
 use late_core::models::article_read::WatchPosition;
@@ -110,12 +111,33 @@ pub(crate) fn has_fresh_unread_from_others(
     })
 }
 
+/// How a share's #lounge card draws (`ui::lounge_card_lines`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CardForm {
+    /// The news: the whole card, hard to miss.
+    Fresh,
+    /// Old news: its title and where it is from, so a run of shares does
+    /// not push the room's talk off the screen.
+    Folded,
+}
+
+/// A card is fresh for as long as its sharer's cooldown runs
+/// (`NEWS_SHARE_COOLDOWN`, from the share itself), so one sharer never has
+/// two whole cards in the room.
+pub(crate) fn card_form(item: &ArticleFeedItem, now: DateTime<Utc>) -> CardForm {
+    match now < item.article.created + NEWS_SHARE_COOLDOWN {
+        true => CardForm::Fresh,
+        false => CardForm::Folded,
+    }
+}
+
 /// Outcome of one tab tick: the banner to surface plus whether a drained
 /// snapshot or event may have changed the rendered tab (badge counts, article list).
 pub struct NewsTick {
     pub banner: Option<Banner>,
     pub changed: bool,
-    /// The #lounge cards were replaced: chat's rows draw them.
+    /// The #lounge cards were replaced, or one of them folded on the clock:
+    /// chat's rows draw them.
     pub cards_changed: bool,
 }
 
@@ -184,6 +206,10 @@ pub struct State {
     /// The snapshot's #lounge cards, by the card's message id: what chat
     /// draws those messages as.
     lounge_cards: Arc<HashMap<Uuid, ArticleFeedItem>>,
+    /// How many of them were fresh at the last tick. A card only ever goes
+    /// from fresh to folded, so under one snapshot a different count is a
+    /// card that folded.
+    fresh_cards: usize,
     /// The reader's shelf (`article_saves`), newest save first, at most
     /// `NEWS_SAVED_LIMIT`. Replaced by every load; a save or an unsave
     /// moves it at once, ahead of the write, so the story changes section
@@ -257,6 +283,7 @@ impl State {
             is_admin,
             source_articles: Vec::new(),
             lounge_cards: Arc::default(),
+            fresh_cards: 0,
             saved_articles: Vec::new(),
             shelf_step: Some(first_shelf_load),
             articles: Vec::new(),
@@ -829,7 +856,7 @@ impl State {
         self.current_task = Some(self.article_service.process_url(self.user_id, url.trim()));
     }
 
-    pub fn tick(&mut self) -> NewsTick {
+    pub fn tick(&mut self, now: DateTime<Utc>) -> NewsTick {
         // Peek before draining: anything queued may change the rendered tab
         // (badge counts, article list), so it counts as changed.
         let changed = self.snapshot_rx.has_changed().unwrap_or(false) || !self.event_rx.is_empty();
@@ -837,10 +864,19 @@ impl State {
         let snapshot_banner = self.drain_snapshot();
         let event_banner = self.drain_events();
         let body = self.drain_reader_body();
+        // A card folds on the clock with no event behind it, so the tick is
+        // what tells chat to lay its rows out again.
+        let fresh_before = self.fresh_cards;
+        self.fresh_cards = self
+            .lounge_cards
+            .values()
+            .filter(|item| card_form(item, now) == CardForm::Fresh)
+            .count();
+        let folded = self.fresh_cards != fresh_before;
         NewsTick {
             banner: event_banner.or(body.banner).or(snapshot_banner),
-            changed: changed || body.changed,
-            cards_changed: !Arc::ptr_eq(&cards_before, &self.lounge_cards),
+            changed: changed || body.changed || folded,
+            cards_changed: !Arc::ptr_eq(&cards_before, &self.lounge_cards) || folded,
         }
     }
 

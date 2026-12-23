@@ -2017,6 +2017,7 @@ fn ensure_chat_rows_cache(
                 (Some(item), _, _) => Some(LoungeCard::News {
                     item,
                     picture: ctx.news_pictures.get(&item.article.id).map(Vec::as_slice),
+                    now_utc: Utc::now(),
                 }),
                 (None, Some(piece), _) => Some(LoungeCard::Piece {
                     piece,

@@ -2,7 +2,8 @@ use anyhow::Result;
 use chrono::{DateTime, Utc};
 use std::collections::HashMap;
 use std::sync::Arc;
-use tokio_postgres::Client;
+use std::time::Duration;
+use tokio_postgres::{Client, GenericClient};
 use uuid::Uuid;
 
 use crate::models::article_body::BodyStatus;
@@ -18,6 +19,12 @@ pub const NEWS_SHARE_REWARD_CHIPS: i64 = 500;
 /// "share the good ones", and 1,500 chips sits under a completionist arcade
 /// day. Shares past the cap still publish, they just mint nothing.
 pub const NEWS_SHARE_MAX_PAID_PER_DAY: i64 = 3;
+
+/// How long one person waits between shares. A share costs an AI call and
+/// puts a card in #lounge, so a run of links from one sharer crowds the room
+/// out; one every ten minutes is "share the good one". The record is the
+/// sharer's newest `articles` row, so deleting a share gives the wait back.
+pub const NEWS_SHARE_COOLDOWN: Duration = Duration::from_secs(10 * 60);
 
 /// What one share actually minted, decided by [`Article::create_shared`].
 /// The banner and the metric read this, never the constant, so an unpaid
@@ -188,7 +195,9 @@ impl Article {
     /// Publish an article and pay its author [`NEWS_SHARE_REWARD_CHIPS`],
     /// once per URL per user for all time and at most
     /// [`NEWS_SHARE_MAX_PAID_PER_DAY`] times per UTC day. Returns the article
-    /// and what the share actually minted.
+    /// and what the share actually minted. A sharer inside
+    /// [`NEWS_SHARE_COOLDOWN`] publishes nothing: the error is
+    /// [`ShareRefusal::Cooldown`].
     ///
     /// The `articles` row cannot be the record of payment: a delete frees the
     /// URL to be shared again, so paying on insert alone would let one player
@@ -221,6 +230,11 @@ impl Article {
             &[&user_id],
         )
         .await?;
+        // Under the lock, so two shares by one person landing together
+        // cannot both find the cooldown clear.
+        if let Some(remaining) = Self::share_cooldown_remaining(&tx, user_id).await? {
+            return Err(ShareRefusal::Cooldown { remaining }.into());
+        }
         let row = tx
             .query_one(
                 "INSERT INTO articles (user_id, url, title, summary, ascii_art)
@@ -268,6 +282,31 @@ impl Article {
         };
         tx.commit().await?;
         Ok((article, reward))
+    }
+
+    /// How much longer `user_id` waits before sharing again, or `None` when
+    /// they may share now: [`NEWS_SHARE_COOLDOWN`] from their newest share.
+    /// Asked twice a share: before the AI is paid for, and by
+    /// [`Self::create_shared`] under its lock, which is the one that holds.
+    pub async fn share_cooldown_remaining(
+        client: &impl GenericClient,
+        user_id: Uuid,
+    ) -> Result<Option<Duration>> {
+        let row = client
+            .query_one(
+                "SELECT EXTRACT(EPOCH FROM (
+                     max(created) + make_interval(secs => $2::double precision)
+                         - current_timestamp
+                 ))::double precision AS remaining_secs
+                 FROM articles
+                 WHERE user_id = $1
+                   AND created > current_timestamp
+                       - make_interval(secs => $2::double precision)",
+                &[&user_id, &NEWS_SHARE_COOLDOWN.as_secs_f64()],
+            )
+            .await?;
+        let remaining_secs: Option<f64> = row.get("remaining_secs");
+        Ok(remaining_secs.map(Duration::from_secs_f64))
     }
 
     pub async fn find_by_url(client: &Client, url: &str) -> Result<Option<Self>> {
@@ -330,7 +369,8 @@ pub struct ArticleFeedItem {
     pub body: BodyStatus,
 }
 
-/// Why a share was turned down: the link, or what the page behind it is.
+/// Why a share was turned down: the link, what the page behind it is, or the
+/// sharer's own pace.
 /// The sharer's problem to see, never ours to log as a failure; the text is
 /// the banner. Carried through `anyhow` as the typed error late-ssh's
 /// `share_failed` matches on, then on the event as `ArticleFailure::Refused`.
@@ -345,32 +385,46 @@ pub enum ShareRefusal {
     XUnconfirmed,
     XUnresolved,
     YoutubeUnresolved,
+    /// Inside [`NEWS_SHARE_COOLDOWN`] of this person's last share.
+    Cooldown {
+        remaining: Duration,
+    },
 }
 
 impl ShareRefusal {
-    pub fn message(self) -> &'static str {
+    pub fn message(self) -> String {
         match self {
             ShareRefusal::AiBlocklisted => {
                 "cyberspace.online links can't be shared to news (their terms bar AI summaries)"
+                    .to_string()
             }
-            ShareRefusal::Exists => "Article exists",
+            ShareRefusal::Exists => "Article exists".to_string(),
             ShareRefusal::Rejected => {
-                "Link was rejected due to content policy violations or being invalid."
+                "Link was rejected due to content policy violations or being invalid.".to_string()
             }
             ShareRefusal::XUnconfirmed => {
                 "X could not confirm this post is safe to share right now. Try again in a minute."
+                    .to_string()
             }
             ShareRefusal::XUnresolved => {
                 "X could not resolve this post: it may be deleted, from a protected account, or not a post URL"
+                    .to_string()
             }
-            ShareRefusal::YoutubeUnresolved => "YouTube oEmbed could not resolve this video",
+            ShareRefusal::YoutubeUnresolved => {
+                "YouTube oEmbed could not resolve this video".to_string()
+            }
+            ShareRefusal::Cooldown { remaining } => format!(
+                "One share every {} minutes, next in {} min",
+                NEWS_SHARE_COOLDOWN.as_secs() / 60,
+                remaining.as_secs().div_ceil(60).max(1)
+            ),
         }
     }
 }
 
 impl std::fmt::Display for ShareRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.message())
+        f.write_str(&self.message())
     }
 }
 
@@ -388,7 +442,7 @@ pub enum ArticleFailure {
 impl std::fmt::Display for ArticleFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ArticleFailure::Refused(refusal) => f.write_str(refusal.message()),
+            ArticleFailure::Refused(refusal) => f.write_str(&refusal.message()),
             ArticleFailure::Errored(error) => f.write_str(error),
         }
     }

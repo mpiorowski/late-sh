@@ -231,10 +231,12 @@ pub(super) fn wrap_message_to_lines(
 #[derive(Clone, Copy)]
 pub(super) enum LoungeCard<'a> {
     /// A News share, drawn from its story. `picture`: its video's
-    /// thumbnail, once this session has painted it.
+    /// thumbnail, once this session has painted it. `now_utc`: the card
+    /// folds once it is old news.
     News {
         item: &'a ArticleFeedItem,
         picture: Option<&'a [Line<'static>]>,
+        now_utc: chrono::DateTime<chrono::Utc>,
     },
     /// A hung Artboard piece, drawn from the piece. `gated`: the viewer
     /// still has the Artboard content disclaimer on, so the card names the
@@ -320,9 +322,16 @@ pub(super) fn wrap_chat_entry_to_lines(
     };
 
     let card_lines = match card {
-        Some(LoungeCard::News { item, picture }) => {
-            Some(lounge_card_lines(item, picture, width.saturating_sub(1)))
-        }
+        Some(LoungeCard::News {
+            item,
+            picture,
+            now_utc,
+        }) => Some(lounge_card_lines(
+            item,
+            picture,
+            width.saturating_sub(1),
+            now_utc,
+        )),
         Some(LoungeCard::Piece { piece, gated }) => {
             Some(piece_card_lines(piece, width.saturating_sub(1), gated))
         }
