@@ -14,7 +14,7 @@ use tracing::{Instrument, info_span};
 use super::state::{
     ActiveHit, BIO_RESCREEN_AFTER_HOURS, BioStanding, Breakthrough, BreakthroughPhase,
     BreakthroughRoll, BreakthroughTick, ClockGlitch, FirstContactGate, FirstContactMarks,
-    GLITCH_TOTAL_CAP, GlitchTick, HauntCommand, HauntState, HitStage, InvitationClaim,
+    GLITCH_TOTAL_CAP, GateVerdict, GlitchTick, HauntCommand, HauntState, HitStage, InvitationClaim,
     NAME_TOTAL_CAP, NameFlicker, NameRoll, PendingClaim, WHISPER_GAP_HOURS, WHISPER_TOTAL_CAP,
     WhisperState, WhisperTick, bio_hash, glitch_caps, name_caps,
 };
@@ -67,7 +67,10 @@ pub(crate) async fn bootstrap_gate(state: &State, user: &User) -> FirstContactGa
         verdict = ?verdict,
         "first contact gate evaluated"
     );
-    if gate.needs_bio_screen() {
+    // The two free legs come first in the verdict: a screen is a paid AI
+    // call, so a bio is not read until its owner has the hours and the
+    // touched settings.
+    if verdict == GateVerdict::BioUnscreened {
         screen_bio_task(
             state.db.clone(),
             state.ai_service.clone(),

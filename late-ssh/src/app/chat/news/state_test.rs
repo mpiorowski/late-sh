@@ -13,6 +13,7 @@ use late_core::models::article::{
 };
 use late_core::models::article_read::{ArticleReadRow, WatchPosition};
 use late_core::models::article_save::{ArticleSave, NEWS_SAVED_LIMIT};
+use late_core::models::chat_room::ChatRoom;
 use late_core::test_utils::create_test_user;
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
@@ -117,7 +118,7 @@ async fn a_load_landing_out_of_order_never_takes_a_read_back() {
     let mut state = State::new(service.clone(), reader.id, false);
     wait_until(
         || {
-            state.tick();
+            state.tick(Utc::now());
             std::future::ready(
                 state.all_articles().len() == 2 && matches!(state.reads(), Reads::Loaded(_)),
             )
@@ -141,7 +142,7 @@ async fn a_load_landing_out_of_order_never_takes_a_read_back() {
             },
         ],
     });
-    state.tick();
+    state.tick(Utc::now());
     assert_eq!(
         state.watch_positions(),
         &HashMap::from([(second.id, halfway)])
@@ -151,7 +152,7 @@ async fn a_load_landing_out_of_order_never_takes_a_read_back() {
         user_id: reader.id,
         reads: vec![read_row(first.id)],
     });
-    state.tick();
+    state.tick(Utc::now());
 
     assert_eq!(state.unread_count(), 0);
     assert_eq!(
@@ -335,7 +336,7 @@ async fn a_save_moves_the_cursor_on_and_a_refused_one_leaves_it() {
     let mut state = State::new(service, reader.id, false);
     wait_until(
         || {
-            state.tick();
+            state.tick(Utc::now());
             std::future::ready(
                 state.all_articles().len() == stories.len() && state.saved_count() == shelf_len,
             )
@@ -406,7 +407,7 @@ async fn the_reader_can_save_again_a_story_it_unsaved_past_the_snapshot() {
     let mut state = State::new(service, reader.id, false);
     wait_until(
         || {
-            state.tick();
+            state.tick(Utc::now());
             std::future::ready(
                 state.all_articles().len() == NEWS_FEED_LIMIT as usize && state.saved_count() == 1,
             )
@@ -460,7 +461,7 @@ async fn an_unsave_pressed_while_its_save_is_out_lands_after_it() {
     let mut state = State::new(service, reader.id, false);
     wait_until(
         || {
-            state.tick();
+            state.tick(Utc::now());
             std::future::ready(state.all_articles().len() == 1)
         },
         "the feed loads",
@@ -521,7 +522,7 @@ async fn an_unsave_pressed_while_its_save_is_out_lands_after_it() {
                     loads += 1;
                 }
             }
-            state.tick();
+            state.tick(Utc::now());
             std::future::ready(loads == 3)
         },
         "both writes land",
@@ -607,8 +608,8 @@ async fn a_body_answer_reaches_only_the_session_that_asked() {
     let mut phone = State::new(service.clone(), reader.id, false);
     wait_until(
         || {
-            laptop.tick();
-            phone.tick();
+            laptop.tick(Utc::now());
+            phone.tick(Utc::now());
             std::future::ready(laptop.all_articles().len() == 1 && phone.all_articles().len() == 1)
         },
         "both sessions load the snapshot",
@@ -624,7 +625,7 @@ async fn a_body_answer_reaches_only_the_session_that_asked() {
     assert!(laptop.open_reader(story.id));
     wait_until(
         || {
-            laptop.tick();
+            laptop.tick(Utc::now());
             std::future::ready(is_ready(&laptop))
         },
         "the laptop's reader gets its text",
@@ -641,14 +642,14 @@ async fn a_body_answer_reaches_only_the_session_that_asked() {
     assert!(phone.open_reader(story.id));
     wait_until(
         || {
-            laptop.tick();
-            phone.tick();
+            laptop.tick(Utc::now());
+            phone.tick(Utc::now());
             std::future::ready(is_ready(&phone))
         },
         "the phone's reader gets its text",
     )
     .await;
-    laptop.tick();
+    laptop.tick(Utc::now());
 
     let laptop_reader = laptop.reader().expect("laptop reader still open");
     assert!(matches!(laptop_reader.body(), ReaderBody::Ready { .. }));
@@ -711,4 +712,47 @@ async fn thumbnails_are_painted_newest_first_a_few_a_tick() {
     service.set_thumbnails(HashMap::from([(stories[0], thumbnail())]));
     assert!(state.refresh_pictures(octants));
     assert_eq!(painted(&state), stories[..1]);
+}
+
+/// A #lounge card folds on the clock, ten minutes after its share, with no
+/// snapshot behind it: the tick that crosses the line reports the cards
+/// changed, once, so chat lays its rows out again.
+#[tokio::test]
+async fn a_card_folding_on_the_clock_reports_the_cards_changed_once() {
+    let test_db = new_test_db().await;
+    let client = test_db.db.get().await.expect("db client");
+    ChatRoom::ensure_lounge(&client)
+        .await
+        .expect("ensure lounge room");
+    let sharer = create_test_user(&test_db.db, "fold-sharer").await;
+    let shared = Article::create_by_user_id(
+        &client,
+        sharer.id,
+        ArticleParams {
+            user_id: sharer.id,
+            url: "https://example.com/fold".to_string(),
+            title: "Fold".to_string(),
+            summary: "Summary".to_string(),
+            ascii_art: "...".to_string(),
+        },
+    )
+    .await
+    .expect("seed article");
+    let service = article_service(test_db.db.clone());
+    service.post_lounge_card(&shared).await;
+    let mut state = State::new(service, READER, false);
+    let minutes = |minutes: i64| shared.created + Duration::minutes(minutes);
+
+    wait_until(
+        || {
+            state.tick(minutes(1));
+            std::future::ready(!state.lounge_cards().is_empty())
+        },
+        "the card reaches the session",
+    )
+    .await;
+
+    assert!(!state.tick(minutes(9)).cards_changed, "still fresh");
+    assert!(state.tick(minutes(10)).cards_changed, "the fold");
+    assert!(!state.tick(minutes(11)).cards_changed, "folded already");
 }

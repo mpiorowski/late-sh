@@ -378,10 +378,11 @@ pub struct BoardWindows {
     pub all_time: Vec<RankedEntry>,
 }
 
-/// One stretch of a user's presence on one process: the wall-clock span the
-/// user was connected throughout, in the UTC month it began. A batch can
-/// carry a user more than once: a reconnect inside one checkpoint, or
-/// sessions spanning a month boundary.
+/// One stretch of a user's activity on one process: the wall-clock span the
+/// user was at the keys throughout, inside one UTC month (the tracker cuts a
+/// stretch at a month start). A batch can carry a user more than once: they
+/// went idle and came back inside one checkpoint, or stayed active across a
+/// month boundary.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OnlineTimeIncrement {
     pub user_id: Uuid,
@@ -390,8 +391,9 @@ pub struct OnlineTimeIncrement {
     pub span_end: DateTime<Utc>,
 }
 
-/// A wall-clock span already credited to a user, as kept in
-/// `user_online_time.counted_spans`.
+/// A wall-clock span of one user's activity. `user_online_time.counted_spans`
+/// keeps the ones already credited in this shape, and late-ssh's tracker
+/// holds a user's open stretch in it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CountedSpan {
     pub start: DateTime<Utc>,
@@ -1174,7 +1176,8 @@ pub(super) async fn fetch_top_chat(
     Ok(boards)
 }
 
-/// One user's lifetime connected time, as last flushed. Zero for a user
+/// One user's lifetime active time, as last flushed, with the connected time
+/// counted before Late Time left idle time out still in it. Zero for a user
 /// the tracker has never checkpointed. The first-contact eligibility gate
 /// reads this at session bootstrap (its "tenure" leg is time spent here,
 /// not account age).
@@ -1188,7 +1191,7 @@ pub async fn total_online_milliseconds(client: &Client, user_id: Uuid) -> Result
     Ok(row.map(|row| row.get("total_milliseconds")).unwrap_or(0))
 }
 
-/// Adds one process checkpoint of connected time for every user, in one
+/// Adds one process checkpoint of active time for every user, in one
 /// transaction that locks each user's all-time row and credits only what lies
 /// outside its counted spans (`fold_online_time_credits`). Two pods holding
 /// sessions for one user (a deploy's draining pod beside the new one) both

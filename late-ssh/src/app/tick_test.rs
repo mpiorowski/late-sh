@@ -507,6 +507,40 @@ async fn attention_presence_goes_idle_five_minutes_after_the_last_key() {
     assert_eq!(app.attention_presence(), Presence::Idle);
 }
 
+/// Late Time grows only while someone is at the keys, never for a terminal
+/// left open.
+#[tokio::test]
+async fn late_time_counts_active_seconds_only() {
+    let (test_db, mut app) = chat_compose_app("tick-late-time").await;
+    let client = test_db.db.get().await.expect("db client");
+    let mut late_time_after = async |idle: Duration| {
+        app.last_active_at = Instant::now() - idle;
+        // A minute since the last mark, so the tick has a known span to
+        // report, never just the moments the test itself took.
+        app.attention_mark = Instant::now() - Duration::from_secs(60);
+        app.last_one_hz_index = None;
+        app.tick();
+        app.leaderboard_service
+            .flush_online_time()
+            .await
+            .expect("flush");
+        late_core::models::leaderboard::total_online_milliseconds(&client, app.user_id)
+            .await
+            .expect("late time")
+    };
+
+    let idle = Duration::from_secs(6 * 60);
+    // Setting the session up already ticked it, moments after it connected.
+    let connected = late_time_after(idle).await;
+    assert_eq!(late_time_after(idle).await, connected);
+    let active = late_time_after(Duration::from_secs(4 * 60)).await;
+    assert!(
+        active >= connected + 30_000,
+        "the active minute counts, less what setup already had: {connected} then {active}"
+    );
+    assert_eq!(late_time_after(idle).await, active);
+}
+
 #[tokio::test]
 async fn randomer_screensaver_rotation_updates_the_wake_tier_without_input() {
     use crate::app::ascii::{

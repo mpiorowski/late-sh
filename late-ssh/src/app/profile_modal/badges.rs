@@ -102,7 +102,7 @@ pub(crate) fn guide_lines() -> Vec<Line<'static>> {
         (
             "LATE",
             "Late Time",
-            "most time online last month, first place only (Late Time board)",
+            "most active time last month, idle time left out, first place only (Late Time board)",
         ),
         (
             "DRNK",

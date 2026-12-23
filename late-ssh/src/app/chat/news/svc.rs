@@ -351,7 +351,6 @@ impl ArticleService {
         let videos = video_stories(articles.iter().chain(lounge_cards.values()));
 
         let snapshot = ArticleSnapshot {
-            user_id: None, // Global feed
             articles,
             lounge_cards: Arc::new(lounge_cards),
         };
@@ -766,12 +765,18 @@ impl ArticleService {
             return Err(ShareRefusal::AiBlocklisted.into());
         }
 
-        // 1. Quick existence check: acquire and release before the slow AI work
+        // 1. Quick checks, acquired and released before the slow AI work:
+        //    the link is not in News already (first, so an RSS entry whose
+        //    link is there is still marked shared), and the sharer is not
+        //    inside their cooldown, so a share refused here never pays for the AI.
         tracing::info!(%url, "checking article url");
         {
             let client = self.db.get().await?;
             if Article::find_by_url(&client, url).await?.is_some() {
                 return Err(ShareRefusal::Exists.into());
+            }
+            if let Some(remaining) = Article::share_cooldown_remaining(&**client, user_id).await? {
+                return Err(ShareRefusal::Cooldown { remaining }.into());
             }
         }
 

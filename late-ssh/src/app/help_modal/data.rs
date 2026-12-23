@@ -2,7 +2,7 @@ use crate::app::ai::ghost::GRAYBEARD_MENTION_COOLDOWN;
 use crate::app::common::primitives::thousands;
 use crate::app::common::qr::{Barcode, HalfBlock};
 use late_core::models::{
-    article::{NEWS_SHARE_MAX_PAID_PER_DAY, NEWS_SHARE_REWARD_CHIPS},
+    article::{NEWS_SHARE_COOLDOWN, NEWS_SHARE_MAX_PAID_PER_DAY, NEWS_SHARE_REWARD_CHIPS},
     article_save::NEWS_SAVED_LIMIT,
     asterion::ASTERION_DAILY_ESCAPE_PAYOUT,
     chat_message_gild::GildTier,
@@ -207,7 +207,7 @@ pub(crate) fn bot_app_context() -> String {
         - NetHack and DCSS take a per-account config file (.nethackrc / init.txt): press c on their Games hub card (or their landing page) to open a paste box, paste the whole file to save it, x clears back to defaults. It is stored on the account and applied at every launch, including resumes after a hangup-save. Brogue keeps its config per-player upstream already, so it has no paste box.\n\
         - People page 5 has three sections, stepped with [ and ]: the Map (the Earth shaded by who is where, online now, this month or everyone; /map lands on it; a user with no country set is not on it, Ctrl+O sets one), Profiles (one row per user who shared a project or posted a work card; s searches names, cards and projects), and Jobs (the remote job feed; /jobs lands on it, s searches postings, / keeps the ones that carry the user's tags, n posts one). Artboard has detailed page-local editing keybinds.\n\
         - Calendars page 7 is the events board. Anyone can post an event to the board (five a day), everyone sees it, and i says I'm in or I'm out; the count of who is in shows on the event. Your own events live on the same grid, drawn green against the board's amber, and nobody else ever sees them; b hides the board to see only yours. n creates a private event (type a title like movie night tomorrow at 9pm and the time fills in; flip the where-it-goes control to put it on the board), e edits your own (including changing between private and board), c duplicates any visible event into a new personal draft, d deletes your own; moderators can delete any post. v switches Month and List, [ and ] move a month, t is today; landing on a day marks its first event, j/k move along the day's events, click or Enter opens the marked event (an empty day starts a new one), right-click offers the actions you are allowed. A post shows up as a line in #lounge; every board event on today sits in one row across the top of Home for the whole day, a timed one with its start time and dimmed once it is over, and when a timed event starts #lounge gets a headline. Your own events show on page 7 only. Times use the account timezone or UTC; start and end accept hour-only 24-hour values. Making a board event private clears its RSVPs.\n\
-        - Leaderboards page 6 holds every board. The Boards section leads: Top Chips, Arcade Wins, Top Chat (public messages, messages outside the lounge, longest chat streak in days, and News posts, all monthly in UTC), and Late Time (monthly + all-time). Top Chat excludes bots, system lines, bartender mentions and generated News cards from chat totals and streaks; one News item adds exactly one to news posts only. Then the Games section: Lateania Adventurers (living characters by level, class shown on the row) and Lateania PvP (rivals slain in the Wildbound Waste), then a board triple for each roguelike door in DCSS, NetHack, Brogue order: Wins (all-time), Deepest Dive, and Top Score (monthly + all-time), fed spoof-proof from the games' own log files, seconds after a game ends. The Games section closes with dopewars Top Score: each player's best final cash on the street (monthly + all-time), fed the same way from the dopewars host's run log. Then per-game daily win counts and per-game high scores, each with monthly and all-time standings. A trailing Badge Guide entry explains what every award code means, how it is earned, and whether it pays chips. Daily quests render at the top of The Arcade (page 2). The Shop opens with Ctrl+S or the /shop composer command; active games, profile/job editors, and Artboard input keep their local Ctrl+S bindings.\n",
+        - Leaderboards page 6 holds every board. The Boards section leads: Top Chips, Arcade Wins, Top Chat (public messages, messages outside the lounge, longest chat streak in days, and News posts, all monthly in UTC), and Late Time (monthly + all-time; active time only, it stops a few minutes after the last key or IRC message, so a terminal left open earns nothing). Top Chat excludes bots, system lines, bartender mentions and generated News cards from chat totals and streaks; one News item adds exactly one to news posts only. Then the Games section: Lateania Adventurers (living characters by level, class shown on the row) and Lateania PvP (rivals slain in the Wildbound Waste), then a board triple for each roguelike door in DCSS, NetHack, Brogue order: Wins (all-time), Deepest Dive, and Top Score (monthly + all-time), fed spoof-proof from the games' own log files, seconds after a game ends. The Games section closes with dopewars Top Score: each player's best final cash on the street (monthly + all-time), fed the same way from the dopewars host's run log. Then per-game daily win counts and per-game high scores, each with monthly and all-time standings. A trailing Badge Guide entry explains what every award code means, how it is earned, and whether it pays chips. Daily quests render at the top of The Arcade (page 2). The Shop opens with Ctrl+S or the /shop composer command; active games, profile/job editors, and Artboard input keep their local Ctrl+S bindings.\n",
     );
     for topic in HelpTopic::ALL {
         out.push_str(&format!("## {}\n", topic.title()));
@@ -505,6 +505,7 @@ fn chips_help_lines() -> Vec<String> {
         "  A link that is already in News cannot be shared again, so a story only ever pays its first sharer.".to_string(),
         "  You are paid once per link. Deleting your own story and re-sharing it pays nothing the second time.".to_string(),
         format!("  At most {NEWS_SHARE_MAX_PAID_PER_DAY} shares a day (UTC) are paid. Shares past that still publish, for nothing."),
+        format!("  One share every {} minutes a person, paid or not. Deleting your last share gives the wait back.", NEWS_SHARE_COOLDOWN.as_secs() / 60),
         "".to_string(),
         "8. Bringing music".to_string(),
         format!("  Queueing a YouTube track in the Music Booth (v then v) pays {SONG_QUEUE_REWARD_CHIPS} chips."),
@@ -896,6 +897,7 @@ fn social_help_lines() -> Vec<String> {
         "  d                 dismiss selected entry",
         "  r                 refresh RSS now",
         "  After sharing, the URL becomes a public News article and its card goes up in #lounge.",
+        "  A share inside the News cooldown is refused and the entry stays.",
         "",
         "Cyberspace",
         "  cyberspace.online is a small, human social network like ours; late.sh",
@@ -1077,7 +1079,7 @@ fn arcade_help_lines() -> Vec<String> {
         "  [LA]      Lateris (Tetris)",
         "  [24#]     2048",
         "  [SN]      Snake",
-        "  [LATE]    Late Time, to whoever spent the most time online that month.",
+        "  [LATE]    Late Time, to whoever was active the longest that month.",
         "            First place only, so no rank digit.",
         "  [DRNK]    Top Drinkers, retired: no longer awarded. Holders keep it; it went to",
         "            whoever took the most buzz from drinks in a month. No rank digit, no chips.",
@@ -1640,6 +1642,7 @@ fn news_help_lines() -> Vec<String> {
         "  A link already in News cannot be shared again, so only the first sharer is paid.".to_string(),
         "  You are paid once per link: deleting your own story and re-sharing it pays nothing.".to_string(),
         format!("  At most {NEWS_SHARE_MAX_PAID_PER_DAY} shares a day (UTC) are paid; the rest still publish, for nothing."),
+        format!("  One share every {} minutes a person, paid or not; deleting your last share gives the wait back.", NEWS_SHARE_COOLDOWN.as_secs() / 60),
         "  Full chip rules live in the Chips tab.".to_string(),
         "".to_string(),
     ];
@@ -1708,7 +1711,8 @@ fn news_help_lines() -> Vec<String> {
             "  1. AI researches the link and writes a compact summary",
             "  2. ASCII art / preview is generated when possible",
             "  3. the story lands in the shared feed for everyone",
-            "  4. its card goes up in #lounge as your line: title, summary, art (Enter on it opens the story)",
+            "  4. its card goes up in #lounge as your line: title, summary, art (Enter on it opens the story);",
+            "     once your cooldown is over it folds to its title and where it is from",
             "  5. the chips land in your balance",
             "  6. late.sh fetches the page's text for the reader (not for videos or X posts)",
             "",
@@ -1724,7 +1728,7 @@ fn news_help_lines() -> Vec<String> {
             "",
             "Notes",
             "  summaries are intentionally compact for terminal reading",
-            "  a story's art shows at its right when the list or the #lounge card is wide enough",
+            "  a story's art shows at its right when the list or a fresh #lounge card is wide enough",
             "  a YouTube story shows its video's thumbnail there in place of the ascii art",
             "  the room acts like a curated backlog, not high-speed chat",
         ]

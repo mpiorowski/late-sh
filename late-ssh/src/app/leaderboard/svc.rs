@@ -5,10 +5,11 @@ use std::{
 };
 
 use anyhow::Result;
-use chrono::{DateTime, Datelike, Months, NaiveDate, Timelike, Utc};
+use chrono::{DateTime, Datelike, Months, NaiveDate, NaiveTime, Timelike, Utc};
 use late_core::db::Db;
 use late_core::models::leaderboard::{
-    LeaderboardData, OnlineTimeIncrement, apply_online_time_batch, fetch_leaderboard_data,
+    CountedSpan, LeaderboardData, OnlineTimeIncrement, apply_online_time_batch,
+    fetch_leaderboard_data,
 };
 use late_core::models::profile_award::{
     AwardRoll, AwardRollEntry, GALLERY_AWARD_CATEGORY, LATE_TIME_AWARD_CATEGORY,
@@ -29,7 +30,7 @@ use crate::metrics;
 /// How often the leaderboard is rebuilt from the DB while at least one session
 /// is watching it.
 ///
-/// `fetch_leaderboard_data` is seventeen aggregate queries (several UNION ALL
+/// `fetch_leaderboard_data` is sixteen aggregate queries (several UNION ALL
 /// over every game's win/score tables; the all-time windows read O(players)
 /// sources, the `daily_win_totals` rollup, the legacy best-score tables, and
 /// the one-row-per-player `mud_characters` blobs, so no query scans full
@@ -109,12 +110,12 @@ struct PreparedOnlineTimeBatch {
 
 #[derive(Default)]
 struct OnlineTimeState {
-    /// The first authenticated connection's start time. The shared
-    /// `active_users` map owns connection ref-counting; this map only sees its
-    /// zero-to-one and one-to-zero transitions.
-    active_since: HashMap<Uuid, DateTime<Utc>>,
-    /// Closed intervals not yet flushed, one per stretch of presence, in
-    /// the UTC month it began.
+    /// The stretch of activity each user is in, across all their sessions on
+    /// this process. A checkpoint moves its start up to its end, so the next
+    /// span continues it exactly; one still empty at the following
+    /// checkpoint is dropped.
+    open: HashMap<Uuid, CountedSpan>,
+    /// Closed stretches not yet flushed, cut at UTC month starts.
     pending: Vec<OnlineTimeIncrement>,
     /// Retained until Postgres confirms it. A retry resends the same spans,
     /// which earn nothing the first attempt committed (`counted_spans`).
@@ -126,37 +127,41 @@ struct OnlineTimeTracker {
     state: Arc<Mutex<OnlineTimeState>>,
 }
 
+/// Spans this close together are one stretch: the wall clock read once a
+/// second by each session never lines up to the microsecond.
+const ACTIVE_SPAN_SLACK: Duration = Duration::from_secs(1);
+
 impl OnlineTimeTracker {
-    fn connected(&self, user_id: Uuid) {
-        self.connected_at(user_id, Utc::now());
-    }
-
-    fn connected_at(&self, user_id: Uuid, now: DateTime<Utc>) {
-        self.state
-            .lock()
-            .expect("online time tracker poisoned")
-            .active_since
-            .entry(user_id)
-            .or_insert(now);
-    }
-
-    fn disconnected(&self, user_id: Uuid) {
-        self.disconnected_at(user_id, Utc::now());
-    }
-
-    fn disconnected_at(&self, user_id: Uuid, now: DateTime<Utc>) {
+    /// Join the span into the user's open stretch, or close that and open a
+    /// new one when `span_start` lies past it. Overlapping reports (two
+    /// sessions in the same second, a TUI second inside an IRC message's
+    /// window) count once, whichever lands first: a report that begins
+    /// before the stretch moves its start back. That can send time a
+    /// checkpoint already flushed a second time, which the flush credits
+    /// once.
+    fn note_active(&self, user_id: Uuid, span_start: DateTime<Utc>, span_end: DateTime<Utc>) {
         let mut state = self.state.lock().expect("online time tracker poisoned");
-        let Some(since) = state.active_since.remove(&user_id) else {
-            return;
+        let OnlineTimeState { open, pending, .. } = &mut *state;
+        let fresh = CountedSpan {
+            start: span_start,
+            end: span_end,
         };
-        add_interval(&mut state.pending, user_id, since, now);
+        match open.get_mut(&user_id) {
+            Some(stretch) if span_start <= stretch.end + ACTIVE_SPAN_SLACK => {
+                stretch.start = stretch.start.min(span_start);
+                stretch.end = stretch.end.max(span_end);
+            }
+            Some(stretch) => {
+                add_interval(pending, user_id, *stretch);
+                *stretch = fresh;
+            }
+            None => {
+                open.insert(user_id, fresh);
+            }
+        }
     }
 
     fn begin_batch(&self) -> Option<PreparedOnlineTimeBatch> {
-        self.begin_batch_at(Utc::now())
-    }
-
-    fn begin_batch_at(&self, now: DateTime<Utc>) -> Option<PreparedOnlineTimeBatch> {
         let mut state = self.state.lock().expect("online time tracker poisoned");
         if let Some(batch) = state.in_flight.clone() {
             return Some(PreparedOnlineTimeBatch {
@@ -165,16 +170,15 @@ impl OnlineTimeTracker {
             });
         }
 
-        let mut checkpoints = Vec::with_capacity(state.active_since.len());
-        for (&user_id, since) in &mut state.active_since {
-            checkpoints.push((user_id, *since));
-            *since = now;
-        }
-        for (user_id, since) in checkpoints {
-            add_interval(&mut state.pending, user_id, since, now);
-        }
+        let OnlineTimeState { open, pending, .. } = &mut *state;
+        open.retain(|&user_id, stretch| {
+            let quiet = stretch.end <= stretch.start;
+            add_interval(pending, user_id, *stretch);
+            stretch.start = stretch.end;
+            !quiet
+        });
 
-        let mut increments = std::mem::take(&mut state.pending);
+        let mut increments = std::mem::take(pending);
         if increments.is_empty() {
             return None;
         }
@@ -201,15 +205,6 @@ impl OnlineTimeTracker {
             state.in_flight = None;
         }
     }
-
-    #[cfg(test)]
-    fn is_active(&self, user_id: Uuid) -> bool {
-        self.state
-            .lock()
-            .expect("online time tracker poisoned")
-            .active_since
-            .contains_key(&user_id)
-    }
 }
 
 fn month_start_of(at: DateTime<Utc>) -> NaiveDate {
@@ -218,25 +213,24 @@ fn month_start_of(at: DateTime<Utc>) -> NaiveDate {
         .expect("every UTC month has a first day")
 }
 
-/// Queue the interval `since..now` as one stretch of presence in the UTC
-/// month it began in, so a segment that crosses midnight at a month's end
-/// counts in the month it started (a checkpoint bounds that spill to one
-/// flush interval).
-fn add_interval(
-    pending: &mut Vec<OnlineTimeIncrement>,
-    user_id: Uuid,
-    since: DateTime<Utc>,
-    now: DateTime<Utc>,
-) {
-    if now <= since {
-        return;
+/// Queue `span` as stretches of activity, cut at each UTC month start so
+/// every month is credited its own time, whatever checkpoint it lands in.
+fn add_interval(pending: &mut Vec<OnlineTimeIncrement>, user_id: Uuid, span: CountedSpan) {
+    let mut span_start = span.start;
+    while span_start < span.end {
+        let month_start = month_start_of(span_start);
+        let next_month = (month_start + Months::new(1))
+            .and_time(NaiveTime::MIN)
+            .and_utc();
+        let span_end = span.end.min(next_month);
+        pending.push(OnlineTimeIncrement {
+            user_id,
+            month_start,
+            span_start,
+            span_end,
+        });
+        span_start = span_end;
     }
-    pending.push(OnlineTimeIncrement {
-        user_id,
-        month_start: month_start_of(since),
-        span_start: since,
-        span_end: now,
-    });
 }
 
 /// What woke the refresh loop.
@@ -252,7 +246,7 @@ enum Wake {
 /// `age` is how long ago the last successful refresh published, `None` before
 /// the first one.
 fn should_refresh(wake: Wake, has_subscribers: bool, age: Option<Duration>) -> bool {
-    // A refresh nobody is watching is seventeen aggregate queries published to
+    // A refresh nobody is watching is sixteen aggregate queries published to
     // nobody, whatever woke us.
     if !has_subscribers {
         return false;
@@ -402,21 +396,11 @@ impl LeaderboardService {
         }
     }
 
-    /// Starts one user's connected interval. Call only when the shared human
-    /// presence map transitions from zero connections to one.
-    pub fn online_user_connected(&self, user_id: Uuid) {
-        self.online_time.connected(user_id);
-    }
-
-    /// Stops one user's connected interval. Call only when the shared human
-    /// presence map transitions from one connection to zero.
-    pub fn online_user_disconnected(&self, user_id: Uuid) {
-        self.online_time.disconnected(user_id);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn online_user_is_active(&self, user_id: Uuid) -> bool {
-        self.online_time.is_active(user_id)
+    /// Counts `span_start..span_end` toward the user's Late Time: a span they
+    /// were at the keys for, not merely connected. Any session may report
+    /// any moment; each moment counts once.
+    pub fn note_active(&self, user_id: Uuid, span_start: DateTime<Utc>, span_end: DateTime<Utc>) {
+        self.online_time.note_active(user_id, span_start, span_end);
     }
 
     /// Hands a session the current snapshot and wakes the refresh loop.
@@ -443,7 +427,7 @@ impl LeaderboardService {
 
     /// Whether any session is currently watching the leaderboard. Every SSH
     /// session subscribes at bootstrap, so this is "is anyone connected". A
-    /// refresh with no subscribers is seventeen aggregate queries published to
+    /// refresh with no subscribers is sixteen aggregate queries published to
     /// nobody, so the loop skips it.
     fn has_subscribers(&self) -> bool {
         self.data_tx.receiver_count() > 0

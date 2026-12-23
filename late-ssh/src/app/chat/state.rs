@@ -5869,8 +5869,9 @@ impl ChatState {
         let (summary_banner, summary_overlay_promoted) = self.drain_summary_events();
         let moderation_banner = self.drain_moderation_events();
         let feeds_tick = self.feeds.tick();
-        let news_tick = self.news.tick();
-        // A #lounge card is drawn from its story, so new cards are new rows.
+        let news_tick = self.news.tick(Utc::now());
+        // A #lounge card is drawn from its story, so new cards are new rows,
+        // and so is one that folded.
         if news_tick.cards_changed {
             self.context_epoch += 1;
         }

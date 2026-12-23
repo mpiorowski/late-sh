@@ -54,8 +54,8 @@ reads "settling in" like a `pending` one. Keep numbers out of UI copy.
 
 An **active minute** is a wall-clock UTC minute in which the session received
 any input. Connected-but-idle time never counts, which is the difference from
-`user_online_time` (connected wall time, idle included, so an alt left open
-in tmux would pass any online-time bar). `NewcomerClock` notes input from
+`user_online_time` (Late Time, where one key counts for five minutes and
+totals from before it left idle time out are still in the sum). `NewcomerClock` notes input from
 `App::handle_input` and hands the 1Hz tick at most one minute per wall minute;
 `NewcomerActivity::record_minute` counts it under a
 `last_minute < EXCLUDED.last_minute` guard, so two sessions of one account
