@@ -23,7 +23,7 @@ badges are in [`AWARDS.md`](AWARDS.md).
 - `state.rs`: `Board` (page order: Top Chips, Arcade Wins, Top Chat, Late Time, then the games and daily/score rosters), `Standings` (including the four-panel `TopChat` shape), titles/hints/value formatting, and the selection state.
 - `input.rs`: rail navigation keys/clicks and pointer-targeted wheel scrolling; Ctrl+J/K scrolls the detail pane.
 - `ui.rs`: the board rail (Boards group leading, then Games, Daily Wins, High Scores) and the detail pane with per-window standings columns and the around-you ellipsis tail.
-- `svc.rs`: `LeaderboardService` — the refresh loop, subscriber gate, connect-triggered top-up, online-time accumulator (wall-clock spans)/five-minute batch writer, and the rollover-aware `profile_awards` snapshot loop.
+- `svc.rs`: `LeaderboardService` — the refresh loop, subscriber gate, connect-triggered top-up, active-time accumulator (wall-clock spans)/five-minute batch writer, and the rollover-aware `profile_awards` snapshot loop.
 - Data model: `late-core/src/models/leaderboard.rs` (rosters, queries, `LeaderboardData`); awards in `late-core/src/models/profile_award.rs`.
 - Read-only from here: `app/door/ingest/` (the pipe filling `door_runs`/`door_milestones`; `door/ingest/CONTEXT.md`).
 
@@ -77,16 +77,26 @@ pass, every card shows today's puzzles open rather than yesterday's ticks.
 
 ### Late Time persistence
 
-Late Time counts authenticated human presence across SSH and IRC, including
-idle/AFK time. `active_users` remains the authoritative cross-protocol
-connection ref-count: only its 0→1 transition starts the clock, and only 1→0
-stops it, so overlapping sessions for one user on one process count once.
-Ghost users never enter this path.
+Late Time counts time at the keys, never time left connected. A session is
+active for `ATTENTION_ACTIVE_WINDOW` (5 min, `app/common/away.rs`) after input
+from a person, the same split as the attention metrics:
 
-The accumulator keeps wall-clock spans: each closed or checkpointed interval
-is one span of presence, in the UTC month it began. It checkpoints on the same
-five-minute timer as the leaderboard, performs no DB work on
-connect/disconnect, and hands every span to `apply_online_time_batch`
+- SSH: `App::record_attention` reports each active second on the 1 Hz edge.
+  Keys, clicks, scrolls and pastes count, in doors too; a bare mouse move or a
+  focus report does not. Connecting counts as input. Listening, voice and
+  watching a stream send no input, so they go idle.
+- IRC: a PRIVMSG, a NOTICE or a bare `AWAY` (`Session::note_spoke`) counts the
+  whole window from that moment, even if the client leaves inside it.
+  Connecting, pings and other client traffic count nothing.
+
+Both call `LeaderboardService::note_active(user_id, span_start, span_end)`.
+Overlapping reports from a user's sessions on one process merge, so a moment
+counts once. Ghost users never enter this path.
+
+The accumulator keeps wall-clock spans: each closed or checkpointed stretch
+is one span of activity, in the UTC month it began. It checkpoints on the same
+five-minute timer as the leaderboard, performs no DB work when activity is
+reported, and hands every span to `apply_online_time_batch`
 (`late-core/src/models/leaderboard.rs`) in one transaction; no pending time
 means no transaction. Shutdown performs a final serialized flush.
 
@@ -103,8 +113,10 @@ committed. Counted spans are kept for a day and merged when they touch, so a
 row holds a handful; a batch older than a day is past deduplication.
 
 Tracking starts with migrations 142-143, the counted spans with 274; neither
-has an invented backfill, and the totals counted before 274 keep the old
-overlap overcount. The regular checkpoint bounds month-boundary spill to five
+has an invented backfill. The tables hold no line between active time and the
+idle time counted before Late Time left it out, so all-time totals keep that
+older idle time, and the totals counted before 274 keep the old overlap
+overcount. The regular checkpoint bounds month-boundary spill to five
 minutes while Postgres is healthy. A hard process crash can lose the current
 interval since the last checkpoint.
 
@@ -125,7 +137,7 @@ rosters).
 - The day (`day_tallies`, `DayGame`, `DayTally`): one tally per game anyone played on a UTC day, plays and wins, from the same rosters counted instead of ranked: the daily puzzles' finishes, the score games' runs, the Lobby's finished matches, and the hub's doors by openings (`door_openings`, every `DoorCard`, with the roguelikes' won runs beside them; `DoorGame::card` ties the three to their cards). Beside it, `day_lobby_starts` (`LobbyStarts`): the Lobby's matches started on the day, per game, by `daily_matches.started_at` (stamped by the claim, migration 272). Both read by the paper's YESTERDAY column (`late-ssh/src/app/paper/CONTEXT.md`).
 - `Shelf` (Arcade, Lobby, Doors) is the one grouping of the rosters, `DayGame::shelf`: the sections of the week's card and the lines of the paper's column.
 - `Top Chips` (monthly sum over `chip_ledger` of the moves whose `ChipMove::counts_as_earnings` is true, exclusions derived from `ChipMove::excluded_earning_reasons()`: only credits count, and of those the house tables (bets, payouts, floor restores), rug bout payouts (fixed odds, so backing the stronger style mints chips), gifts, the starting stipend, the two referral payouts and every monthly prize (the gallery's `ArtboardPrize`, and any month-end prize added later) are out, so a colluding table cannot fold one seat to the top, nobody can be funnelled up, nobody is on the board for signing up, and no single invite or month-end win decides the board; gilds received, the pot, the bonsai drip, Super Snake winnings and every game prize count as they land; no debit ever counts, so spending cannot lower a place or push a player off the board; admin `/grant` chips never reach the ledger; the rule and its reasoning live on `counts_as_earnings` in `late-core/src/models/chips.rs`) and `Arcade Wins` are bespoke monthly-only boards. Arcade Wins weights come from `Difficulty::points` over each board's tier in `DailyPuzzle::tiers` (easy = 1, medium/draw-1 = 3, hard/draw-3 = 5; the three-tier games use all three, Le Word is a single Easy board, Rubik's a single Medium one), the same tier whose `chips()` is the daily-win payout, so points and payouts cannot drift apart. `points_sql` is generated from the tiers and pinned whole by `leaderboard_test.rs::points_sql_follows_each_puzzles_tiers`. Unknown difficulty keys score 0, never a default.
-- `Late Time` is a bespoke paired board over the current-month and all-time online-time rollups. It ranks exact milliseconds and renders the largest two useful units. Last month's first place gets the rankless `LATE` badge (see Monthly profile awards); no chips are attached.
+- `Late Time` is a bespoke paired board over the current-month and all-time active-time rollups. It ranks exact milliseconds and renders the largest two useful units. Last month's first place gets the rankless `LATE` badge (see Monthly profile awards); no chips are attached.
 - The two Lateania boards are snapshot boards over the game-owned `mud_characters` JSONB blobs, not event tables: `lateania_adventurers` ranks living characters by level with experience as the tiebreak and carries the class in `RankedEntry.note` (the one board note in the system; the page renders it dim after the username and drops it when width runs short). Experience keeps accruing at the level cap, so past 100 the value keeps counting **paragon levels**, one per 75k xp beyond the cap's threshold (the summit's own per-level price), rendered `lvl 100 +37`; the curve numbers are restated in `leaderboard.rs` (`LATEANIA_LEVEL_CAP`, `LATEANIA_XP_AT_LEVEL_CAP`, `LATEANIA_XP_PER_PARAGON_LEVEL`) and pinned to the game's `xp_for_level` by `lateania/classes_test.rs`, so a rebalance that forgets them fails there. `lateania_pvp` ranks the blob's lifetime `pvp_kills` (rivals slain in the Wildbound Waste); characters with no kills stay off it. A reset character leaves both boards; the page shows one "right now" window (`Standings::Snapshot`).
 - **There is no drinking board.** Do not add a ranking of drinks or buzz (`drink_pours`): it turns the bar into a grind, where patrons talk to the bartender only to climb it. The `DRNK` badges already granted stay (see Monthly profile awards).
 - `Top Chat` contains four UTC-month races: all public-room messages, public-room messages outside #lounge, the longest consecutive run of chat days achieved within the month (`daily streak (days)`), and News items posted. The first three exclude bot/system authors, complete case-insensitive `@bartender` mentions anywhere in the stored body, and generated News cards. A day counts once across all public rooms; gaps end a run but keep that month's best. News counts `articles`, once per item, whether its lounge card succeeds or not, independently of chip rewards. Private rooms and DMs never count. Deleting source rows changes the next refresh's totals. No badges or prizes. `TopChatBoards` carries its UTC month: the page hides a previous-month snapshot and resets scrolling at rollover. Chat first reduces to one row per user/day before finding runs; nothing scans chat history outside the month.
@@ -201,7 +213,7 @@ pass a username to target that enrichment explicitly.
 - Board/rail/window layout: `state_test.rs`, `ui_test.rs` (pure).
 - The refresh gate (`should_refresh`, pure channel state): `svc_test.rs` — the one sanctioned inert-`Db` test (it makes no DB calls; see the root Test Strategy exception).
 - Query behavior: `late-core/src/models/leaderboard_test.rs` (DB-backed, fixtures through production constructors).
-- Online-time accumulator/retry behavior: `svc_test.rs`; SSH and IRC lifecycle hooks: `ssh_test.rs` and `ircd/serve_test.rs`.
+- Late Time accumulator/retry behavior: `svc_test.rs`; what counts as active: `app/tick_test.rs` (SSH) and `ircd/serve_test.rs` (IRC).
 - The pipe behind the door boards: `app/door/ingest/` tests (`door/ingest/CONTEXT.md`).
 - Seed-on-connect behavior: `app/state_test.rs::leaderboard_seeds_from_the_already_published_snapshot`.
 

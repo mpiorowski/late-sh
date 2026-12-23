@@ -548,14 +548,13 @@ fn track_active_irc_user(
         away: false,
     };
 
-    let became_online = if let Some(active) = active_users.get_mut(&registered.user_id) {
+    if let Some(active) = active_users.get_mut(&registered.user_id) {
         active.connection_count += 1;
         active.username = registered.username.clone();
         active.fingerprint = Some(registered.fingerprint.clone());
         active.audio_source = registered.audio_source;
         active.last_login_at = std::time::Instant::now();
         active.sessions.push(session);
-        false
     } else {
         active_users.insert(
             registered.user_id,
@@ -568,12 +567,6 @@ fn track_active_irc_user(
                 last_login_at: std::time::Instant::now(),
             },
         );
-        true
-    };
-    if became_online {
-        state
-            .leaderboard_service
-            .online_user_connected(registered.user_id);
     }
     drop(active_users);
 }
@@ -585,15 +578,10 @@ fn untrack_active_irc_user(state: &State, user_id: Uuid, conn_id: u64) {
     };
     let token = irc_session_token(conn_id);
     active.sessions.retain(|session| session.token != token);
-    let became_offline = if active.connection_count <= 1 {
+    if active.connection_count <= 1 {
         active_users.remove(&user_id);
-        true
     } else {
         active.connection_count -= 1;
-        false
-    };
-    if became_offline {
-        state.leaderboard_service.online_user_disconnected(user_id);
     }
     drop(active_users);
 }
@@ -3119,9 +3107,17 @@ impl Session {
     }
 
     /// The user spoke from this connection: it is here again (unless an
-    /// explicit `AWAY :msg` still stands).
+    /// explicit `AWAY :msg` still stands). Late Time counts the window a key
+    /// earns in the TUI; pings and other client traffic arrive with nobody
+    /// there and earn nothing.
     fn note_spoke(&mut self) {
         self.last_spoke_at = Instant::now();
+        let spoke_at = chrono::Utc::now();
+        self.state.leaderboard_service.note_active(
+            self.user_id,
+            spoke_at,
+            spoke_at + crate::app::common::away::ATTENTION_ACTIVE_WINDOW,
+        );
         self.sync_away();
     }
 

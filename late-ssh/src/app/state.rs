@@ -435,6 +435,7 @@ pub struct SessionConfig {
     pub pot_service: Option<crate::app::pot::svc::PotService>,
     /// Invites: the Settings dialog and newcomer minutes.
     pub referral_service: crate::app::referral::svc::ReferralService,
+    pub leaderboard_service: crate::app::leaderboard::svc::LeaderboardService,
     /// Turns this session's input into active minutes while the account is
     /// young. Built from the account's creation time; inert in test apps.
     pub newcomer_clock: crate::app::referral::state::NewcomerClock,
@@ -678,6 +679,7 @@ pub struct App {
     pub(super) flair_directory: Option<crate::app::common::username_effect::NameFlairDirectory>,
     pub(super) pot_service: Option<crate::app::pot::svc::PotService>,
     pub(super) referral_service: crate::app::referral::svc::ReferralService,
+    pub(super) leaderboard_service: crate::app::leaderboard::svc::LeaderboardService,
     pub(super) newcomer_clock: crate::app::referral::state::NewcomerClock,
     /// When the account was created, for `App::tenure` (the newcomer
     /// split on the attention and session counters).
@@ -1797,6 +1799,7 @@ impl App {
                 .map(crate::app::pot::svc::PotService::subscribe_events),
             pot_service: config.pot_service,
             referral_service: config.referral_service.clone(),
+            leaderboard_service: config.leaderboard_service.clone(),
             newcomer_clock: config.newcomer_clock,
             account_created: config.account_created,
             pot_view: crate::app::pot::state::PotView::default(),

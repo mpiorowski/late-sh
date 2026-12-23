@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use super::state::App;
 use crate::app::activity::event::ActivityKind;
 use crate::app::arcade::state::LobbyCard;
+use crate::app::common::away::ATTENTION_ACTIVE_WINDOW;
 use crate::app::common::primitives::Screen;
 use crate::app::common::theme;
 use crate::app::directory::state::Shelf;
@@ -34,9 +35,6 @@ pub(crate) const IDLE_TICK: Duration = Duration::from_millis(500);
 /// After any input, hold the hot cadence briefly so async responses to that
 /// input (menu DB loads, chat send echo) land at typing latency.
 const POST_INPUT_HOT_WINDOW: Duration = Duration::from_secs(2);
-/// A second of attention counts as `Active` when a key landed this
-/// recently; past it the terminal is only left open.
-const ATTENTION_ACTIVE_WINDOW: Duration = Duration::from_secs(300);
 
 impl App {
     /// Advance world time by one tick. Returns true when anything render-
@@ -1695,7 +1693,8 @@ impl App {
     /// screen, and a place held under a second may never count as a visit.
     fn record_attention(&mut self) {
         let now = Instant::now();
-        let seconds = now.duration_since(self.attention_mark).as_secs_f64();
+        let elapsed = now.duration_since(self.attention_mark);
+        let seconds = elapsed.as_secs_f64();
         self.attention_mark = now;
         let place = self.attention_place();
         let tenure = self.tenure();
@@ -1706,10 +1705,13 @@ impl App {
         }
         let presence = self.attention_presence();
         crate::metrics::record_attention(self.screen, place, presence, tenure, seconds);
-        // The pet's door treat counts the same seconds: keys landing, in a
-        // door.
+        // Late Time counts the same seconds, and so does the pet's door
+        // treat: keys landing, in a door.
         match presence {
             crate::metrics::Presence::Active => {
+                let until = chrono::Utc::now();
+                self.leaderboard_service
+                    .note_active(self.user_id, until - elapsed, until);
                 self.pet_state.note_active_seconds(self.screen, seconds);
             }
             crate::metrics::Presence::Idle => {}

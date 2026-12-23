@@ -244,123 +244,106 @@ fn at(day: u32, hour: u32, second: u32) -> DateTime<Utc> {
 }
 
 #[test]
-fn online_time_checkpoints_one_continuous_presence_interval() {
+fn late_time_checkpoints_one_continuous_stretch_of_activity() {
     let tracker = OnlineTimeTracker::default();
     let user_id = Uuid::from_u128(10);
-    // Connected on the last evening of August.
+    let secs = chrono::Duration::seconds;
+    // At the keys on the last evening of August.
     let start = at(0, 23, 0);
     let august = month(2026, 8);
     let september = month(2026, 9);
 
-    tracker.connected_at(user_id, start);
-    // A defensive duplicate start cannot reset the first-online timestamp.
-    tracker.connected_at(user_id, start + chrono::Duration::seconds(5));
-    let first = tracker
-        .begin_batch_at(start + chrono::Duration::seconds(10))
-        .expect("first checkpoint");
+    tracker.note_active(user_id, start, start + secs(6));
+    // A second session reporting the same seconds adds nothing.
+    tracker.note_active(user_id, start + secs(2), start + secs(5));
+    tracker.note_active(user_id, start + secs(6), start + secs(10));
+    let first = tracker.begin_batch().expect("first checkpoint");
     assert!(!first.was_retry);
     assert_eq!(
-        increment_for(&first, user_id, august),
-        OnlineTimeIncrement {
+        first.batch.increments,
+        vec![OnlineTimeIncrement {
             user_id,
             month_start: august,
             span_start: start,
-            span_end: start + chrono::Duration::seconds(10),
-        }
+            span_end: start + secs(10),
+        }]
     );
 
-    let retry = tracker
-        .begin_batch_at(start + chrono::Duration::seconds(15))
-        .expect("retained uncertain batch");
+    // Half a second of clock drift does not break the stretch.
+    let drift = chrono::Duration::milliseconds(500);
+    tracker.note_active(user_id, start + secs(10) + drift, start + secs(15));
+    let retry = tracker.begin_batch().expect("retained uncertain batch");
     assert!(retry.was_retry);
     assert_eq!(retry.batch.id, first.batch.id);
     assert_eq!(retry.batch.increments, first.batch.increments);
 
     tracker.acknowledge(retry.batch.id);
     let follow_up = tracker
-        .begin_batch_at(start + chrono::Duration::seconds(15))
+        .begin_batch()
         .expect("time accrued while batch was uncertain");
     assert_eq!(
-        increment_for(&follow_up, user_id, august).span_start,
-        start + chrono::Duration::seconds(10),
-        "the next span starts where the checkpoint left off"
-    );
-    assert_eq!(
-        increment_for(&follow_up, user_id, august).span_end,
-        start + chrono::Duration::seconds(15)
-    );
-    tracker.acknowledge(follow_up.batch.id);
-
-    // Past midnight: the next checkpoint's span begins in September.
-    let midnight = at(1, 0, 0);
-    tracker.disconnected_at(user_id, midnight + chrono::Duration::seconds(20));
-    let spill = tracker
-        .begin_batch_at(midnight + chrono::Duration::seconds(30))
-        .expect("the segment that crossed midnight");
-    assert_eq!(
-        increment_for(&spill, user_id, august),
+        increment_for(&follow_up, user_id, august),
         OnlineTimeIncrement {
             user_id,
             month_start: august,
-            span_start: start + chrono::Duration::seconds(15),
-            span_end: midnight + chrono::Duration::seconds(20),
+            span_start: start + secs(10),
+            span_end: start + secs(15),
         },
-        "a segment counts in the month it began"
+        "the next span starts where the checkpoint left off"
+    );
+    tracker.acknowledge(follow_up.batch.id);
+
+    // Across midnight: a segment counts in the month it began, the next
+    // checkpoint's in September.
+    let midnight = at(1, 0, 0);
+    tracker.note_active(user_id, midnight - secs(10), midnight + secs(20));
+    let spill = tracker.begin_batch().expect("the segment across midnight");
+    assert_eq!(
+        increment_for(&spill, user_id, august).span_end,
+        midnight + secs(20)
     );
     tracker.acknowledge(spill.batch.id);
-
-    tracker.connected_at(user_id, midnight + chrono::Duration::seconds(40));
-    tracker.disconnected_at(user_id, midnight + chrono::Duration::seconds(45));
-    let september_batch = tracker
-        .begin_batch_at(midnight + chrono::Duration::seconds(50))
-        .expect("a September segment");
+    tracker.note_active(user_id, midnight + secs(20), midnight + secs(45));
+    let next = tracker.begin_batch().expect("a September segment");
     assert_eq!(
-        increment_for(&september_batch, user_id, september),
+        increment_for(&next, user_id, september),
         OnlineTimeIncrement {
             user_id,
             month_start: september,
-            span_start: midnight + chrono::Duration::seconds(40),
-            span_end: midnight + chrono::Duration::seconds(45),
+            span_start: midnight + secs(20),
+            span_end: midnight + secs(45),
         }
     );
-    assert!(!tracker.is_active(user_id));
+    tracker.acknowledge(next.batch.id);
+
+    assert!(
+        tracker.begin_batch().is_none(),
+        "an idle user has nothing to flush"
+    );
 }
 
 /// Two stretches with a gap between them are reported as two spans: the
-/// flush credits a span's whole wall clock, so the gap must not be inside
-/// one.
+/// flush credits a span's whole wall clock, so the idle gap must not be
+/// inside one.
 #[test]
-fn online_time_reports_each_stretch_of_presence_as_its_own_span() {
+fn late_time_leaves_the_idle_gap_between_two_stretches_out() {
     let tracker = OnlineTimeTracker::default();
     let user_id = Uuid::from_u128(11);
+    let secs = chrono::Duration::seconds;
     let start = at(2, 12, 0);
     let september = month(2026, 9);
 
-    tracker.connected_at(user_id, start);
-    tracker.disconnected_at(user_id, start + chrono::Duration::seconds(10));
-    tracker.connected_at(user_id, start + chrono::Duration::seconds(20));
-    tracker.disconnected_at(user_id, start + chrono::Duration::seconds(25));
+    tracker.note_active(user_id, start, start + secs(10));
+    tracker.note_active(user_id, start + secs(20), start + secs(25));
 
-    let batch = tracker
-        .begin_batch_at(start + chrono::Duration::seconds(30))
-        .expect("two completed intervals");
-    assert_eq!(
-        batch.batch.increments,
-        vec![
-            OnlineTimeIncrement {
-                user_id,
-                month_start: september,
-                span_start: start,
-                span_end: start + chrono::Duration::seconds(10),
-            },
-            OnlineTimeIncrement {
-                user_id,
-                month_start: september,
-                span_start: start + chrono::Duration::seconds(20),
-                span_end: start + chrono::Duration::seconds(25),
-            },
-        ]
-    );
+    let batch = tracker.begin_batch().expect("two stretches");
+    let span = |from: i64, to: i64| OnlineTimeIncrement {
+        user_id,
+        month_start: september,
+        span_start: start + secs(from),
+        span_end: start + secs(to),
+    };
+    assert_eq!(batch.batch.increments, vec![span(0, 10), span(20, 25)]);
 }
 
 fn placement(username: &str, category: &str, rank: i32, score_value: i64) -> AwardRollEntry {
@@ -404,7 +387,7 @@ fn award_roll_body_reads_as_one_message_per_month() {
          Lateris: \u{1F947} @rex 45,000\n\
          2048: \u{1F948} @zed 2,048\n\
          Artboard Gallery: \u{1F947} @ada 12 applause (+40,000 chips) \u{00B7} \u{1F948} @kai 9 applause (+15,000 chips)\n\
-         Late Time: \u{1F319} @owl with 37h 12m online\n\
+         Late Time: \u{1F319} @owl with 37h 12m active\n\
          Top Drinkers: \u{1F37A} @barfly with 12,400 buzz\n\
          Congrats! Full standings on the Leaderboards page."
     );

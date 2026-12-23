@@ -92,13 +92,14 @@ pub enum InvitationClaim {
 /// thresholds are placeholders pending design review (GAME.md, Open
 /// questions, "First-contact tuning").
 ///
-/// Tenure is connected time, not account age: an account that signed up
+/// Tenure is time at the keys, not account age: an account that signed up
 /// a year ago and left is not invested, one that lived here for a week
-/// of evenings is. Read from the online-time leaderboard's table. Eight
-/// hours (was 168, tuned 2026-09-09): the ladder is paced for a week of
-/// daily connects, and a gate an hour-a-day person needs months to pass
-/// would make that pacing moot for everyone but old-timers.
-pub(crate) const ACTIVE_MIN_HOURS: i64 = 8;
+/// of evenings is. Read from the Late Time leaderboard's table, which
+/// leaves idle time out (about four fifths of a connection). Two hours:
+/// the ladder is paced for a week of daily connects, and a gate an
+/// hour-a-day person needs months to pass would make that pacing moot for
+/// everyone but old-timers.
+pub(crate) const ACTIVE_MIN_HOURS: i64 = 2;
 pub(crate) const BIO_MIN_CHARS: usize = 100;
 pub(crate) const TOUCHED_SETTINGS_MIN: usize = 2;
 /// A failed or stranded (pending) bio screen is claimed again after this
@@ -141,7 +142,7 @@ pub enum GateVerdict {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct FirstContactGate {
-    /// Lifetime connected hours, as last flushed.
+    /// Lifetime active hours, as last flushed.
     pub(crate) active_hours: i64,
     pub(crate) touched_settings: usize,
     pub(crate) bio_chars: usize,

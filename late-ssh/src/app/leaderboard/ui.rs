@@ -686,7 +686,7 @@ fn empty_copy(board: Board) -> &'static str {
         Board::DopewarsScore => "no street fortunes recorded yet",
         Board::TopChips => "no chip earnings yet this month",
         Board::ArcadeWins => "no daily puzzle wins yet this month",
-        Board::TimeOnline => "no connected time recorded yet",
+        Board::TimeOnline => "no active time recorded yet",
         Board::TopChat => "no activity this month",
         Board::Daily(_) => "no wins yet, be the first",
         Board::Score(_) => "no scores yet, be the first",

@@ -861,6 +861,7 @@ fn make_app_with_chat_service_and_permissions(
         flair_directory: None,
         pot_service: None,
         referral_service: crate::app::referral::svc::ReferralService::new(db.clone()),
+        leaderboard_service: LeaderboardService::new(db.clone()),
         newcomer_clock: crate::app::referral::state::NewcomerClock::inert(),
         // A regular, unless the world owes a comeback moment: the newcomer
         // counters are no-ops in tests either way.
@@ -1193,6 +1194,7 @@ pub fn make_app_with_paired_client(
         flair_directory: None,
         pot_service: None,
         referral_service: crate::app::referral::svc::ReferralService::new(db.clone()),
+        leaderboard_service: LeaderboardService::new(db.clone()),
         newcomer_clock: crate::app::referral::state::NewcomerClock::inert(),
         // A regular: the newcomer counters are no-ops in tests either way.
         account_created: chrono::DateTime::UNIX_EPOCH,

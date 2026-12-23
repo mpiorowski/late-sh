@@ -1022,9 +1022,9 @@ and the bio the gate asks for (`haunt/state.rs` holds the thresholds),
 and how many already hold a runner row:
 
 ```sql
-SELECT count(*) FILTER (WHERE hours >= 8) AS with_hours,
-       count(*) FILTER (WHERE hours >= 8 AND bio >= 100) AS eligible,
-       count(*) FILTER (WHERE hours >= 8 AND bio >= 100 AND r.user_id IS NOT NULL) AS invited
+SELECT count(*) FILTER (WHERE hours >= 2) AS with_hours,
+       count(*) FILTER (WHERE hours >= 2 AND bio >= 100) AS eligible,
+       count(*) FILTER (WHERE hours >= 2 AND bio >= 100 AND r.user_id IS NOT NULL) AS invited
 FROM (
   SELECT u.id, coalesce(t.total_milliseconds, 0) / 3600000.0 AS hours,
          length(coalesce(u.settings->>'bio', '')) AS bio
@@ -1043,7 +1043,8 @@ labels, so the series count cannot grow with the crowd):
   read-only queries: distinct `user_id` in `bonsai_trees` by
   `last_watered`, in `pet_companions` by `last_petted`, in
   `user_aquarium_care` by `last_fed`; `user_online_time` as the lifetime
-  distribution (`total_milliseconds` per `user_id`); `chat_messages` by
+  distribution of active time (`total_milliseconds` per `user_id`, with the
+  idle time counted before Late Time left it out still in it); `chat_messages` by
   `room_id` and distinct `user_id` per day; `deadchannel_runners` rows
   with `left_at` null. The doors are the exception: `door_openings` holds
   one row per Enter on a hub card (`late-ssh/src/app/door/CONTEXT.md`),

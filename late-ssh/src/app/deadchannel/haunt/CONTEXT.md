@@ -63,9 +63,9 @@ day-scale gaps (whisper gap, invitation delay) are 20 hours rather than
 Who is haunted (GAME.md, "the eligibility gate is a whisper campaign"):
 **stage 1 is universal, stages 2-4 need the gate.** Stage 1 arms for
 every session. Stages 2-4
-arm when the gate passes: at least `ACTIVE_MIN_HOURS` (8) of lifetime
-connected time (`user_online_time.total_milliseconds`, the
-online-time leaderboard's table, one primary-key read at bootstrap;
+arm when the gate passes: at least `ACTIVE_MIN_HOURS` (2) of lifetime
+active time (`user_online_time.total_milliseconds`, the
+Late Time leaderboard's table, idle time left out, one primary-key read at bootstrap;
 account age is not tenure, hours spent here are), at least
 `TOUCHED_SETTINGS_MIN` (2) keys from the
 closed `TOUCHED_SETTINGS_KEYS` list in late-core `user.rs` (in practice one

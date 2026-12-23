@@ -240,7 +240,7 @@ fn the_late_time_badge_carries_no_rank_digit_and_is_not_a_milestone() {
     // 37h 12m 59s: minutes are floored, never rounded up.
     assert_eq!(
         format_score_value(LATE_TIME_AWARD_CATEGORY, 133_979_000),
-        "37h 12m online"
+        "37h 12m active"
     );
     assert!(is_rankless_award(LATE_TIME_AWARD_CATEGORY));
     assert!(!is_milestone_award(LATE_TIME_AWARD_CATEGORY));
