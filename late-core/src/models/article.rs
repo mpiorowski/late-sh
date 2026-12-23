@@ -370,10 +370,10 @@ pub struct ArticleFeedItem {
 }
 
 /// Why a share was turned down: the link, what the page behind it is, or the
-/// sharer's own pace.
-/// The sharer's problem to see, never ours to log as a failure; the text is
-/// the banner. Carried through `anyhow` as the typed error late-ssh's
-/// `share_failed` matches on, then on the event as `ArticleFailure::Refused`.
+/// sharer's own pace. The sharer's problem to see, never ours to log as a
+/// failure; its `Display` is the banner. Carried through `anyhow` as the typed
+/// error late-ssh's `share_failed` matches on, then on the event as
+/// `ArticleFailure::Refused`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShareRefusal {
     /// cyberspace.online's terms bar AI summaries of their content.
@@ -391,40 +391,32 @@ pub enum ShareRefusal {
     },
 }
 
-impl ShareRefusal {
-    pub fn message(self) -> String {
+impl std::fmt::Display for ShareRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ShareRefusal::AiBlocklisted => {
-                "cyberspace.online links can't be shared to news (their terms bar AI summaries)"
-                    .to_string()
-            }
-            ShareRefusal::Exists => "Article exists".to_string(),
-            ShareRefusal::Rejected => {
-                "Link was rejected due to content policy violations or being invalid.".to_string()
-            }
-            ShareRefusal::XUnconfirmed => {
-                "X could not confirm this post is safe to share right now. Try again in a minute."
-                    .to_string()
-            }
-            ShareRefusal::XUnresolved => {
-                "X could not resolve this post: it may be deleted, from a protected account, or not a post URL"
-                    .to_string()
-            }
+            ShareRefusal::AiBlocklisted => f.write_str(
+                "cyberspace.online links can't be shared to news (their terms bar AI summaries)",
+            ),
+            ShareRefusal::Exists => f.write_str("Article exists"),
+            ShareRefusal::Rejected => f.write_str(
+                "Link was rejected due to content policy violations or being invalid.",
+            ),
+            ShareRefusal::XUnconfirmed => f.write_str(
+                "X could not confirm this post is safe to share right now. Try again in a minute.",
+            ),
+            ShareRefusal::XUnresolved => f.write_str(
+                "X could not resolve this post: it may be deleted, from a protected account, or not a post URL",
+            ),
             ShareRefusal::YoutubeUnresolved => {
-                "YouTube oEmbed could not resolve this video".to_string()
+                f.write_str("YouTube oEmbed could not resolve this video")
             }
-            ShareRefusal::Cooldown { remaining } => format!(
+            ShareRefusal::Cooldown { remaining } => write!(
+                f,
                 "One share every {} minutes, next in {} min",
                 NEWS_SHARE_COOLDOWN.as_secs() / 60,
                 remaining.as_secs().div_ceil(60).max(1)
             ),
         }
-    }
-}
-
-impl std::fmt::Display for ShareRefusal {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.message())
     }
 }
 
@@ -442,7 +434,7 @@ pub enum ArticleFailure {
 impl std::fmt::Display for ArticleFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ArticleFailure::Refused(refusal) => f.write_str(&refusal.message()),
+            ArticleFailure::Refused(refusal) => write!(f, "{refusal}"),
             ArticleFailure::Errored(error) => f.write_str(error),
         }
     }

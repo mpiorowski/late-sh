@@ -226,9 +226,6 @@ async fn create_shared_refuses_a_second_share_inside_the_cooldown() {
     UserChips::ensure(&client, user.id)
         .await
         .expect("chips row");
-    UserChips::ensure(&client, other.id)
-        .await
-        .expect("chips row");
 
     Article::create_shared(
         &mut client,

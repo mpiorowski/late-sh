@@ -2,7 +2,7 @@ use crate::app::ai::ghost::GRAYBEARD_MENTION_COOLDOWN;
 use crate::app::common::primitives::thousands;
 use crate::app::common::qr::{Barcode, HalfBlock};
 use late_core::models::{
-    article::{NEWS_SHARE_MAX_PAID_PER_DAY, NEWS_SHARE_REWARD_CHIPS},
+    article::{NEWS_SHARE_COOLDOWN, NEWS_SHARE_MAX_PAID_PER_DAY, NEWS_SHARE_REWARD_CHIPS},
     article_save::NEWS_SAVED_LIMIT,
     asterion::ASTERION_DAILY_ESCAPE_PAYOUT,
     chat_message_gild::GildTier,
@@ -505,6 +505,7 @@ fn chips_help_lines() -> Vec<String> {
         "  A link that is already in News cannot be shared again, so a story only ever pays its first sharer.".to_string(),
         "  You are paid once per link. Deleting your own story and re-sharing it pays nothing the second time.".to_string(),
         format!("  At most {NEWS_SHARE_MAX_PAID_PER_DAY} shares a day (UTC) are paid. Shares past that still publish, for nothing."),
+        format!("  One share every {} minutes a person, paid or not. Deleting your last share gives the wait back.", NEWS_SHARE_COOLDOWN.as_secs() / 60),
         "".to_string(),
         "8. Bringing music".to_string(),
         format!("  Queueing a YouTube track in the Music Booth (v then v) pays {SONG_QUEUE_REWARD_CHIPS} chips."),
@@ -896,6 +897,7 @@ fn social_help_lines() -> Vec<String> {
         "  d                 dismiss selected entry",
         "  r                 refresh RSS now",
         "  After sharing, the URL becomes a public News article and its card goes up in #lounge.",
+        "  One share every ten minutes, the News composer's wait: a share inside it is refused and the entry stays.",
         "",
         "Cyberspace",
         "  cyberspace.online is a small, human social network like ours; late.sh",
@@ -1640,6 +1642,7 @@ fn news_help_lines() -> Vec<String> {
         "  A link already in News cannot be shared again, so only the first sharer is paid.".to_string(),
         "  You are paid once per link: deleting your own story and re-sharing it pays nothing.".to_string(),
         format!("  At most {NEWS_SHARE_MAX_PAID_PER_DAY} shares a day (UTC) are paid; the rest still publish, for nothing."),
+        format!("  One share every {} minutes a person, paid or not; deleting your last share gives the wait back.", NEWS_SHARE_COOLDOWN.as_secs() / 60),
         "  Full chip rules live in the Chips tab.".to_string(),
         "".to_string(),
     ];
@@ -1708,7 +1711,8 @@ fn news_help_lines() -> Vec<String> {
             "  1. AI researches the link and writes a compact summary",
             "  2. ASCII art / preview is generated when possible",
             "  3. the story lands in the shared feed for everyone",
-            "  4. its card goes up in #lounge as your line: title, summary, art (Enter on it opens the story)",
+            "  4. its card goes up in #lounge as your line: title, summary, art (Enter on it opens the story);",
+            "     after ten minutes it folds to its title and where it is from",
             "  5. the chips land in your balance",
             "  6. late.sh fetches the page's text for the reader (not for videos or X posts)",
             "",

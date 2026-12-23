@@ -219,19 +219,6 @@ fn previous_utc_month_crosses_the_year_boundary() {
     assert_eq!(previous_utc_month(today), month(2025, 12));
 }
 
-fn increment_for(
-    batch: &PreparedOnlineTimeBatch,
-    user_id: Uuid,
-    month_start: NaiveDate,
-) -> OnlineTimeIncrement {
-    *batch
-        .batch
-        .increments
-        .iter()
-        .find(|value| value.user_id == user_id && value.month_start == month_start)
-        .expect("user increment in batch")
-}
-
 fn at(day: u32, hour: u32, second: u32) -> DateTime<Utc> {
     use chrono::TimeZone;
     let (month, day) = match day {
@@ -252,6 +239,12 @@ fn late_time_checkpoints_one_continuous_stretch_of_activity() {
     let start = at(0, 23, 0);
     let august = month(2026, 8);
     let september = month(2026, 9);
+    let span = |month_start, span_start, span_end| OnlineTimeIncrement {
+        user_id,
+        month_start,
+        span_start,
+        span_end,
+    };
 
     tracker.note_active(user_id, start, start + secs(6));
     // A second session reporting the same seconds adds nothing.
@@ -261,12 +254,7 @@ fn late_time_checkpoints_one_continuous_stretch_of_activity() {
     assert!(!first.was_retry);
     assert_eq!(
         first.batch.increments,
-        vec![OnlineTimeIncrement {
-            user_id,
-            month_start: august,
-            span_start: start,
-            span_end: start + secs(10),
-        }]
+        vec![span(august, start, start + secs(10))]
     );
 
     // Half a second of clock drift does not break the stretch.
@@ -282,13 +270,8 @@ fn late_time_checkpoints_one_continuous_stretch_of_activity() {
         .begin_batch()
         .expect("time accrued while batch was uncertain");
     assert_eq!(
-        increment_for(&follow_up, user_id, august),
-        OnlineTimeIncrement {
-            user_id,
-            month_start: august,
-            span_start: start + secs(10),
-            span_end: start + secs(15),
-        },
+        follow_up.batch.increments,
+        vec![span(august, start + secs(10), start + secs(15))],
         "the next span starts where the checkpoint left off"
     );
     tracker.acknowledge(follow_up.batch.id);
@@ -299,20 +282,15 @@ fn late_time_checkpoints_one_continuous_stretch_of_activity() {
     tracker.note_active(user_id, midnight - secs(10), midnight + secs(20));
     let spill = tracker.begin_batch().expect("the segment across midnight");
     assert_eq!(
-        increment_for(&spill, user_id, august).span_end,
-        midnight + secs(20)
+        spill.batch.increments,
+        vec![span(august, midnight - secs(10), midnight + secs(20))]
     );
     tracker.acknowledge(spill.batch.id);
     tracker.note_active(user_id, midnight + secs(20), midnight + secs(45));
     let next = tracker.begin_batch().expect("a September segment");
     assert_eq!(
-        increment_for(&next, user_id, september),
-        OnlineTimeIncrement {
-            user_id,
-            month_start: september,
-            span_start: midnight + secs(20),
-            span_end: midnight + secs(45),
-        }
+        next.batch.increments,
+        vec![span(september, midnight + secs(20), midnight + secs(45))]
     );
     tracker.acknowledge(next.batch.id);
 

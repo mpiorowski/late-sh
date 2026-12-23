@@ -568,7 +568,6 @@ fn track_active_irc_user(
             },
         );
     }
-    drop(active_users);
 }
 
 fn untrack_active_irc_user(state: &State, user_id: Uuid, conn_id: u64) {
@@ -583,7 +582,6 @@ fn untrack_active_irc_user(state: &State, user_id: Uuid, conn_id: u64) {
     } else {
         active.connection_count -= 1;
     }
-    drop(active_users);
 }
 
 fn motd_burst(nick: &str, web_url: &str) -> Vec<Message> {

@@ -1799,7 +1799,7 @@ impl App {
                 .map(crate::app::pot::svc::PotService::subscribe_events),
             pot_service: config.pot_service,
             referral_service: config.referral_service.clone(),
-            leaderboard_service: config.leaderboard_service.clone(),
+            leaderboard_service: config.leaderboard_service,
             newcomer_clock: config.newcomer_clock,
             account_created: config.account_created,
             pot_view: crate::app::pot::state::PotView::default(),

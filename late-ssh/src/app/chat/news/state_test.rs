@@ -740,7 +740,7 @@ async fn a_card_folding_on_the_clock_reports_the_cards_changed_once() {
     .expect("seed article");
     let service = article_service(test_db.db.clone());
     service.post_lounge_card(&shared).await;
-    let mut state = State::new(service.clone(), READER, false);
+    let mut state = State::new(service, READER, false);
     let minutes = |minutes: i64| shared.created + Duration::minutes(minutes);
 
     wait_until(

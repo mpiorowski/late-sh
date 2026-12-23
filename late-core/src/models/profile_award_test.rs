@@ -25,7 +25,7 @@ use crate::test_utils::{
     roll_high_scores_back_a_month, test_db,
 };
 
-/// Online time for a fixture: `milliseconds` of unbroken presence from
+/// Active time for a fixture: `milliseconds` of unbroken activity from
 /// `start`. The month is the board's, whatever `start` says.
 fn online(
     user_id: uuid::Uuid,

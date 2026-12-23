@@ -30,7 +30,7 @@ use crate::metrics;
 /// How often the leaderboard is rebuilt from the DB while at least one session
 /// is watching it.
 ///
-/// `fetch_leaderboard_data` is seventeen aggregate queries (several UNION ALL
+/// `fetch_leaderboard_data` is sixteen aggregate queries (several UNION ALL
 /// over every game's win/score tables; the all-time windows read O(players)
 /// sources, the `daily_win_totals` rollup, the legacy best-score tables, and
 /// the one-row-per-player `mud_characters` blobs, so no query scans full
@@ -137,22 +137,23 @@ impl OnlineTimeTracker {
     /// sessions in the same second) count once.
     fn note_active(&self, user_id: Uuid, span_start: DateTime<Utc>, span_end: DateTime<Utc>) {
         let mut state = self.state.lock().expect("online time tracker poisoned");
+        let OnlineTimeState { open, pending, .. } = &mut *state;
         let fresh = CountedSpan {
             start: span_start,
             end: span_end,
         };
-        let closed = match state.open.get_mut(&user_id) {
-            Some(open) if span_start <= open.end + ACTIVE_SPAN_SLACK => {
-                open.end = open.end.max(span_end);
-                return;
+        match open.get_mut(&user_id) {
+            Some(stretch) if span_start <= stretch.end + ACTIVE_SPAN_SLACK => {
+                stretch.end = stretch.end.max(span_end);
             }
-            Some(open) => std::mem::replace(open, fresh),
+            Some(stretch) => {
+                add_interval(pending, user_id, *stretch);
+                *stretch = fresh;
+            }
             None => {
-                state.open.insert(user_id, fresh);
-                return;
+                open.insert(user_id, fresh);
             }
-        };
-        add_interval(&mut state.pending, user_id, closed);
+        }
     }
 
     fn begin_batch(&self) -> Option<PreparedOnlineTimeBatch> {
@@ -164,18 +165,15 @@ impl OnlineTimeTracker {
             });
         }
 
-        let mut checkpoints = Vec::with_capacity(state.open.len());
-        state.open.retain(|&user_id, open| {
-            let quiet = open.end <= open.start;
-            checkpoints.push((user_id, *open));
-            open.start = open.end;
+        let OnlineTimeState { open, pending, .. } = &mut *state;
+        open.retain(|&user_id, stretch| {
+            let quiet = stretch.end <= stretch.start;
+            add_interval(pending, user_id, *stretch);
+            stretch.start = stretch.end;
             !quiet
         });
-        for (user_id, span) in checkpoints {
-            add_interval(&mut state.pending, user_id, span);
-        }
 
-        let mut increments = std::mem::take(&mut state.pending);
+        let mut increments = std::mem::take(pending);
         if increments.is_empty() {
             return None;
         }
@@ -238,7 +236,7 @@ enum Wake {
 /// `age` is how long ago the last successful refresh published, `None` before
 /// the first one.
 fn should_refresh(wake: Wake, has_subscribers: bool, age: Option<Duration>) -> bool {
-    // A refresh nobody is watching is seventeen aggregate queries published to
+    // A refresh nobody is watching is sixteen aggregate queries published to
     // nobody, whatever woke us.
     if !has_subscribers {
         return false;
@@ -419,7 +417,7 @@ impl LeaderboardService {
 
     /// Whether any session is currently watching the leaderboard. Every SSH
     /// session subscribes at bootstrap, so this is "is anyone connected". A
-    /// refresh with no subscribers is seventeen aggregate queries published to
+    /// refresh with no subscribers is sixteen aggregate queries published to
     /// nobody, so the loop skips it.
     fn has_subscribers(&self) -> bool {
         self.data_tx.receiver_count() > 0
