@@ -452,8 +452,8 @@ the open board under its game's place, `minefield`, `mural`, `quilt` or
   the `now` card, for those the board waits on, is all Home carries of it.
 - Buying an open with chips. It would let a rich account take more of the
   board.
-- A tour stop. A first-day account meets the board only by opening the
-  Arcade; untouched until the `Board` route's cohort reads are in.
+- A tour stop of its own. A first-day account is offered the board by the
+  box the tour ends on (`clubhouse/whats_next`), never walked onto it.
 - Pictures made from photos or gallery pieces. At 75 by 60 in one colour
   only a drawing made for the size reads: a detailed image turns to mush.
 

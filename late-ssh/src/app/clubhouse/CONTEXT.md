@@ -25,6 +25,7 @@ room is the chat surface, and the full history lives in #lounge on Home.
 | `fight.rs` | The tour's dungeon stop: a scripted fight as pure data (`BEATS`) plus its renderer. Not a game; see §5. |
 | `input.rs` | Walking (arrows/hjkl), `i` composer, `w`/`x` emotes, `t` bartender mention, `n` out back to Nightcap (the avatar first steps onto `map::BACK_DOOR_MAT`, in its published stand too, so the room sees them leave by the door), Enter on landmarks/dog/the back door, tutorial Enter. Returns `false` for globals. |
 | `ui.rs` | Renderer: camera pan, base-grid styling, animations, crowd placement, emote frames, speech bubbles, the pets at heel (`draw_pets`), door ambience, tutorial overlays (the boxes, the table, fight and board headers), prop popovers, composer footer, and any chat overlay that lands here (a `/summary` or reaction list requested on Home; it owns input via `screen_composes_chat`, so it must be drawn). |
+| `whats_next/` | The box the first visit's tour ends on: the rows it offers and its cursor (`state.rs`), opening it, its keys and where each row goes (`input.rs`), its drawing in the tour's frame (`ui.rs`); see §5. |
 | `nightcap/` | Nightcap, the small bar out back (`n` from the tavern or Enter at the back door, `map::BACK_DOOR`, past the end of the counter; Esc back): its own `Screen::Nightcap`, the stools from presence (`stools.rs`), `SharedWall`, and `CONTEXT.md`. A sub-slice, not a sibling domain. The generator script carries the door art (`back_door`), but `RUST_TEMPLATE` still lacks the `BACK_DOOR` zone and the `Interactive::BackDoor` arm, same drift as the rest. |
 
 ## 3. The crowd (multiplayer contract)
@@ -203,7 +204,8 @@ room is the chat surface, and the full history lives in #lounge on Home.
   Either Enter puts the board away (`arcade/input.rs::close_lent_board`,
   `TourMove::Week`), and the Enter at the week finishes the tour (`Done`
   persisted, `TourMove::FinishedAtChat`) and lands the session on Home,
-  in the chat, input free. No Stations stop (84% of newcomers are on
+  in the chat, with the box that asks what next over it (`whats_next/`,
+  the next bullet). No Stations stop (84% of newcomers are on
   plain ssh with nothing to hear), no pool break (on this route it lost
   36% of the newcomers who reached it, `AUDIENCE.md` section 3), no
   homecoming box: the solved board's
@@ -215,6 +217,21 @@ room is the chat surface, and the full history lives in #lounge on Home.
   (`State::tutorial_advance`), and the welcome box's and the chat stop's
   "next" copy. `State::tour_route` holds it per session so
   a test can walk the other.
+- **The box the `Board` route ends on** (`whats_next/`): one list, the
+  cursor on its first row, so a bare Enter takes a newcomer to a second
+  thing to do. Why it is there is `AUDIENCE.md` section 4: the people who
+  pass twenty minutes on day one are the ones who come back. The rows
+  (`state::Offer::choices`): the shared board (`app/field`), named by its
+  game with the moves the account has left today, and left out between two
+  boards or with none left; today's easiest Minesweeper not finished yet,
+  left out once all three are; the Games hub with DCSS selected; #lounge
+  with the composer open. Up and down (or `j`/`k`) pick, Enter goes, Esc
+  stays in the chat, everything else holds. The tour is already persisted
+  as done when it opens, so a session dropped here does not walk the tour
+  again and never sees the box again. It takes the Late Edition's login
+  pop with it (`PaperState::disarm_login_pop`). A first visit's answer
+  counts on `late_ssh_tour_whats_next_total{choice}`; `/onboard` shows the
+  box and counts nothing.
 - Armed by `!extract_clubhouse_tutorial_done(user.settings)`
   (`users.settings.clubhouse_tutorial_done`, late-core). While armed the
   session lands in the Clubhouse whatever the "Land on" tweak says

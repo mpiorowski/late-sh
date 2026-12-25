@@ -1802,7 +1802,7 @@ pub(crate) fn draw_tour_overlay(
             Screen::Arcade,
             " ✦ the tour · the week ",
             week().tour_lines(),
-            "into the chat",
+            "then pick what's next",
         ),
         // The music, lobby, practice-table, dungeon and board stops write
         // their pitch into the real surface they hold open: see
@@ -1852,9 +1852,9 @@ pub(crate) fn draw_tour_overlay(
 /// `draw_above`);
 /// every other stop gets it in a box of its own (`draw_box`).
 pub(crate) struct TourHeader {
-    title: &'static str,
-    lines: Vec<Line<'static>>,
-    keys: Vec<Span<'static>>,
+    pub(super) title: &'static str,
+    pub(super) lines: Vec<Line<'static>>,
+    pub(super) keys: Vec<Span<'static>>,
 }
 
 /// Blank columns between a frame and a tour stop's text, the same in a box

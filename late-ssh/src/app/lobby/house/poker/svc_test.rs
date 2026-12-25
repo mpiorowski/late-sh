@@ -1,4 +1,8 @@
 use super::*;
+use late_core::{
+    models::chips::UserChips,
+    test_utils::{TestDb, create_test_user, test_db},
+};
 
 fn c(rank: CardRank, suit: CardSuit) -> PlayingCard {
     PlayingCard { rank, suit }
@@ -340,13 +344,13 @@ fn sit_uses_fixed_starting_stack_instead_of_global_balance() {
         },
     );
 
-    let rich_seat = state.sit(uid(1), 10_000);
-    let short_seat = state.sit(uid(2), 1_000);
+    let rich_seat = state.sit(uid(1), 10_000, StackAllowance::Chips(10_000));
+    let short_seat = state.sit(uid(2), 1_000, StackAllowance::Chips(10_000));
 
-    assert_eq!(rich_seat, Some(0));
+    assert_eq!(rich_seat, SitOutcome::Seated(0));
     assert_eq!(state.balances[0], 5_000);
     assert_eq!(state.global_balances.get(&uid(1)), Some(&10_000));
-    assert_eq!(short_seat, None);
+    assert_eq!(short_seat, SitOutcome::Refused(SitRefusal::ShortBalance));
     assert_eq!(state.seats[1], None);
     assert!(state.status_message.contains("Need 5000 chips"));
 }
@@ -447,9 +451,9 @@ fn player_can_sit_during_active_hand_and_waits_for_next_deal() {
     state.phase = PokerPhase::Flop;
     state.active_seat = Some(0);
 
-    let seat = state.sit(uid(3), 1_500);
+    let seat = state.sit(uid(3), 1_500, StackAllowance::Chips(10_000));
 
-    assert_eq!(seat, Some(2));
+    assert_eq!(seat, SitOutcome::Seated(2));
     assert_eq!(state.seats[2], Some(uid(3)));
     assert_eq!(state.balances[2], 1_000);
     assert!(state.hole_cards[2].is_empty());
@@ -674,4 +678,170 @@ fn manual_action_resets_missed_action_count() {
 
     assert_eq!(state.missed_actions[0], 0);
     assert_eq!(state.last_action[0], Some(PokerAction::Check));
+}
+
+/// A player holding 20,000 chips who is already `lost` down at poker today.
+async fn player_down(test_db: &TestDb, name: &str, lost: i64) -> Uuid {
+    let user = create_test_user(&test_db.db, name).await;
+    let client = test_db.db.get().await.expect("db client");
+    UserChips::admin_grant(&**client, user.id, 19_000 + lost)
+        .await
+        .expect("grant");
+    UserChips::apply(&**client, user.id, ChipMove::PokerBet, lost, "earlier-hand")
+        .await
+        .expect("bet")
+        .expect("balance covers the bet");
+    user.id
+}
+
+async fn wait_for(
+    rx: &mut watch::Receiver<PokerPublicSnapshot>,
+    ready: impl FnMut(&PokerPublicSnapshot) -> bool,
+) -> PokerPublicSnapshot {
+    tokio::time::timeout(Duration::from_secs(10), rx.wait_for(ready))
+        .await
+        .expect("table reached the expected state")
+        .expect("service alive")
+        .clone()
+}
+
+#[tokio::test]
+async fn daily_loss_limit_refuses_a_fresh_stack_that_could_pass_it() {
+    let test_db = test_db().await;
+    let at_limit = player_down(&test_db, "poker-at-limit", 9_001).await;
+    let under_limit = player_down(&test_db, "poker-under-limit", 9_000).await;
+    let svc = PokerService::new(uid(100), ChipService::new(test_db.db.clone()));
+    let mut rx = svc.subscribe_public();
+
+    svc.sit_task(at_limit, 20_000);
+    let refused = wait_for(&mut rx, |s| s.status_message.contains("loss limit")).await;
+    assert_eq!(
+        refused.status_message,
+        "Daily poker loss limit of 10,000 chips reached. It resets at 00:00 UTC."
+    );
+    assert!(refused.seats.iter().all(|seat| seat.user_id.is_none()));
+
+    svc.sit_task(under_limit, 20_000);
+    let seated = wait_for(&mut rx, |s| s.seats[0].user_id.is_some()).await;
+    assert_eq!(seated.seats[0].user_id, Some(under_limit));
+    assert_eq!(seated.seats[0].balance, 1_000);
+}
+
+/// The winner sits with the last stack the limit allows, so any slip between
+/// the stack and the ledger would show as a trim on the next deal.
+#[tokio::test]
+async fn daily_loss_limit_leaves_a_winner_the_whole_pot() {
+    let test_db = test_db().await;
+    let folder = player_down(&test_db, "poker-folder", 1).await;
+    let winner = player_down(&test_db, "poker-winner", 9_000).await;
+    let svc = PokerService::new(uid(100), ChipService::new(test_db.db.clone()));
+    let mut rx = svc.subscribe_public();
+    svc.sit_task(folder, 20_000);
+    wait_for(&mut rx, |s| s.seats[0].user_id == Some(folder)).await;
+    svc.sit_task(winner, 20_000);
+    wait_for(&mut rx, |s| s.seats[1].user_id == Some(winner)).await;
+
+    svc.start_hand_task(folder);
+    wait_for(&mut rx, |s| {
+        s.phase == PokerPhase::PreFlop && s.active_seat == Some(0)
+    })
+    .await;
+    svc.fold_task(folder);
+    let settled = wait_for(&mut rx, |s| {
+        s.phase == PokerPhase::Showdown && !s.settlement_pending
+    })
+    .await;
+    assert_eq!(settled.seats[1].balance, 1_010);
+
+    svc.start_hand_task(winner);
+    let next = wait_for(&mut rx, |s| {
+        s.hand_number == 2 && s.phase == PokerPhase::PreFlop
+    })
+    .await;
+    assert_eq!(next.seats[1].balance + next.seats[1].committed, 1_010);
+
+    let client = test_db.db.get().await.expect("db client");
+    let payouts = UserChips::recent_ledger(&client, winner, 10)
+        .await
+        .expect("ledger")
+        .into_iter()
+        .filter(|row| row.chip_move() == Some(ChipMove::PokerPayout))
+        .map(|row| row.delta)
+        .collect::<Vec<_>>();
+    assert_eq!(payouts, vec![30], "the pot is both blinds, paid in full");
+}
+
+#[test]
+fn deal_trims_a_stack_carried_past_todays_allowance() {
+    let mut state = SharedState::new(uid(100));
+    state.sit(uid(1), 40_000, StackAllowance::Chips(10_000));
+    state.sit(uid(2), 40_000, StackAllowance::Chips(10_000));
+    state.balances[0] = 15_000;
+
+    let requests = state.deal_checked(uid(1), 0, &[(uid(1), 10_000), (uid(2), 10_000)]);
+
+    assert_eq!(requests.len(), 2);
+    assert_eq!(state.balances, [10_000, 1_000, 0, 0]);
+    assert_eq!(state.global_balances.get(&uid(1)), Some(&40_000));
+}
+
+/// Deals a hand to players 1 to `players` in seat order, posts both blinds
+/// (10 and 20), and returns with the first seat to act.
+fn dealt_table(players: u128) -> SharedState {
+    let mut state = SharedState::new(uid(100));
+    for player in 1..=players {
+        state.sit(uid(player), 20_000, StackAllowance::Chips(10_000));
+    }
+    for blind in state.start_hand(uid(1)) {
+        assert!(state.apply_commit_success(blind, 19_000).is_empty());
+    }
+    assert_eq!((state.phase, state.pot()), (PokerPhase::PreFlop, 30));
+    state
+}
+
+#[test]
+fn bet_in_flight_when_the_opponent_leaves_is_settled_once() {
+    let mut state = dealt_table(2);
+    let ActionOutcome::Commit(bet) = state.bet_or_raise(uid(1), 100) else {
+        panic!("a raise commits chips");
+    };
+
+    let mut settlements = state.leave(uid(2));
+    settlements.extend(state.apply_commit_success(bet, 18_000));
+
+    let credited = settlements.iter().map(|s| s.credit).sum::<i64>();
+    assert_eq!(credited, 30 + bet.amount, "credits equal debits");
+    assert_eq!(credits_by_user(settlements)[&uid(1)], 30 + bet.amount);
+}
+
+#[test]
+fn failed_bet_when_everyone_else_left_still_wins_the_pot() {
+    let mut state = dealt_table(3);
+    let ActionOutcome::Commit(call) = state.call_or_check(uid(1)) else {
+        panic!("a call commits chips");
+    };
+
+    let mut settlements = state.leave(uid(2));
+    settlements.extend(state.leave(uid(3)));
+    settlements.extend(state.apply_commit_failure(call, "debit failed".to_string()));
+
+    let credited = settlements.iter().map(|s| s.credit).sum::<i64>();
+    assert_eq!(credited, 30, "credits equal debits");
+    assert_eq!(credits_by_user(settlements)[&uid(1)], 30);
+}
+
+#[test]
+fn chips_only_a_departed_raiser_bet_stay_in_the_pot() {
+    let mut state = dealt_table(3);
+    state.committed = [100, 200, 500, 0];
+    state.folded[2] = true;
+    state.deal_remaining_community();
+
+    let credited = state
+        .finish_showdown()
+        .iter()
+        .map(|s| s.credit)
+        .sum::<i64>();
+
+    assert_eq!(credited, 800, "credits equal debits");
 }

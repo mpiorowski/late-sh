@@ -27,6 +27,7 @@ use crate::app::chat::news::svc::{
 use crate::app::chat::svc::{GildRefusal, SendRefusal};
 use crate::app::clubhouse::nightcap::svc::{NightcapHouseFailure, NightcapOrderResult};
 use crate::app::clubhouse::state::Tutorial;
+use crate::app::clubhouse::whats_next::state::Answer as WhatsNextAnswer;
 use crate::app::comeback::state::{Beat as ComebackBeat, Moment as ComebackMoment};
 use crate::app::common::primitives::Screen;
 use crate::app::deadchannel::haunt::state::GateVerdict;
@@ -885,6 +886,7 @@ mod inner {
     use tokio::sync::Semaphore;
 
     use crate::app::activity::event::GameFamily;
+    use crate::app::clubhouse::whats_next::state::Choice as WhatsNextChoice;
 
     use super::BartenderMemoryWrite;
     use super::BoothFavoriteOutcome;
@@ -900,6 +902,7 @@ mod inner {
     use super::SlidingPuzzleArtLoad;
     use super::StreakDay;
     use super::VoteCallOutcome;
+    use super::WhatsNextAnswer;
     use super::{
         ActivityGame, ArcadeDailyLoad, ArcadeDifficulty, ArcadeFinish, ArcadeMode,
         AwardAnnouncementOutcome, BioScreenOutcome, DailyPuzzle, DailyWinPayout, DoorCard,
@@ -1528,6 +1531,16 @@ mod inner {
                 .with_description(
                     "Super Snake winnings not banked because the player hit the daily limit",
                 )
+                .build()
+        })
+    }
+
+    fn poker_loss_limit_refusals_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_poker_loss_limit_refusals_total")
+                .with_description("Poker seats refused because the player hit the daily loss limit")
                 .build()
         })
     }
@@ -3451,6 +3464,33 @@ mod inner {
         tour_board_skips_total().add(1, &[]);
     }
 
+    fn whats_next_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_tour_whats_next_total")
+                .with_description(
+                    "What a first-visit tour's closing box was answered with: read against the done stop's count, the boxes shown",
+                )
+                .build()
+        })
+    }
+
+    fn whats_next_label(answer: WhatsNextAnswer) -> &'static str {
+        match answer {
+            WhatsNextAnswer::Took(WhatsNextChoice::HouseBoard(_)) => "house_board",
+            WhatsNextAnswer::Took(WhatsNextChoice::Puzzle { .. }) => "puzzle",
+            WhatsNextAnswer::Took(WhatsNextChoice::Dungeon) => "dungeon",
+            WhatsNextAnswer::Took(WhatsNextChoice::SayHi) => "say_hi",
+            WhatsNextAnswer::LookedAround => "look_around",
+        }
+    }
+
+    /// The box a first visit's tour ends on was answered.
+    pub fn record_whats_next(answer: WhatsNextAnswer) {
+        whats_next_total().add(1, &[KeyValue::new("choice", whats_next_label(answer))]);
+    }
+
     fn session_ends_total() -> &'static Counter<u64> {
         static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
         METRIC.get_or_init(|| {
@@ -4283,6 +4323,11 @@ mod inner {
     /// Super Snake winnings a settlement dropped at the daily limit.
     pub fn record_ssnake_chips_withheld(chips: i64) {
         ssnake_chips_withheld_total().add(chips.max(0) as u64, &[]);
+    }
+
+    /// A poker seat refused at the daily loss limit.
+    pub fn record_poker_loss_limit_refusal() {
+        poker_loss_limit_refusals_total().add(1, &[]);
     }
 
     pub fn record_gift_drink_refused(refusal: GiftDrinkRefusal) {
@@ -5379,6 +5424,7 @@ mod inner {
     use super::SlidingPuzzleArtLoad;
     use super::StreakDay;
     use super::VoteCallOutcome;
+    use super::WhatsNextAnswer;
     use super::{
         ActivityGame, ArcadeDailyLoad, ArcadeDifficulty, ArcadeFinish, ArcadeMode,
         AwardAnnouncementOutcome, BioScreenOutcome, DailyPuzzle, DailyWinPayout, DoorCard,
@@ -5495,6 +5541,7 @@ mod inner {
     pub fn record_place_visit(_screen: Screen, _place: Place, _tenure: Tenure) {}
     pub fn record_tour_stop(_stop: Tutorial) {}
     pub fn record_tour_board_skip() {}
+    pub fn record_whats_next(_answer: WhatsNextAnswer) {}
     pub fn record_session_end(_tenure: Tenure, _screen: Screen) {}
     pub fn record_screensaver(
         _trigger: ScreensaverTrigger,
@@ -5560,6 +5607,7 @@ mod inner {
     pub fn record_round_refused(_refusal: RoundRefusal) {}
     pub fn record_gift_drink_bought(_chips: i64) {}
     pub fn record_ssnake_chips_withheld(_chips: i64) {}
+    pub fn record_poker_loss_limit_refusal() {}
     pub fn record_gift_drink_refused(_refusal: GiftDrinkRefusal) {}
     pub fn record_nightcap_order(_result: NightcapOrderResult) {}
     pub fn record_nightcap_house_failure(_failure: NightcapHouseFailure) {}

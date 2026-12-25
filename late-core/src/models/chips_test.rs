@@ -598,3 +598,44 @@ async fn credit_daily_capped_clips_at_the_daily_limit() {
         }
     );
 }
+
+/// `poker_net_today` sets winnings against losses, and leaves out other
+/// reasons, other players and earlier days.
+#[tokio::test]
+async fn poker_net_today_counts_only_the_users_own_poker_rows_from_today() {
+    let test_db = test_db().await;
+    let user = create_test_user(&test_db.db, "poker-net-player").await;
+    let other = create_test_user(&test_db.db, "poker-net-other").await;
+    let client = test_db.db.get().await.expect("db client");
+    for player in [user.id, other.id] {
+        UserChips::admin_grant(&**client, player, 10_000)
+            .await
+            .expect("grant");
+    }
+    for (player, mv, amount, hand) in [
+        (user.id, ChipMove::PokerBet, 5_000, "yesterday"),
+        (user.id, ChipMove::PokerBet, 700, "today-1"),
+        (user.id, ChipMove::PokerPayout, 300, "today-1"),
+        (user.id, ChipMove::PokerBet, 200, "today-2"),
+        (user.id, ChipMove::BlackjackBet, 1_000, "round"),
+        (other.id, ChipMove::PokerPayout, 900, "today-1"),
+    ] {
+        UserChips::apply(&**client, player, mv, amount, hand)
+            .await
+            .expect("chip move")
+            .expect("balance covers it");
+    }
+    client
+        .execute(
+            "UPDATE chip_ledger SET created_at = date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' - interval '1 hour'
+             WHERE user_id = $1 AND source_ref = 'yesterday'",
+            &[&user.id],
+        )
+        .await
+        .expect("age row");
+
+    let net = UserChips::poker_net_today(&**client, user.id)
+        .await
+        .expect("net");
+    assert_eq!(net, -600);
+}

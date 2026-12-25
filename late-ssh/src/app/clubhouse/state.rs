@@ -268,7 +268,8 @@ pub enum TourMove {
     /// The tour just ended and should be persisted, where it stands.
     Finished,
     /// The tour just ended and should be persisted, and the session goes
-    /// to Home, the chat: the `Board` route's send-off, off the week.
+    /// to Home, the chat, with the `whats_next` box over it: the `Board`
+    /// route's send-off, off the week.
     FinishedAtChat,
 }
 
@@ -326,6 +327,8 @@ pub struct State {
     /// The board stop is asking whether to skip the board
     /// (`BoardStop::SkipAsked`). Cleared by Esc there and by any advance.
     pub board_skip_asked: bool,
+    /// The box the `Board` route ends on (`whats_next`), while it is up.
+    pub whats_next: Option<super::whats_next::state::Menu>,
     /// The bartender banner plays his lines one at a time: the pinned line,
     /// the ids waiting their turn, and the newest `created` already taken
     /// from the tail (so each line enqueues exactly once).
@@ -380,6 +383,7 @@ impl State {
             welcome_pour: WelcomePour::NotOffered,
             tour_fight: super::fight::Fight::new(),
             board_skip_asked: false,
+            whats_next: None,
             tutorial: if tutorial_pending {
                 Tutorial::Pending
             } else {

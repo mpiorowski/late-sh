@@ -324,10 +324,11 @@ fn tour_advance(app: &mut App) {
         // The won board is put away; the week's box draws over the lobby.
         TourMove::Week => crate::app::arcade::input::close_lent_board(app),
         // The session lands in the chat, the place the route pitched first
-        // and where everyone is.
+        // and where everyone is, with a second thing to do offered over it.
         TourMove::FinishedAtChat => {
             app.set_screen(Screen::Dashboard);
             app.persist_clubhouse_tutorial_done();
+            super::whats_next::input::open(app);
         }
     }
     // The stop just reached, on a first visit's tour only (its welcome box

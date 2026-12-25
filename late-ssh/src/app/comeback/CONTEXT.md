@@ -13,8 +13,8 @@ behind it and what each moment is measured by are in `AUDIENCE.md`
 (the rung is already the tour's send-off and the arcade week,
 a third telling is nagging), "leave it open" (the regulars' behavior,
 and it needs the CLI first, so it is one line inside the first box),
-"say something in #lounge" (where the tour already lands, and chat on
-day one predicts return at half a board's rate).
+"say something in #lounge" (where the tour already lands, and with the
+minutes on day one held equal, chat predicts little about return).
 
 ## Files
 

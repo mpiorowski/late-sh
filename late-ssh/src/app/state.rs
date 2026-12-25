@@ -3146,6 +3146,7 @@ impl App {
             || self.show_lobby_modal
             || self.paper.modal.is_some()
             || self.comeback.is_open()
+            || self.clubhouse.whats_next.is_some()
             || self.stream_modal.is_some()
             || self.show_help
             || self.show_ultimate_modal

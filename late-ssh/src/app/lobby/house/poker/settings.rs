@@ -5,6 +5,18 @@ pub const SMALL_BLIND_OPTIONS: [i64; 4] = [10, 25, 50, 100];
 pub const STARTING_STACK_OPTIONS: [i64; 5] = [100, 500, 1_000, 2_000, 5_000];
 pub const PACE_OPTIONS: [PokerPace; 3] = [PokerPace::Quick, PokerPace::Standard, PokerPace::Chill];
 
+/// The most a player can lose at poker in one UTC day, net of what they won,
+/// summed over their `poker_bet` and `poker_payout` ledger rows. It bounds how
+/// many chips one account can pass to another across the table.
+pub const POKER_DAILY_LOSS_LIMIT: i64 = 10_000;
+
+/// The largest stack a player can put at risk without being able to end the
+/// day more than [`POKER_DAILY_LOSS_LIMIT`] down. `net_today` is positive for
+/// a player who is up, so winnings raise it.
+pub fn poker_stack_allowance(net_today: i64) -> i64 {
+    (POKER_DAILY_LOSS_LIMIT + net_today).max(0)
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PokerPace {

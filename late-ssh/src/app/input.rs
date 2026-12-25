@@ -824,6 +824,12 @@ fn handle_parsed_input_inner(app: &mut App, event: ParsedInput) {
         return;
     }
 
+    // The box the tour ends on holds every key but its own, the same way.
+    if app.clubhouse.whats_next.is_some() {
+        crate::app::clubhouse::whats_next::input::handle_input(app, &event);
+        return;
+    }
+
     // A comeback moment's box holds every key but its two, like the tour's
     // welcome box, so a stray key never takes the pitch off the screen.
     if app.comeback.is_open() {
@@ -1903,6 +1909,9 @@ fn dispatch_escape(app: &mut App) {
     // the practice table or the board a stop is holding open; the tour takes
     // it first while a stop is up.
     if crate::app::clubhouse::input::handle_tour_escape(app) {
+        return;
+    }
+    if crate::app::clubhouse::whats_next::input::handle_escape(app) {
         return;
     }
     if crate::app::comeback::input::handle_escape(app) {

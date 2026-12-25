@@ -463,6 +463,13 @@ impl ChipService {
         Ok(chips.map(|chips| chips.balance))
     }
 
+    /// The user's poker result so far this UTC day; see
+    /// [`UserChips::poker_net_today`].
+    pub async fn poker_net_today(&self, user_id: Uuid) -> anyhow::Result<i64> {
+        let client = self.db.get().await?;
+        UserChips::poker_net_today(&**client, user_id).await
+    }
+
     /// A credit clipped to a per-reason daily allowance; see
     /// [`UserChips::credit_daily_capped`].
     pub async fn credit_daily_capped(
