@@ -26,9 +26,9 @@ async fn a_return_day_opens_the_box_stamps_the_account_and_esc_keeps_it_for_late
 
     let frame = render_plain(&mut app);
     assert!(app.comeback.is_open(), "{frame}");
-    assert!(frame.contains("the house has a radio"), "{frame}");
+    assert!(frame.contains("late.sh has music"), "{frame}");
     assert!(
-        frame.contains("over plain ssh you hear none of it."),
+        frame.contains("You cannot hear it over plain ssh."),
         "{frame}"
     );
     for station in late_core::radio::RadioStation::enabled() {
@@ -41,7 +41,7 @@ async fn a_return_day_opens_the_box_stamps_the_account_and_esc_keeps_it_for_late
     assert!(frame.contains(INSTALL), "{frame}");
     assert!(frame.contains("localhost:3000/listen"), "{frame}");
     assert!(
-        frame.contains("[Enter] the install guide, with a QR for your phone · [Esc] later"),
+        frame.contains("[Enter] how to install   [Esc] later"),
         "{frame}"
     );
 
@@ -110,11 +110,11 @@ async fn a_paired_session_is_told_the_keys_and_enter_picks_a_station() {
     super::show(&mut app, Moment::HearIt, Start::Command);
     let frame = render_plain(&mut app);
     assert!(
-        frame.contains("you are on the late CLI, so you can hear it."),
+        frame.contains("You are using the late app, so you can hear it."),
         "{frame}"
     );
     assert!(
-        frame.contains("[Enter] pick a station · [Esc] later"),
+        frame.contains("[Enter] pick a station   [Esc] later"),
         "{frame}"
     );
     assert!(!frame.contains(INSTALL), "{frame}");
@@ -134,7 +134,7 @@ async fn the_big_games_name_the_hub_and_enter_opens_it() {
 
     super::show(&mut app, Moment::BigGames, Start::Command);
     let frame = render_plain(&mut app);
-    assert!(frame.contains("the big games"), "{frame}");
+    assert!(frame.contains("Big games"), "{frame}");
     for game in crate::app::door::hub::state::HubGame::roster(false) {
         assert!(
             frame.contains(game.label()),
@@ -143,9 +143,9 @@ async fn the_big_games_name_the_hub_and_enter_opens_it() {
         );
     }
     assert!(!frame.contains("Night City"), "{frame}");
-    assert!(frame.contains("moving in the static"), "{frame}");
+    assert!(frame.contains("There is also a hidden game."), "{frame}");
     assert!(
-        frame.contains("[Enter] open the Games hub · [Esc] later"),
+        frame.contains("[Enter] open the games page   [Esc] later"),
         "{frame}"
     );
 
@@ -164,7 +164,7 @@ async fn the_people_name_the_three_shelves_and_enter_opens_the_map() {
 
     super::show(&mut app, Moment::People, Start::Command);
     let frame = render_plain(&mut app);
-    assert!(frame.contains("the people"), "{frame}");
+    assert!(frame.contains("shows who is here"), "{frame}");
     for shelf in crate::app::directory::state::Shelf::ALL {
         assert!(
             frame.contains(shelf.title()),
@@ -174,7 +174,7 @@ async fn the_people_name_the_three_shelves_and_enter_opens_the_map() {
     }
     assert!(frame.contains("localhost:3000/profiles"), "{frame}");
     assert!(
-        frame.contains("[Enter] open People · [Esc] later"),
+        frame.contains("[Enter] open the people page   [Esc] later"),
         "{frame}"
     );
 
@@ -199,5 +199,5 @@ async fn slash_comeback_reruns_a_moment_and_says_so_on_a_bad_number() {
     app.handle_input(b"/comeback 2\r");
     wait_for_app(&mut app, "the box", |app| app.comeback.is_open()).await;
     let frame = render_plain(&mut app);
-    assert!(frame.contains("the big games"), "{frame}");
+    assert!(frame.contains("Big games"), "{frame}");
 }

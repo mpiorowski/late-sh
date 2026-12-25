@@ -199,8 +199,8 @@ fn the_tour_header_sits_above_the_dial_and_replaces_the_footer() {
         .collect();
 
     let at = |needle: &str| text.iter().position(|row| row.contains(needle));
-    let title = at("the tour · the radio").expect("the pitch is drawn");
-    let breaker = at("[Enter] next: the arcade").expect("the tour key is drawn");
+    let title = at("Tour: radio").expect("the pitch is drawn");
+    let breaker = at("[Enter] next: arcade").expect("the tour key is drawn");
     let pinned = at("pinned  v1").expect("the dial is drawn");
     assert!(title < breaker && breaker < pinned, "{text:#?}");
     assert_eq!(at("Esc close"), None, "{text:#?}");

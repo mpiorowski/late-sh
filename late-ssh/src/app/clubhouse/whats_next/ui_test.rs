@@ -25,7 +25,7 @@ fn a_short_terminal_keeps_the_picked_row_on_screen() {
     let joined = rows.join("\n");
 
     assert!(joined.contains("> Say hi"), "{rows:#?}");
-    assert!(joined.contains("A real dungeon"), "{rows:#?}");
+    assert!(joined.contains("Dungeon games"), "{rows:#?}");
     assert!(!joined.contains("Another puzzle"), "{rows:#?}");
     assert!(joined.contains("[Esc] just look around"), "{rows:#?}");
 }
