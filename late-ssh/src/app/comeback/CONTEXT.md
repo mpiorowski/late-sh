@@ -29,8 +29,7 @@ minutes on day one held equal, chat predicts little about return).
 
 1. **Hear it** (`/comeback 1`). The house has a radio and a YouTube
    booth, every enabled station by name under the count (from
-   `late_core::radio`, never a copy), and over plain ssh you hear none
-   of it: the `late` CLI's install one-liner (the same constant the Pair
+   `late_core::radio`, never a copy), and over plain ssh you cannot hear it: the `late` CLI's install one-liner (the same constant the Pair
    guide prints, `help_modal/data.rs`), then the listen page. Enter opens
    the guide on its Pair topic, which has the QR. A session with a client
    paired on its token hears it already, so the moment has nothing to
@@ -40,8 +39,8 @@ minutes on day one held equal, chat predicts little about return).
 2. **The big games** (`/comeback 2`). Page `3`, the Games hub: its roster
    by group from `door::hub::state::HubGame::roster(false)` (the runners'
    own card left off, so a door added or dropped shows up here without a
-   copy), the Lobby on `Ctrl+G`, the hub's live rail, and two dim lines
-   that something is moving in the static for those who stick around:
+   copy), the Lobby on `Ctrl+G`, the hub's live rail, and one dim line
+   that there is a hidden game and it may find you:
    deadchannel is never named, its door is the haunting
    (`../deadchannel/haunt/CONTEXT.md`), and the line is the only foreshadowing
    that ever reaches a session the static has not picked. Enter opens the
