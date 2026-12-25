@@ -479,6 +479,19 @@ async fn main() -> anyhow::Result<()> {
     // raises the board it picked and tells #lounge once it has opened, the
     // lock making one replica raise it and the claim one post it.
     let _field_opening_task = field_service.start_opening_task();
+    // The atlas: ships land by the clock, so every replica sweeps for the
+    // ones that are due, the lock and the rows landing each once, and the
+    // map crosses replicas over Postgres. The first read raises the first
+    // world. See `app/atlas/svc.rs`.
+    let atlas_service = late_ssh::app::atlas::svc::AtlasService::new(
+        db.clone(),
+        config.atlas_hour,
+        runner_look_service.subscribe(),
+    );
+    let _atlas_notify_task = atlas_service.start_notify_worker(
+        pg_listener.subscribe(late_ssh::app::atlas::svc::AtlasService::CHANNELS),
+    );
+    let _atlas_settle_task = atlas_service.start_settle_task();
     // The pot's panel and its winner banner cross replicas over Postgres,
     // and the draw is settled by a status transition so exactly one replica
     // pays however many are sweeping. See `app/pot/svc.rs`.
@@ -592,6 +605,7 @@ async fn main() -> anyhow::Result<()> {
         daily_service,
         realm_service,
         field_service,
+        atlas_service,
         bonsai_service,
         pet_service,
         aquarium_service,

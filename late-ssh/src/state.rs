@@ -162,6 +162,7 @@ pub struct State {
     pub daily_service: crate::app::lobby::daily::svc::DailyService,
     pub realm_service: crate::app::door::realm::svc::RealmService,
     pub field_service: crate::app::field::svc::FieldService,
+    pub atlas_service: crate::app::atlas::svc::AtlasService,
     pub house_registry: crate::app::lobby::house::registry::HouseTableRegistry,
     pub dartboard_server: dartboard_local::ServerHandle,
     pub dartboard_provenance: SharedArtboardProvenance,

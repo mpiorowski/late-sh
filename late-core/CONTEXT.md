@@ -47,6 +47,9 @@ late-core/
   round's buyer, who made a room. `field_moves.user_id` is one of them:
   the house's board is shared, so a deleted account's cells stay open
   under a nameless hand (`late-ssh/src/app/field/CONTEXT.md`).
+  `atlas_trips.user_id` and `atlas_finds.finder_id` are two more: what a
+  deleted account's ship lit stays lit, its finder nameless
+  (`late-ssh/src/app/atlas/CONTEXT.md`).
   `field_boards.picture_id` has no `ON DELETE`: a picture that was played
   is part of that board.
 - **Migrations are forward only.** Never edit an applied migration. A table's

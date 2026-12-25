@@ -250,6 +250,7 @@ pub struct SessionConfig {
     pub daily_service: crate::app::lobby::daily::svc::DailyService,
     pub realm_service: crate::app::door::realm::svc::RealmService,
     pub field_service: crate::app::field::svc::FieldService,
+    pub atlas_service: crate::app::atlas::svc::AtlasService,
     pub house_registry: crate::app::lobby::house::registry::HouseTableRegistry,
     /// Shared in-proc dartboard server handle. Each session only connects,
     /// consuming a color slot and showing up in `peer_count`, when the user actually

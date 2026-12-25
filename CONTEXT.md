@@ -89,7 +89,7 @@ behind sticky sessions:
   the LISTEN is live (re-read there: it is the seed and the reconnect
   catch-up) and `Signal::Notify` per notify, and re-reads into a
   process-shared `watch`. Never open a domain-owned LISTEN connection. Copy news,
-  daily matches and the field (re-read only), the pot (payload applied in order),
+  daily matches, the field and the atlas (re-read only), the pot (payload applied in order),
   shop (several channels). Payloads carry ids, never state.
 - **Background work dedupes through the DB**: claim a row first, or be
   idempotent and cheap enough to run on every replica.
@@ -218,6 +218,7 @@ otherwise.
 | `workspace` | The backtick cycle across live games |
 | `pot` | The weekly pot |
 | `field` | The shared board: one the whole house clears together, a few moves a day each, a minefield, a mural (a hidden picture in nonogram panels) or a quilt (sudokus joined at the corners), with a vote on the next one in between; the first card of the Arcade, and a backtick stop while it holds moves for a player. The pictures are in the database, never the repo (`scripts/murals.sh`) |
+| `atlas` | The shared dark map the house lights up together, one expedition a player at a time: ships that land by the clock whoever is watching, finds named by their finder, outposts built in common, a wall only a deadchannel runner passes |
 | `referral` | Invites and their payouts |
 | `calendar` | The events board |
 | `clubhouse` | The tavern: crowd, seating, bubbles, the tour, the floor plan |
