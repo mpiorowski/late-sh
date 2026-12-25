@@ -45,6 +45,7 @@ Locked shape (owner decisions):
   - *Sitting down* (`sit_task`), the only way a fresh stack enters play: a busted seat has to stand up and sit again, there is no rebuy. If the starting stack is over the allowance the seat is refused (`SitRefusal::LossLimit`, counted on `late_ssh_poker_loss_limit_refusals_total`); if the ledger cannot be read it is refused with a try-again message.
   - *Dealing* (`start_hand_task`), which trims any stack over its player's allowance. The sit check alone does not bound a day, because a stack built up before 00:00 UTC is all still there to lose after it. A stack taken the same day always fits, since a hand moves the stack and the allowance equally. Trimming burns nothing: a stack is only how much of the player's balance is in play.
   - A hand in progress at 00:00 UTC is played out, so what is bet in it after midnight can go past the limit.
+  - The limit is held by the process that runs the table: the debit itself checks only the balance floor. While two pods serve at once in a rollout, an account seated on both can lose up to the limit on each.
 - **A poker hand settles once, for every chip debited into it.** A bet's debit is written while the table keeps running, so a hand never ends with one in flight: `finish_by_fold` holds until it lands or fails, a seat with its own bet in flight cannot leave or be idle-kicked, and `can_deal` refuses. Chips bet deeper than any remaining player matched go to the deepest pot somebody can still win.
 
 ## 3a. Super Snake: the perpetual arena

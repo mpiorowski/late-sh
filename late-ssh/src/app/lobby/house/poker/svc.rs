@@ -83,7 +83,6 @@ pub struct PokerSeat {
 #[derive(Clone, Debug, Default)]
 pub struct PokerPrivateSnapshot {
     pub hole_cards: Vec<PlayingCard>,
-    pub notice: Option<String>,
     /// Current table stack for this user when seated.
     pub balance: Option<i64>,
     /// Last known global chip balance for this user.
@@ -118,8 +117,12 @@ impl PokerPhase {
         }
     }
 
-    fn is_action_phase(self) -> bool {
-        matches!(self, Self::PreFlop | Self::Flop | Self::Turn | Self::River)
+    /// A betting street, where a seat is waited on.
+    pub(in crate::app::lobby::house) fn is_action_phase(self) -> bool {
+        match self {
+            Self::PreFlop | Self::Flop | Self::Turn | Self::River => true,
+            Self::Waiting | Self::PostingBlinds | Self::Showdown => false,
+        }
     }
 }
 
@@ -733,7 +736,6 @@ struct SharedState {
     community: Vec<PlayingCard>,
     deck: Vec<PlayingCard>,
     dealer_button: Option<usize>,
-    small_blind_seat: Option<usize>,
     big_blind_seat: Option<usize>,
     active_seat: Option<usize>,
     phase: PokerPhase,
@@ -746,7 +748,6 @@ struct SharedState {
     status_message: String,
     current_bet: i64,
     min_raise: i64,
-    pending_blinds: usize,
     action_deadline: Option<Instant>,
     action_countdown_id: u64,
     action_countdown_seat: Option<usize>,
@@ -767,7 +768,6 @@ impl SharedState {
 
     fn new_with_settings(room_id: Uuid, settings: PokerTableSettings) -> Self {
         let now = Instant::now();
-        let settings = settings.normalized();
         let big_blind = settings.big_blind();
         Self {
             room_id,
@@ -788,7 +788,6 @@ impl SharedState {
             community: Vec::new(),
             deck: Vec::new(),
             dealer_button: None,
-            small_blind_seat: None,
             big_blind_seat: None,
             active_seat: None,
             phase: PokerPhase::Waiting,
@@ -799,7 +798,6 @@ impl SharedState {
             status_message: "Take a seat. Two players can deal a hand.".to_string(),
             current_bet: 0,
             min_raise: big_blind,
-            pending_blinds: 0,
             action_deadline: None,
             action_countdown_id: 0,
             action_countdown_seat: None,
@@ -843,13 +841,6 @@ impl SharedState {
         let hole_cards = seat_index
             .map(|index| self.hole_cards[index].clone())
             .unwrap_or_default();
-        let notice = if !hole_cards.is_empty() && self.showdown_reveals {
-            Some("Showdown cards are public.".to_string())
-        } else if !hole_cards.is_empty() {
-            Some("Your hole cards are private.".to_string())
-        } else {
-            None
-        };
         let balance = seat_index.map(|index| self.balances[index]);
         let to_call = seat_index
             .map(|index| self.to_call(index))
@@ -860,7 +851,6 @@ impl SharedState {
 
         PokerPrivateSnapshot {
             hole_cards,
-            notice,
             balance,
             global_balance: self.global_balances.get(&user_id).copied(),
             to_call,
@@ -1156,12 +1146,24 @@ impl SharedState {
         if self.hand_number != hand_number {
             return Vec::new();
         }
+        let mut held = Vec::new();
         for &(player, allowance) in allowances {
-            if let Some(index) = self.seat_index(player) {
-                self.balances[index] = self.balances[index].min(allowance);
+            if let Some(index) = self.seat_index(player)
+                && self.balances[index] > allowance
+            {
+                self.balances[index] = allowance;
+                held.push(index);
             }
         }
-        self.start_hand(user_id)
+        let requests = self.start_hand(user_id);
+        if !held.is_empty() {
+            self.status_message = format!(
+                "{} held to the daily loss limit. {}",
+                seat_list(&held),
+                self.status_message
+            );
+        }
+        requests
     }
 
     fn start_hand(&mut self, user_id: Uuid) -> Vec<CommitRequest> {
@@ -1193,7 +1195,6 @@ impl SharedState {
         self.winning_rank = None;
         self.current_bet = 0;
         self.min_raise = self.settings.big_blind();
-        self.pending_blinds = 0;
         self.clear_action_countdown();
         self.settlement_pending = false;
         self.showdown_reveals = false;
@@ -1220,7 +1221,6 @@ impl SharedState {
         }
 
         let (small_blind, big_blind) = self.blind_seats_for(dealer);
-        self.small_blind_seat = Some(small_blind);
         self.big_blind_seat = Some(big_blind);
         self.phase = PokerPhase::PostingBlinds;
         self.hand_number = self.hand_number.saturating_add(1);
@@ -1243,7 +1243,6 @@ impl SharedState {
         {
             requests.push(request);
         }
-        self.pending_blinds = requests.len();
         self.status_message = format!(
             "Hand {} dealt. Posting {}/{} blinds.",
             self.hand_number,
@@ -1530,8 +1529,7 @@ impl SharedState {
         self.last_action[index] = Some(self.action_for_commit(pending.kind, old_current_bet));
 
         if self.phase == PokerPhase::PostingBlinds {
-            self.pending_blinds = self.pending_blinds.saturating_sub(1);
-            if self.pending_blinds == 0 {
+            if self.pending_commit.iter().all(Option::is_none) {
                 return self.finish_blind_posting();
             }
             self.status_message = format!("Posted blind for seat {}.", index + 1);
@@ -1556,12 +1554,11 @@ impl SharedState {
         if self.phase == PokerPhase::PostingBlinds {
             self.folded[request.seat_index] = true;
             self.last_action[request.seat_index] = Some(PokerAction::Fold);
-            self.pending_blinds = self.pending_blinds.saturating_sub(1);
             self.status_message = format!(
                 "Seat {} could not post a blind and folded.",
                 request.seat_index + 1
             );
-            if self.pending_blinds == 0 {
+            if self.pending_commit.iter().all(Option::is_none) {
                 return self.finish_blind_posting();
             }
             return Vec::new();
@@ -1709,7 +1706,9 @@ impl SharedState {
         self.showdown_reveals = false;
         self.last_payout[winner] = self.pot() - self.committed[winner];
 
-        let settlements = self.settlements_for_single_winner(winner);
+        let mut credits = [0; MAX_SEATS];
+        credits[winner] = self.pot();
+        let settlements = self.settlements_from_credits(&credits);
         self.settlement_pending = !settlements.is_empty();
         self.status_message = if settlements.is_empty() {
             format!("Seat {} wins by fold. Press n for next hand.", winner + 1)
@@ -1863,27 +1862,12 @@ impl SharedState {
         (0..MAX_SEATS)
             .filter_map(|index| {
                 let user_id = self.seats[index]?;
-                (self.committed[index] > 0).then_some(PokerSettlement {
+                // A winner by fold may have put nothing in: the blinds can
+                // leave before anyone else acts.
+                (credits[index] > 0 || self.committed[index] > 0).then_some(PokerSettlement {
                     user_id,
                     hand_id: self.hand_id,
                     credit: credits[index],
-                })
-            })
-            .collect()
-    }
-
-    fn settlements_for_single_winner(&self, winner: usize) -> Vec<PokerSettlement> {
-        let pot = self.pot();
-        (0..MAX_SEATS)
-            .filter_map(|index| {
-                let user_id = self.seats[index]?;
-                let credit = if index == winner { pot } else { 0 };
-                // The winner may have put nothing in: the blinds can leave
-                // before anyone else acts.
-                (credit > 0 || self.committed[index] > 0).then_some(PokerSettlement {
-                    user_id,
-                    hand_id: self.hand_id,
-                    credit,
                 })
             })
             .collect()
@@ -1898,11 +1882,6 @@ impl SharedState {
                 self.balances[index] = self.balances[index].saturating_add(update.credit);
             }
         }
-        for index in 0..MAX_SEATS {
-            if self.leave_after_hand[index] {
-                self.remove_seat(index);
-            }
-        }
         self.settlement_pending = false;
         self.status_message = if self.winners.is_empty() {
             "Pot settled. Press n for next hand.".to_string()
@@ -1912,6 +1891,7 @@ impl SharedState {
                 seat_list(&self.winners)
             )
         };
+        self.remove_leave_after_hand_seats();
     }
 
     fn settlement_failed(&mut self) {
@@ -2053,6 +2033,9 @@ impl SharedState {
         self.street_bet[index] = 0;
         self.pending_commit[index] = None;
         self.missed_actions[index] = 0;
+        // The win stays with who won it, not with the seat.
+        self.last_payout[index] = 0;
+        self.winners.retain(|winner| *winner != index);
 
         if self.occupied_count() == 0 {
             self.dealer_button = None;
@@ -2094,17 +2077,7 @@ impl SharedState {
         }
 
         if self.phase.is_action_phase() && self.hole_cards[seat_index].len() == 2 {
-            self.folded[seat_index] = true;
-            self.acted_this_street[seat_index] = true;
-            self.last_action[seat_index] = Some(PokerAction::Fold);
-            self.leave_after_hand[seat_index] = true;
-            let settlements = if self.active_seat == Some(seat_index) {
-                self.advance_after_action(seat_index)
-            } else if self.active_player_indices().len() == 1 {
-                self.finish_by_fold(self.active_player_indices()[0])
-            } else {
-                Vec::new()
-            };
+            let settlements = self.leave(user_id);
             self.status_message = format!("Seat {} idle for 5m and folded.", seat_index + 1);
             return (true, settlements);
         }

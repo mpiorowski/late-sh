@@ -9,8 +9,6 @@ use crate::metrics::{ArcadeDifficulty, ArcadeFinish, ArcadeMode};
 
 pub const WORD_LEN: usize = 5;
 pub const MAX_GUESSES: usize = 6;
-pub const DAILY_DIFFICULTY_KEY: &str = "daily";
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum LetterScore {
     Correct,
@@ -133,12 +131,6 @@ impl State {
             && !self.guesses.is_empty()
             && !self.is_game_over
             && self.puzzle_date == self.svc.today()
-    }
-
-    pub fn guess_number(&self) -> usize {
-        self.guesses
-            .len()
-            .saturating_add((!self.is_game_over) as usize)
     }
 
     pub fn submit_guess(&mut self) -> bool {

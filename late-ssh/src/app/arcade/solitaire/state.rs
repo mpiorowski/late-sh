@@ -607,15 +607,6 @@ impl State {
         self.foundations.iter().map(Vec::len).sum()
     }
 
-    pub fn cursor_label(&self) -> String {
-        match self.cursor {
-            Focus::Stock => "stock".to_string(),
-            Focus::Waste => "waste".to_string(),
-            Focus::Foundation(idx) => format!("foundation {}", idx + 1),
-            Focus::Tableau(col, row) => format!("tableau {}:{}", col + 1, row + 1),
-        }
-    }
-
     pub fn selection_label(&self) -> String {
         match self.selection {
             Some(Selection::Waste) => "waste".to_string(),

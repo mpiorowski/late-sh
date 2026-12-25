@@ -795,7 +795,8 @@ fn handle_parsed_input_inner(app: &mut App, event: ParsedInput) {
         return;
     }
     // The Late Edition sits above everything else: it is the first thing
-    // a session sees after the splash and the tour.
+    // a session sees after the splash and the tour, unless the tour's own
+    // closing box took its place.
     if app.paper.modal_visible() {
         crate::app::paper::input::handle_input(app, &event);
         return;

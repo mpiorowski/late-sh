@@ -2,7 +2,7 @@ use late_core::models::field::{FieldBoard, FieldGame};
 use late_core::test_utils::create_test_user;
 
 use super::open;
-use crate::app::arcade::netwalk::state::LENT_DIFFICULTY;
+use crate::app::arcade::minesweeper::state::DIFFICULTIES;
 use crate::app::clubhouse::state::Tutorial;
 use crate::app::common::primitives::Screen;
 use crate::app::door::hub::state::HubGame;
@@ -80,10 +80,7 @@ async fn every_other_row_goes_where_it_says_and_esc_stays_in_the_chat() {
     assert_eq!(app.screen, Screen::Arcade);
     assert!(app.arcade.is_playing_game);
     assert!(app.minesweeper_state.is_daily_active());
-    assert_eq!(
-        app.minesweeper_state.difficulty_key(),
-        LENT_DIFFICULTY.key()
-    );
+    assert_eq!(app.minesweeper_state.difficulty_key(), DIFFICULTIES[0].key);
     app.arcade.is_playing_game = false;
 
     app.set_screen(Screen::Dashboard);

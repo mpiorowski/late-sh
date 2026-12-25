@@ -226,9 +226,9 @@ room is the chat surface, and the full history lives in #lounge on Home.
   boards or with none left; today's easiest Minesweeper not finished yet,
   left out once all three are; the Games hub with DCSS selected; #lounge
   with the composer open. Up and down (or `j`/`k`) pick, Enter goes, Esc
-  stays in the chat, everything else holds. The tour is already persisted
-  as done when it opens, so a session dropped here does not walk the tour
-  again and never sees the box again. It takes the Late Edition's login
+  stays in the chat, everything else holds. The write that marks the
+  tour done is already requested when it opens, so a session dropped here
+  does not walk the tour again and never sees the box again. It takes the Late Edition's login
   pop with it (`PaperState::disarm_login_pop`). A first visit's answer
   counts on `late_ssh_tour_whats_next_total{choice}`; `/onboard` shows the
   box and counts nothing.

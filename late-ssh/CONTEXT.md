@@ -446,7 +446,7 @@ removes a required secret follows the deploy skew rule in `infra/RUNBOOK.md`.
   the people, the booth, the Artboard and Nightcap among them) added for
   any account past its first session. The first return days hand a
   newcomer more than a line: one box per day, three in all, each on
-  something the tour never reaches, `app/comeback`.
+  something the tour never walks through, `app/comeback`.
 
 ## 11. Global keys
 

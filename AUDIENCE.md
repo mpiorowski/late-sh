@@ -331,10 +331,11 @@ was where the attention ran out, not what spent it; a daily won on day
 one held at 37%. Read whole, the four-stop cohort wins more boards on day
 one (46%) and comes back no more often (8.1% on two days against 9.7%,
 inside the noise). Both `Board` cohorts together read 8.6% against
-`House`'s 5.7%, z about 2.1.
+`House`'s 5.8%, z about 2.0.
 
 **Twenty minutes is the line, and a won board does not carry anyone over
-it.** The 532 `Board` accounts created 2026-11-08 to 2026-12-16, by active
+it.** The 532 `Board` accounts created 2026-11-08 to 2026-12-16 (a query
+of its own, one account off the table's two cohorts), by active
 minutes on day one, and the share who typed on two or more of the next
 seven days:
 
@@ -420,10 +421,10 @@ which the room sees after the public flip.
   at 0 to 3.5%.
 - **The lever left is the second thing they do.** A won board is a start,
   not a hook: nearly half win one now, and a win inside a session under
-  twenty minutes returns nobody (section 3). 203 of 532 newcomers stay 5 to
-  19 minutes, finish what the tour gave them, land in the chat with nothing
-  asked of them, and leave; 3% come back twice against 38% of those who
-  pass twenty.
+  twenty minutes returns almost nobody (0% and 2.6%, section 3). 203 of the
+  532 newcomers measured stayed 5 to 19 minutes, reached the chat with
+  nothing asked of them, and left; 3% came back twice against 38% of those
+  who passed twenty.
 - **The first hour should hand over a finished daily, and now it does.**
   The `House` tour was 18 stops over every page with a pool break and a
   dungeon fight played by obligation, the daily board a glance on the way

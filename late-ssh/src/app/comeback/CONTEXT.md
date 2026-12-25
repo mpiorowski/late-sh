@@ -3,7 +3,7 @@
 What the first return days hand a newcomer. The tour is the first session
 (`../clubhouse/CONTEXT.md` §5); a comeback moment is one box on the first
 login of a later UTC day, in series, one moment per day, three in all, for
-an account in its first two weeks. Each sells one thing the tour never reaches, and is
+an account in its first two weeks. Each sells one thing the tour never walks through, and is
 shown only when it has something to sell this session. None is a stop: the
 session lands where it would have, the box sits over it, Enter does the
 moment's own thing and Esc keeps it for later. Keyed to days, not to

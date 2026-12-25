@@ -783,6 +783,42 @@ fn deal_trims_a_stack_carried_past_todays_allowance() {
     assert_eq!(requests.len(), 2);
     assert_eq!(state.balances, [10_000, 1_000, 0, 0]);
     assert_eq!(state.global_balances.get(&uid(1)), Some(&40_000));
+    assert!(
+        state
+            .status_message
+            .starts_with("Seat 1 held to the daily loss limit. Hand 1 dealt."),
+        "{}",
+        state.status_message
+    );
+}
+
+/// A win belongs to who won it: once they leave, whoever takes the seat is
+/// not drawn as the winner.
+#[test]
+fn a_seat_its_winner_left_shows_no_win_to_who_sits_next() {
+    let mut state = dealt_table(2);
+    let folder = state.active_seat.expect("a seat to act");
+    let winner = 1 - folder;
+    let settlements = state.leave(uid(folder as u128 + 1));
+    state.complete_settlements(
+        settlements
+            .iter()
+            .map(|settlement| PokerSettlementUpdate {
+                user_id: settlement.user_id,
+                credit: settlement.credit,
+                global_balance: 20_000,
+            })
+            .collect(),
+    );
+    assert_eq!(state.winners, vec![winner]);
+
+    state.leave(uid(winner as u128 + 1));
+    state.sit(uid(9), 20_000, StackAllowance::Chips(10_000));
+    state.sit(uid(10), 20_000, StackAllowance::Chips(10_000));
+
+    let snapshot = state.public_snapshot();
+    assert!(snapshot.winners.is_empty());
+    assert!(snapshot.seats.iter().all(|seat| seat.last_payout == 0));
 }
 
 /// Deals a hand to players 1 to `players` in seat order, posts both blinds

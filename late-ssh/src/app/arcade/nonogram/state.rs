@@ -253,10 +253,6 @@ impl State {
             .any(|difficulty| self.library.pack_by_size_key(difficulty.size_key).is_some())
     }
 
-    pub fn pack_count(&self) -> usize {
-        DIFFICULTIES.len()
-    }
-
     pub fn daily_date(&self) -> NaiveDate {
         self.daily_date
     }
@@ -308,11 +304,6 @@ impl State {
                     .count()
             })
             .unwrap_or(0)
-    }
-
-    pub fn satisfied_rows_and_cols(&self) -> Option<(Vec<bool>, Vec<bool>)> {
-        let puzzle = self.puzzle()?;
-        Some(row_col_satisfaction(puzzle, &self.player_grid))
     }
 
     pub fn row_col_statuses(&self) -> Option<(Vec<LineStatus>, Vec<LineStatus>)> {

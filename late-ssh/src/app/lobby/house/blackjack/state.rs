@@ -71,10 +71,6 @@ pub fn can_double(cards: &[PlayingCard]) -> bool {
     cards.len() == 2
 }
 
-pub fn can_split(cards: &[PlayingCard]) -> bool {
-    cards.len() == 2 && card_value(cards[0]) == card_value(cards[1])
-}
-
 pub fn dealer_must_hit(cards: &[PlayingCard]) -> bool {
     let s = score(cards);
     if s.total < DEALER_STAND_ON {

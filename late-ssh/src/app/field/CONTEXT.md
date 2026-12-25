@@ -113,7 +113,7 @@ The rules, all of them:
 | `quilt.rs` | Pure: where the patches lie and what they share (`Layout`, `patches`, `peers`), a cell's name (`F 3,7`), `clash`, and the quilt with its answer (`Quilt`): how it is made and how it is written. |
 | `vote.rs` | Pure: what is on the ballot, how the count stands (`VoteView`), who wins. |
 | `svc.rs` | `FieldService`: the open, mark and vote transactions, the settling of a vote, every refusal, the snapshot, the notify worker, the sweep, the metrics, the #lounge lines. |
-| `state.rs` | `FieldState`: what one session holds (the snapshot it last read, its cursor, a cleared board it paged back to, the armed click, where the board was last drawn) and `opens_waiting`, what makes the board a backtick stop. Decides nothing about the board. |
+| `state.rs` | `FieldState`: what one session holds (the snapshot it last read, its cursor, a cleared board it paged back to, the armed click, where the board was last drawn) `opens_left`, the opens the standing board has for this person today, and `opens_waiting`, the same for someone already playing it, which makes the board a backtick stop. Decides nothing about the board. |
 | `input.rs` | The board's own keys, arrows and clicks; the Arcade routes them and keeps `q`, Esc, `!` and the backtick. |
 | `ui.rs` | The lobby card's status, the board's page (the frame, the status row, the banners, the hands) and the minefield on it, the rules card's body, and the card Home's `now` tile draws (`NowCard`). |
 | `mural_ui.rs` | The mural on that page: the cursor's panel with its clues, the whole picture in small beside it, where a click on either lands (`MuralGrid`), and the picture on the `now` card. |

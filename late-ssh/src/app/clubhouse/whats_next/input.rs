@@ -6,7 +6,7 @@ use chrono::Utc;
 
 use crate::app::chat::state::RoomSlot;
 use crate::app::clubhouse::state::TourStart;
-use crate::app::common::primitives::Screen;
+use crate::app::common::primitives::{Banner, Screen};
 use crate::app::door::hub::state::HubGame;
 use crate::app::input::{ParsedInput, switch_page_globally};
 use crate::app::state::App;
@@ -21,21 +21,11 @@ pub(in crate::app::clubhouse) fn open(app: &mut App) {
 }
 
 fn offer(app: &App) -> Offer {
-    let now = Utc::now();
-    let field = &app.field;
-    let house_board = field
-        .snapshot()
-        .board()
-        .filter(|board| board.is_open(now))
-        .and_then(|board| match field.ration(now.date_naive()).opens_left {
-            0 => None,
-            moves_left => Some(HouseBoard {
-                game: board.kind(),
-                moves_left,
-            }),
-        });
     Offer {
-        house_board,
+        house_board: app
+            .field
+            .opens_left(Utc::now())
+            .map(|(game, moves_left)| HouseBoard { game, moves_left }),
         puzzle: app.minesweeper_state.easiest_open_daily(),
     }
 }
@@ -90,15 +80,26 @@ fn answer(app: &mut App, answer: Answer) {
                 .select_game(HubGame::roster(app.is_runner()), HubGame::Dcss);
             switch_page_globally(app, Screen::Games);
         }
-        Answer::Took(Choice::SayHi) => {
-            // With no room list landed yet, Home keeps whatever it had.
-            if let Some(room_id) = app.chat.lounge_room_id() {
-                app.chat.select_room_slot(RoomSlot::Room(room_id));
-                app.chat.start_composing_in_room(room_id);
-            }
-        }
+        Answer::Took(Choice::SayHi) => say_hi(app),
         Answer::LookedAround => {}
     }
+}
+
+/// #lounge with the composer open, in the chat tile already showing it when
+/// one does, so no other tile is bound over. A Home arranged without a chat
+/// tile has nowhere to draw a composer and only says so.
+fn say_hi(app: &mut App) {
+    // With no room list landed yet, Home keeps whatever it had.
+    let Some(room_id) = app.chat.lounge_room_id() else {
+        return;
+    };
+    if crate::app::zen::input::home_chat_rooms(app).is_empty() {
+        app.banner = Some(Banner::info("Add a chat tile to Home to say hi here"));
+        return;
+    }
+    app.chat.select_room_slot(RoomSlot::Room(room_id));
+    crate::app::zen::input::focus_chat_on_rail(app);
+    app.chat.start_composing_in_room(room_id);
 }
 
 #[cfg(test)]

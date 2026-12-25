@@ -4569,7 +4569,7 @@
     {
       "type": "bargauge",
       "title": "After the Tour",
-      "description": "What the box at the end of a first visit's tour was answered with over the selected range. The done bar of Tour Stops Reached is how many saw it; the difference left without answering. /onboard reruns are not counted.",
+      "description": "What the box at the end of a first visit's tour was answered with over the selected range. The done bar of Tour Stops Reached is how many saw it; the difference is roughly who left without answering, since each counter cuts the range on its own. /onboard reruns are not counted.",
       "datasource": {
         "uid": "victoriametrics",
         "type": "victoriametrics-metrics-datasource"

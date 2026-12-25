@@ -57,18 +57,27 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, menu: &Menu) {
         .fg(theme::TEXT_BRIGHT())
         .add_modifier(Modifier::BOLD);
 
-    let mut lines = vec![Line::default()];
-    for (index, choice) in menu.choices().iter().enumerate() {
+    let rows = menu.choices().iter().enumerate().map(|(index, choice)| {
         let (marker, name_style, pitch_style) = match index == menu.cursor() {
             true => ("> ", key, bright),
             false => ("  ", text, dim),
         };
-        lines.push(Line::from(vec![
+        Line::from(vec![
             Span::styled(marker, key),
             Span::styled(format!("{:<NAME_COLS$}", name(*choice)), name_style),
             Span::styled(pitch(*choice), pitch_style),
-        ]));
-    }
+        ])
+    });
+    // A short terminal gives up the breathing row, then shows the rows that
+    // end on the picked one, so the cursor is never on a row not drawn.
+    let room = TourHeader::box_pitch_rows(area).max(1);
+    let lines: Vec<Line> = match room > menu.choices().len() {
+        true => std::iter::once(Line::default()).chain(rows).collect(),
+        false => rows
+            .skip((menu.cursor() + 1).saturating_sub(room))
+            .take(room)
+            .collect(),
+    };
     TourHeader {
         title: "✦ that was the tour. what next?",
         lines,
@@ -83,3 +92,7 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, menu: &Menu) {
     }
     .draw_box(frame, area);
 }
+
+#[cfg(test)]
+#[path = "ui_test.rs"]
+mod ui_test;
