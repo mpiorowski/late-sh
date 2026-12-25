@@ -45,8 +45,9 @@ impl PaperState {
         self.modal.is_some()
     }
 
-    /// A comeback moment's box took the paper's place after the splash
-    /// (`app/comeback`): one box at login, never two.
+    /// Another box took the paper's place after the opening: a comeback
+    /// moment's (`app/comeback`) or the one the tour ends on
+    /// (`clubhouse/whats_next`). One box at login, never two.
     pub(crate) fn disarm_login_pop(&mut self) {
         self.login_pop_pending = false;
     }

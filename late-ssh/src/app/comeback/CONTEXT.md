@@ -3,7 +3,7 @@
 What the first return days hand a newcomer. The tour is the first session
 (`../clubhouse/CONTEXT.md` §5); a comeback moment is one box on the first
 login of a later UTC day, in series, one moment per day, three in all, for
-an account in its first two weeks. Each sells one thing the tour never reaches, and is
+an account in its first two weeks. Each sells one thing the tour never walks through, and is
 shown only when it has something to sell this session. None is a stop: the
 session lands where it would have, the box sits over it, Enter does the
 moment's own thing and Esc keeps it for later. Keyed to days, not to
@@ -13,8 +13,8 @@ behind it and what each moment is measured by are in `AUDIENCE.md`
 (the rung is already the tour's send-off and the arcade week,
 a third telling is nagging), "leave it open" (the regulars' behavior,
 and it needs the CLI first, so it is one line inside the first box),
-"say something in #lounge" (where the tour already lands, and chat on
-day one predicts return at half a board's rate).
+"say something in #lounge" (where the tour already lands, and with the
+minutes on day one held equal, chat predicts little about return).
 
 ## Files
 

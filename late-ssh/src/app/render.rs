@@ -1673,6 +1673,7 @@ impl App {
             || self.show_lobby_modal
             || self.paper.modal_visible()
             || self.comeback.is_open()
+            || self.clubhouse.whats_next.is_some()
             || self.show_help
             || self.show_ultimate_modal
             || self.show_splash
@@ -1700,6 +1701,7 @@ impl App {
             || self.show_lobby_modal
             || self.paper.modal_visible()
             || self.comeback.is_open()
+            || self.clubhouse.whats_next.is_some()
             || self.show_help
             || self.show_ultimate_modal
             || self.show_splash
@@ -3046,6 +3048,11 @@ impl App {
 
         if ctx.show_help {
             help_modal::ui::draw(frame, inner, ctx.help_modal_state, ctx.listen_url);
+        }
+
+        // The box the tour ends on, over the chat it landed in.
+        if let Some(menu) = &ctx.clubhouse_state.whats_next {
+            crate::app::clubhouse::whats_next::ui::draw(frame, inner, menu);
         }
 
         // A comeback moment's box, over the page the login landed on and

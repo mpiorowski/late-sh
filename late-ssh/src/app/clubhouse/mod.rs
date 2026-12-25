@@ -6,3 +6,4 @@ pub mod map;
 pub mod nightcap;
 pub mod state;
 pub mod ui;
+pub mod whats_next;

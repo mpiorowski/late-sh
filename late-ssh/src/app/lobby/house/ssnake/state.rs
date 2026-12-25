@@ -231,13 +231,6 @@ impl State {
         self.svc.vote_skip_task(self.user_id);
     }
 
-    /// Whether this session already has a live vote against the current
-    /// arena, so the sidebar can say "voted" rather than re-offer the key.
-    pub fn has_voted_skip(&self) -> bool {
-        self.seat_index()
-            .is_some_and(|seat| self.snapshot.skip_votes[seat])
-    }
-
     pub fn touch_activity(&self) {
         if self.seat_index().is_some() {
             self.svc.touch_activity_task(self.user_id);

@@ -46,16 +46,6 @@ impl Game {
             .await?;
         Ok(Self::from(row))
     }
-
-    pub async fn clear(client: &Client, user_id: Uuid) -> Result<()> {
-        client
-            .execute(
-                "DELETE FROM twenty_forty_eight_games WHERE user_id = $1",
-                &[&user_id],
-            )
-            .await?;
-        Ok(())
-    }
 }
 
 impl HighScore {

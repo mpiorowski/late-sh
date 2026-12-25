@@ -146,11 +146,6 @@ impl SsnakeSnapshot {
         self.freeze_millis_left > 0
     }
 
-    /// Whole seconds left on the hold, rounded up, for the countdown.
-    pub fn freeze_secs_left(&self) -> u64 {
-        self.freeze_millis_left.div_ceil(1_000)
-    }
-
     /// The food on the board is the one that clears the arena.
     pub fn is_final_food(&self) -> bool {
         self.point.is_some() && self.points_left <= 1

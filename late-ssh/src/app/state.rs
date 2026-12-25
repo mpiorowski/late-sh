@@ -1701,8 +1701,8 @@ impl App {
             show_lobby_modal: false,
             show_ultimate_modal: false,
             ultimate_cooldown_was_running: false,
-            // Newcomers get it too: after the tour, it is the best answer
-            // to "is anyone here?" and doubles as the room directory.
+            // Armed for newcomers too; the box the `Board` tour ends on
+            // (`clubhouse/whats_next`) takes its place that day.
             paper: crate::app::paper::state::PaperState::new(
                 config.paper_service,
                 config.paper_at_login && resume.is_none(),
@@ -3146,6 +3146,7 @@ impl App {
             || self.show_lobby_modal
             || self.paper.modal.is_some()
             || self.comeback.is_open()
+            || self.clubhouse.whats_next.is_some()
             || self.stream_modal.is_some()
             || self.show_help
             || self.show_ultimate_modal

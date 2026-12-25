@@ -4268,20 +4268,26 @@ async fn forced_tour_board_route_ends_in_the_chat_off_a_won_board() {
     assert!(frame.contains("the tour · the week"), "frame={frame:?}");
     assert!(frame.contains("tomorrow"), "frame={frame:?}");
     assert!(
-        frame.contains("[Enter] finish the tour · into the chat"),
+        frame.contains("[Enter] finish the tour · then pick what's next"),
         "frame={frame:?}"
     );
     app.handle_input(b"o]");
     assert_eq!(app.clubhouse.tutorial, Tutorial::VisitWeek);
     assert!(!app.arcade.solvers_open);
 
-    // Enter lands in the chat: the tour is done, input is free again (the
-    // page keys work, as in the House route's test; this app has joined
-    // no room to compose in), and the Arcade still holds the won board.
+    // Enter lands in the chat under the box that asks what next: the tour
+    // is done, and Esc on the box frees input (the page keys work, as in
+    // the House route's test; this app has joined no room to compose in).
+    // The Arcade still holds the won board.
     app.handle_input(b"\r");
     assert_eq!(app.clubhouse.tutorial, Tutorial::Done);
     assert_eq!(app.screen, Screen::Dashboard);
     assert!(!app.arcade.is_playing_game);
+    assert!(app.clubhouse.whats_next.is_some());
+    app.handle_input(b"\x1b");
+    app.pending_escape_started_at = Some(std::time::Instant::now() - Duration::from_secs(1));
+    crate::app::input::flush_pending_escape(&mut app);
+    assert!(app.clubhouse.whats_next.is_none());
     app.handle_input(b"2");
     assert_eq!(app.screen, Screen::Arcade);
     assert!(!app.arcade.is_playing_game);

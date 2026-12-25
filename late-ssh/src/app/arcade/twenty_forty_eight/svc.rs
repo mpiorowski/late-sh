@@ -78,21 +78,4 @@ impl TwentyFortyEightService {
         }
         Ok(())
     }
-
-    /// Fire-and-forget task to clear the saved game when restarting
-    pub fn clear_game_task(&self, user_id: Uuid) {
-        let svc = self.clone();
-        tokio::spawn(async move {
-            let client = match svc.db.get().await {
-                Ok(c) => c,
-                Err(e) => {
-                    tracing::error!(error = ?e, "failed to get db client to clear 2048 game");
-                    return;
-                }
-            };
-            if let Err(e) = Game::clear(&client, user_id).await {
-                tracing::error!(error = ?e, "failed to clear 2048 game state");
-            }
-        });
-    }
 }
