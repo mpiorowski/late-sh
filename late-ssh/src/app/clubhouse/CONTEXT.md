@@ -340,7 +340,8 @@ room is the chat surface, and the full history lives in #lounge on Home.
   star, and that the days after sit on the lobby's week. The rest of the
   week is the lobby's, visible around the box. Look only: the gate
   swallows every key but Enter and `q`, and its breaker reads `finish
-  the tour · into the chat`, the one stop whose Enter is not a "next".
+  the tour · then pick what's next`, the one stop whose Enter is not a
+  "next".
   The widget is the Arcade's (`arcade/week.rs`, `arcade/CONTEXT.md`, the
   week); `render.rs` reads the `Week` for the frame and hands it to
   `ui::draw_tour_overlay`, which only places it.

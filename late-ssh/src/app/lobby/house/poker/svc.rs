@@ -1821,7 +1821,6 @@ impl SharedState {
                 .filter(|index| self.committed[*index] >= level)
                 .collect::<Vec<_>>();
             let amount = (level - previous) * contributors.len() as i64;
-            previous = level;
             let eligible = contributors
                 .iter()
                 .copied()
@@ -1837,6 +1836,7 @@ impl SharedState {
                 Some(deepest) if eligible.is_empty() => deepest.amount += amount,
                 Some(_) | None => pots.push(SidePot { amount, eligible }),
             }
+            previous = level;
         }
         pots
     }

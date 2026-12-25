@@ -607,11 +607,9 @@ async fn poker_net_today_counts_only_the_users_own_poker_rows_from_today() {
     let user = create_test_user(&test_db.db, "poker-net-player").await;
     let other = create_test_user(&test_db.db, "poker-net-other").await;
     let client = test_db.db.get().await.expect("db client");
-    for player in [user.id, other.id] {
-        UserChips::admin_grant(&**client, player, 10_000)
-            .await
-            .expect("grant");
-    }
+    UserChips::admin_grant(&**client, user.id, 10_000)
+        .await
+        .expect("grant");
     for (player, mv, amount, hand) in [
         (user.id, ChipMove::PokerBet, 5_000, "yesterday"),
         (user.id, ChipMove::PokerBet, 700, "today-1"),
