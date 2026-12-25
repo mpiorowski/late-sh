@@ -4,7 +4,8 @@
 //! changing and the action keys quietly doing nothing. This says what
 //! happened, in order: who took it, how, what everyone finished with, and
 //! what the pot paid. It shows itself once when you open a finished game and
-//! can be called back with `r`.
+//! can be called back with `r`, which on the standing world's board opens
+//! the last season's with this card up.
 
 use crate::app::common::text_layout;
 
@@ -158,7 +159,7 @@ pub fn results_lines(realm: &RealmState, text_width: usize) -> Option<Vec<Line<'
     )));
     lines.push(Line::raw(""));
     lines.push(Line::from(Span::styled(
-        "  esc close · r reopens it · the board stays open",
+        "  t the season as a timelapse · esc close · r reopens",
         faint,
     )));
 

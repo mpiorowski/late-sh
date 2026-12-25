@@ -8,13 +8,11 @@ use chrono::{Datelike, NaiveDate, Utc};
 use late_core::models::artboard_piece::{
     ApplauseOutcome, ListingCounts, PIECE_TITLE_MAX_CHARS, PieceListing, TakeDownOutcome,
 };
-use late_core::models::profile_award::gallery_prize_chips;
 use ratatui::layout::Rect;
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use crate::app::artboard::svc::ArtboardSnapshotKind;
-use crate::app::common::primitives::thousands;
 
 use super::frame::FramedPiece;
 use super::svc::{GalleryPiece, GalleryResult, GalleryService, HangRefusal, applause_label};
@@ -22,7 +20,6 @@ use super::svc::{GalleryPiece, GalleryResult, GalleryService, HangRefusal, appla
 /// The gallery's listings, in rail order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GallerySection {
-    ThisMonth,
     Newest,
     /// This month's pieces the viewer may applaud. A vote call's #lounge
     /// line opens here (`open_vote`).
@@ -32,17 +29,10 @@ pub enum GallerySection {
 }
 
 impl GallerySection {
-    pub const ALL: [Self; 5] = [
-        Self::Newest,
-        Self::Vote,
-        Self::ThisMonth,
-        Self::HallOfFame,
-        Self::Mine,
-    ];
+    pub const ALL: [Self; 4] = [Self::Newest, Self::Vote, Self::HallOfFame, Self::Mine];
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::ThisMonth => "Ranking",
             Self::Newest => "Latest",
             Self::Vote => "Vote",
             Self::HallOfFame => "Hall of fame",
@@ -50,35 +40,18 @@ impl GallerySection {
         }
     }
 
-    /// The line under the listing's title. The ranking's names each place's
-    /// badge and prize off the award's own table, so the figures on the
-    /// page are the ones the month end pays.
-    pub fn hint(self) -> String {
+    /// The line under the listing's title.
+    pub fn hint(self) -> &'static str {
         match self {
-            Self::ThisMonth => {
-                let places = [(1, "1st"), (2, "2nd"), (3, "3rd")]
-                    .into_iter()
-                    .map(|(rank, place)| {
-                        let chips = gallery_prize_chips(rank)
-                            .expect("every podium place pays a gallery prize");
-                        format!("{place} ART{rank} + {} chips", thousands(chips))
-                    })
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                format!("this month's pieces by applause; at month end {places}")
-            }
-            Self::Newest => "the newest pieces first, any month".to_string(),
-            Self::Vote => {
-                "this month's pieces by others, the ones without your applause first".to_string()
-            }
-            Self::HallOfFame => "each past month's winner".to_string(),
-            Self::Mine => "everything you have hung".to_string(),
+            Self::Newest => "the newest pieces first, any month",
+            Self::Vote => "this month's pieces by others, the ones without your applause first",
+            Self::HallOfFame => "each past month's winner",
+            Self::Mine => "everything you have hung",
         }
     }
 
     pub fn listing(self) -> PieceListing {
         match self {
-            Self::ThisMonth => PieceListing::ThisMonth,
             Self::Newest => PieceListing::Newest,
             Self::Vote => PieceListing::Vote,
             Self::HallOfFame => PieceListing::HallOfFame,
@@ -88,7 +61,6 @@ impl GallerySection {
 
     fn from_listing(listing: PieceListing) -> Self {
         match listing {
-            PieceListing::ThisMonth => Self::ThisMonth,
             PieceListing::Newest => Self::Newest,
             PieceListing::Vote => Self::Vote,
             PieceListing::HallOfFame => Self::HallOfFame,
@@ -99,10 +71,9 @@ impl GallerySection {
     fn index(self) -> usize {
         match self {
             Self::Newest => 0,
-            Self::ThisMonth => 1,
+            Self::Vote => 1,
             Self::HallOfFame => 2,
             Self::Mine => 3,
-            Self::Vote => 4,
         }
     }
 }
@@ -222,7 +193,7 @@ pub struct GalleryState {
     results_rx: mpsc::UnboundedReceiver<GalleryResult>,
     focus: Focus,
     rail_index: usize,
-    sections: [SectionState; 5],
+    sections: [SectionState; 4],
     /// The rail's numbers, fetched on entry so they are there before any
     /// listing is opened. A loaded listing's own length wins over them.
     counts: Option<ListingCounts>,
@@ -534,18 +505,16 @@ impl GalleryState {
         self.focus = Focus::Piece;
     }
 
-    /// Open the Vote listing full-frame on its first piece, from outside
-    /// the page (a vote call's #lounge line). Read afresh, so the pieces
-    /// applauded on an earlier walk have moved behind the rest. A month
-    /// with no piece by anyone else lands on the empty list instead
-    /// (`tick`).
+    /// Open the Vote listing on its first piece, from outside the page (a
+    /// vote call's #lounge line). Read afresh, so the pieces applauded on
+    /// an earlier visit have moved behind the rest.
     pub fn open_vote(&mut self) {
         self.reload(GallerySection::Vote);
         self.rail_select(RailRow::Gallery(GallerySection::Vote));
         let state = &mut self.sections[GallerySection::Vote.index()];
         state.selected = 0;
         state.scroll = 0;
-        self.focus = Focus::Piece;
+        self.focus = Focus::List;
     }
 
     pub fn list_move(&mut self, delta: isize) {
@@ -561,16 +530,6 @@ impl GalleryState {
             return;
         }
         let last = state.pieces.len() as isize - 1;
-        // Walking the month piece by piece has an end worth saying: the
-        // next key would otherwise do nothing, with no reason given.
-        if section == GallerySection::Vote
-            && self.focus == Focus::Piece
-            && delta > 0
-            && state.selected as isize == last
-        {
-            self.notice = Some(END_OF_VOTE.to_string());
-            return;
-        }
         state.selected = (state.selected as isize + delta).clamp(0, last) as usize;
         if state.selected < state.scroll {
             state.scroll = state.selected;
@@ -782,7 +741,6 @@ impl GalleryState {
                     {
                         state.select_or_insert(pending);
                     }
-                    self.leave_empty_frame(section);
                 }
                 GalleryResult::ListFailed {
                     listing,
@@ -796,7 +754,6 @@ impl GalleryState {
                     }
                     state.loading = false;
                     state.error = Some(error);
-                    self.leave_empty_frame(section);
                 }
                 GalleryResult::Hung(piece) => {
                     self.hang = HangFlow::Idle;
@@ -804,11 +761,7 @@ impl GalleryState {
                         "\"{}\" now hangs in the gallery. Applause decides the month.",
                         piece.title
                     ));
-                    for section in [
-                        GallerySection::ThisMonth,
-                        GallerySection::Newest,
-                        GallerySection::Mine,
-                    ] {
+                    for section in [GallerySection::Newest, GallerySection::Mine] {
                         let state = &mut self.sections[section.index()];
                         if state.loaded {
                             self.reload(section);
@@ -881,18 +834,6 @@ impl GalleryState {
         changed
     }
 
-    /// A full frame opened ahead of its listing (`open_vote`) goes back to
-    /// the list when `section`'s answer left it nothing to show: the list
-    /// is where the empty month, or the failed read, is said.
-    fn leave_empty_frame(&mut self, section: GallerySection) {
-        if self.focus == Focus::Piece
-            && self.viewed_section() == Some(section)
-            && self.selected_piece().is_none()
-        {
-            self.focus = Focus::List;
-        }
-    }
-
     /// A piece that is no longer on the wall leaves every listing; a full
     /// frame on it goes back to its list. A listing still in flight is
     /// asked for again, since its answer may have been read before the
@@ -937,8 +878,7 @@ impl GalleryState {
 }
 
 const OWN_PIECE_APPLAUSE: &str = "You cannot applaud your own piece.";
-const END_OF_VOTE: &str = "That was the last piece of the month. Esc for the list.";
-const CLOSED_MONTH_APPLAUSE: &str = "Applause closed with the month. The ranking stands.";
+const CLOSED_MONTH_APPLAUSE: &str = "Applause closed with the month. The result stands.";
 const NOT_YOURS_TAKE_DOWN: &str = "Only the hanger takes a piece down.";
 const CLOSED_MONTH_TAKE_DOWN: &str = "Last month's wall is settled; that piece stays up.";
 

@@ -101,6 +101,9 @@ pub fn draw_orders_view(frame: &mut Frame, area: Rect, realm: &RealmState) {
                 bright,
             )));
         }
+        ViewerRole::Settled => {
+            lines.push(Line::from(Span::styled(role.label(), bright)));
+        }
     }
     let top = Rect {
         height: lines.len().min(height) as u16,

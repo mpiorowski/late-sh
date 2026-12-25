@@ -1,7 +1,6 @@
 //! The Realm card on the Games hub: the standing world as this session sees
 //! it (which season, on what world, how far along, whether the gates are
-//! open, the muster clock while it runs), the last world's end while it is
-//! still listed, what the pot pays, and the keys before and after Enter.
+//! open, the muster clock while it runs), how the last world ended, what the pot pays, and the keys before and after Enter.
 //! Drawn from the snapshot every session already holds, so a frame never
 //! queries. Laid out like the other door landings (DCSS is the reference):
 //! logo, pitch, a scrap of the game, then headed sections.
@@ -18,9 +17,9 @@ use ratatui::{
 use crate::app::common::{text_layout, theme};
 use crate::app::door::landing;
 
-use super::resolver::{RealmNewsKind, RealmPlayerStatus, WinKind};
+use super::resolver::RealmPlayerStatus;
 use super::state::{PLAYER_PALETTES, RealmState};
-use super::svc::{RealmGameItem, countdown_label, muster_left, reset_hour_label};
+use super::svc::{RealmGameItem, countdown_label, ended_label, muster_left, reset_hour_label};
 
 const LABEL_PAD: usize = 8;
 
@@ -102,34 +101,8 @@ pub(crate) fn landing_lines(realm: &RealmState, width: usize) -> Vec<Line<'stati
             ));
         }
     }
-    if let Some(last) = realm.snapshot.last_finished() {
-        let ended = match last
-            .winner_user_id
-            .and_then(|w| last.players.iter().find(|p| p.user_id == w))
-        {
-            Some(winner) => {
-                // News written before there was more than one way to win
-                // carries no kind, and the one way was the conquest.
-                let kind = last
-                    .news
-                    .as_ref()
-                    .and_then(|news| {
-                        let RealmNewsKind::Ended { win_kind, .. } = news.kind else {
-                            return None;
-                        };
-                        win_kind
-                    })
-                    .unwrap_or(WinKind::LastStanding);
-                format!(
-                    "season {} · {} {}",
-                    last.season,
-                    winner.username,
-                    kind.lounge_phrase()
-                )
-            }
-            None => format!("season {} · dissolved, nobody held it", last.season),
-        };
-        lines.push(landing::stat("last", &ended, LABEL_PAD));
+    if let Some(last) = realm.snapshot.last_finished.as_ref() {
+        lines.push(landing::stat("last", &ended_label(last), LABEL_PAD));
     }
     lines.push(Line::raw(""));
 
@@ -197,6 +170,12 @@ pub(crate) fn landing_lines(realm: &RealmState, width: usize) -> Vec<Line<'stati
             "map \u{b7} targets \u{b7} orders \u{b7} overview \u{b7} log \u{b7} history",
             LABEL_PAD,
         ),
+        landing::hint(
+            "r",
+            "the last season: who won and the final standings",
+            LABEL_PAD,
+        ),
+        landing::hint("t", "the season as a timelapse, day by day", LABEL_PAD),
         landing::hint("F4", "the world's chat, beside the map", LABEL_PAD),
         landing::hint("`", "step out to chat; the board stays open", LABEL_PAD),
         landing::hint("q", "back to the hub; your land stays yours", LABEL_PAD),
@@ -232,7 +211,7 @@ fn how_it_is_won(rules: &super::rulesets::RealmRuleset) -> String {
 /// What Enter does right now, in the card's own words.
 fn enter_label(realm: &RealmState) -> &'static str {
     match realm.live() {
-        None => match realm.snapshot.last_finished() {
+        None => match realm.snapshot.last_finished {
             Some(_) => "see how the last world ended",
             None => "enter the realm",
         },

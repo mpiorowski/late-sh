@@ -286,16 +286,38 @@ pub(crate) fn draw(
     }
 
     // Footer.
-    let history_hints = match board.replay {
-        Some(_) => "p play/hold · . , step the night · esc stop · [ ] walk the days".to_string(),
-        None if realm.replay_available() => {
-            "p play the night · [ ] or ←/→ walk the days · g/G first/last · tab view · q back"
-                .to_string()
+    let back = match board.opened_over {
+        Some(_) => "q back to the standing world",
+        None => "q back",
+    };
+    let last_season = match (board.is_finished(), realm.snapshot.last_finished.as_ref()) {
+        (false, Some(_)) => "r last season · ",
+        (true, _) | (false, None) => "",
+    };
+    let history_hints = match (board.timelapse, board.replay) {
+        (Some(_), _) => "t hold · [ ] walk the days · esc stop".to_string(),
+        (None, Some(_)) => {
+            "p play/hold · . , step the night · esc stop · [ ] walk the days".to_string()
         }
-        None => "[ ] or ←/→ walk the days · g/G first/last · tab view · q back".to_string(),
+        (None, None) if realm.replay_available() => format!(
+            "t timelapse · p play the night · [ ] or ←/→ walk the days · g/G first/last · tab view · {back}"
+        ),
+        (None, None) => {
+            format!("t timelapse · [ ] or ←/→ walk the days · g/G first/last · tab view · {back}")
+        }
     };
     let hints = if board.prompt.is_some() {
         "+/- or 1-9 size it · enter place · esc cancel".to_string()
+    } else if board.is_finished() {
+        match board.view {
+            RealmView::History => history_hints,
+            RealmView::Map => {
+                format!("r results · t timelapse · arrows/drag pan · +/- zoom · tab view · {back}")
+            }
+            RealmView::Targets | RealmView::Orders | RealmView::Overview | RealmView::Log => {
+                format!("r results · t timelapse · tab view · {back}")
+            }
+        }
     } else if role.acts() {
         // The orders lead on every view: what is left to order is the
         // number a player acts on.
@@ -304,8 +326,9 @@ pub(crate) fn draw(
             .unwrap_or_default();
         let keys = match board.view {
             RealmView::Map => {
-                "arrows/drag pan · +/- zoom · a take · f dig in · n next of yours · tab view · q back"
-                    .to_string()
+                format!(
+                    "arrows/drag pan · +/- zoom · a take · f dig in · n next of yours · {last_season}tab view · q back"
+                )
             }
             RealmView::Targets => {
                 "j/k move · enter/a take · f dig in · g show on map · tab view · q back".to_string()
@@ -321,21 +344,17 @@ pub(crate) fn draw(
             RealmView::History => history_hints,
         };
         format!("{orders}{keys}")
-    } else if board
-        .detail
-        .as_ref()
-        .is_some_and(|d| d.row_status == "finished")
-    {
-        "r results · arrows/drag pan · tab view · q back".to_string()
     } else {
         // Nothing here acts, so nothing here offers to, except the way in
         // while the gates are open.
         match board.view {
             RealmView::Map if realm.can_join() => {
-                "j take your spot · arrows/drag pan · +/- zoom · tab view · q back".to_string()
+                format!(
+                    "j take your spot · arrows/drag pan · +/- zoom · {last_season}tab view · q back"
+                )
             }
             RealmView::Map => {
-                "watching · arrows/drag pan · +/- zoom · tab view · q back".to_string()
+                format!("watching · arrows/drag pan · +/- zoom · {last_season}tab view · q back")
             }
             RealmView::Targets => {
                 "watching · j/k move · g show on map · tab view · q back".to_string()

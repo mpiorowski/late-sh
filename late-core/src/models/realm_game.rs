@@ -185,22 +185,19 @@ impl RealmGame {
         Ok(rows.into_iter().map(Self::from).collect())
     }
 
-    /// Recently finished games, bounded like the daily unseen-result window so
-    /// the snapshot can show fresh results without pinning rows forever.
-    /// Games that finished within the last `hours` — what the hub card and
-    /// the live strip still show so the result can be read. The rows live on either way; this is
-    /// only about what is worth listing.
-    pub async fn list_finished_recent(client: &Client, hours: i64) -> Result<Vec<Self>> {
-        let rows = client
-            .query(
+    /// The last world that ended, however long ago: what the hub card, the
+    /// board's `r` and the live strip show until the next one ends.
+    pub async fn last_finished(client: &Client) -> Result<Option<Self>> {
+        let row = client
+            .query_opt(
                 "SELECT * FROM realm_games
                  WHERE status = 'finished'
-                   AND updated > current_timestamp - make_interval(hours => $1::int)
-                 ORDER BY updated DESC, id ASC",
-                &[&(hours as i32)],
+                 ORDER BY season DESC, updated DESC
+                 LIMIT 1",
+                &[],
             )
             .await?;
-        Ok(rows.into_iter().map(Self::from).collect())
+        Ok(row.map(Self::from))
     }
 
     /// Active games whose day cursor trails their own clock at `now`, oldest

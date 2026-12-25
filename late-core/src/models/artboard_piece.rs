@@ -172,8 +172,6 @@ pub enum TakeDownOutcome {
 /// The gallery's listings, one query each.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PieceListing {
-    /// This UTC month's pieces, most applauded first: the live standings.
-    ThisMonth,
     /// Newest first, any month.
     Newest,
     /// Each past month's most applauded piece, newest month first, only
@@ -197,7 +195,6 @@ pub struct GalleryCounts {
 /// is opened. One query, no canvases.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ListingCounts {
-    pub this_month: i64,
     pub newest: i64,
     pub hall_of_fame: i64,
     pub mine: i64,
@@ -207,7 +204,6 @@ pub struct ListingCounts {
 impl ListingCounts {
     pub fn get(self, listing: PieceListing) -> i64 {
         match listing {
-            PieceListing::ThisMonth => self.this_month,
             PieceListing::Newest => self.newest,
             PieceListing::HallOfFame => self.hall_of_fame,
             PieceListing::Mine => self.mine,
@@ -358,19 +354,6 @@ impl ArtboardPiece {
         listing: PieceListing,
     ) -> Result<Vec<Self>> {
         let rows = match listing {
-            PieceListing::ThisMonth => {
-                client
-                    .query(
-                        &format!(
-                            "{PIECE_VIEW_SQL}
-                             WHERE p.period_month = date_trunc('month', now() AT TIME ZONE 'UTC')::date
-                             ORDER BY applause DESC, p.created ASC
-                             LIMIT $2"
-                        ),
-                        &[&viewer_id, &GALLERY_LISTING_LIMIT],
-                    )
-                    .await?
-            }
             PieceListing::Newest => {
                 client
                     .query(
@@ -416,7 +399,7 @@ impl ArtboardPiece {
             }
             // The order is a shuffle keyed on the viewer, the same every
             // time they look: no piece is first for everybody, so where a
-            // walk through the month stops costs each piece the same.
+            // reader stops costs each piece the same.
             PieceListing::Vote => {
                 client
                     .query(
@@ -726,9 +709,6 @@ impl ArtboardPiece {
         let row = client
             .query_one(
                 "SELECT
-                    (SELECT count(*) FROM artboard_pieces
-                      WHERE period_month = date_trunc('month', now() AT TIME ZONE 'UTC')::date
-                        AND removed_at IS NULL) AS this_month,
                     (SELECT count(*) FROM artboard_pieces WHERE removed_at IS NULL) AS newest,
                     (SELECT count(DISTINCT p.period_month) FROM artboard_pieces p
                       WHERE p.period_month < date_trunc('month', now() AT TIME ZONE 'UTC')::date
@@ -743,7 +723,6 @@ impl ArtboardPiece {
             )
             .await?;
         Ok(ListingCounts {
-            this_month: row.get("this_month"),
             newest: row.get("newest"),
             hall_of_fame: row.get("hall_of_fame"),
             mine: row.get("mine"),

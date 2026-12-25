@@ -54,7 +54,7 @@ async fn applause_is_one_per_person_revocable_and_never_for_your_own_piece() {
         ApplauseOutcome::Applauded(1)
     );
     // A second clap from the same hands is a no-op on the count.
-    let listed = ArtboardPiece::list(&client, fan.id, PieceListing::ThisMonth)
+    let listed = ArtboardPiece::list(&client, fan.id, PieceListing::Vote)
         .await
         .expect("list");
     let shown = listed
@@ -249,7 +249,6 @@ async fn a_hanger_takes_down_only_their_own_piece_and_only_this_month() {
             .await
             .expect("counts"),
         ListingCounts {
-            this_month: 2,
             newest: 2,
             hall_of_fame: 0,
             mine: 2,
@@ -323,7 +322,6 @@ async fn listing_counts_answer_without_listing() {
             .await
             .expect("counts"),
         ListingCounts {
-            this_month: 3,
             newest: 3,
             hall_of_fame: 0,
             mine: 2,

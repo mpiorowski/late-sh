@@ -7,7 +7,9 @@
 //! acts on the highlighted row. Tab cycles map -> targets -> orders ->
 //! overview -> log -> history, and `o` jumps to the orders from anywhere,
 //! where `x` withdraws the highlighted order. In the history `p` plays the
-//! day's night back, `.`/`,` step it. `n`/`N` walks your own territories,
+//! day's night back, `.`/`,` step it. `t` plays the season day by day from any
+//! view, and `r` is how the last one ended: its results card over its own
+//! board, `q` going back to the standing world. `n`/`N` walks your own territories,
 //! framing each on the map, and `g` in any list does the same for the
 //! highlighted row. `j` on the map, for a visitor while the gates are open,
 //! is the colour picker and the way in. `q`/Esc returns to the Games hub
@@ -117,6 +119,7 @@ pub(crate) fn handle_key(app: &mut App, byte: u8) -> bool {
         return false;
     };
     let view = board.view;
+    let unread = board.logs.is_empty();
     // The results card takes the next key, whatever it is: it is news, not a
     // menu, and it should never eat a second keystroke.
     if board.results_open {
@@ -129,13 +132,12 @@ pub(crate) fn handle_key(app: &mut App, byte: u8) -> bool {
     }
     match byte {
         b'\t' => {
-            if let Some(b) = app.realm.board.as_mut() {
-                b.view = b.view.next();
-                // Both the log and the history read the archive, and neither
-                // has anything to show until it is loaded.
-                if matches!(b.view, RealmView::Log | RealmView::History) && b.logs.is_empty() {
-                    app.realm.load_more_logs();
-                }
+            let next = view.next();
+            app.realm.show_view(next);
+            // Both the log and the history read the archive, and neither
+            // has anything to show until it is loaded.
+            if matches!(next, RealmView::Log | RealmView::History) && unread {
+                app.realm.load_more_logs();
             }
             true
         }
@@ -149,9 +151,7 @@ pub(crate) fn handle_key(app: &mut App, byte: u8) -> bool {
         }
         // Tonight's orders, from whatever view you are on.
         b'o' | b'O' => {
-            if let Some(b) = app.realm.board.as_mut() {
-                b.view = RealmView::Orders;
-            }
+            app.realm.show_view(RealmView::Orders);
             true
         }
         // On the orders list `x` takes the highlighted order back; anywhere
@@ -165,28 +165,33 @@ pub(crate) fn handle_key(app: &mut App, byte: u8) -> bool {
         // The way in for a visitor: pick a colour, march in. The map is the
         // view this is offered on, so the other views keep `j` for their
         // own cursors.
-        b'j' | b'J' if view == RealmView::Map && app.realm.can_join() => {
+        b'j' | b'J'
+            if view == RealmView::Map && app.realm.can_join() && on_the_standing_world(app) =>
+        {
             if let Some(game) = app.realm.live().cloned() {
                 app.realm.begin_join_draft(&game);
             }
             true
         }
-        // There is no abandoning a running realm: stopping is something you
-        // do by not playing, and your land stays there to be taken.
-        // Call the result back up.
-        b'r' => {
-            app.realm.show_results();
+        // How the last season ended: this world's own card once it has
+        // fallen, else the last world's board with its card up.
+        b'r' | b'R' => {
+            if !app.realm.show_last_season() {
+                app.banner = Some(crate::app::common::primitives::Banner::info(
+                    "Realm: no season has ended yet",
+                ));
+            }
             true
         }
+        // The season day by day, from any view; again holds it.
+        b't' | b'T' => {
+            app.realm.timelapse_toggle();
+            true
+        }
+        // There is no abandoning a running realm: stopping is something you
+        // do by not playing, and your land stays there to be taken.
         b'x' | b'X' => {
-            let playing = app
-                .realm
-                .board
-                .as_ref()
-                .and_then(|b| b.detail.as_ref())
-                .and_then(|d| d.state.player(app.realm.user_id))
-                .is_some_and(|p| p.status == super::resolver::RealmPlayerStatus::Alive);
-            if playing {
+            if app.realm.viewer_role().acts() {
                 app.banner = Some(crate::app::common::primitives::Banner::info(
                     "Realm: you cannot leave a realm once it has started — \
                      stop playing and your land is there to be taken",
@@ -561,8 +566,8 @@ fn zoom(app: &mut App, delta: i8) {
 /// Frame a territory on the map: switch to the map view and ask the renderer
 /// to center and zoom on it (only the renderer knows the drawn area).
 pub(crate) fn focus_territory(app: &mut App, target: u16) {
+    app.realm.show_view(RealmView::Map);
     if let Some(board) = app.realm.board.as_mut() {
-        board.view = RealmView::Map;
         board.selected = Some(target);
         board.focus_request.set(Some(target));
     }
@@ -620,7 +625,20 @@ fn scroll_log(app: &mut App, delta: i32) {
     }
 }
 
+/// Whether the board on screen is the standing world's, the only one there
+/// is a way into: the last season's board is up while its gates are open.
+fn on_the_standing_world(app: &App) -> bool {
+    app.realm
+        .live()
+        .is_some_and(|game| board_is_on(app, game.id))
+}
+
+/// Close the board and leave the screen; the last season opened over the
+/// standing world goes back to that world first.
 pub(crate) fn close_board(app: &mut App) {
+    if app.realm.back_to_opened_over() {
+        return;
+    }
     let target = app.realm.close_board().unwrap_or(Screen::Games);
     app.set_screen(target);
 }
@@ -629,11 +647,13 @@ pub(crate) fn close_board(app: &mut App) {
 /// or the last world's while the next one is being raised. A board already
 /// open on it (hopped away from) is resumed as it was.
 pub(crate) fn open_realm(app: &mut App) {
-    let game_id = app
-        .realm
-        .live()
-        .map(|game| game.id)
-        .or_else(|| app.realm.snapshot.last_finished().map(|game| game.id));
+    let game_id = app.realm.live().map(|game| game.id).or_else(|| {
+        app.realm
+            .snapshot
+            .last_finished
+            .as_ref()
+            .map(|game| game.id)
+    });
     let Some(game_id) = game_id else {
         app.banner = Some(crate::app::common::primitives::Banner::info(
             "Realm: the next world is being raised, try again in a moment",

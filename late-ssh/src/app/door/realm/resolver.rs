@@ -643,8 +643,8 @@ impl WinKind {
         }
     }
 
-    /// The same, as the #lounge headline says it.
-    pub fn lounge_phrase(self) -> &'static str {
+    /// The same as a feat, for the line that sums up a past season.
+    pub fn feat(self) -> &'static str {
         match self {
             WinKind::Dominated => "dominated the realm",
             WinKind::SeasonOver => "won the realm on the clock",
