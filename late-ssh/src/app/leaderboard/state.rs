@@ -136,7 +136,7 @@ impl Board {
                 Difficulty::Medium.points(),
                 Difficulty::Hard.points(),
             ),
-            Self::TimeOnline => "total connected time".to_string(),
+            Self::TimeOnline => "total time at the keys, idle time left out".to_string(),
             Self::TopChat => "monthly messages".to_string(),
             Self::Daily(_) => "daily wins".to_string(),
             Self::Score(_) => "best score".to_string(),

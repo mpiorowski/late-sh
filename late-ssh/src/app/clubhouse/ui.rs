@@ -1802,7 +1802,7 @@ pub(crate) fn draw_tour_overlay(
             Screen::Arcade,
             " ✦ the tour · the week ",
             week().tour_lines(),
-            "into the chat",
+            "then pick what's next",
         ),
         // The music, lobby, practice-table, dungeon and board stops write
         // their pitch into the real surface they hold open: see
@@ -1852,20 +1852,37 @@ pub(crate) fn draw_tour_overlay(
 /// `draw_above`);
 /// every other stop gets it in a box of its own (`draw_box`).
 pub(crate) struct TourHeader {
-    title: &'static str,
-    lines: Vec<Line<'static>>,
-    keys: Vec<Span<'static>>,
+    pub(super) title: &'static str,
+    pub(super) lines: Vec<Line<'static>>,
+    pub(super) keys: Vec<Span<'static>>,
 }
 
 /// Blank columns between a frame and a tour stop's text, the same in a box
 /// as in the modals that host one.
 pub(crate) const TOUR_SIDE_PADDING: u16 = 2;
 
+/// Rows a header takes besides its pitch: the title, a breathing row, the
+/// breaker.
+const HEADER_OWN_ROWS: u16 = 3;
+
+/// Rows a box puts around a header: its border and a breathing row, above
+/// and below.
+const BOX_FRAME_ROWS: u16 = 4;
+
 impl TourHeader {
     /// Rows the header takes: the title, the pitch, a breathing row, the
     /// breaker.
     pub(crate) fn rows(&self) -> u16 {
-        self.lines.len() as u16 + 3
+        self.lines.len() as u16 + HEADER_OWN_ROWS
+    }
+
+    /// Rows of pitch a box in `area` has room for before `draw_box` cuts
+    /// it.
+    pub(super) fn box_pitch_rows(area: Rect) -> usize {
+        usize::from(
+            area.height
+                .saturating_sub(1 + BOX_FRAME_ROWS + HEADER_OWN_ROWS),
+        )
     }
 
     /// The stop in a box of its own, centered over the page it pitches,
@@ -1883,7 +1900,7 @@ impl TourHeader {
             .max(keys_width + 12);
         let width = (content + 2 + 2 * usize::from(TOUR_SIDE_PADDING))
             .min(usize::from(area.width).saturating_sub(2)) as u16;
-        let height = (self.rows() + 4).min(area.height.saturating_sub(1));
+        let height = (self.rows() + BOX_FRAME_ROWS).min(area.height.saturating_sub(1));
         let rect = Rect {
             x: area.x + (area.width.saturating_sub(width)) / 2,
             y: area.y + (area.height.saturating_sub(height)) / 3,

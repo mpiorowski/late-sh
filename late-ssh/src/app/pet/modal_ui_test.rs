@@ -135,7 +135,7 @@ fn care_text(state: &PetState, width: u16) -> String {
 }
 
 /// A restless pet's play row says why it is restless and how many fetches
-/// settle it.
+/// settle it, and its spar rows what it costs on the rug.
 #[tokio::test]
 async fn a_restless_pet_is_told_how_many_fetches_settle_it() {
     let test_db = new_test_db().await;
@@ -154,6 +154,24 @@ async fn a_restless_pet_is_told_how_many_fetches_settle_it() {
     let text = care_text(&state, 76);
     assert!(
         text.contains("no play in 3 days, 5 more fetches settle it"),
+        "{text}"
+    );
+    let sheet = SparSheet {
+        record: SparRecord {
+            wins: 0,
+            losses: 0,
+            draws: 0,
+        },
+        rug_defenses: None,
+    };
+    let text = care_box_with(&state, 88, Some(sheet))
+        .join(" ")
+        .replace('│', " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(
+        text.contains("restless: -1 on the first tied beat · 5 fetches or a spar settles it"),
         "{text}"
     );
 }
@@ -193,7 +211,8 @@ async fn the_spar_rows_say_which_style_beats_which_and_what_gives_a_pet_a_boost(
         "brace bookish (puzzle) beats shove",
         "sidestep quick (arcade), cunning (match) beats brace",
         "today's treat is its style · it beats the one it reads 63 bouts in 100",
-        "boost not fed: a treat takes the first tied beat · a win in any game gives one",
+        "boost a treat today: +1 on the first tied beat · a win in any game gives one",
+        "3 days together without play: -1 on the first tied beat",
         "bond 0: 0 in 100 to hold on once at the edge · feed, play or spar daily",
         "each backer: +4% on tied beats, up to +20% · bet 1,000 chips, win 2,000",
         "start /spar: the rug's holder (starts ahead), 1,000 chips to win 2,000",

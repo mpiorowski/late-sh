@@ -23,7 +23,7 @@ use late_core::models::user::{LandingPage, TerminalImagesMode};
 
 use crate::{
     app::activity::event::ActivityEvent,
-    app::audio::client_state::ClientAudioState,
+    app::audio::client_state::{Capability, ClientAudioState},
     app::files::inline_image::InlineImageSymbolMode,
     app::files::terminal_image::{
         TerminalImageProtocol, TerminalImageRenderState, da1_probe, iterm2_capabilities_probe,
@@ -435,6 +435,7 @@ pub struct SessionConfig {
     pub pot_service: Option<crate::app::pot::svc::PotService>,
     /// Invites: the Settings dialog and newcomer minutes.
     pub referral_service: crate::app::referral::svc::ReferralService,
+    pub leaderboard_service: crate::app::leaderboard::svc::LeaderboardService,
     /// Turns this session's input into active minutes while the account is
     /// young. Built from the account's creation time; inert in test apps.
     pub newcomer_clock: crate::app::referral::state::NewcomerClock,
@@ -678,6 +679,7 @@ pub struct App {
     pub(super) flair_directory: Option<crate::app::common::username_effect::NameFlairDirectory>,
     pub(super) pot_service: Option<crate::app::pot::svc::PotService>,
     pub(super) referral_service: crate::app::referral::svc::ReferralService,
+    pub(super) leaderboard_service: crate::app::leaderboard::svc::LeaderboardService,
     pub(super) newcomer_clock: crate::app::referral::state::NewcomerClock,
     /// When the account was created, for `App::tenure` (the newcomer
     /// split on the attention and session counters).
@@ -1699,8 +1701,8 @@ impl App {
             show_lobby_modal: false,
             show_ultimate_modal: false,
             ultimate_cooldown_was_running: false,
-            // Newcomers get it too: after the tour, it is the best answer
-            // to "is anyone here?" and doubles as the room directory.
+            // Armed for newcomers too; the box the `Board` tour ends on
+            // (`clubhouse/whats_next`) takes its place that day.
             paper: crate::app::paper::state::PaperState::new(
                 config.paper_service,
                 config.paper_at_login && resume.is_none(),
@@ -1797,6 +1799,7 @@ impl App {
                 .map(crate::app::pot::svc::PotService::subscribe_events),
             pot_service: config.pot_service,
             referral_service: config.referral_service.clone(),
+            leaderboard_service: config.leaderboard_service,
             newcomer_clock: config.newcomer_clock,
             account_created: config.account_created,
             pot_view: crate::app::pot::state::PotView::default(),
@@ -3143,6 +3146,7 @@ impl App {
             || self.show_lobby_modal
             || self.paper.modal.is_some()
             || self.comeback.is_open()
+            || self.clubhouse.whats_next.is_some()
             || self.stream_modal.is_some()
             || self.show_help
             || self.show_ultimate_modal
@@ -3945,7 +3949,7 @@ impl App {
     pub fn paired_cli_supports_voice(&self) -> bool {
         self.paired_client_registry
             .as_ref()
-            .is_some_and(|registry| registry.has_voice_cli(&self.session_token))
+            .is_some_and(|registry| registry.has_cli_with(&self.session_token, Capability::Voice))
     }
 
     /// The voice channel the user can currently join, based on the visible
@@ -4169,7 +4173,7 @@ impl App {
             }
         }
         // A live stream room on screen plays its stream by itself.
-        crate::app::video::svc::auto_watch(self, self.chat.last_stream_room_drawn.get());
+        crate::app::video::svc::auto_watch(self);
 
         // Walking into a stream room counts as arriving at the stream. No
         // banner for the viewer: they can see where they are.

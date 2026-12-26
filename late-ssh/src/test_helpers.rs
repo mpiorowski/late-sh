@@ -23,7 +23,7 @@ use crate::app::arcade::twenty_forty_eight::svc::TwentyFortyEightService;
 use crate::app::arcade::word_wheel::svc::WordWheelService;
 use crate::app::artboard::provenance::ArtboardProvenance;
 use crate::app::bonsai::svc::BonsaiService;
-use crate::app::chat::news::svc::ArticleService;
+use crate::app::chat::news::svc::{ArticleService, ThumbnailSource};
 use crate::app::chat::notifications::svc::NotificationService;
 use crate::app::chat::svc::ChatService;
 use crate::app::games::chips::svc::ChipService;
@@ -299,7 +299,12 @@ pub fn test_app_state(db: Db, config: Config) -> State {
         config.web_url.clone(),
     );
     let jobs_service = crate::app::jobs::svc::JobsService::new(db.clone(), ai_service.clone());
-    let article_service = ArticleService::new(db.clone(), ai_service.clone(), chat_service.clone());
+    let article_service = ArticleService::new(
+        db.clone(),
+        ai_service.clone(),
+        chat_service.clone(),
+        ThumbnailSource::Off,
+    );
     let feed_service = crate::app::chat::feeds::svc::FeedService::new(db.clone());
     let showcase_service = crate::app::chat::showcase::svc::ShowcaseService::new(db.clone());
     let work_service = crate::app::chat::work::svc::WorkService::new(db.clone());
@@ -636,6 +641,7 @@ fn make_app_with_chat_service_and_permissions(
             db.clone(),
             AiService::new(false, None),
             chat_service.clone(),
+            ThumbnailSource::Off,
         ),
         calendar_service: crate::app::calendar::svc::CalendarService::new(db.clone()),
         feed_service: crate::app::chat::feeds::svc::FeedService::new(db.clone()),
@@ -855,6 +861,7 @@ fn make_app_with_chat_service_and_permissions(
         flair_directory: None,
         pot_service: None,
         referral_service: crate::app::referral::svc::ReferralService::new(db.clone()),
+        leaderboard_service: LeaderboardService::new(db.clone()),
         newcomer_clock: crate::app::referral::state::NewcomerClock::inert(),
         // A regular, unless the world owes a comeback moment: the newcomer
         // counters are no-ops in tests either way.
@@ -963,6 +970,7 @@ pub fn make_app_with_paired_client(
             db.clone(),
             AiService::new(false, None),
             chat_service.clone(),
+            ThumbnailSource::Off,
         ),
         calendar_service: crate::app::calendar::svc::CalendarService::new(db.clone()),
         feed_service: crate::app::chat::feeds::svc::FeedService::new(db.clone()),
@@ -1186,6 +1194,7 @@ pub fn make_app_with_paired_client(
         flair_directory: None,
         pot_service: None,
         referral_service: crate::app::referral::svc::ReferralService::new(db.clone()),
+        leaderboard_service: LeaderboardService::new(db.clone()),
         newcomer_clock: crate::app::referral::state::NewcomerClock::inert(),
         // A regular: the newcomer counters are no-ops in tests either way.
         account_created: chrono::DateTime::UNIX_EPOCH,

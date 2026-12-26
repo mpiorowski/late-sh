@@ -296,6 +296,21 @@ impl State {
         })
     }
 
+    /// Index of the easiest daily difficulty not finished today, won or
+    /// lost: the live board when it is the active daily, the stored snapshot
+    /// otherwise. A board never touched is open.
+    pub fn easiest_open_daily(&self) -> Option<usize> {
+        DIFFICULTIES.iter().enumerate().position(|(index, diff)| {
+            if self.mode == Mode::Daily && index == self.selected_difficulty {
+                !self.is_game_over
+            } else {
+                self.daily_snapshots
+                    .get(diff.key)
+                    .is_none_or(|snapshot| !snapshot.is_game_over)
+            }
+        })
+    }
+
     /// True while the active board is a daily (not a personal board). The
     /// backtick workspace cycle only counts daily boards as stops.
     pub fn is_daily_active(&self) -> bool {

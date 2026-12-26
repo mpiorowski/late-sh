@@ -2,6 +2,8 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use chrono::{DateTime, Utc};
+use ratatui::text::Line;
 use ratatui_textarea::{TextArea, WrapMode};
 use tokio::sync::{broadcast, oneshot, watch};
 use tokio::task::JoinHandle;
@@ -9,8 +11,8 @@ use uuid::Uuid;
 
 use crate::app::common::{composer, primitives::Banner};
 use late_core::models::article::{
-    ArticleEvent, ArticleFeedItem, ArticleSnapshot, NEWS_FEED_LIMIT, NEWS_SHARE_MAX_PAID_PER_DAY,
-    NEWS_SHARE_REWARD_CHIPS, NewsShareReward,
+    ArticleEvent, ArticleFeedItem, ArticleSnapshot, NEWS_FEED_LIMIT, NEWS_SHARE_COOLDOWN,
+    NEWS_SHARE_MAX_PAID_PER_DAY, NEWS_SHARE_REWARD_CHIPS, NewsShareReward,
 };
 use late_core::models::article_body::BodyStatus;
 use late_core::models::article_read::WatchPosition;
@@ -34,7 +36,11 @@ pub fn news_share_banner(lead: &str, reward: NewsShareReward) -> Banner {
 }
 
 use super::reader::state::{ReaderBody, ReaderModal};
-use super::svc::{ArticleService, BodyLoad, BodyReply, NewsSaveOutcome, ShelfStep};
+use super::svc::{
+    ArticleService, BodyLoad, BodyReply, NewsSaveOutcome, ShelfStep, StoryThumbnails,
+};
+use crate::app::audio::booth::live::render_picture;
+use crate::app::files::inline_image::InlineImageRenderSettings;
 use crate::app::video::state::{WatchMemory, WatchRequest, WatchSource, is_watchable};
 
 /// This session's news reads: the ids of the snapshot's articles the
@@ -105,14 +111,40 @@ pub(crate) fn has_fresh_unread_from_others(
     })
 }
 
+/// How a share's #lounge card draws (`ui::lounge_card_lines`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CardForm {
+    /// The news: the whole card, hard to miss.
+    Fresh,
+    /// Old news: its title and where it is from, so a run of shares does
+    /// not push the room's talk off the screen.
+    Folded,
+}
+
+/// A card is fresh for as long as its sharer's cooldown runs
+/// (`NEWS_SHARE_COOLDOWN`, from the share itself), so one sharer never has
+/// two whole cards in the room.
+pub(crate) fn card_form(item: &ArticleFeedItem, now: DateTime<Utc>) -> CardForm {
+    match now < item.article.created + NEWS_SHARE_COOLDOWN {
+        true => CardForm::Fresh,
+        false => CardForm::Folded,
+    }
+}
+
 /// Outcome of one tab tick: the banner to surface plus whether a drained
 /// snapshot or event may have changed the rendered tab (badge counts, article list).
 pub struct NewsTick {
     pub banner: Option<Banner>,
     pub changed: bool,
-    /// The #lounge cards were replaced: chat's rows draw them.
+    /// The #lounge cards were replaced, or one of them folded on the clock:
+    /// chat's rows draw them.
     pub cards_changed: bool,
 }
+
+/// Thumbnails painted in one tick at most. The symbols are picked cell by
+/// cell, and a session that opens on a feed full of videos has every one
+/// of them to paint: spread over a few ticks, none of them stalls.
+const PICTURES_PER_TICK: usize = 4;
 
 /// The banner for an `s`, from what it did to the shelf. Both `s` surfaces
 /// (the News room and the reader) and a save the service refused read this.
@@ -174,6 +206,10 @@ pub struct State {
     /// The snapshot's #lounge cards, by the card's message id: what chat
     /// draws those messages as.
     lounge_cards: Arc<HashMap<Uuid, ArticleFeedItem>>,
+    /// How many of them were fresh at the last tick. A card only ever goes
+    /// from fresh to folded, so under one snapshot a different count is a
+    /// card that folded.
+    fresh_cards: usize,
     /// The reader's shelf (`article_saves`), newest save first, at most
     /// `NEWS_SAVED_LIMIT`. Replaced by every load; a save or an unsave
     /// moves it at once, ahead of the write, so the story changes section
@@ -203,9 +239,22 @@ pub struct State {
     preserve_marker: bool,
     composing: bool,
     composer: TextArea<'static>,
-    processing: bool,
+    /// The share the composer has out, by the handle that cancels it:
+    /// the composer is processing exactly while this is set.
     current_task: Option<tokio::task::AbortHandle>,
     reader: Option<OpenReader>,
+    thumbnails_rx: watch::Receiver<StoryThumbnails>,
+    /// The service's thumbnails as of the last `refresh_pictures`.
+    thumbnails: StoryThumbnails,
+    /// The snapshot's video stories as this session's terminal paints
+    /// them, by article id: the picture a story shows in place of its
+    /// ascii art, kept so no frame renders one.
+    pictures: HashMap<Uuid, Vec<Line<'static>>>,
+    /// The terminal settings `pictures` were painted for.
+    picture_settings: InlineImageRenderSettings,
+    /// Thumbnails still to paint, oldest share first: the newest is taken
+    /// off the end.
+    to_paint: Vec<Uuid>,
 }
 
 /// The reader on screen, the story it is on, and its outstanding body
@@ -224,6 +273,7 @@ impl State {
     pub fn new(article_service: ArticleService, user_id: Uuid, is_admin: bool) -> Self {
         let snapshot_rx = article_service.subscribe_snapshot();
         let event_rx = article_service.subscribe_events();
+        let thumbnails_rx = article_service.subscribe_thumbnails();
         article_service.list_articles_task();
         article_service.load_reads_task(user_id);
         let first_shelf_load = article_service.shelf_task(user_id, ShelfStep::Load, None);
@@ -233,6 +283,7 @@ impl State {
             is_admin,
             source_articles: Vec::new(),
             lounge_cards: Arc::default(),
+            fresh_cards: 0,
             saved_articles: Vec::new(),
             shelf_step: Some(first_shelf_load),
             articles: Vec::new(),
@@ -249,9 +300,13 @@ impl State {
             preserve_marker: false,
             composing: false,
             composer: new_news_textarea(),
-            processing: false,
             current_task: None,
             reader: None,
+            thumbnails_rx,
+            thumbnails: StoryThumbnails::default(),
+            pictures: HashMap::new(),
+            picture_settings: InlineImageRenderSettings::default(),
+            to_paint: Vec::new(),
         }
     }
 
@@ -302,6 +357,60 @@ impl State {
     /// Every #lounge card this session knows, by the card's message id.
     pub(crate) fn lounge_cards(&self) -> &HashMap<Uuid, ArticleFeedItem> {
         &self.lounge_cards
+    }
+
+    /// The video stories' pictures, by article id (`refresh_pictures`).
+    pub(crate) fn pictures(&self) -> &HashMap<Uuid, Vec<Line<'static>>> {
+        &self.pictures
+    }
+
+    /// Keep the pictures in step with the service's thumbnails and this
+    /// terminal's `settings`: a story that left drops its picture, new
+    /// settings repaint every one, and up to `PICTURES_PER_TICK` of what is
+    /// missing are painted, the newest share first. True when a picture
+    /// came or went.
+    pub(crate) fn refresh_pictures(&mut self, settings: InlineImageRenderSettings) -> bool {
+        let mut changed = false;
+        let landed = self.thumbnails_rx.has_changed().unwrap_or(false);
+        let repaint = settings != self.picture_settings;
+        if landed || repaint {
+            self.thumbnails = self.thumbnails_rx.borrow_and_update().clone();
+            self.picture_settings = settings;
+            let before = self.pictures.len();
+            match repaint {
+                true => self.pictures.clear(),
+                false => self
+                    .pictures
+                    .retain(|article_id, _| self.thumbnails.contains_key(article_id)),
+            }
+            changed = self.pictures.len() != before;
+            // Ids are UUID v7, so this is oldest share first.
+            self.to_paint = self
+                .thumbnails
+                .keys()
+                .filter(|article_id| !self.pictures.contains_key(article_id))
+                .copied()
+                .collect();
+            self.to_paint.sort_unstable();
+        }
+        for _ in 0..PICTURES_PER_TICK {
+            let Some(article_id) = self.to_paint.pop() else {
+                break;
+            };
+            let thumbnail = &self.thumbnails[&article_id];
+            match render_picture(thumbnail, settings) {
+                Ok(lines) => {
+                    self.pictures.insert(article_id, lines);
+                    changed = true;
+                }
+                // Left with its ascii art until the thumbnails or the
+                // settings next change.
+                Err(error) => {
+                    tracing::warn!(error = ?error, %article_id, "failed to render news thumbnail");
+                }
+            }
+        }
+        changed
     }
 
     /// The story a #lounge message is the card of, if it is one.
@@ -452,12 +561,11 @@ impl State {
     }
 
     pub fn processing(&self) -> bool {
-        self.processing
+        self.current_task.is_some()
     }
 
     pub fn start_composing(&mut self) {
         self.composing = true;
-        self.processing = false;
         composer::set_themed_textarea_cursor_visible(&mut self.composer, true);
     }
 
@@ -467,7 +575,6 @@ impl State {
         }
         self.composing = false;
         self.composer = new_news_textarea();
-        self.processing = false;
     }
 
     /// A visit to the News room: every article in the snapshot is read.
@@ -499,90 +606,90 @@ impl State {
     }
 
     pub fn composer_push(&mut self, ch: char) {
-        if !self.processing {
+        if !self.processing() {
             self.composer.insert_char(ch);
         }
     }
 
     pub fn composer_clear(&mut self) {
-        if !self.processing {
+        if !self.processing() {
             self.composer = new_news_textarea();
             composer::set_themed_textarea_cursor_visible(&mut self.composer, self.composing);
         }
     }
     pub fn composer_pop(&mut self) {
-        if !self.processing {
+        if !self.processing() {
             self.composer.delete_char();
         }
     }
 
     pub fn composer_paste(&mut self) {
-        if !self.processing {
+        if !self.processing() {
             self.composer.paste();
         }
     }
 
     pub fn composer_undo(&mut self) {
-        if !self.processing {
+        if !self.processing() {
             self.composer.undo();
         }
     }
 
     pub fn composer_delete_right(&mut self) {
-        if !self.processing {
+        if !self.processing() {
             self.composer.delete_next_char();
         }
     }
 
     pub fn composer_delete_word_left(&mut self) {
-        if !self.processing {
+        if !self.processing() {
             self.composer.delete_word();
         }
     }
 
     pub fn composer_delete_word_right(&mut self) {
-        if !self.processing {
+        if !self.processing() {
             self.composer.delete_next_word();
         }
     }
 
     pub fn composer_cursor_left(&mut self) {
-        if !self.processing {
+        if !self.processing() {
             self.composer
                 .move_cursor(ratatui_textarea::CursorMove::Back);
         }
     }
 
     pub fn composer_cursor_right(&mut self) {
-        if !self.processing {
+        if !self.processing() {
             self.composer
                 .move_cursor(ratatui_textarea::CursorMove::Forward);
         }
     }
 
     pub fn composer_cursor_word_left(&mut self) {
-        if !self.processing {
+        if !self.processing() {
             self.composer
                 .move_cursor(ratatui_textarea::CursorMove::WordBack);
         }
     }
 
     pub fn composer_cursor_word_right(&mut self) {
-        if !self.processing {
+        if !self.processing() {
             self.composer
                 .move_cursor(ratatui_textarea::CursorMove::WordForward);
         }
     }
 
     pub fn composer_cursor_home(&mut self) {
-        if !self.processing {
+        if !self.processing() {
             self.composer
                 .move_cursor(ratatui_textarea::CursorMove::Head);
         }
     }
 
     pub fn composer_cursor_end(&mut self) {
-        if !self.processing {
+        if !self.processing() {
             self.composer.move_cursor(ratatui_textarea::CursorMove::End);
         }
     }
@@ -742,15 +849,14 @@ impl State {
 
     pub fn submit_composer(&mut self) {
         let url = self.composer.lines().join("");
-        if self.processing || url.trim().is_empty() {
+        if self.processing() || url.trim().is_empty() {
             return;
         }
-        self.processing = true;
         composer::set_themed_textarea_cursor_visible(&mut self.composer, false);
         self.current_task = Some(self.article_service.process_url(self.user_id, url.trim()));
     }
 
-    pub fn tick(&mut self) -> NewsTick {
+    pub fn tick(&mut self, now: DateTime<Utc>) -> NewsTick {
         // Peek before draining: anything queued may change the rendered tab
         // (badge counts, article list), so it counts as changed.
         let changed = self.snapshot_rx.has_changed().unwrap_or(false) || !self.event_rx.is_empty();
@@ -758,10 +864,19 @@ impl State {
         let snapshot_banner = self.drain_snapshot();
         let event_banner = self.drain_events();
         let body = self.drain_reader_body();
+        // A card folds on the clock with no event behind it, so the tick is
+        // what tells chat to lay its rows out again.
+        let fresh_before = self.fresh_cards;
+        self.fresh_cards = self
+            .lounge_cards
+            .values()
+            .filter(|item| card_form(item, now) == CardForm::Fresh)
+            .count();
+        let folded = self.fresh_cards != fresh_before;
         NewsTick {
             banner: event_banner.or(body.banner).or(snapshot_banner),
-            changed: changed || body.changed,
-            cards_changed: !Arc::ptr_eq(&cards_before, &self.lounge_cards),
+            changed: changed || body.changed || folded,
+            cards_changed: !Arc::ptr_eq(&cards_before, &self.lounge_cards) || folded,
         }
     }
 
@@ -868,38 +983,37 @@ impl State {
         let mut banner = None;
         loop {
             match self.event_rx.try_recv() {
+                // Every session hears every event; another user's is not
+                // this session's.
+                Ok(event) if event.user_id() != self.user_id => {}
                 Ok(event) => match event {
-                    ArticleEvent::Created {
-                        user_id, reward, ..
-                    } if self.user_id == user_id => {
+                    ArticleEvent::Created { reward, .. } => {
                         self.current_task = None;
                         self.composing = false;
-                        self.processing = false;
                         self.composer = new_news_textarea();
                         banner = Some(news_share_banner("Article shared!", reward));
                     }
-                    ArticleEvent::Failed { user_id, error, .. } if self.user_id == user_id => {
+                    ArticleEvent::Failed { error, .. } => {
                         self.current_task = None;
-                        self.processing = false;
                         composer::set_themed_textarea_cursor_visible(
                             &mut self.composer,
                             self.composing,
                         );
                         banner = Some(Banner::error(&format!("Failed: {}", error)));
                     }
-                    ArticleEvent::Deleted { user_id } if self.user_id == user_id => {
+                    ArticleEvent::Deleted { .. } => {
                         // The delete cascaded through the shelf; re-read it.
                         self.queue_shelf_step(ShelfStep::Load);
                         banner = Some(Banner::success("Article deleted."));
                     }
-                    ArticleEvent::SavesLoaded { user_id, saved } if self.user_id == user_id => {
+                    ArticleEvent::SavesLoaded { saved, .. } => {
                         self.saved_articles = saved;
                         self.rebuild_display();
                     }
-                    ArticleEvent::SaveRefused { user_id } if self.user_id == user_id => {
+                    ArticleEvent::SaveRefused { .. } => {
                         banner = Some(save_banner(NewsSaveOutcome::Full));
                     }
-                    ArticleEvent::ReadsLoaded { user_id, reads } if self.user_id == user_id => {
+                    ArticleEvent::ReadsLoaded { reads, .. } => {
                         // Reads only grow, so a load merges: two writes'
                         // loads landing in either order never take a read
                         // back, and neither does a load older than a mark
@@ -926,7 +1040,6 @@ impl State {
                             self.marker = read_ids.clone();
                         }
                     }
-                    _ => (),
                 },
                 Err(broadcast::error::TryRecvError::Empty) => break,
                 // Skipped events are gone; the receiver resumes at the oldest

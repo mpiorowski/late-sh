@@ -357,15 +357,20 @@ fn challenger_stake_note(card: &SparCard, scene: Scene<'_>) -> String {
 }
 
 /// How a pet fights today: `bookish (brace)`, the title its treat gave it
-/// and the stance that favors, or `not fed (no style)`.
+/// and the stance that favors, or `not fed (no style)`, then `, restless`
+/// for a pet nobody played with.
 fn fighter_tags(fighter: &Fighter) -> String {
-    match fighter.treat {
+    let style = match fighter.treat {
         Some(kind) => format!(
             "{} ({})",
             kind.title().trim_start_matches("the "),
             style_of(kind).label()
         ),
         None => "not fed (no style)".to_string(),
+    };
+    match fighter.restless {
+        true => format!("{style}, restless"),
+        false => style,
     }
 }
 

@@ -308,6 +308,16 @@ pub(crate) fn open_field(app: &mut App) {
     app.arcade.is_playing_game = true;
 }
 
+/// Today's Minesweeper at one difficulty as the open Arcade board: the
+/// puzzle the box after the tour offers. The caller switches the screen.
+pub(crate) fn open_daily_minesweeper(app: &mut App, difficulty: usize) {
+    app.minesweeper_state.ensure_current_daily();
+    app.minesweeper_state.open_daily(difficulty);
+    app.arcade.game_selection = LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::Minesweeper));
+    app.arcade.solvers_open = false;
+    app.arcade.is_playing_game = true;
+}
+
 /// The board the first-visit tour borrows: today's Netwalk daily at its
 /// easiest difficulty, opened as the active Arcade game the way Enter on
 /// its lobby card opens it, so the win it produces is a real one (the win

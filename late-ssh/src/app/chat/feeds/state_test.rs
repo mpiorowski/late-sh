@@ -8,7 +8,7 @@ use uuid::Uuid;
 use super::State;
 use crate::app::ai::svc::AiService;
 use crate::app::chat::feeds::svc::FeedService;
-use crate::app::chat::news::svc::ArticleService;
+use crate::app::chat::news::svc::{ArticleService, ThumbnailSource};
 use crate::app::chat::notifications::svc::NotificationService;
 use crate::app::chat::svc::ChatService;
 use crate::test_helpers::new_test_db;
@@ -59,7 +59,12 @@ async fn entries_run_oldest_to_newest_and_the_cursor_holds_its_entry() {
     let test_db = new_test_db().await;
     let db = test_db.db.clone();
     let chat = ChatService::new(db.clone(), NotificationService::new(db.clone()));
-    let articles = ArticleService::new(db.clone(), AiService::new(false, None), chat);
+    let articles = ArticleService::new(
+        db.clone(),
+        AiService::new(false, None),
+        chat,
+        ThumbnailSource::Off,
+    );
     let mut state = State::new(FeedService::new(db), articles, Uuid::from_u128(2_000));
 
     state.set_entries(vec![entry(3), entry(2), entry(1)]);
@@ -101,7 +106,12 @@ async fn an_entry_already_in_news_reads_as_shared() {
     .await
     .expect("seed article");
     let chat = ChatService::new(db.clone(), NotificationService::new(db.clone()));
-    let articles = ArticleService::new(db.clone(), AiService::new(false, None), chat);
+    let articles = ArticleService::new(
+        db.clone(),
+        AiService::new(false, None),
+        chat,
+        ThumbnailSource::Off,
+    );
     let mut events = articles.subscribe_events();
     let mut state = State::new(FeedService::new(db), articles, user.id);
     state.set_entries(vec![entry(7)]);

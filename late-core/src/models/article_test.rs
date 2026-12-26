@@ -1,8 +1,8 @@
 use crate::{
     models::{
         article::{
-            Article, ArticleParams, NEWS_SHARE_MAX_PAID_PER_DAY, NEWS_SHARE_REWARD_CHIPS,
-            NewsShareReward,
+            Article, ArticleDeleter, ArticleParams, NEWS_SHARE_COOLDOWN,
+            NEWS_SHARE_MAX_PAID_PER_DAY, NEWS_SHARE_REWARD_CHIPS, NewsShareReward, ShareRefusal,
         },
         chips::{INITIAL_CHIP_BALANCE, UserChips},
         user::{User, UserParams},
@@ -163,6 +163,7 @@ async fn create_shared_pays_at_most_the_daily_cap() {
             .await
             .expect("share inside the cap");
         assert_eq!(reward, NewsShareReward::Paid, "share {n} inside the cap");
+        age_shares_past_the_cooldown(&client, user.id).await;
     }
     let paid = INITIAL_CHIP_BALANCE + NEWS_SHARE_REWARD_CHIPS * NEWS_SHARE_MAX_PAID_PER_DAY;
     assert_eq!(balance(&client, user.id).await, paid);
@@ -213,6 +214,87 @@ async fn create_shared_pays_at_most_the_daily_cap() {
     );
 }
 
+/// One share every `NEWS_SHARE_COOLDOWN` a person: a second link inside it
+/// is refused by name with the wait left and publishes nothing, another
+/// sharer is not held by it, and once the wait is over the same link lands.
+#[tokio::test]
+async fn create_shared_refuses_a_second_share_inside_the_cooldown() {
+    let test_db = test_db().await;
+    let mut client = test_db.db.get().await.expect("db client");
+    let user = create_test_user(&test_db.db, "news-cooldown-sharer").await;
+    let other = create_test_user(&test_db.db, "news-cooldown-other").await;
+    UserChips::ensure(&client, user.id)
+        .await
+        .expect("chips row");
+
+    Article::create_shared(
+        &mut client,
+        user.id,
+        share_params(user.id, "https://example.com/cooldown-first"),
+    )
+    .await
+    .expect("first share");
+
+    let second_url = "https://example.com/cooldown-second";
+    let refused = Article::create_shared(&mut client, user.id, share_params(user.id, second_url))
+        .await
+        .expect_err("a second share inside the cooldown");
+    match refused.downcast::<ShareRefusal>() {
+        Ok(ShareRefusal::Cooldown { remaining }) => {
+            assert!(
+                remaining <= NEWS_SHARE_COOLDOWN
+                    && remaining > NEWS_SHARE_COOLDOWN - std::time::Duration::from_secs(60),
+                "the wait left is the cooldown less the moment since: {remaining:?}"
+            );
+        }
+        other => panic!("expected the cooldown refusal, got {other:?}"),
+    }
+    assert!(
+        Article::find_by_url(&client, second_url)
+            .await
+            .expect("lookup")
+            .is_none(),
+        "a refused share publishes nothing"
+    );
+    assert_eq!(
+        balance(&client, user.id).await,
+        INITIAL_CHIP_BALANCE + NEWS_SHARE_REWARD_CHIPS,
+        "a refused share pays nothing"
+    );
+
+    Article::create_shared(
+        &mut client,
+        other.id,
+        share_params(other.id, "https://example.com/cooldown-other"),
+    )
+    .await
+    .expect("another sharer is not held by it");
+
+    age_shares_past_the_cooldown(&client, user.id).await;
+    assert_eq!(
+        Article::share_cooldown_remaining(&**client, user.id)
+            .await
+            .expect("cooldown lookup"),
+        None
+    );
+    Article::create_shared(&mut client, user.id, share_params(user.id, second_url))
+        .await
+        .expect("share once the cooldown is over");
+}
+
+/// Moves `user_id`'s shares back past the cooldown, as if the wait was over.
+async fn age_shares_past_the_cooldown(client: &tokio_postgres::Client, user_id: uuid::Uuid) {
+    client
+        .execute(
+            "UPDATE articles
+             SET created = created - make_interval(secs => $2::double precision)
+             WHERE user_id = $1",
+            &[&user_id, &(NEWS_SHARE_COOLDOWN.as_secs_f64() + 1.0)],
+        )
+        .await
+        .expect("age the shares");
+}
+
 fn share_params(user_id: uuid::Uuid, url: &str) -> ArticleParams {
     ArticleParams {
         user_id,
@@ -229,4 +311,49 @@ async fn balance(client: &tokio_postgres::Client, user_id: uuid::Uuid) -> i64 {
         .expect("chips lookup")
         .expect("chips row")
         .balance
+}
+
+/// A share goes for its sharer and for staff, never for another user: the
+/// delete names the sharer in its own statement and hands the row back.
+#[tokio::test]
+async fn a_share_is_deleted_by_its_sharer_or_staff_only() {
+    let test_db = test_db().await;
+    let client = test_db.db.get().await.expect("db client");
+    let sharer = create_test_user(&test_db.db, "delete-sharer").await;
+    let other = create_test_user(&test_db.db, "delete-other").await;
+    let first = Article::create_by_user_id(
+        &client,
+        sharer.id,
+        share_params(sharer.id, "https://example.com/delete-one"),
+    )
+    .await
+    .expect("first share");
+    let second = Article::create_by_user_id(
+        &client,
+        sharer.id,
+        share_params(sharer.id, "https://example.com/delete-two"),
+    )
+    .await
+    .expect("second share");
+
+    let refused = Article::delete_returning(&client, first.id, ArticleDeleter::Sharer(other.id))
+        .await
+        .expect("delete as another user");
+    assert!(refused.is_none());
+    assert!(
+        Article::get(&client, first.id)
+            .await
+            .expect("reload the share")
+            .is_some(),
+        "another user's delete leaves the share"
+    );
+
+    let own = Article::delete_returning(&client, first.id, ArticleDeleter::Sharer(sharer.id))
+        .await
+        .expect("delete as the sharer");
+    assert_eq!(own.map(|article| article.id), Some(first.id));
+    let staff = Article::delete_returning(&client, second.id, ArticleDeleter::Staff)
+        .await
+        .expect("delete as staff");
+    assert_eq!(staff.map(|article| article.id), Some(second.id));
 }

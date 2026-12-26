@@ -10,20 +10,25 @@ use rand_core::{OsRng, RngCore};
 use tokio::sync::{Mutex, broadcast, watch};
 use uuid::Uuid;
 
-use crate::app::{
-    games::{
-        cards::{CardRank, CardSuit, PlayingCard},
-        chips::svc::ChipService,
+use crate::{
+    app::{
+        common::primitives::thousands,
+        games::{
+            cards::{CardRank, CardSuit, PlayingCard},
+            chips::svc::ChipService,
+        },
+        lobby::house::types::RoomGameEvent,
     },
-    lobby::house::types::RoomGameEvent,
+    metrics,
 };
 
-use super::settings::PokerTableSettings;
+use super::settings::{POKER_DAILY_LOSS_LIMIT, PokerTableSettings, poker_stack_allowance};
 
 pub const MAX_SEATS: usize = 4;
 
 const SEAT_IDLE_TIMEOUT_SECS: u64 = 5 * 60;
 const MAX_MISSED_ACTIONS: u8 = 3;
+const LOSS_CHECK_FAILED: &str = "Could not check today's poker losses. Try again.";
 
 #[derive(Clone)]
 pub struct PokerService {
@@ -78,7 +83,6 @@ pub struct PokerSeat {
 #[derive(Clone, Debug, Default)]
 pub struct PokerPrivateSnapshot {
     pub hole_cards: Vec<PlayingCard>,
-    pub notice: Option<String>,
     /// Current table stack for this user when seated.
     pub balance: Option<i64>,
     /// Last known global chip balance for this user.
@@ -113,8 +117,12 @@ impl PokerPhase {
         }
     }
 
-    fn is_action_phase(self) -> bool {
-        matches!(self, Self::PreFlop | Self::Flop | Self::Turn | Self::River)
+    /// A betting street, where a seat is waited on.
+    pub(in crate::app::lobby::house) fn is_action_phase(self) -> bool {
+        match self {
+            Self::PreFlop | Self::Flop | Self::Turn | Self::River => true,
+            Self::Waiting | Self::PostingBlinds | Self::Showdown => false,
+        }
     }
 }
 
@@ -210,24 +218,48 @@ impl PokerService {
         self.public_rx.borrow().clone()
     }
 
+    /// Seat a player, unless a fresh stack could take them past
+    /// [`POKER_DAILY_LOSS_LIMIT`]. The ledger is read before the state lock,
+    /// so two sits can race on one reading; the first takes the seat, and the
+    /// deal reads the ledger again.
     pub fn sit_task(&self, user_id: Uuid, balance: i64) {
         let svc = self.clone();
         tokio::spawn(async move {
-            let (activity_generation, seat_joined) = {
+            let allowance = match svc.chip_svc.poker_net_today(user_id).await {
+                Ok(net_today) => StackAllowance::Chips(poker_stack_allowance(net_today)),
+                Err(error) => {
+                    tracing::error!(
+                        ?error,
+                        user_id = %user_id,
+                        "failed to check the poker loss limit for a seat"
+                    );
+                    StackAllowance::Unknown
+                }
+            };
+            let (activity_generation, outcome) = {
                 let mut state = svc.state.lock().await;
-                let seat_joined = state.sit(user_id, balance);
+                let outcome = state.sit(user_id, balance, allowance);
                 let activity_generation = state.record_activity(user_id);
                 svc.publish(&state);
-                (activity_generation, seat_joined)
+                (activity_generation, outcome)
             };
             if let Some(activity_generation) = activity_generation {
                 svc.schedule_inactivity_kick(user_id, activity_generation);
             }
-            if seat_joined.is_some() {
-                let _ = svc.room_event_tx.send(RoomGameEvent::SeatJoined {
-                    room_id: svc.room_id,
-                    user_id,
-                });
+            match outcome {
+                SitOutcome::Seated(_) => {
+                    let _ = svc.room_event_tx.send(RoomGameEvent::SeatJoined {
+                        room_id: svc.room_id,
+                        user_id,
+                    });
+                }
+                SitOutcome::Refused(SitRefusal::LossLimit) => {
+                    metrics::record_poker_loss_limit_refusal();
+                }
+                SitOutcome::AlreadySeated
+                | SitOutcome::Refused(
+                    SitRefusal::ShortBalance | SitRefusal::TableFull | SitRefusal::CheckFailed,
+                ) => {}
             }
         });
     }
@@ -253,23 +285,58 @@ impl PokerService {
         });
     }
 
+    /// Deal a hand, after reading what every seated player can still lose
+    /// today. The sit check alone does not bound a day: a stack built up
+    /// before 00:00 UTC is all still there to lose after it.
     pub fn start_hand_task(&self, user_id: Uuid) {
         let svc = self.clone();
         tokio::spawn(async move {
-            let (activity_generation, requests) = {
+            let (activity_generation, check) = {
                 let mut state = svc.state.lock().await;
-                let requests = state.start_hand(user_id);
+                let check = state.deal_check(user_id);
                 let activity_generation = state.record_activity(user_id);
-                svc.publish(&state);
-                (activity_generation, requests)
+                if check.is_none() {
+                    svc.publish(&state);
+                }
+                (activity_generation, check)
             };
             if let Some(activity_generation) = activity_generation {
                 svc.schedule_inactivity_kick(user_id, activity_generation);
             }
+            let Some(check) = check else {
+                return;
+            };
+            let allowances = svc.stack_allowances(&check.players).await;
+            let requests = {
+                let mut state = svc.state.lock().await;
+                let requests = match allowances {
+                    Ok(allowances) => state.deal_checked(user_id, check.hand_number, &allowances),
+                    Err(error) => {
+                        tracing::error!(
+                            ?error,
+                            user_id = %user_id,
+                            "failed to check the poker loss limit for a deal"
+                        );
+                        state.status_message = LOSS_CHECK_FAILED.to_string();
+                        Vec::new()
+                    }
+                };
+                svc.publish(&state);
+                requests
+            };
             for request in requests {
                 svc.commit_request_task(request);
             }
         });
+    }
+
+    async fn stack_allowances(&self, players: &[Uuid]) -> anyhow::Result<Vec<(Uuid, i64)>> {
+        let mut allowances = Vec::with_capacity(players.len());
+        for &player in players {
+            let net_today = self.chip_svc.poker_net_today(player).await?;
+            allowances.push((player, poker_stack_allowance(net_today)));
+        }
+        Ok(allowances)
     }
 
     pub fn call_or_check_task(&self, user_id: Uuid) {
@@ -669,7 +736,6 @@ struct SharedState {
     community: Vec<PlayingCard>,
     deck: Vec<PlayingCard>,
     dealer_button: Option<usize>,
-    small_blind_seat: Option<usize>,
     big_blind_seat: Option<usize>,
     active_seat: Option<usize>,
     phase: PokerPhase,
@@ -682,7 +748,6 @@ struct SharedState {
     status_message: String,
     current_bet: i64,
     min_raise: i64,
-    pending_blinds: usize,
     action_deadline: Option<Instant>,
     action_countdown_id: u64,
     action_countdown_seat: Option<usize>,
@@ -703,7 +768,6 @@ impl SharedState {
 
     fn new_with_settings(room_id: Uuid, settings: PokerTableSettings) -> Self {
         let now = Instant::now();
-        let settings = settings.normalized();
         let big_blind = settings.big_blind();
         Self {
             room_id,
@@ -724,7 +788,6 @@ impl SharedState {
             community: Vec::new(),
             deck: Vec::new(),
             dealer_button: None,
-            small_blind_seat: None,
             big_blind_seat: None,
             active_seat: None,
             phase: PokerPhase::Waiting,
@@ -735,7 +798,6 @@ impl SharedState {
             status_message: "Take a seat. Two players can deal a hand.".to_string(),
             current_bet: 0,
             min_raise: big_blind,
-            pending_blinds: 0,
             action_deadline: None,
             action_countdown_id: 0,
             action_countdown_seat: None,
@@ -779,13 +841,6 @@ impl SharedState {
         let hole_cards = seat_index
             .map(|index| self.hole_cards[index].clone())
             .unwrap_or_default();
-        let notice = if !hole_cards.is_empty() && self.showdown_reveals {
-            Some("Showdown cards are public.".to_string())
-        } else if !hole_cards.is_empty() {
-            Some("Your hole cards are private.".to_string())
-        } else {
-            None
-        };
         let balance = seat_index.map(|index| self.balances[index]);
         let to_call = seat_index
             .map(|index| self.to_call(index))
@@ -796,7 +851,6 @@ impl SharedState {
 
         PokerPrivateSnapshot {
             hole_cards,
-            notice,
             balance,
             global_balance: self.global_balances.get(&user_id).copied(),
             to_call,
@@ -943,22 +997,36 @@ impl SharedState {
         Some(self.hole_cards[index].clone())
     }
 
-    fn sit(&mut self, user_id: Uuid, global_balance: i64) -> Option<usize> {
+    fn sit(&mut self, user_id: Uuid, global_balance: i64, allowance: StackAllowance) -> SitOutcome {
         self.sync_global_balance_value(user_id, global_balance);
         if self.seat_index(user_id).is_some() {
-            return None;
+            return SitOutcome::AlreadySeated;
         }
         let starting_stack = self.settings.starting_stack();
         if global_balance < starting_stack {
             self.status_message =
                 format!("Need {starting_stack} chips to sit at this poker table.");
-            return None;
+            return SitOutcome::Refused(SitRefusal::ShortBalance);
+        }
+        match allowance {
+            StackAllowance::Chips(chips) if chips >= starting_stack => {}
+            StackAllowance::Chips(_) => {
+                self.status_message = format!(
+                    "Daily poker loss limit of {} chips reached. It resets at 00:00 UTC.",
+                    thousands(POKER_DAILY_LOSS_LIMIT)
+                );
+                return SitOutcome::Refused(SitRefusal::LossLimit);
+            }
+            StackAllowance::Unknown => {
+                self.status_message = LOSS_CHECK_FAILED.to_string();
+                return SitOutcome::Refused(SitRefusal::CheckFailed);
+            }
         }
         let waits_for_next_hand =
             self.phase.is_action_phase() || self.phase == PokerPhase::PostingBlinds;
         let Some(index) = self.seats.iter().position(Option::is_none) else {
             self.status_message = "Poker table is full.".to_string();
-            return None;
+            return SitOutcome::Refused(SitRefusal::TableFull);
         };
         self.seats[index] = Some(user_id);
         self.balances[index] = starting_stack;
@@ -969,7 +1037,7 @@ impl SharedState {
         } else {
             "Waiting for a second funded player.".to_string()
         };
-        Some(index)
+        SitOutcome::Seated(index)
     }
 
     fn sync_balance(&mut self, user_id: Uuid, balance: i64) -> bool {
@@ -1030,21 +1098,76 @@ impl SharedState {
         Vec::new()
     }
 
-    fn start_hand(&mut self, user_id: Uuid) -> Vec<CommitRequest> {
+    fn can_deal(&mut self, user_id: Uuid) -> bool {
         if self.seat_index(user_id).is_none() {
             self.status_message = "Sit before dealing a hand.".to_string();
-            return Vec::new();
+            return false;
         }
         if self.settlement_pending {
             self.status_message = "Settling the previous pot.".to_string();
-            return Vec::new();
+            return false;
         }
         if !matches!(self.phase, PokerPhase::Waiting | PokerPhase::Showdown) {
             self.status_message = "Finish the current hand first.".to_string();
-            return Vec::new();
+            return false;
         }
         if self.pending_commit.iter().any(Option::is_some) {
             self.status_message = "Wait for pending chip actions.".to_string();
+            return false;
+        }
+        true
+    }
+
+    /// Whose losses to read before dealing, or `None` when the table is not
+    /// ready to deal. Ready means the last pot has settled, so the ledger
+    /// already holds everything the stacks do.
+    fn deal_check(&mut self, user_id: Uuid) -> Option<DealCheck> {
+        self.can_deal(user_id).then(|| DealCheck {
+            hand_number: self.hand_number,
+            players: self.seats.iter().copied().flatten().collect(),
+        })
+    }
+
+    /// Deal with every stack held to what its player can still lose today.
+    /// Trimming takes nothing from anyone: a stack is only how much of the
+    /// balance is in play. A stack taken today always fits, because a hand
+    /// moves it and the allowance by the same amount, so this only ever
+    /// touches one carried over midnight.
+    ///
+    /// `hand_number` is the one the allowances were read at. If another hand
+    /// was dealt since, they no longer match the stacks and this deal is
+    /// dropped.
+    fn deal_checked(
+        &mut self,
+        user_id: Uuid,
+        hand_number: u64,
+        allowances: &[(Uuid, i64)],
+    ) -> Vec<CommitRequest> {
+        if self.hand_number != hand_number {
+            return Vec::new();
+        }
+        let mut held = Vec::new();
+        for &(player, allowance) in allowances {
+            if let Some(index) = self.seat_index(player)
+                && self.balances[index] > allowance
+            {
+                self.balances[index] = allowance;
+                held.push(index);
+            }
+        }
+        let requests = self.start_hand(user_id);
+        if !held.is_empty() {
+            self.status_message = format!(
+                "{} held to the daily loss limit. {}",
+                seat_list(&held),
+                self.status_message
+            );
+        }
+        requests
+    }
+
+    fn start_hand(&mut self, user_id: Uuid) -> Vec<CommitRequest> {
+        if !self.can_deal(user_id) {
             return Vec::new();
         }
 
@@ -1072,7 +1195,6 @@ impl SharedState {
         self.winning_rank = None;
         self.current_bet = 0;
         self.min_raise = self.settings.big_blind();
-        self.pending_blinds = 0;
         self.clear_action_countdown();
         self.settlement_pending = false;
         self.showdown_reveals = false;
@@ -1099,7 +1221,6 @@ impl SharedState {
         }
 
         let (small_blind, big_blind) = self.blind_seats_for(dealer);
-        self.small_blind_seat = Some(small_blind);
         self.big_blind_seat = Some(big_blind);
         self.phase = PokerPhase::PostingBlinds;
         self.hand_number = self.hand_number.saturating_add(1);
@@ -1122,7 +1243,6 @@ impl SharedState {
         {
             requests.push(request);
         }
-        self.pending_blinds = requests.len();
         self.status_message = format!(
             "Hand {} dealt. Posting {}/{} blinds.",
             self.hand_number,
@@ -1409,8 +1529,7 @@ impl SharedState {
         self.last_action[index] = Some(self.action_for_commit(pending.kind, old_current_bet));
 
         if self.phase == PokerPhase::PostingBlinds {
-            self.pending_blinds = self.pending_blinds.saturating_sub(1);
-            if self.pending_blinds == 0 {
+            if self.pending_commit.iter().all(Option::is_none) {
                 return self.finish_blind_posting();
             }
             self.status_message = format!("Posted blind for seat {}.", index + 1);
@@ -1435,19 +1554,21 @@ impl SharedState {
         if self.phase == PokerPhase::PostingBlinds {
             self.folded[request.seat_index] = true;
             self.last_action[request.seat_index] = Some(PokerAction::Fold);
-            self.pending_blinds = self.pending_blinds.saturating_sub(1);
             self.status_message = format!(
                 "Seat {} could not post a blind and folded.",
                 request.seat_index + 1
             );
-            if self.pending_blinds == 0 {
+            if self.pending_commit.iter().all(Option::is_none) {
                 return self.finish_blind_posting();
             }
             return Vec::new();
         }
 
         self.status_message = message;
-        Vec::new()
+        match self.active_player_indices()[..] {
+            [winner] => self.finish_by_fold(winner),
+            _ => Vec::new(),
+        }
     }
 
     fn action_for_commit(&self, kind: CommitKind, old_current_bet: i64) -> PokerAction {
@@ -1569,7 +1690,14 @@ impl SharedState {
         Vec::new()
     }
 
+    /// End the hand for the last player standing. A bet still being debited
+    /// belongs to this pot, so the hand stays open until it lands or fails,
+    /// and that commit's outcome ends it.
     fn finish_by_fold(&mut self, winner: usize) -> Vec<PokerSettlement> {
+        if self.pending_commit.iter().any(Option::is_some) {
+            self.status_message = "Waiting for the last bet before settling.".to_string();
+            return Vec::new();
+        }
         self.phase = PokerPhase::Showdown;
         self.active_seat = None;
         self.clear_action_countdown();
@@ -1578,7 +1706,9 @@ impl SharedState {
         self.showdown_reveals = false;
         self.last_payout[winner] = self.pot() - self.committed[winner];
 
-        let settlements = self.settlements_for_single_winner(winner);
+        let mut credits = [0; MAX_SEATS];
+        credits[winner] = self.pot();
+        let settlements = self.settlements_from_credits(&credits);
         self.settlement_pending = !settlements.is_empty();
         self.status_message = if settlements.is_empty() {
             format!("Seat {} wins by fold. Press n for next hand.", winner + 1)
@@ -1683,7 +1813,7 @@ impl SharedState {
         levels.sort_unstable();
         levels.dedup();
 
-        let mut pots = Vec::new();
+        let mut pots: Vec<SidePot> = Vec::new();
         let mut previous = 0;
         for level in levels {
             let contributors = (0..MAX_SEATS)
@@ -1699,7 +1829,12 @@ impl SharedState {
                         && !self.folded[*index]
                 })
                 .collect::<Vec<_>>();
-            pots.push(SidePot { amount, eligible });
+            match pots.last_mut() {
+                // Everyone who bet this deep has folded: their chips go to
+                // the deepest pot somebody can still win.
+                Some(deepest) if eligible.is_empty() => deepest.amount += amount,
+                Some(_) | None => pots.push(SidePot { amount, eligible }),
+            }
             previous = level;
         }
         pots
@@ -1727,24 +1862,12 @@ impl SharedState {
         (0..MAX_SEATS)
             .filter_map(|index| {
                 let user_id = self.seats[index]?;
-                (self.committed[index] > 0).then_some(PokerSettlement {
+                // A winner by fold may have put nothing in: the blinds can
+                // leave before anyone else acts.
+                (credits[index] > 0 || self.committed[index] > 0).then_some(PokerSettlement {
                     user_id,
                     hand_id: self.hand_id,
                     credit: credits[index],
-                })
-            })
-            .collect()
-    }
-
-    fn settlements_for_single_winner(&self, winner: usize) -> Vec<PokerSettlement> {
-        let pot = self.pot();
-        (0..MAX_SEATS)
-            .filter_map(|index| {
-                let user_id = self.seats[index]?;
-                (self.committed[index] > 0).then_some(PokerSettlement {
-                    user_id,
-                    hand_id: self.hand_id,
-                    credit: if index == winner { pot } else { 0 },
                 })
             })
             .collect()
@@ -1759,11 +1882,6 @@ impl SharedState {
                 self.balances[index] = self.balances[index].saturating_add(update.credit);
             }
         }
-        for index in 0..MAX_SEATS {
-            if self.leave_after_hand[index] {
-                self.remove_seat(index);
-            }
-        }
         self.settlement_pending = false;
         self.status_message = if self.winners.is_empty() {
             "Pot settled. Press n for next hand.".to_string()
@@ -1773,6 +1891,7 @@ impl SharedState {
                 seat_list(&self.winners)
             )
         };
+        self.remove_leave_after_hand_seats();
     }
 
     fn settlement_failed(&mut self) {
@@ -1914,6 +2033,9 @@ impl SharedState {
         self.street_bet[index] = 0;
         self.pending_commit[index] = None;
         self.missed_actions[index] = 0;
+        // The win stays with who won it, not with the seat.
+        self.last_payout[index] = 0;
+        self.winners.retain(|winner| *winner != index);
 
         if self.occupied_count() == 0 {
             self.dealer_button = None;
@@ -1949,19 +2071,13 @@ impl SharedState {
         {
             return (false, Vec::new());
         }
+        // Same as leaving: a seat cannot fold out from under its own bet.
+        if self.pending_commit[seat_index].is_some() {
+            return (false, Vec::new());
+        }
 
         if self.phase.is_action_phase() && self.hole_cards[seat_index].len() == 2 {
-            self.folded[seat_index] = true;
-            self.acted_this_street[seat_index] = true;
-            self.last_action[seat_index] = Some(PokerAction::Fold);
-            self.leave_after_hand[seat_index] = true;
-            let settlements = if self.active_seat == Some(seat_index) {
-                self.advance_after_action(seat_index)
-            } else if self.active_player_indices().len() == 1 {
-                self.finish_by_fold(self.active_player_indices()[0])
-            } else {
-                Vec::new()
-            };
+            let settlements = self.leave(user_id);
             self.status_message = format!("Seat {} idle for 5m and folded.", seat_index + 1);
             return (true, settlements);
         }
@@ -1977,6 +2093,35 @@ impl SharedState {
 
         (false, Vec::new())
     }
+}
+
+/// The largest stack today's ledger lets a player sit with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StackAllowance {
+    Chips(i64),
+    /// The ledger could not be read.
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SitOutcome {
+    Seated(usize),
+    AlreadySeated,
+    Refused(SitRefusal),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SitRefusal {
+    ShortBalance,
+    TableFull,
+    /// A fresh stack could take the player past [`POKER_DAILY_LOSS_LIMIT`].
+    LossLimit,
+    CheckFailed,
+}
+
+struct DealCheck {
+    hand_number: u64,
+    players: Vec<Uuid>,
 }
 
 #[derive(Clone, Copy, Debug)]

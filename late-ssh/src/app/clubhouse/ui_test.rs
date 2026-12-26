@@ -638,7 +638,7 @@ fn the_week_stop_boxes_the_week_over_the_arcade_and_leads_to_the_chat() {
     );
     assert!(!joined.contains("and then"), "{rows:#?}");
     assert!(
-        joined.contains("[Enter] finish the tour · into the chat ──"),
+        joined.contains("[Enter] finish the tour · then pick what's next ──"),
         "{rows:#?}"
     );
 

@@ -122,7 +122,9 @@ impl SparCardState {
         now_utc: DateTime<Utc>,
     ) -> Option<Banner> {
         let card = self.house.get(&message_id)?;
-        if card.challenger_id == self.viewer_id || card.defender_id == self.viewer_id {
+        if card.bout.fighter(SparCorner::Challenger).user_id == self.viewer_id
+            || card.bout.fighter(SparCorner::Defender).user_id == self.viewer_id
+        {
             return Some(Banner::error(OWN_SPAR));
         }
         match card.scene(now_utc) {
@@ -149,7 +151,9 @@ impl SparCardState {
         let card = self.house.get(&message_id)?;
         Some(match card.scene(now_utc) {
             Scene::WeighIn { .. } => {
-                match card.challenger_id == self.viewer_id || card.defender_id == self.viewer_id {
+                match card.bout.fighter(SparCorner::Challenger).user_id == self.viewer_id
+                    || card.bout.fighter(SparCorner::Defender).user_id == self.viewer_id
+                {
                     true => Banner::success(OWN_SPAR),
                     false => Banner::success(&format!(
                         "1 backs {}, 2 backs {} for {} chips: {} back if your pet wins, your stake back on a draw. Each backer: +{CHEER_PERCENT}% for their pet to win a tied beat.",
@@ -222,8 +226,10 @@ impl SparCardState {
                             // A rug nobody held may have been the viewer's,
                             // their pet put away: its bout takes it off
                             // their sheet.
-                            sheet_moved |= card.challenger_id == self.viewer_id
-                                || card.defender_id == self.viewer_id
+                            sheet_moved |= card.bout.fighter(SparCorner::Challenger).user_id
+                                == self.viewer_id
+                                || card.bout.fighter(SparCorner::Defender).user_id
+                                    == self.viewer_id
                                 || match card.stake {
                                     SparStake::Claim => true,
                                     SparStake::Friendly | SparStake::Title => false,

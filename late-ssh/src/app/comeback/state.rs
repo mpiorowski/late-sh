@@ -25,8 +25,8 @@ pub enum Moment {
     /// `late` CLI and the listen page. Only to a session with no client
     /// paired; the CLI hears it already.
     HearIt,
-    /// The big games the tour never reaches: the Games hub's doors and the
-    /// Lobby's tables. To every newcomer once.
+    /// The big games the tour never walks through, only offers from its
+    /// closing box: the Games hub's doors and the Lobby's tables. To every newcomer once.
     BigGames,
     /// The People page the tour never reaches: the map, the work cards
     /// and the job shelf. To every newcomer once.

@@ -41,8 +41,8 @@ fn fellshard_has_dj() {
 }
 
 #[test]
-fn spoon_has_artist() {
-    assert_eq!(special_badges("spoon"), &[ARTIST]);
+fn spoon_has_mod_and_artist() {
+    assert_eq!(special_badges("spoon"), &[MODERATOR, ARTIST]);
 }
 
 #[test]

@@ -339,12 +339,15 @@ fn a_handed_off_session_never_releases_the_mute() {
     assert_eq!(plans, expected);
 }
 
-/// A CLI that can play advertises `video` and sends no blockers.
+/// A CLI that can play advertises `video` and sends no blockers, and a
+/// stream's sound switch with the streams.
 #[test]
 fn client_state_advertises_video_when_nothing_blocks_it() {
     let payload = client_state_payload(&client_info(vec![]), false, 30);
     let capabilities = payload["capabilities"].as_array().unwrap();
     assert!(capabilities.contains(&json!("video")));
+    assert!(capabilities.contains(&json!("video_stream")));
+    assert!(capabilities.contains(&json!("stream_sound")));
     assert!(payload.get("video_blockers").is_none());
 }
 
@@ -358,6 +361,7 @@ fn client_state_sends_blockers_instead_of_video() {
     );
     let capabilities = payload["capabilities"].as_array().unwrap();
     assert!(!capabilities.contains(&json!("video")));
+    assert!(!capabilities.contains(&json!("stream_sound")));
     assert_eq!(payload["video_blockers"], json!(["not_kitty", "no_mpv"]));
 }
 
@@ -452,17 +456,50 @@ fn video_play_stream_deserializes_from_its_wire_name() {
         r#"{"event":"video_play_stream","play_id":4,"livekit_url":"wss://rtc.late.sh","token":"jwt","voices":false,"left":10,"top":3,"cols":100,"rows":28}"#,
     )
     .unwrap();
+    assert!(
+        matches!(
+            msg,
+            PairControlMessage::VideoPlayStream {
+                play_id: 4,
+                ref livekit_url,
+                ref token,
+                voices: false,
+                sound: StreamSound::Stream,
+                left: 10,
+                top: 3,
+                cols: 100,
+                rows: 28,
+            } if livekit_url == "wss://rtc.late.sh" && token == "jwt"
+        ),
+        "a server from before the sound switch means the stream's own audio"
+    );
+
+    let msg = serde_json::from_str::<PairControlMessage>(
+        r#"{"event":"video_play_stream","play_id":4,"livekit_url":"wss://rtc.late.sh","token":"jwt","voices":false,"sound":"music","left":10,"top":3,"cols":100,"rows":28}"#,
+    )
+    .unwrap();
     assert!(matches!(
         msg,
         PairControlMessage::VideoPlayStream {
+            sound: StreamSound::Music,
+            ..
+        }
+    ));
+}
+
+/// F5 on the server switches a playing stream between its own audio and
+/// the house music.
+#[test]
+fn video_sound_deserializes_from_its_wire_name() {
+    let msg = serde_json::from_str::<PairControlMessage>(
+        r#"{"event":"video_sound","play_id":4,"sound":"music"}"#,
+    )
+    .unwrap();
+    assert!(matches!(
+        msg,
+        PairControlMessage::VideoSound {
             play_id: 4,
-            ref livekit_url,
-            ref token,
-            voices: false,
-            left: 10,
-            top: 3,
-            cols: 100,
-            rows: 28,
-        } if livekit_url == "wss://rtc.late.sh" && token == "jwt"
+            sound: StreamSound::Music
+        }
     ));
 }

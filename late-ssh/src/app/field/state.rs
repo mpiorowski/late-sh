@@ -247,17 +247,20 @@ impl FieldState {
     /// open within the rules' lapse) and have some of today's left. This
     /// is what puts the board among the backtick stops.
     pub fn opens_waiting(&self, now: DateTime<Utc>) -> Option<u8> {
-        let rules = self.rules();
-        let today = now.date_naive();
-        if !self.snapshot.board()?.is_open(now) {
-            return None;
-        }
-        if !self.snapshot.plays(self.user_id, today, rules.lapse_days) {
-            return None;
-        }
-        match self.ration(today).opens_left {
+        let (_, left) = self.opens_left(now)?;
+        self.snapshot
+            .plays(self.user_id, now.date_naive(), self.rules().lapse_days)
+            .then_some(left)
+    }
+
+    /// The standing board's game and the opens this person has left on it
+    /// today, while it is open and they have some, whether or not they
+    /// ever opened a cell: what the box the tour ends on offers.
+    pub fn opens_left(&self, now: DateTime<Utc>) -> Option<(FieldGame, u8)> {
+        let board = self.snapshot.board().filter(|board| board.is_open(now))?;
+        match self.ration(now.date_naive()).opens_left {
             0 => None,
-            left => Some(left),
+            left => Some((board.kind(), left)),
         }
     }
 

@@ -300,10 +300,6 @@ impl State {
         &self.found
     }
 
-    pub fn answer_count(&self) -> usize {
-        self.wheel.map_or(0, |wheel| wheel.answers.len())
-    }
-
     pub fn is_full_wheel(&self, word: &str) -> bool {
         self.wheel
             .is_some_and(|wheel| is_full_wheel(&wheel.letters, word))

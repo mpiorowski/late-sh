@@ -130,7 +130,7 @@ CLI → server:
 ```
 
 Routing rules:
-- Voice controls are sent only to native CLI paired entries whose `ClientAudioState::supports_voice()` is true.
+- Voice controls are sent only to native CLI paired entries that advertise `Capability::Voice` (`ClientAudioState::supports`).
 - The CLI advertises `"voice"` in `client_state.capabilities` on Linux, macOS, and Windows.
 - Browsers and older CLIs do not receive voice join/mute/deafen controls.
 - Pair-WS close removes the participant only when the closing entry's last known `client_kind` was `Cli`. Browser/webview pair disconnects should not force voice leave.

@@ -446,7 +446,7 @@ removes a required secret follows the deploy skew rule in `infra/RUNBOOK.md`.
   the people, the booth, the Artboard and Nightcap among them) added for
   any account past its first session. The first return days hand a
   newcomer more than a line: one box per day, three in all, each on
-  something the tour never reaches, `app/comeback`.
+  something the tour never walks through, `app/comeback`.
 
 ## 11. Global keys
 
@@ -466,6 +466,8 @@ interaction mode ignores mouse reports.
 | `Ctrl+R` | Full repaint (redo inside the chat composer) |
 | `m`, `+`/`=`, `-`/`_` | Paired client mute and volume |
 | `` ` `` | Workspace cycle (`app/workspace/CONTEXT.md`) |
+| `F4` | A stream's picture, the same in every chat pane that seats it: small, mid, full, off; in a live stream's room with nothing playing it starts that stream. Games and Realm keep their own `F4` (`app/video/CONTEXT.md`, "Live streams") |
+| `F5` | While a stream plays here, seen or only heard: its own sound or the house music; in a live stream's room with nothing playing it starts that stream. The house music over a picture that is off stops it (`app/video/CONTEXT.md`, "Live streams") |
 | `/settings` `/lobby` `/edit` `/redraw` `/guide` `/picker` `/shop` | Composer fallbacks for chords a terminal swallows; each runs the key's function |
 | `/layout` | Home's layouts from any composer, Home first: `/layout` lists them, `/layout <name or 1-9>` loads one, `/layout save <name>` saves the page as one |
 | `Esc` | Close the top modal |
@@ -523,6 +525,9 @@ a no-op twin when built without `otel`.
   the board costs. A tour left
   midway starts over at the welcome box next session, a new attempt;
   `/onboard` reruns are not counted),
+  `late_ssh_tour_whats_next_total{choice}` (what the box the tour ends on
+  was answered with: `house_board`, `puzzle`, `dungeon`, `say_hi` or
+  `look_around`; the `done` stop is how many saw it),
   `late_ssh_comeback_moments_total{moment,beat}` (a return day's box,
   `app/comeback/CONTEXT.md`: shown, taken or skipped; `/comeback` reruns
   are not counted) and

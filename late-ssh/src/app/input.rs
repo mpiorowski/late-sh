@@ -157,8 +157,12 @@ pub enum ParsedInput {
     /// F4 (SS3 `ESC O S`, CSI `ESC [ 14 ~`): show or hide the chat beside a
     /// game, Realm's board and an open watch here, and the watchable doors'
     /// own pane (which read it off raw input, `door::spectate::input::is_f4`);
-    /// and the messages under a stream playing inline in its room.
+    /// and the size of a stream's picture in the chat pane that seats it
+    /// (`video::svc::cycle_picture`).
     F4,
+    /// F5 (CSI `ESC [ 15 ~`): a stream playing here sounds like itself, or
+    /// the house music plays instead (`video::svc::toggle_sound`).
+    F5,
     PageUp,
     PageDown,
     End,
@@ -438,6 +442,7 @@ impl Perform for VtCollector {
             // console encode End as 4~; xterm uses 8~. Home is parsed below
             // for text inputs and surfaces that opt into it.
             '~' if p0 == Some(14) => self.events.push(ParsedInput::F4),
+            '~' if p0 == Some(15) => self.events.push(ParsedInput::F5),
             '~' if p0 == Some(5) => self.events.push(ParsedInput::PageUp),
             '~' if p0 == Some(6) => self.events.push(ParsedInput::PageDown),
             '~' if p0 == Some(4) || p0 == Some(8) => self.events.push(ParsedInput::End),
@@ -790,7 +795,8 @@ fn handle_parsed_input_inner(app: &mut App, event: ParsedInput) {
         return;
     }
     // The Late Edition sits above everything else: it is the first thing
-    // a session sees after the splash and the tour.
+    // a session sees after the splash and the tour, unless the tour's own
+    // closing box took its place.
     if app.paper.modal_visible() {
         crate::app::paper::input::handle_input(app, &event);
         return;
@@ -816,6 +822,12 @@ fn handle_parsed_input_inner(app: &mut App, event: ParsedInput) {
     }
 
     if crate::app::clubhouse::input::handle_tour_gate(app, &event) {
+        return;
+    }
+
+    // The box the tour ends on holds every key but its own, the same way.
+    if app.clubhouse.whats_next.is_some() {
+        crate::app::clubhouse::whats_next::input::handle_input(app, &event);
         return;
     }
 
@@ -1132,15 +1144,18 @@ fn handle_parsed_input_inner(app: &mut App, event: ParsedInput) {
         | ParsedInput::AltDigit(_) => {}
         // F4 shows or hides the chat beside a game. Realm's own handler
         // takes it (above); an open watch's chat column takes it here, past
-        // the composer gate, so F4 closes it from the composer too. In a
-        // room whose stream plays inline it hides the messages under the
-        // picture, which then takes the whole pane.
+        // the composer gate, so F4 closes it from the composer too. Anywhere
+        // else it is the stream's picture: its size in the chat pane that
+        // seats it, or the way to start one in a live stream's room.
         ParsedInput::F4 if ctx.screen == Screen::Games => {
             crate::app::door::spectate::input::toggle_watch_chat(app);
         }
-        ParsedInput::F4 => {
-            app.video.toggle_stream_pane();
-        }
+        ParsedInput::F4 => crate::app::video::svc::cycle_picture(app),
+        // F5 switches a stream playing here, seen or only heard, between
+        // its own audio and the house music, from any page that lets the key
+        // through, composer included; in a live stream's room with nothing
+        // playing it starts that stream.
+        ParsedInput::F5 => crate::app::video::svc::toggle_sound(app),
         // Mouse events feed global hit tests first, then vertical wheel
         // fallback for screens that scroll outside richer local handlers.
         ParsedInput::Mouse(mouse) => {
@@ -1895,6 +1910,9 @@ fn dispatch_escape(app: &mut App) {
     // the practice table or the board a stop is holding open; the tour takes
     // it first while a stop is up.
     if crate::app::clubhouse::input::handle_tour_escape(app) {
+        return;
+    }
+    if crate::app::clubhouse::whats_next::input::handle_escape(app) {
         return;
     }
     if crate::app::comeback::input::handle_escape(app) {

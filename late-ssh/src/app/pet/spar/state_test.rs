@@ -27,12 +27,19 @@ fn fighter(name: &str, style: Stance) -> Fighter {
             Stance::Sidestep => TreatKind::Arcade,
         }),
         bond_days: 0,
+        restless: false,
     }
 }
 
 /// The same pet not fed today: it has no style.
 fn unfed(mut fighter: Fighter) -> Fighter {
     fighter.treat = None;
+    fighter
+}
+
+/// The same pet with no play in `RESTLESS_DAYS` days together.
+fn restless(mut fighter: Fighter) -> Fighter {
+    fighter.restless = true;
     fighter
 }
 
@@ -304,6 +311,116 @@ fn the_fed_pet_takes_the_first_tied_beat_and_only_that_one() {
             .iter()
             .filter(|beat| beat.challenger == beat.defender)
             .all(|beat| beat.result == BeatResult::Locked)
+    );
+}
+
+/// The pet's tied beat a bout opens on, over `BOUTS` seeds: who took it.
+fn first_ties(challenger: &Fighter, defender: &Fighter) -> Vec<BeatResult> {
+    (1..=BOUTS)
+        .filter_map(|seed| {
+            simulate(
+                seed,
+                challenger.clone(),
+                defender.clone(),
+                Opening::Center,
+                Crowd::default(),
+            )
+            .beats
+            .into_iter()
+            .find(|beat| beat.challenger == beat.defender)
+            .map(|beat| beat.result)
+        })
+        .collect()
+}
+
+#[test]
+fn a_restless_pet_gives_up_the_first_tied_beat_to_a_settled_one() {
+    let settled = unfed(fighter("settled", Stance::Brace));
+    let sad = restless(unfed(fighter("sad", Stance::Brace)));
+    let ties = first_ties(&settled, &sad);
+    assert!(!ties.is_empty());
+    assert!(
+        ties.iter()
+            .all(|result| result.by() == Some(SparCorner::Challenger)),
+        "the settled pet takes every first tie, got {ties:?}"
+    );
+    let replay = simulate(
+        7,
+        sad.clone(),
+        settled.clone(),
+        Opening::Center,
+        Crowd::default(),
+    );
+    let tie = replay
+        .beats
+        .iter()
+        .find(|beat| beat.challenger == beat.defender)
+        .expect("seed 7 has a tie");
+    assert!(
+        tie.line.contains("sad is restless, settled wins it"),
+        "the card says why: {}",
+        tie.line
+    );
+    // As much as a treat is worth against a pet that had none.
+    let (won, lost) = wins(&settled, &sad, Opening::Center);
+    let (fed_won, fed_lost) = wins(
+        &fighter("full", Stance::Brace),
+        &unfed(fighter("hungry", Stance::Brace)),
+        Opening::Center,
+    );
+    assert!(won > lost * 3 / 2, "settled {won} against restless {lost}");
+    assert!(
+        won.abs_diff(fed_won) < BOUTS / 20 && lost.abs_diff(fed_lost) < BOUTS / 20,
+        "restless {won}/{lost} against fed {fed_won}/{fed_lost}"
+    );
+}
+
+#[test]
+fn a_treat_and_restlessness_cancel_out() {
+    // Fed but restless meets hungry and settled as an equal.
+    let fed_sad = restless(fighter("fed_sad", Stance::Brace));
+    let hungry = unfed(fighter("hungry", Stance::Brace));
+    for result in first_ties(&fed_sad, &hungry) {
+        assert_eq!(result, BeatResult::Locked);
+    }
+    // Two restless pets are equals too.
+    let sad = restless(hungry.clone());
+    for result in first_ties(&sad, &sad) {
+        assert_eq!(result, BeatResult::Locked);
+    }
+    // A fed restless pet still takes it from a hungry restless one, for
+    // its treat.
+    let ties = first_ties(&fed_sad, &sad);
+    assert!(
+        ties.iter()
+            .all(|result| result.by() == Some(SparCorner::Challenger))
+    );
+    let replay = (1..=BOUTS)
+        .map(|seed| {
+            simulate(
+                seed,
+                fed_sad.clone(),
+                sad.clone(),
+                Opening::Center,
+                Crowd::default(),
+            )
+        })
+        .find(|replay| {
+            replay
+                .beats
+                .iter()
+                .any(|beat| beat.challenger == beat.defender)
+        })
+        .expect("a bout with a tie");
+    let tie = replay
+        .beats
+        .iter()
+        .find(|beat| beat.challenger == beat.defender)
+        .expect("a tie");
+    assert!(
+        tie.line.contains("fed_sad, fed today, wins it"),
+        "{}",
+        tie.line
     );
 }
 

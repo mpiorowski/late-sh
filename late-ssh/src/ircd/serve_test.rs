@@ -962,10 +962,6 @@ async fn concurrent_irc_connections_share_online_presence_until_last_disconnect(
             active_users.get(&user.id).is_some_and(|active| {
                 active.username == user.username
                     && active.connection_count == 2
-                    && server
-                        .state
-                        .leaderboard_service
-                        .online_user_is_active(user.id)
                     && active
                         .sessions
                         .iter()
@@ -985,15 +981,11 @@ async fn concurrent_irc_connections_share_online_presence_until_last_disconnect(
     wait_until(
         || async {
             let active_users = server.state.active_users.lock().expect("active users");
-            active_users.get(&user.id).is_some_and(|active| {
-                active.connection_count == 1
-                    && server
-                        .state
-                        .leaderboard_service
-                        .online_user_is_active(user.id)
-            })
+            active_users
+                .get(&user.id)
+                .is_some_and(|active| active.connection_count == 1)
         },
-        "one remaining IRC connection keeps online-time tracking active",
+        "one remaining IRC connection keeps the user active",
     )
     .await;
 
@@ -1018,13 +1010,36 @@ async fn concurrent_irc_connections_share_online_presence_until_last_disconnect(
         "IRC-only user removed from active users",
     )
     .await;
-    assert!(
-        !server
-            .state
-            .leaderboard_service
-            .online_user_is_active(user.id),
-        "last IRC disconnect stops online-time tracking"
-    );
+}
+
+/// Late Time is time at the keys: an IRC client left connected, answering
+/// pings, earns nothing, and a message earns the five minutes a key does.
+#[tokio::test]
+async fn irc_earns_late_time_for_speaking_not_for_staying_connected() {
+    let server = IrcTestServer::start().await;
+    let user = server.seed_user("irc-late-time").await;
+    let mut client = server.connect(&user.token).await;
+    client.read_until(" 376 ").await;
+    let late_time = || async {
+        let service = &server.state.leaderboard_service;
+        service.flush_online_time().await.expect("flush");
+        let db = server.state.db.get().await.expect("db client");
+        late_core::models::leaderboard::total_online_milliseconds(&db, user.id)
+            .await
+            .expect("late time")
+    };
+
+    client.write_line("PING :still-here").await.expect("PING");
+    client.read_until("PONG").await;
+    assert_eq!(late_time().await, 0);
+
+    client
+        .write_line("PRIVMSG #lounge :hello")
+        .await
+        .expect("PRIVMSG");
+    client.write_line("PING :spoken").await.expect("PING");
+    client.read_until("spoken").await;
+    assert_eq!(late_time().await, 5 * 60 * 1000);
 }
 
 #[tokio::test]

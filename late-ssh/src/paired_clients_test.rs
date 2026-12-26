@@ -74,7 +74,7 @@ fn paired_client_snapshot_tracks_latest_state() {
             client_kind: ClientKind::Cli,
             ssh_mode: ClientSshMode::Native,
             platform: ClientPlatform::Macos,
-            capabilities: vec!["clipboard_image".to_string()],
+            capabilities: vec![Capability::ClipboardImage],
             video_blockers: Vec::new(),
             muted: true,
             volume_percent: 35,
@@ -85,7 +85,7 @@ fn paired_client_snapshot_tracks_latest_state() {
     assert_eq!(snapshot.client_kind, ClientKind::Cli);
     assert_eq!(snapshot.ssh_mode, ClientSshMode::Native);
     assert_eq!(snapshot.platform, ClientPlatform::Macos);
-    assert!(snapshot.supports_clipboard_image());
+    assert!(snapshot.supports(Capability::ClipboardImage));
     assert!(snapshot.muted);
     assert_eq!(snapshot.volume_percent, 35);
 }
@@ -106,7 +106,7 @@ fn voice_cli_detection_ignores_webview_preferred_snapshot() {
             client_kind: ClientKind::Cli,
             ssh_mode: ClientSshMode::Native,
             platform: ClientPlatform::Linux,
-            capabilities: vec!["voice".to_string()],
+            capabilities: vec![Capability::Voice],
             video_blockers: Vec::new(),
             muted: false,
             volume_percent: 30,
@@ -129,7 +129,7 @@ fn voice_cli_detection_ignores_webview_preferred_snapshot() {
             client_kind: ClientKind::Webview,
             ssh_mode: ClientSshMode::Native,
             platform: ClientPlatform::Linux,
-            capabilities: vec!["youtube".to_string()],
+            capabilities: vec![Capability::Youtube],
             video_blockers: Vec::new(),
             muted: false,
             volume_percent: 30,
@@ -140,7 +140,7 @@ fn voice_cli_detection_ignores_webview_preferred_snapshot() {
         registry.snapshot("tok1").unwrap().client_kind,
         ClientKind::Webview
     );
-    assert!(registry.has_voice_cli("tok1"));
+    assert!(registry.has_cli_with("tok1", Capability::Voice));
 }
 
 #[test]
@@ -166,7 +166,7 @@ fn cli_muted_tracks_cli_entry_and_ignores_webview_entries() {
             client_kind: ClientKind::Webview,
             ssh_mode: ClientSshMode::Native,
             platform: ClientPlatform::Linux,
-            capabilities: vec!["youtube".to_string()],
+            capabilities: vec![Capability::Youtube],
             video_blockers: Vec::new(),
             muted: true,
             volume_percent: 30,
@@ -185,7 +185,7 @@ fn cli_muted_tracks_cli_entry_and_ignores_webview_entries() {
             client_kind: ClientKind::Cli,
             ssh_mode: ClientSshMode::Native,
             platform: ClientPlatform::Linux,
-            capabilities: vec!["youtube".to_string()],
+            capabilities: vec![Capability::Youtube],
             video_blockers: Vec::new(),
             muted: true,
             volume_percent: 30,
@@ -200,7 +200,7 @@ fn cli_muted_tracks_cli_entry_and_ignores_webview_entries() {
             client_kind: ClientKind::Cli,
             ssh_mode: ClientSshMode::Native,
             platform: ClientPlatform::Linux,
-            capabilities: vec!["youtube".to_string()],
+            capabilities: vec![Capability::Youtube],
             video_blockers: Vec::new(),
             muted: false,
             volume_percent: 30,
@@ -229,7 +229,7 @@ fn paired_client_request_clipboard_image_reaches_cli_not_webview() {
             client_kind: ClientKind::Cli,
             ssh_mode: ClientSshMode::Native,
             platform: ClientPlatform::Linux,
-            capabilities: vec!["clipboard_image".to_string()],
+            capabilities: vec![Capability::ClipboardImage],
             video_blockers: Vec::new(),
             muted: false,
             volume_percent: 30,
@@ -318,7 +318,7 @@ fn paired_client_clipboard_request_consumed_once() {
             client_kind: ClientKind::Cli,
             ssh_mode: ClientSshMode::Native,
             platform: ClientPlatform::Linux,
-            capabilities: vec!["clipboard_image".to_string()],
+            capabilities: vec![Capability::ClipboardImage],
             video_blockers: Vec::new(),
             muted: false,
             volume_percent: 30,
@@ -378,7 +378,7 @@ fn state_update_never_sends_pair_control_message() {
             client_kind: ClientKind::Cli,
             ssh_mode: ClientSshMode::Native,
             platform: ClientPlatform::Linux,
-            capabilities: vec!["youtube".to_string()],
+            capabilities: vec![Capability::Youtube],
             video_blockers: Vec::new(),
             muted: false,
             volume_percent: 30,
@@ -403,7 +403,7 @@ fn set_audio_source_pushes_playback_source_to_every_entry() {
             client_kind: ClientKind::Cli,
             ssh_mode: ClientSshMode::Native,
             platform: ClientPlatform::Linux,
-            capabilities: vec!["youtube".to_string()],
+            capabilities: vec![Capability::Youtube],
             video_blockers: Vec::new(),
             muted: false,
             volume_percent: 30,
@@ -543,7 +543,10 @@ fn cli_state(capabilities: &[&str]) -> ClientAudioState {
         client_kind: ClientKind::Cli,
         ssh_mode: ClientSshMode::Native,
         platform: ClientPlatform::Linux,
-        capabilities: capabilities.iter().map(|c| c.to_string()).collect(),
+        capabilities: capabilities
+            .iter()
+            .map(|name| Capability::parse(name).expect("a capability this server knows"))
+            .collect(),
         video_blockers: Vec::new(),
         muted: false,
         volume_percent: 30,
@@ -576,7 +579,7 @@ fn video_controls_reach_only_the_video_capable_cli() {
         },
     );
 
-    assert!(!registry.has_video_cli("tok"));
+    assert!(!registry.has_cli_with("tok", Capability::Video));
     assert!(!registry.send_control_to_video_cli("tok", stop.clone()));
     assert!(plain_rx.try_recv().is_err());
     assert!(webview_rx.try_recv().is_err());
@@ -587,11 +590,49 @@ fn video_controls_reach_only_the_video_capable_cli() {
         .expect("paired register");
     registry.update_state_and_enforce_mute_policy("tok", video_id, cli_state(&["video"]));
 
-    assert!(registry.has_video_cli("tok"));
+    assert!(registry.has_cli_with("tok", Capability::Video));
     assert!(registry.send_control_to_video_cli("tok", stop.clone()));
     assert_eq!(video_rx.try_recv().unwrap(), stop);
     assert!(plain_rx.try_recv().is_err());
     assert!(webview_rx.try_recv().is_err());
+}
+
+/// A stream's sound switch reaches only a CLI advertising `stream_sound`.
+/// An older CLI playing the same stream is neither sent one nor counted,
+/// so a switch only it could take is not reported delivered.
+#[test]
+fn a_sound_switch_reaches_only_the_cli_that_can_switch() {
+    let registry = PairedClientRegistry::new("https://audio.late.sh");
+    let user_id = Uuid::now_v7();
+    let switch = PairControlMessage::VideoSound {
+        play_id: 1,
+        sound: StreamSound::Music,
+    };
+
+    let (old_tx, mut old_rx) = tokio::sync::mpsc::channel(PAIR_CONTROL_QUEUE_CAP);
+    let old_id = registry
+        .register("tok".to_string(), old_tx, user_id, AudioSource::default())
+        .expect("paired register");
+    registry.update_state_and_enforce_mute_policy("tok", old_id, cli_state(&["video_stream"]));
+
+    assert!(!registry.has_cli_with("tok", Capability::StreamSound));
+    assert!(!registry.send_control_to_stream_sound_cli("tok", switch.clone()));
+    assert!(old_rx.try_recv().is_err());
+
+    let (new_tx, mut new_rx) = tokio::sync::mpsc::channel(PAIR_CONTROL_QUEUE_CAP);
+    let new_id = registry
+        .register("tok".to_string(), new_tx, user_id, AudioSource::default())
+        .expect("paired register");
+    registry.update_state_and_enforce_mute_policy(
+        "tok",
+        new_id,
+        cli_state(&["video_stream", "stream_sound"]),
+    );
+
+    assert!(registry.has_cli_with("tok", Capability::StreamSound));
+    assert!(registry.send_control_to_stream_sound_cli("tok", switch.clone()));
+    assert_eq!(new_rx.try_recv().unwrap(), switch);
+    assert!(old_rx.try_recv().is_err());
 }
 
 /// `late-cli/src/ws.rs` deserializes these exact shapes.

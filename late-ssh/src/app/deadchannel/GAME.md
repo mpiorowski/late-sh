@@ -299,9 +299,9 @@ Status (2026-09-02): all four stages and the eligibility gate exist in
 this directory, `late-ssh/src/app/deadchannel/` (see `CONTEXT.md` beside this file), built
 for several replicas (every cap and stamp a conditional claim on the
 user row). The haunting is open to everyone: stage 1 arms for every
-session (the mods met it cold first, as the playtest); stages 2-4 sit behind connected time, touched
-settings, and an AI-screened bio with placeholder thresholds (8 hours of
-online time, 2 keys, 100 characters; the length is only the floor under
+session (the mods met it cold first, as the playtest); stages 2-4 sit behind active time, touched
+settings, and an AI-screened bio with placeholder thresholds (2 hours on the
+Late Time board's all-time total, 2 keys, 100 characters; the length is only the floor under
 which no screen is spent, the AI screen does the judging).
 
 - **The game is never announced; it arrives.** Onboarding as haunting: the
@@ -2149,8 +2149,9 @@ Sequencing, each phase testing something before paying for the next:
   placeholders: 100 bio characters as the floor under which no screen is
   spent, lowered from 200 on 2026-09-02 when a real mod's honest bio came
   in at 199, the AI screen doing the judging above it; 2 of a closed
-  list of 11 deliberately set keys; 7 days of lifetime connected time
-  from the online-time leaderboard's table rather than account age,
+  list of 11 deliberately set keys; 2 hours on the Late Time leaderboard's all-time total (time at the
+  keys, plus the connected time counted before it left idle time out)
+  rather than account age,
   since an account that signed up and left is not invested; people will
   paste a generated bio to clear the screen and that is fine, the gate
   measures investment, not authorship), and the two whisper pools: the

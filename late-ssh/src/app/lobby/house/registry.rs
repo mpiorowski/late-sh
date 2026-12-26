@@ -322,21 +322,14 @@ impl HouseTableRegistry {
     /// snapshot so it holds while the player is off-screen; drives the
     /// your-turn desktop notification. Asterion/Tron have no turn concept.
     pub fn awaiting_action(&self, table: HouseTable, user_id: Uuid) -> bool {
-        use crate::app::lobby::house::{
-            blackjack::state::{Phase as BlackjackPhase, SeatPhase},
-            poker::svc::PokerPhase,
-        };
+        use crate::app::lobby::house::blackjack::state::{Phase as BlackjackPhase, SeatPhase};
         match table {
             HouseTable::Poker => {
                 let Some(svc) = self.poker.lock_recover().clone() else {
                     return false;
                 };
                 let snapshot = svc.current_snapshot();
-                let action_phase = matches!(
-                    snapshot.phase,
-                    PokerPhase::PreFlop | PokerPhase::Flop | PokerPhase::Turn | PokerPhase::River
-                );
-                action_phase
+                snapshot.phase.is_action_phase()
                     && snapshot
                         .active_seat
                         .and_then(|seat| snapshot.seats.get(seat))

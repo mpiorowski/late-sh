@@ -32,9 +32,9 @@ pub const DEADCHANNEL_OLD_SIGNAL_AWARD_CATEGORY: &str = "deadchannel_old_signal"
 /// pays chips ([`gallery_prize_chips`]). A user needs a piece with at least
 /// [`GALLERY_AWARD_MIN_APPLAUSE`] to be ranked at all.
 pub const GALLERY_AWARD_CATEGORY: &str = "artboard";
-/// The Late Time board's monthly winner: whoever was online longest last
+/// The Late Time board's monthly winner: whoever was active longest last
 /// month. First place only, so rankless (`LATE`, never
-/// `LATE1`). The score is the month's online time in milliseconds.
+/// `LATE1`). The score is the month's active time in milliseconds.
 pub const LATE_TIME_AWARD_CATEGORY: &str = "late_time";
 /// The retired Top Drinkers board's monthly winner: whoever took the most
 /// buzz that month. The snapshot does not grant it, but the badges already
@@ -316,22 +316,8 @@ impl ProfileAward {
         award_badge(&self.category, self.rank)
     }
 
-    pub fn label(&self) -> &'static str {
-        award_category_label(&self.category)
-    }
-
     pub fn month_label(&self) -> String {
         month_label(self.period_month)
-    }
-
-    pub fn description(&self) -> String {
-        format!(
-            "{} #{} · {} · {}",
-            self.label(),
-            self.rank,
-            format_score_value(&self.category, self.score_value),
-            self.month_label()
-        )
     }
 }
 
@@ -603,7 +589,7 @@ pub async fn snapshot_previous_month_profile_awards(
              -- it: every later pass (the 24h fallback, a restart, another
              -- replica) inserts nothing for that board and pays nothing.
              -- Last month's inputs keep moving after the rollover: a mod
-             -- takes a gallery piece down, connected time spills in for one
+             -- takes a gallery piece down, active time lands late for one
              -- checkpoint, a player beats their best and it leaves the
              -- window. `ON CONFLICT` alone would not hold the line, because
              -- the conflict key includes the user: whoever a later ranking
@@ -890,7 +876,7 @@ pub fn format_score_value(category: &str, value: i64) -> String {
         GALLERY_AWARD_CATEGORY => format!("{value} applause"),
         LATE_TIME_AWARD_CATEGORY => {
             let minutes = value / 60_000;
-            format!("{}h {}m online", minutes / 60, minutes % 60)
+            format!("{}h {}m active", minutes / 60, minutes % 60)
         }
         TOP_DRINKERS_AWARD_CATEGORY => format!("{value} buzz"),
         _ => format!("{value} score"),

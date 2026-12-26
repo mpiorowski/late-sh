@@ -972,11 +972,6 @@ pub struct ChatState {
     /// interior mutable through the immutable view references used in
     /// rendering. Reset to `None` at the start of every frame.
     pub(crate) last_composer_rect: Cell<Option<Rect>>,
-    /// The room whose live stream row the latest render drew, for the
-    /// stream that starts playing by itself (`video::svc::auto_watch`);
-    /// same frame reset as `last_composer_rect`. `None` when no live
-    /// stream row was drawn.
-    pub(crate) last_stream_room_drawn: Cell<Option<Uuid>>,
     /// Top visible wrapped composer row, updated on every render that draws
     /// the composer. Mouse clicks use this to map visible rows back to the
     /// underlying multiline composer when `ratatui_textarea` has scrolled.
@@ -1429,7 +1424,6 @@ impl ChatState {
             next_cup_variant: 0,
             next_slap_tool: 0,
             last_composer_rect: Cell::new(None),
-            last_stream_room_drawn: Cell::new(None),
             last_composer_viewport_top: Cell::new(None),
             last_composer_click: None,
             last_chat_hit_layout: Cell::new(None),
@@ -5624,6 +5618,11 @@ impl ChatState {
             self.clear_inline_image_previews();
             self.inline_image_render_settings = settings;
         }
+        // A video story's thumbnail is painted for this terminal too, and a
+        // #lounge card draws it: a new picture is new rows.
+        if self.news.refresh_pictures(settings) {
+            self.context_epoch += 1;
+        }
 
         let Some(rx) = self.inline_image_rx.as_mut() else {
             return;
@@ -5870,8 +5869,9 @@ impl ChatState {
         let (summary_banner, summary_overlay_promoted) = self.drain_summary_events();
         let moderation_banner = self.drain_moderation_events();
         let feeds_tick = self.feeds.tick();
-        let news_tick = self.news.tick();
-        // A #lounge card is drawn from its story, so new cards are new rows.
+        let news_tick = self.news.tick(Utc::now());
+        // A #lounge card is drawn from its story, so new cards are new rows,
+        // and so is one that folded.
         if news_tick.cards_changed {
             self.context_epoch += 1;
         }

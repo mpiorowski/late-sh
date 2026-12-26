@@ -458,46 +458,6 @@ impl BlackjackService {
         self.place_bet(user_id, amount).await
     }
 
-    pub fn place_bet_task(&self, user_id: Uuid, request_id: Uuid, amount: i64) {
-        let svc = self.clone();
-        tokio::spawn(async move {
-            let result = match svc.place_bet(user_id, amount).await {
-                Ok(success) => {
-                    if let Some(countdown_id) = success.betting_countdown_id {
-                        svc.schedule_auto_deal(countdown_id);
-                    }
-                    if let Some(countdown_id) = success.action_countdown_id {
-                        svc.schedule_action_timeout(countdown_id);
-                    }
-                    if let Some(dealer_turn_id) = success.dealer_turn_id {
-                        svc.schedule_dealer_turn(dealer_turn_id);
-                    }
-                    match svc.persist_settlements(success.settlements).await {
-                        Ok(settled_balances) => {
-                            Ok(settled_balance_for_user(&settled_balances, user_id)
-                                .unwrap_or(success.new_balance))
-                        }
-                        Err(e) => {
-                            tracing::error!(error = ?e, %user_id, amount, "blackjack place_bet settlement failed");
-                            Err("internal error".to_string())
-                        }
-                    }
-                }
-                Err(failure) => {
-                    if let BetFailure::Internal(ref e) = failure {
-                        tracing::error!(error = ?e, %user_id, amount, "blackjack place_bet failed");
-                    }
-                    Err(failure.user_message())
-                }
-            };
-            let _ = svc.event_tx.send(BlackjackEvent::BetPlaced {
-                user_id,
-                request_id,
-                result,
-            });
-        });
-    }
-
     async fn place_bet(&self, user_id: Uuid, amount: i64) -> Result<BetSuccess, BetFailure> {
         let (activity_generation, round_id) = {
             let mut table = self.table.lock().await;
@@ -802,62 +762,6 @@ impl BlackjackService {
             settlements,
             dealer_turn_id,
         })
-    }
-
-    pub fn deal_task(&self, user_id: Uuid) {
-        let svc = self.clone();
-        tokio::spawn(async move {
-            match svc.deal(user_id).await {
-                Ok(settlements) => {
-                    let (action_countdown_id, dealer_turn_id) = {
-                        let mut table = svc.table.lock().await;
-                        let action_countdown_id = table.start_action_countdown_if_needed();
-                        let dealer_turn_id = table.schedule_dealer_turn_if_needed();
-                        svc.publish_snapshot_locked(&table);
-                        (action_countdown_id, dealer_turn_id)
-                    };
-                    if let Some(countdown_id) = action_countdown_id {
-                        svc.schedule_action_timeout(countdown_id);
-                    }
-                    if let Some(dealer_turn_id) = dealer_turn_id {
-                        svc.schedule_dealer_turn(dealer_turn_id);
-                    }
-                    if let Err(e) = svc.persist_settlements(settlements).await {
-                        tracing::error!(error = ?e, %user_id, "blackjack deal settlement failed");
-                        let _ = svc.event_tx.send(BlackjackEvent::ActionError {
-                            user_id,
-                            message: "internal error".to_string(),
-                        });
-                    }
-                }
-                Err(failure) => {
-                    if let ActionFailure::Internal(ref e) = failure {
-                        tracing::error!(error = ?e, %user_id, "blackjack deal failed");
-                    }
-                    let _ = svc.event_tx.send(BlackjackEvent::ActionError {
-                        user_id,
-                        message: failure.user_message(),
-                    });
-                }
-            }
-        });
-    }
-
-    async fn deal(&self, user_id: Uuid) -> Result<Vec<Settlement>, ActionFailure> {
-        let mut table = self.table.lock().await;
-        if table.user_seat_index(user_id).is_none() {
-            return Err(ActionFailure::NotSeated);
-        }
-        if table.phase != Phase::Betting {
-            return Err(ActionFailure::InvalidPhase("hand is already in progress"));
-        }
-        let settlements = table.start_round()?;
-        let activity_generation = table.record_activity(user_id);
-        self.publish_snapshot_locked(&table);
-        if let Some(activity_generation) = activity_generation {
-            self.schedule_inactivity_kick(user_id, activity_generation);
-        }
-        Ok(settlements)
     }
 
     pub fn next_hand_task(&self, user_id: Uuid) {
@@ -1310,7 +1214,7 @@ fn format_missed_action_left_notice(seat_indices: &[usize]) -> String {
 impl SharedTableState {
     fn new(settings: BlackjackTableSettings) -> Self {
         Self {
-            settings: settings.normalized(),
+            settings,
             shoe: Shoe::new(),
             seats: vec![SeatState::empty(); MAX_SEATS],
             dealer_hand: Vec::new(),

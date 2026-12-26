@@ -31,7 +31,9 @@ use uuid::Uuid;
 
 use crate::{
     app::audio::{
-        client_state::{ClientAudioState, ClientKind, ClientPlatform, ClientSshMode, VideoBlocker},
+        client_state::{
+            Capability, ClientAudioState, ClientKind, ClientPlatform, ClientSshMode, VideoBlocker,
+        },
         svc::{AudioMode, PlayerStateReport, QueueItemView},
     },
     app::voice::svc::VoiceClientState,
@@ -115,10 +117,11 @@ enum WsPayload {
         ssh_mode: ClientSshMode,
         #[serde(default)]
         platform: ClientPlatform,
+        /// Wire strings, like `video_blockers` below: `parse_capabilities`
+        /// and `parse_video_blockers` read them, so one this server does
+        /// not know cannot fail the whole report.
         #[serde(default)]
         capabilities: Vec<String>,
-        /// Wire strings, parsed by `parse_video_blockers` so one this
-        /// server does not know cannot fail the whole report.
         #[serde(default)]
         video_blockers: Vec<String>,
         muted: bool,
@@ -937,7 +940,10 @@ async fn handle_socket(mut socket: WebSocket, token: String, state: State, clien
                                         client_kind,
                                         ssh_mode,
                                         platform,
-                                        capabilities,
+                                        capabilities: parse_capabilities(
+                                            &capabilities,
+                                            &token_hint,
+                                        ),
                                         video_blockers: parse_video_blockers(
                                             &video_blockers,
                                             &token_hint,
@@ -1372,6 +1378,21 @@ async fn persist_device_audio(
             .paired_client_registry
             .note_persisted_audio(token, None);
     }
+}
+
+/// The capabilities this server knows. An unknown one comes from a client
+/// newer than the server and is dropped with a warn, like a blocker below.
+fn parse_capabilities(wire: &[String], token_hint: &str) -> Vec<Capability> {
+    let mut capabilities = Vec::new();
+    for name in wire {
+        match Capability::parse(name) {
+            Some(capability) => capabilities.push(capability),
+            None => {
+                tracing::warn!(token_hint = %token_hint, capability = %name, "dropping unknown client capability");
+            }
+        }
+    }
+    capabilities
 }
 
 /// The blockers this server knows. An unknown one comes from a CLI newer

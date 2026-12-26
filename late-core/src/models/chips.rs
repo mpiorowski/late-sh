@@ -1030,6 +1030,27 @@ impl UserChips {
         }
     }
 
+    /// What the user is up (positive) or down (negative) at the poker table
+    /// this UTC day: the sum of their [`ChipMove::PokerBet`] and
+    /// [`ChipMove::PokerPayout`] rows.
+    pub async fn poker_net_today(client: &impl GenericClient, user_id: Uuid) -> Result<i64> {
+        let row = client
+            .query_one(
+                "SELECT COALESCE(SUM(delta), 0)::bigint
+                 FROM chip_ledger
+                 WHERE user_id = $1
+                   AND reason IN ($2, $3)
+                   AND created_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'",
+                &[
+                    &user_id,
+                    &ChipMove::PokerBet.reason(),
+                    &ChipMove::PokerPayout.reason(),
+                ],
+            )
+            .await?;
+        Ok(row.get(0))
+    }
+
     /// A gild's chip movement: the buyer pays `price` under the floor guard,
     /// the message's author is credited `author_share`, and the difference is
     /// simply never minted. Same shape as [`Self::transfer_gift`] (both

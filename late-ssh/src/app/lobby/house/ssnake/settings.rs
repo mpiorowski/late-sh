@@ -1,7 +1,5 @@
 use std::time::Duration;
 
-use serde_json::{Value, json};
-
 // ── Arena economy ──────────────────────────────────────────────
 // The perpetual arena settles chips as they are earned, so these are the
 // only numbers that decide what an hour of snake is worth. Nothing else in
@@ -98,12 +96,6 @@ pub const SSNAKE_SKIP_COOLDOWN: Duration = Duration::from_secs(60);
 /// skip they did not really have a table behind.
 pub const SSNAKE_SKIP_VOTE_TTL: Duration = Duration::from_secs(30);
 
-pub const SPEED_OPTIONS: [SsnakeSpeed; 3] = [
-    SsnakeSpeed::Relaxed,
-    SsnakeSpeed::Classic,
-    SsnakeSpeed::Swift,
-];
-
 /// Pace multiplier over each level's own `tick-millis`. Levels carry their
 /// original DOS pacing; the room setting only stretches or squeezes it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -115,16 +107,12 @@ pub enum SsnakeSpeed {
 }
 
 impl SsnakeSpeed {
-    pub fn id(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
             Self::Relaxed => "relaxed",
             Self::Classic => "classic",
             Self::Swift => "swift",
         }
-    }
-
-    pub fn label(self) -> &'static str {
-        self.id()
     }
 
     pub fn scale_tick(self, base_millis: u64) -> u64 {
@@ -134,17 +122,9 @@ impl SsnakeSpeed {
             Self::Swift => base_millis * 3 / 4,
         }
     }
-
-    pub fn from_id(value: &str) -> Option<Self> {
-        SPEED_OPTIONS
-            .iter()
-            .copied()
-            .find(|option| option.id() == value)
-    }
 }
 
 pub const MIN_TABLE_SEATS: usize = 2;
-pub const MAX_TABLE_SEATS: usize = 5;
 
 /// The arena has no level setting: it shuffles to a new random level every
 /// time one is cleared, so there is nothing to pick before playing.
@@ -165,25 +145,6 @@ impl Default for SsnakeTableSettings {
 }
 
 impl SsnakeTableSettings {
-    pub fn to_json(self) -> Value {
-        json!({ "speed": self.speed.id(), "seats": self.seats })
-    }
-
-    pub fn from_json(value: &Value) -> Self {
-        let speed = value
-            .get("speed")
-            .and_then(Value::as_str)
-            .and_then(SsnakeSpeed::from_id)
-            .unwrap_or_default();
-        let seats = value
-            .get("seats")
-            .and_then(Value::as_u64)
-            .map(|seats| seats as usize)
-            .unwrap_or(MIN_TABLE_SEATS)
-            .clamp(MIN_TABLE_SEATS, MAX_TABLE_SEATS);
-        Self { speed, seats }
-    }
-
     pub fn label(self) -> String {
         format!("{} · shuffling arena", self.speed.label())
     }

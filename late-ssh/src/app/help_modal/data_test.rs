@@ -302,7 +302,8 @@ fn streaming_guide_covers_golive_and_obs_setup() {
         "Same as stream",
         "Restart OBS",
         "minted per stream and die with it",
-        "born silent",
+        "start with sound on",
+        "F5                 while a stream plays",
         "ON AIR",
     ] {
         assert!(

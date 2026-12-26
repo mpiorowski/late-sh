@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use crate::app::lobby::house::{
     blackjack::settings::BlackjackTableSettings,
-    poker::settings::{PokerPace, PokerTableSettings},
+    poker::settings::PokerTableSettings,
     ssnake::settings::{SSNAKE_FOOD_CHIPS, SsnakeSpeed, SsnakeTableSettings},
     tron::settings::{TronMode, TronSpeed, TronTableSettings},
     tron::svc::TRON_WIN_CHIPS,
@@ -135,11 +135,7 @@ impl HouseTable {
     /// hot) and all five seats; the arena reshuffles itself on every clear,
     /// so there is no level to configure. Asterion has no settings.
     pub fn poker_settings() -> PokerTableSettings {
-        PokerTableSettings {
-            pace: PokerPace::Standard,
-            small_blind: 10,
-            starting_stack: 1_000,
-        }
+        PokerTableSettings::default()
     }
 
     pub fn blackjack_settings() -> BlackjackTableSettings {
@@ -158,11 +154,5 @@ impl HouseTable {
             speed: SsnakeSpeed::Relaxed,
             seats: 5,
         }
-    }
-
-    pub fn from_chat_slug(slug: &str) -> Option<Self> {
-        Self::ALL
-            .into_iter()
-            .find(|table| table.chat_slug() == slug)
     }
 }

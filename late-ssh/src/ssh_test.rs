@@ -320,23 +320,11 @@ async fn new_account_uses_generated_name_instead_of_ssh_login() {
         "new account should use a curated modifier+noun name, got {}",
         user.username
     );
-    assert!(
-        state.leaderboard_service.online_user_is_active(user.id),
-        "successful SSH authentication starts online-time tracking"
-    );
 
     client
         .disconnect(russh::Disconnect::ByApplication, "", "en")
         .await
         .expect("disconnect client");
-    wait_until(
-        || {
-            let active = state.leaderboard_service.online_user_is_active(user.id);
-            async move { !active }
-        },
-        "SSH disconnect stops online-time tracking",
-    )
-    .await;
     handle.abort();
 }
 

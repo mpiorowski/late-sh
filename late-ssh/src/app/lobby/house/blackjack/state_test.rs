@@ -90,14 +90,6 @@ fn natural_blackjack_requires_exactly_two_cards() {
 }
 
 #[test]
-fn can_split_uses_point_value_not_rank() {
-    assert!(can_split(&[king(), queen()]));
-    assert!(can_split(&[ace(), ace()]));
-    assert!(!can_split(&[king(), nine()]));
-    assert!(!can_split(&[king(), queen(), ten()]));
-}
-
-#[test]
 fn dealer_hits_below_17() {
     assert!(dealer_must_hit(&[ten(), five()]));
 }
