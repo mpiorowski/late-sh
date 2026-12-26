@@ -343,7 +343,7 @@ fn build_segments(
         segments.push(Segment::Aquarium);
     }
 
-    // ── badges: every one, wrapped, never folded ──
+    // ── badges: every one, a row per month, wrapped, never folded ──
     let badge_lines = badges::badge_lines(state.profile_awards(), width_usize);
     if !badge_lines.is_empty() {
         let mut lines = section_lines("badges", width_usize);
