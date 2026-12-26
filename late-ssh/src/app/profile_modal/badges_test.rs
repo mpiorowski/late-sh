@@ -199,7 +199,7 @@ fn badge_lines_wrap_to_the_width_and_keep_every_badge() {
     }
     let rendered: String = lines.iter().map(line_text).collect();
     for award in &awards {
-        let badge = badges::badge_text(award);
-        assert!(rendered.contains(&badge), "{badge} was folded away");
+        let code = format!("[{} - ", award.badge());
+        assert!(rendered.contains(&code), "{code} was folded away");
     }
 }

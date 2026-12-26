@@ -54,7 +54,13 @@ pub(crate) fn badge_lines(awards: &[ProfileAward], width: usize) -> Vec<Line<'st
         let mut spans: Vec<Span<'static>> = Vec::new();
         let mut used = 0usize;
         for award in group {
-            let text = badge_text(award);
+            let mut text = badge_text(award);
+            if text_layout::width(&text) > column {
+                // Too long for the column even alone: shorten the name, keep the code.
+                let code = award.badge();
+                let room = column.saturating_sub(text_layout::width(&code) + 5);
+                text = format!("[{code} - {}]", text_layout::ellipsize(award.label(), room));
+            }
             let text_width = text_layout::width(&text);
             if !spans.is_empty() && used + GAP.len() + text_width > column {
                 rows.push(std::mem::take(&mut spans));
