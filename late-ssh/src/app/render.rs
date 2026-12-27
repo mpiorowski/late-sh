@@ -737,6 +737,7 @@ impl App {
         let profile_award_badges = self.chat.profile_award_badges();
         let message_reactions = self.chat.message_reactions();
         let message_gilds = self.chat.message_gilds();
+        let message_bug_issues = self.chat.message_bug_issues();
         let voice_snapshot = self.voice.snapshot();
         // Presence values are recomputed on the ~1s tick cadence
         // (`tick.rs`), not per frame; reads here are owned-memory only.
@@ -914,6 +915,7 @@ impl App {
             live_user_ids: &self.chat.live_user_ids,
             message_reactions,
             message_gilds,
+            message_bug_issues,
             dividers: crate::app::chat::ui::ChatDividers {
                 afk_line: shell_active_room
                     .and_then(|room_id| self.chat.afk_lines.get(&room_id).copied()),
@@ -1075,6 +1077,7 @@ impl App {
             sticky_unread_dm: self.chat.sticky_unread_dm,
             message_reactions,
             message_gilds,
+            message_bug_issues,
             inline_images: &self.chat.inline_image_cache,
             news_cards: self.chat.news.lounge_cards(),
             news_pictures: self.chat.news.pictures(),
@@ -1169,6 +1172,7 @@ impl App {
                     live_user_ids: &self.chat.live_user_ids,
                     message_reactions,
                     message_gilds,
+                    message_bug_issues,
                     inline_images: &self.chat.inline_image_cache,
                     news_cards: self.chat.news.lounge_cards(),
                     news_pictures: self.chat.news.pictures(),
@@ -1241,6 +1245,7 @@ impl App {
                     live_user_ids: &self.chat.live_user_ids,
                     message_reactions,
                     message_gilds,
+                    message_bug_issues,
                     inline_images: &self.chat.inline_image_cache,
                     news_cards: self.chat.news.lounge_cards(),
                     news_pictures: self.chat.news.pictures(),
@@ -1316,6 +1321,7 @@ impl App {
                     live_user_ids: &self.chat.live_user_ids,
                     message_reactions,
                     message_gilds,
+                    message_bug_issues,
                     inline_images: &self.chat.inline_image_cache,
                     news_cards: self.chat.news.lounge_cards(),
                     news_pictures: self.chat.news.pictures(),
@@ -1390,6 +1396,7 @@ impl App {
                 live_user_ids: &self.chat.live_user_ids,
                 message_reactions,
                 message_gilds,
+                message_bug_issues,
                 inline_images: &self.chat.inline_image_cache,
                 news_cards: self.chat.news.lounge_cards(),
                 news_pictures: self.chat.news.pictures(),
@@ -1484,6 +1491,7 @@ impl App {
                             live_user_ids: &self.chat.live_user_ids,
                             message_reactions,
                             message_gilds,
+                            message_bug_issues,
                             inline_images: &self.chat.inline_image_cache,
                             news_cards: self.chat.news.lounge_cards(),
                             news_pictures: self.chat.news.pictures(),

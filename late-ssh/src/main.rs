@@ -353,6 +353,12 @@ async fn main() -> anyhow::Result<()> {
         initial_dartboard.map(|snapshot| snapshot.canvas),
         dartboard_provenance.clone(),
     );
+    // GitHub bug sync: created before ChatService so a staff 👍 can wake it.
+    let bug_sync_service = config
+        .github_bugs
+        .clone()
+        .map(|cfg| late_ssh::app::bugsync::svc::BugSyncService::new(db.clone(), cfg));
+    let _bug_sync_task = bug_sync_service.as_ref().map(|svc| svc.start_task());
     let chat_service = chat_service
         .with_moderation_infra(
             ModerationInfra::default()
@@ -362,6 +368,7 @@ async fn main() -> anyhow::Result<()> {
                 .with_stream(stream_service.clone()),
         )
         .with_chip_service(chip_service.clone())
+        .with_bug_sync_service(bug_sync_service.clone())
         .with_activity(activity_publisher.clone());
     chat_service.observe_read_permits();
     // Gild markers and stage-2 name hits cross replicas over Postgres, not
@@ -554,6 +561,7 @@ async fn main() -> anyhow::Result<()> {
         summary_service: summary_service.clone(),
         paper_service: paper_service.clone(),
         herald_service: herald_service.clone(),
+        bug_sync_service: bug_sync_service.clone(),
         jobs_service: jobs_service.clone(),
         audio_service: audio_service.clone(),
         voice_service,

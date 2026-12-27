@@ -113,6 +113,8 @@ impl App {
         crate::app::handoff::svc::tick(self);
         // The herald: an admin's `/herald` and its answer.
         changed |= crate::app::herald::svc::tick(self);
+        // GitHub bug sync: an admin's `/bugsync` and its answer.
+        changed |= crate::app::bugsync::svc::tick(self);
         // The job feed: the shelf snapshot copy, `/jobs`, and the admin's
         // press banners.
         changed |= crate::app::jobs::svc::tick(self);

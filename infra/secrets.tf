@@ -100,6 +100,23 @@ resource "kubernetes_secret_v1" "herald_credentials" {
 }
 
 # =============================================================================
+# GitHub bug sync (fine-grained PAT + webhook HMAC secret)
+# =============================================================================
+
+resource "kubernetes_secret_v1" "github_bugs_credentials" {
+  metadata {
+    name = "github-bugs-credentials"
+  }
+
+  data = {
+    token          = var.GITHUB_BUGS_TOKEN
+    webhook_secret = var.GITHUB_BUGS_WEBHOOK_SECRET
+  }
+
+  type = "Opaque"
+}
+
+# =============================================================================
 # Rebels in the Sky Identity Seed
 # =============================================================================
 

@@ -187,6 +187,7 @@ pub fn test_config(db_config: late_core::db::DbConfig) -> Config {
             api_key: None,
         },
         herald: HeraldConfig::disabled("http://localhost:3000".to_string()),
+        github_bugs: None,
         youtube_api_key: None,
         voice: VoiceConfig::disabled(),
         irc: test_irc_config(),
@@ -396,6 +397,7 @@ pub fn test_app_state(db: Db, config: Config) -> State {
         summary_service,
         paper_service,
         herald_service,
+        bug_sync_service: None,
         jobs_service,
         article_service,
         calendar_service: crate::app::calendar::svc::CalendarService::new(db.clone()),
@@ -632,6 +634,7 @@ fn make_app_with_chat_service_and_permissions(
             HeraldConfig::disabled("http://localhost:3000".to_string()),
             "http://localhost:3000".to_string(),
         ),
+        bug_sync_service: None,
         jobs_service: crate::app::jobs::svc::JobsService::new(
             db.clone(),
             AiService::new(false, None),
@@ -961,6 +964,7 @@ pub fn make_app_with_paired_client(
             HeraldConfig::disabled("http://localhost:3000".to_string()),
             "http://localhost:3000".to_string(),
         ),
+        bug_sync_service: None,
         jobs_service: crate::app::jobs::svc::JobsService::new(
             db.clone(),
             AiService::new(false, None),

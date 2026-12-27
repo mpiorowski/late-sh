@@ -46,6 +46,7 @@ fn wrap_chat_entry_to_lines_renders_report_card() {
         &[],
         None,
         None,
+        None,
     );
     let lines = lines_to_strings(&wrapped.lines);
     assert_eq!(lines[0], " mat filed a bug [now]");
@@ -53,6 +54,101 @@ fn wrap_chat_entry_to_lines_renders_report_card() {
     assert!(lines[2].contains("🐛 the door ate my hat"), "{lines:?}");
     assert!(lines.last().unwrap().contains('─'), "{lines:?}");
     assert_eq!(wrapped.header_line_index, None);
+}
+
+#[test]
+fn wrap_chat_entry_to_lines_renders_report_card_with_bug_issue_status() {
+    let cases = [
+        (
+            BugIssueSummary {
+                status: IssueStatus::Pending,
+                number: None,
+                url: None,
+            },
+            "⧗ sending to GitHub…",
+            80,
+        ),
+        (
+            BugIssueSummary {
+                status: IssueStatus::Failed,
+                number: None,
+                url: None,
+            },
+            "! GitHub sync failed",
+            80,
+        ),
+        (
+            BugIssueSummary {
+                status: IssueStatus::Open,
+                number: Some(412),
+                url: Some("https://github.com/late-sh/late-sh/issues/412".to_string()),
+            },
+            "● open  #412  https://github.com/late-sh/late-sh/issues/412",
+            80,
+        ),
+        (
+            BugIssueSummary {
+                status: IssueStatus::Fixed,
+                number: Some(412),
+                url: Some("https://github.com/late-sh/late-sh/issues/412".to_string()),
+            },
+            "✓ fixed  #412",
+            32,
+        ),
+        (
+            BugIssueSummary {
+                status: IssueStatus::NotPlanned,
+                number: Some(7),
+                url: Some("https://github.com/late-sh/late-sh/issues/7".to_string()),
+            },
+            "✗ won't fix  #7",
+            32,
+        ),
+        (
+            BugIssueSummary {
+                status: IssueStatus::Duplicate,
+                number: Some(8),
+                url: Some("https://github.com/late-sh/late-sh/issues/8".to_string()),
+            },
+            "≡ duplicate  #8",
+            32,
+        ),
+        (
+            BugIssueSummary {
+                status: IssueStatus::Deleted,
+                number: Some(9),
+                url: Some("https://github.com/late-sh/late-sh/issues/9".to_string()),
+            },
+            "– issue removed",
+            80,
+        ),
+    ];
+    for (summary, expected, width) in cases {
+        let wrapped = wrap_chat_entry_to_lines(
+            "---BUG--- the door ate my hat",
+            "[now]",
+            "mat",
+            width,
+            Style::default(),
+            None,
+            Style::default(),
+            false,
+            false,
+            None,
+            None,
+            None,
+            &[],
+            None,
+            None,
+            Some(&summary),
+        );
+        let lines = lines_to_strings(&wrapped.lines);
+        assert!(
+            lines.iter().any(|l| l.contains(expected)),
+            "expected {expected:?} in {lines:?}"
+        );
+        assert!(lines.last().unwrap().contains('─'), "{lines:?}");
+    }
 }
 
 #[test]
@@ -72,6 +168,7 @@ fn wrap_chat_entry_to_lines_renders_action_message() {
         None,
         None,
         &[],
+        None,
         None,
         None,
     );
@@ -130,6 +227,7 @@ fn wrap_chat_entry_to_lines_appends_reaction_footer() {
         ],
         None,
         None,
+        None,
     );
     let rendered = lines_to_strings(&wrapped.lines).join("\n");
     assert!(rendered.contains("[🧡 3]"));
@@ -160,6 +258,7 @@ fn wrap_chat_entry_to_lines_marks_a_gilded_message() {
             top_tier: GildTier::Silver,
             count: 1,
         }),
+        None,
         None,
     );
     let rendered = lines_to_strings(&single.lines);
@@ -199,6 +298,7 @@ fn wrap_chat_entry_to_lines_marks_a_gilded_message() {
             count: 3,
         }),
         None,
+        None,
     );
     let footer = lines_to_strings(&stacked.lines)
         .pop()
@@ -230,6 +330,7 @@ fn wrap_chat_entry_to_lines_renders_ready_translation_under_the_body() {
         &[],
         None,
         Some(&translation),
+        None,
     );
     let rendered = lines_to_strings(&wrapped.lines).join("\n");
     assert!(rendered.contains("你好，我刚发现这个地方"), "{rendered}");
@@ -257,6 +358,7 @@ fn wrap_chat_entry_to_lines_renders_no_translation_line_when_hidden() {
         None,
         None,
         &[],
+        None,
         None,
         None,
     );

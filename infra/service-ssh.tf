@@ -315,6 +315,26 @@ resource "kubernetes_deployment_v1" "service_ssh" {
               }
             }
           }
+          # --- GitHub bug sync (credentials only; repo and api base are
+          # prod-profile literals in late-ssh/src/config.rs) ---
+          env {
+            name = "LATE_GITHUB_BUGS_TOKEN"
+            value_from {
+              secret_key_ref {
+                name = kubernetes_secret_v1.github_bugs_credentials.metadata[0].name
+                key  = "token"
+              }
+            }
+          }
+          env {
+            name = "LATE_GITHUB_BUGS_WEBHOOK_SECRET"
+            value_from {
+              secret_key_ref {
+                name = kubernetes_secret_v1.github_bugs_credentials.metadata[0].name
+                key  = "webhook_secret"
+              }
+            }
+          }
 
           # --- Voice / LiveKit (credentials only; both URLs and the room name
           # are prod-profile literals in late-ssh/src/config.rs, including the

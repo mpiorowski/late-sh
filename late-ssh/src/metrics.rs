@@ -134,6 +134,23 @@ pub enum BartenderMemoryWrite {
     WipeFailed,
 }
 
+/// How one bug issue create attempt (`app/bugsync`) resolved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BugIssueResult {
+    Created,
+    Adopted,
+    Failed,
+}
+
+/// How one GitHub webhook delivery (`api/github/webhook`) resolved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BugWebhookResult {
+    Applied,
+    Ignored,
+    BadSignature,
+    BadPayload,
+}
+
 /// How one post of the herald (`app/herald`) resolved. `Posted` is the
 /// variant that spent the instance's calls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -905,18 +922,19 @@ mod inner {
     use super::WhatsNextAnswer;
     use super::{
         ActivityGame, ArcadeDailyLoad, ArcadeDifficulty, ArcadeFinish, ArcadeMode,
-        AwardAnnouncementOutcome, BioScreenOutcome, DailyPuzzle, DailyWinPayout, DoorCard,
-        DoorOpeningResult, DoorWatchOutcome, FightBeat, FirstContactBeat, GalleryApplauseResult,
-        GalleryHangResult, GalleryTakeDownResult, GateVerdict, GiftDrinkRefusal, GildRefusal,
-        GildTier, HeraldBriefResult, HeraldDeliveryResult, HeraldLookResult, HeraldLoungeResult,
-        HeraldPostResult, HeraldProjectResult, JobsFetchResult, JobsPostResult, JobsPressResult,
-        JobsReadResult, LoungeBeat, NewsShareReward, NightcapHouseFailure, NightcapOrderResult,
-        OldSignalPayout, OnlineTimeFlushResult, OutputKind, PaperOpenResult, PaperPrintResult,
-        PayoutTimersRead, Place, PoolShotOutcome, PotRefusal, PotReminderOutcome, Presence,
-        PresenceScope, PresenceWire, RadioStation, RealmChatRoomAttach, RealmFightResult,
-        RealmNightOutcome, RealmOrderOutcome, RealmPayout, RealmSeasonOpen, RealmSnapshotRowError,
-        Refresh, RefreshOutcome, RenderReason, RingBeat, RollCallResult, RoundRefusal, RunnerDoor,
-        Screen, SendRefusal, SessionStartStage, SessionUser, SnapshotRowError, SongQueueReward,
+        AwardAnnouncementOutcome, BioScreenOutcome, BugIssueResult, BugWebhookResult, DailyPuzzle,
+        DailyWinPayout, DoorCard, DoorOpeningResult, DoorWatchOutcome, FightBeat, FirstContactBeat,
+        GalleryApplauseResult, GalleryHangResult, GalleryTakeDownResult, GateVerdict,
+        GiftDrinkRefusal, GildRefusal, GildTier, HeraldBriefResult, HeraldDeliveryResult,
+        HeraldLookResult, HeraldLoungeResult, HeraldPostResult, HeraldProjectResult,
+        JobsFetchResult, JobsPostResult, JobsPressResult, JobsReadResult, LoungeBeat,
+        NewsShareReward, NightcapHouseFailure, NightcapOrderResult, OldSignalPayout,
+        OnlineTimeFlushResult, OutputKind, PaperOpenResult, PaperPrintResult, PayoutTimersRead,
+        Place, PoolShotOutcome, PotRefusal, PotReminderOutcome, Presence, PresenceScope,
+        PresenceWire, RadioStation, RealmChatRoomAttach, RealmFightResult, RealmNightOutcome,
+        RealmOrderOutcome, RealmPayout, RealmSeasonOpen, RealmSnapshotRowError, Refresh,
+        RefreshOutcome, RenderReason, RingBeat, RollCallResult, RoundRefusal, RunnerDoor, Screen,
+        SendRefusal, SessionStartStage, SessionUser, SnapshotRowError, SongQueueReward,
         SshRejectReason, SummaryResult, TailorBeat, ThumbnailFetch, TranslationResult,
         VizWireBands, WatchDoor,
     };
@@ -4672,6 +4690,57 @@ mod inner {
         );
     }
 
+    fn bug_issue_result_label(result: BugIssueResult) -> &'static str {
+        match result {
+            BugIssueResult::Created => "created",
+            BugIssueResult::Adopted => "adopted",
+            BugIssueResult::Failed => "failed",
+        }
+    }
+
+    fn bug_issues_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_bug_issues_total")
+                .with_description("GitHub bug issue create attempts by result")
+                .build()
+        })
+    }
+
+    pub fn record_bug_issue(result: BugIssueResult) {
+        bug_issues_total().add(
+            1,
+            &[KeyValue::new("result", bug_issue_result_label(result))],
+        );
+    }
+
+    fn bug_webhook_result_label(result: BugWebhookResult) -> &'static str {
+        match result {
+            BugWebhookResult::Applied => "applied",
+            BugWebhookResult::Ignored => "ignored",
+            BugWebhookResult::BadSignature => "bad_signature",
+            BugWebhookResult::BadPayload => "bad_payload",
+        }
+    }
+
+    fn bug_webhooks_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_bug_webhooks_total")
+                .with_description("GitHub bug webhook deliveries by result")
+                .build()
+        })
+    }
+
+    pub fn record_bug_webhook(result: BugWebhookResult) {
+        bug_webhooks_total().add(
+            1,
+            &[KeyValue::new("result", bug_webhook_result_label(result))],
+        );
+    }
+
     fn herald_post_result_label(result: HeraldPostResult) -> &'static str {
         match result {
             HeraldPostResult::Posted => "posted",
@@ -5427,18 +5496,19 @@ mod inner {
     use super::WhatsNextAnswer;
     use super::{
         ActivityGame, ArcadeDailyLoad, ArcadeDifficulty, ArcadeFinish, ArcadeMode,
-        AwardAnnouncementOutcome, BioScreenOutcome, DailyPuzzle, DailyWinPayout, DoorCard,
-        DoorOpeningResult, DoorWatchOutcome, FightBeat, FirstContactBeat, GalleryApplauseResult,
-        GalleryHangResult, GalleryTakeDownResult, GateVerdict, GiftDrinkRefusal, GildRefusal,
-        GildTier, HeraldBriefResult, HeraldDeliveryResult, HeraldLookResult, HeraldLoungeResult,
-        HeraldPostResult, HeraldProjectResult, JobsFetchResult, JobsPostResult, JobsPressResult,
-        JobsReadResult, LoungeBeat, NewsShareReward, NightcapHouseFailure, NightcapOrderResult,
-        OldSignalPayout, OnlineTimeFlushResult, OutputKind, PaperOpenResult, PaperPrintResult,
-        PayoutTimersRead, Place, PoolShotOutcome, PotRefusal, PotReminderOutcome, Presence,
-        PresenceScope, PresenceWire, RadioStation, RealmChatRoomAttach, RealmFightResult,
-        RealmNightOutcome, RealmOrderOutcome, RealmPayout, RealmSeasonOpen, RealmSnapshotRowError,
-        Refresh, RefreshOutcome, RenderReason, RingBeat, RollCallResult, RoundRefusal, RunnerDoor,
-        Screen, SendRefusal, SessionStartStage, SessionUser, SnapshotRowError, SongQueueReward,
+        AwardAnnouncementOutcome, BioScreenOutcome, BugIssueResult, BugWebhookResult, DailyPuzzle,
+        DailyWinPayout, DoorCard, DoorOpeningResult, DoorWatchOutcome, FightBeat, FirstContactBeat,
+        GalleryApplauseResult, GalleryHangResult, GalleryTakeDownResult, GateVerdict,
+        GiftDrinkRefusal, GildRefusal, GildTier, HeraldBriefResult, HeraldDeliveryResult,
+        HeraldLookResult, HeraldLoungeResult, HeraldPostResult, HeraldProjectResult,
+        JobsFetchResult, JobsPostResult, JobsPressResult, JobsReadResult, LoungeBeat,
+        NewsShareReward, NightcapHouseFailure, NightcapOrderResult, OldSignalPayout,
+        OnlineTimeFlushResult, OutputKind, PaperOpenResult, PaperPrintResult, PayoutTimersRead,
+        Place, PoolShotOutcome, PotRefusal, PotReminderOutcome, Presence, PresenceScope,
+        PresenceWire, RadioStation, RealmChatRoomAttach, RealmFightResult, RealmNightOutcome,
+        RealmOrderOutcome, RealmPayout, RealmSeasonOpen, RealmSnapshotRowError, Refresh,
+        RefreshOutcome, RenderReason, RingBeat, RollCallResult, RoundRefusal, RunnerDoor, Screen,
+        SendRefusal, SessionStartStage, SessionUser, SnapshotRowError, SongQueueReward,
         SshRejectReason, SummaryResult, TailorBeat, ThumbnailFetch, TranslationResult,
         VizWireBands, WatchDoor,
     };
@@ -5650,6 +5720,8 @@ mod inner {
     pub fn record_herald_look(_result: HeraldLookResult) {}
     pub fn record_herald_brief(_result: HeraldBriefResult) {}
     pub fn record_herald_project(_result: HeraldProjectResult) {}
+    pub fn record_bug_issue(_result: BugIssueResult) {}
+    pub fn record_bug_webhook(_result: BugWebhookResult) {}
     pub fn record_herald_lounge(_result: HeraldLoungeResult) {}
     pub fn record_jobs_fetch(
         _source: late_core::models::job_posting::JobSource,

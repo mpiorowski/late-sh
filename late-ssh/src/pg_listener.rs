@@ -22,6 +22,7 @@ use late_core::db::DbConfig;
 use late_core::models::{
     article::ARTICLES_CHANGED_CHANNEL,
     bonsai::BONSAI_CHANGED_CHANNEL,
+    bug_issue::BUG_ISSUE_CHANGED_CHANNEL,
     chat_message_gild::CHAT_MESSAGE_GILDED_CHANNEL,
     chips::CHIP_USER_CHANGED_CHANNEL,
     daily_match::DAILY_MATCH_CHANGED_CHANNEL,
@@ -126,6 +127,7 @@ pub enum Channel {
     CalendarChanged,
     ArticlesChanged,
     BonsaiChanged,
+    BugIssueChanged,
     ChatMessageGilded,
     ChipUserChanged,
     DailyMatchChanged,
@@ -147,10 +149,11 @@ pub enum Channel {
 }
 
 impl Channel {
-    pub const ALL: [Channel; 21] = [
+    pub const ALL: [Channel; 22] = [
         Channel::CalendarChanged,
         Channel::ArticlesChanged,
         Channel::BonsaiChanged,
+        Channel::BugIssueChanged,
         Channel::ChatMessageGilded,
         Channel::ChipUserChanged,
         Channel::DailyMatchChanged,
@@ -176,6 +179,7 @@ impl Channel {
             Channel::CalendarChanged => late_core::models::calendar::CALENDAR_CHANGED_CHANNEL,
             Channel::ArticlesChanged => ARTICLES_CHANGED_CHANNEL,
             Channel::BonsaiChanged => BONSAI_CHANGED_CHANNEL,
+            Channel::BugIssueChanged => BUG_ISSUE_CHANGED_CHANNEL,
             Channel::ChatMessageGilded => CHAT_MESSAGE_GILDED_CHANNEL,
             Channel::ChipUserChanged => CHIP_USER_CHANGED_CHANNEL,
             Channel::DailyMatchChanged => DAILY_MATCH_CHANGED_CHANNEL,

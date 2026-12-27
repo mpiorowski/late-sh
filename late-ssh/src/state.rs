@@ -119,6 +119,7 @@ pub struct State {
     pub summary_service: crate::app::ai::summary::SummaryService,
     pub paper_service: crate::app::paper::svc::PaperService,
     pub herald_service: crate::app::herald::svc::HeraldService,
+    pub bug_sync_service: Option<crate::app::bugsync::svc::BugSyncService>,
     pub jobs_service: crate::app::jobs::svc::JobsService,
     pub audio_service: AudioService,
     pub voice_service: VoiceService,

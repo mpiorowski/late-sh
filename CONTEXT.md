@@ -197,6 +197,7 @@ otherwise.
 | `paper` | The Late Edition: the daily paper and its print sweeper |
 | `jobs` | The job feed: nightly press, posts, tags, matches |
 | `herald` | The herald: two posts a day on the Fediverse and Bluesky, words and art, each slot's claim and post |
+| `bugsync` | GitHub issue sync for `#bugs`: a staff 👍 promotes a report to `late-sh/late-sh`, the webhook keeps open/closed status current on the card, and `/bugsync` manages retries/resync |
 | `usermap` | The People map |
 | `directory` | The People page and the profile editor |
 | `profile_modal` | The read-only profile modal and the chips ledger |

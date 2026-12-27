@@ -18,6 +18,7 @@ use late_core::{
     MutexRecover,
     db::Db,
     models::{
+        bug_issue::{BugIssue, BugIssueSummary, parse_bug_issue_payload},
         character_sheet::{CharacterSheet, CharacterSheetParams},
         chat_message::{ChatMessage, ChatMessageParams, HistoryDirection},
         chat_message_gild::{
@@ -320,6 +321,7 @@ pub struct ChatService {
     irc_registry: Option<IrcRegistry>,
     moderation_infra: ModerationInfra,
     chip_service: Option<ChipService>,
+    bug_sync_service: Option<crate::app::bugsync::svc::BugSyncService>,
     /// Pre-warms the English translation cache for authors who opted into
     /// "Translate my messages to English" (send and edit paths). `None` only
     /// in tests that never exercise sending.
@@ -1059,6 +1061,8 @@ pub enum ChatEvent {
         /// Gild markers for this page. Absent means ungilded, which is
         /// almost every message.
         message_gilds: HashMap<Uuid, ChatMessageGildSummary>,
+        /// GitHub issue links/status for `#bugs` reports on this page.
+        message_bug_issues: HashMap<Uuid, BugIssueSummary>,
         usernames: HashMap<Uuid, String>,
         bonsai_glyphs: HashMap<Uuid, String>,
         ladder_marks: HashMap<Uuid, String>,
@@ -1147,6 +1151,12 @@ pub enum ChatEvent {
         room_id: Uuid,
         message_id: Uuid,
         summary: Option<ChatMessageGildSummary>,
+    },
+    /// A `#bugs` report's GitHub issue link or status changed.
+    MessageBugIssueUpdated {
+        room_id: Uuid,
+        message_id: Uuid,
+        summary: Option<BugIssueSummary>,
     },
     /// The static took somebody's name (`app/deadchannel/haunt`, stage 2):
     /// this message's author label corrupts on every screen in the room.
@@ -1449,6 +1459,7 @@ impl ChatService {
             irc_registry: None,
             moderation_infra: ModerationInfra::default(),
             chip_service: None,
+            bug_sync_service: None,
             translation_svc: None,
             gift_cooldowns: Arc::new(Mutex::new(HashMap::new())),
             gild_cooldowns: Arc::new(Mutex::new(HashMap::new())),
@@ -1525,6 +1536,14 @@ impl ChatService {
 
     pub fn with_chip_service(mut self, chip_service: ChipService) -> Self {
         self.chip_service = Some(chip_service);
+        self
+    }
+
+    pub fn with_bug_sync_service(
+        mut self,
+        bug_sync_service: Option<crate::app::bugsync::svc::BugSyncService>,
+    ) -> Self {
+        self.bug_sync_service = bug_sync_service;
         self
     }
 
@@ -2191,6 +2210,14 @@ impl ChatService {
             ChatMessageReaction::list_summaries_for_messages(&client, &message_ids).await?;
         let message_gilds =
             ChatMessageGild::list_summaries_for_messages(&client, &message_ids).await?;
+        let is_bugs_room = ChatRoom::get(&client, room_id)
+            .await?
+            .is_some_and(|room| ReportKind::for_room(&room) == Some(ReportKind::Bug));
+        let message_bug_issues = if is_bugs_room {
+            BugIssue::summaries_for_messages(&client, &message_ids).await?
+        } else {
+            HashMap::new()
+        };
         let author_metadata = Self::load_chat_author_metadata(&client, &author_ids).await?;
 
         self.send_user_event(
@@ -2202,6 +2229,7 @@ impl ChatService {
                 pinned,
                 message_reactions,
                 message_gilds,
+                message_bug_issues,
                 usernames: author_metadata.usernames,
                 bonsai_glyphs: author_metadata.bonsai_glyphs,
                 ladder_marks: author_metadata.ladder_marks,
@@ -4112,9 +4140,79 @@ impl ChatService {
         }
 
         let delta = ChatMessageReaction::toggle(&client, message_id, user_id, icon).await?;
+        let should_promote = matches!(
+            delta.action,
+            ChatMessageReactionAction::React | ChatMessageReactionAction::Replace
+        ) && delta.icon == crate::app::bugsync::state::PROMOTE_REACTION;
         self.emit_message_reaction_events(&client, &message, user_id, delta)
             .await?;
+        if should_promote {
+            self.maybe_promote_bug(&client, &message, user_id).await;
+        }
         Ok(())
+    }
+
+    /// Promote a `#bugs` report to GitHub when staff (admin or moderator)
+    /// reacts with `PROMOTE_REACTION`. Errors are logged and never fail the
+    /// reaction itself.
+    async fn maybe_promote_bug(
+        &self,
+        client: &tokio_postgres::Client,
+        message: &ChatMessage,
+        actor_id: Uuid,
+    ) {
+        let Some(bug_sync) = self.bug_sync_service.as_ref() else {
+            return;
+        };
+        if !matches!(
+            super::ui_text::parse_report_payload(&message.body),
+            Some((ReportKind::Bug, _))
+        ) {
+            return;
+        }
+        let room_ok = match ChatRoom::get(client, message.room_id).await {
+            Ok(Some(room)) => ReportKind::for_room(&room) == Some(ReportKind::Bug),
+            Ok(None) => false,
+            Err(error) => {
+                tracing::warn!(error = ?error, room_id = %message.room_id, "failed to load room for bug promote");
+                return;
+            }
+        };
+        if !room_ok {
+            return;
+        }
+        let is_staff = match User::get(client, actor_id).await {
+            Ok(Some(user)) => user.is_admin || user.is_moderator,
+            Ok(None) => false,
+            Err(error) => {
+                tracing::warn!(error = ?error, user_id = %actor_id, "failed to load user for bug promote");
+                return;
+            }
+        };
+        if !is_staff {
+            return;
+        }
+        match BugIssue::enqueue(
+            client,
+            message.id,
+            message.room_id,
+            actor_id,
+            bug_sync.repo(),
+        )
+        .await
+        {
+            Ok(Some(_)) => {
+                bug_sync.kick();
+            }
+            Ok(None) => {}
+            Err(error) => {
+                tracing::warn!(
+                    error = ?error,
+                    message_id = %message.id,
+                    "failed to enqueue bug issue promotion"
+                );
+            }
+        }
     }
 
     #[tracing::instrument(skip(self), fields(user_id = %user_id, message_id = %message_id, icon = %icon))]
@@ -4676,8 +4774,11 @@ impl ChatService {
     }
 
     /// What the notify worker subscribes to.
-    pub const CHANNELS: &'static [Channel] =
-        &[Channel::ChatMessageGilded, Channel::DeadchannelNameHit];
+    pub const CHANNELS: &'static [Channel] = &[
+        Channel::ChatMessageGilded,
+        Channel::BugIssueChanged,
+        Channel::DeadchannelNameHit,
+    ];
 
     /// Keep every replica's per-message markers in step: gilds and
     /// deadchannel name hits are rebroadcast to this replica's sessions.
@@ -4698,15 +4799,54 @@ impl ChatService {
                         payload,
                     } => service.apply_gild_notification(&payload).await,
                     Signal::Notify {
+                        channel: Channel::BugIssueChanged,
+                        payload,
+                    } => service.apply_bug_issue_notification(&payload).await,
+                    Signal::Notify {
                         channel: Channel::DeadchannelNameHit,
                         payload,
                     } => service.apply_name_hit(&payload),
                     Signal::Notify { channel, .. } => {
-                        unreachable!("chat subscribed only to gilds and name hits, got {channel:?}")
+                        unreachable!(
+                            "chat subscribed only to gilds, bug issues and name hits, got {channel:?}"
+                        )
                     }
                 }
             }
         })
+    }
+
+    async fn apply_bug_issue_notification(&self, payload: &str) {
+        let Some((message_id, room_id)) = parse_bug_issue_payload(payload) else {
+            tracing::warn!(payload, "unparseable bug issue notification payload");
+            return;
+        };
+        let summary = match self.db.get().await {
+            Ok(client) => match BugIssue::summary_for_message(&client, message_id).await {
+                Ok(summary) => summary,
+                Err(error) => {
+                    tracing::warn!(
+                        error = ?error,
+                        message_id = %message_id,
+                        "failed to load bug issue summary for notification"
+                    );
+                    return;
+                }
+            },
+            Err(error) => {
+                tracing::warn!(
+                    error = ?error,
+                    message_id = %message_id,
+                    "failed to connect for bug issue notification"
+                );
+                return;
+            }
+        };
+        let _ = self.evt_tx.send(ChatEvent::MessageBugIssueUpdated {
+            room_id,
+            message_id,
+            summary,
+        });
     }
 
     fn apply_name_hit(&self, payload: &str) {
