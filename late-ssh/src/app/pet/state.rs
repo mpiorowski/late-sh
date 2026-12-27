@@ -115,7 +115,8 @@ pub fn is_door(screen: Screen) -> bool {
         | Screen::Usurper
         | Screen::GreenDragon
         | Screen::Darkroom
-        | Screen::Realm => true,
+        | Screen::Realm
+        | Screen::Atlas => true,
         Screen::Dashboard
         | Screen::Arcade
         | Screen::Games

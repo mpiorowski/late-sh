@@ -14,7 +14,7 @@ use ratatui_textarea::TextArea;
 
 use super::picture::{self, Picture, Rgb};
 use super::site::Rarity;
-use super::ui::{draw_keys, heat_at, rarity_color, row, sector_name};
+use super::ui::{Hint, draw_keys, heat_at, player_name, rarity_color, row, sector_name};
 use super::world::{Coord, Signal, Site};
 use crate::app::common::composer::placeholder_with_cursor;
 use crate::app::common::primitives::draw_too_small;
@@ -28,22 +28,35 @@ pub struct CardView<'a> {
     pub site: Site,
     pub at: Coord,
     pub plate: Plate<'a>,
-    pub finder: &'a str,
+    /// `None` once the account is gone.
+    pub finder: Option<&'a str>,
     pub found_on: NaiveDate,
-    /// The card's keys and what they do, from whoever handles them.
-    pub keys: &'a [(&'a str, &'a str)],
+    pub place: Place,
+    /// The keys and what they do (`input::hints`).
+    pub keys: &'a [Hint],
+}
+
+/// Which of the cards that are up together this one is, counted from 1.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Place {
+    pub number: usize,
+    pub total: usize,
 }
 
 /// The card's name.
 #[derive(Clone, Copy)]
 pub enum Plate<'a> {
     Named(&'a str),
+    /// Its finder has yet to name it, and is somebody else.
+    Unnamed,
     /// The finder is naming it: what they typed, and the name it takes if
     /// they type nothing.
     Naming {
         input: &'a TextArea<'static>,
         suggested: &'a str,
     },
+    /// The name is on its way to the map.
+    Sent(&'a str),
 }
 
 /// What the pictures' colours were chosen against, the same paper the
@@ -88,6 +101,14 @@ pub fn draw(frame: &mut Frame, area: Rect, view: &CardView<'_>) {
                 .right_aligned(),
         )
         .style(Style::default().bg(theme::BG_CANVAS()));
+    let block = match view.place {
+        Place { total: 1, .. } => block,
+        Place { number, total } => block.title_bottom(
+            Line::from(format!(" {number} of {total} "))
+                .style(edge)
+                .right_aligned(),
+        ),
+    };
     let inner = block.inner(card);
     frame.render_widget(block, card);
 
@@ -147,6 +168,14 @@ fn draw_plate(frame: &mut Frame, area: Rect, view: &CardView<'_>) {
             let words = text_layout::ellipsize(words, width);
             frame.render_widget(Paragraph::new(Span::styled(words, bright)), name);
         }
+        Plate::Unnamed => {
+            let words = Span::styled("Not named yet", Style::default().fg(theme::TEXT_DIM()));
+            frame.render_widget(Paragraph::new(words), name);
+        }
+        Plate::Sent(words) => {
+            let words = Span::styled(words.to_string(), Style::default().fg(theme::TEXT_DIM()));
+            frame.render_widget(Paragraph::new(words), name);
+        }
         Plate::Naming { input, suggested } => {
             const PROMPT: &str = "Name: ";
             let cols = PROMPT.len() as u16;
@@ -171,7 +200,7 @@ fn draw_plate(frame: &mut Frame, area: Rect, view: &CardView<'_>) {
     let kind = view.site.kind;
     let rarity = kind.rarity();
     let day = view.found_on.format("%-d %b %Y").to_string();
-    let finder = format!("found by {}", view.finder);
+    let finder = format!("found by {}", player_name(view.finder));
     let finder = text_layout::ellipsize(&finder, width.saturating_sub(day.len() + 2));
     let facts = vec![
         row(

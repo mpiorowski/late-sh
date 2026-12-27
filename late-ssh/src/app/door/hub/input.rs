@@ -115,6 +115,7 @@ pub(crate) fn handle_event(app: &mut App, event: &ParsedInput) -> bool {
                     HubGame::NightCity
                     | HubGame::Lateania
                     | HubGame::Realm
+                    | HubGame::Atlas
                     | HubGame::Minecraft
                     | HubGame::VintageStory
                     | HubGame::Rebels
@@ -290,6 +291,7 @@ fn launch_selection(app: &mut App, game: super::state::HubGame) {
         // and joining happens from it (`j`), after seeing the map. Nothing
         // to open between seasons, which lasts a sweeper tick at most.
         HubGame::Realm => crate::app::door::realm::input::open_realm(app),
+        HubGame::Atlas => app.set_screen(Screen::Atlas),
         HubGame::Minecraft | HubGame::VintageStory => {
             unreachable!("a server card has no door card")
         }
@@ -364,6 +366,7 @@ fn unavailable(app: &App, game: super::state::HubGame) -> Option<&'static str> {
         HubGame::NightCity
         | HubGame::Lateania
         | HubGame::Realm
+        | HubGame::Atlas
         | HubGame::Minecraft
         | HubGame::VintageStory
         | HubGame::GreenDragon

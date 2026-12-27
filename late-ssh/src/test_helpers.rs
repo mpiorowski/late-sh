@@ -576,6 +576,9 @@ pub struct SessionWorld {
     /// into the snapshot the session draws from; no listener runs here to
     /// do it. Unset gives the session its own, with no board standing.
     pub field_service: Option<crate::app::field::svc::FieldService>,
+    /// The atlas' service, so sessions share one map and a test can move its
+    /// clock on. Unset gives the session its own, with no map read.
+    pub atlas_service: Option<crate::app::atlas::svc::AtlasService>,
 }
 
 pub fn make_app_in_world(db: Db, user_id: Uuid, session_token: &str, world: SessionWorld) -> App {
@@ -739,7 +742,10 @@ fn make_app_with_chat_service_and_permissions(
                 crate::app::field::board::FieldRules::HOUSE,
             )
         }),
-        atlas_service: test_atlas_service(db.clone()),
+        atlas_service: world
+            .atlas_service
+            .clone()
+            .unwrap_or_else(|| test_atlas_service(db.clone())),
         house_registry: test_house_registry(db.clone()),
         dartboard_server: test_dartboard_server(),
         dartboard_provenance: test_dartboard_provenance(),

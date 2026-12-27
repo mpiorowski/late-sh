@@ -2,9 +2,9 @@
 
 ## Metadata
 - Domain: the atlas, one dark map the whole house lights up together, one expedition a player at a time
-- Scope: `late-ssh/src/app/atlas/`, `late-core/src/models/atlas.rs`, migration 311, `Config::atlas_hour`
-- Read this before: changing what is out there, what a trip costs or brings back, how a ship lands, what a session is told, or anything that reads `atlas_*`
-- Related: root `CONTEXT.md` (the multi-replica rule), `late-ssh/src/app/field/CONTEXT.md` (the shared-board shape this service follows), `late-ssh/src/app/deadchannel/runner/CONTEXT.md` (who is a runner)
+- Scope: `late-ssh/src/app/atlas/`, `Screen::Atlas`, `late-core/src/models/atlas.rs`, migration 311, `Config::atlas_hour`
+- Read this before: changing what is out there, what a trip costs or brings back, how a ship lands, what a session is told or shown, or anything that reads `atlas_*`
+- Related: root `CONTEXT.md` (the multi-replica rule), `late-ssh/src/app/field/CONTEXT.md` (the shared-board shape this service follows), `late-ssh/src/app/deadchannel/runner/CONTEXT.md` (who is a runner), `late-ssh/src/app/door/CONTEXT.md` (the Games hub its card is on)
 
 ## 1. Summary
 
@@ -64,8 +64,12 @@ house lights the near map in 26 to 27 days and the whole of it in 76 to 77.
 | `records.rs` | What the service hands out (`AtlasSnapshot`, `PlayerShip`) and how it is read back from the rows. |
 | `svc.rs` | `AtlasService`: the settle step, the commands, every refusal, the snapshot, the notify worker, the logs, the metrics. |
 | `picture.rs` | Pure: a site's picture. |
-| `state.rs`, `input.rs` | Pure: one player's cursor, packing and card, and the keys that move them. |
+| `session.rs` | `AtlasState`, a session's side: the service, the receivers, the page while it is open, keys to commands, answers to the page. |
+| `view.rs` | What of the shared map one player is shown (section 6). |
+| `state.rs`, `input.rs` | Pure: the helm, one player's cursor, packing and card, and the keys that move them. |
 | `ui.rs`, `map_ui.rs`, `panel_ui.rs`, `card_ui.rs` | The drawing. |
+| `banner_ui.rs` | Every answer and refusal in words. |
+| `landing_ui.rs` | The card on the Games hub. |
 
 ## 3. Tables
 
@@ -133,10 +137,11 @@ session as `SessionConfig::atlas_service`.
   everyone else. A deep trip launched before its captain walked off still
   lands.
 
-`AtlasRefusal` is typed and not worded here; the screen words it.
+`AtlasRefusal` is typed and not worded here; `banner_ui.rs` words it.
 
 The channel is `atlas_changed`, fired by triggers with an empty payload on a
-trip launched or settled, a find, an outpost or a gift. A ship and an opened
+world opened, a trip launched or settled, a find made or named, an outpost or
+a gift. A ship and an opened
 landing are one player's business and fire nothing, so two sessions of one
 player on two replicas agree on them the next time either reads.
 
@@ -145,7 +150,56 @@ player on two replicas agree on them the next time either reads.
 day's flight in two minutes and a haul in six. It is read at launch; a ship
 in the air keeps its landing time.
 
-## 6. Telemetry
+## 6. The screen
+
+`Screen::Atlas` is opened by its card on the Games hub and belongs to that
+page. It is off the Tab cycle and is no backtick stop: backtick does nothing
+here. `App::set_screen` opens the page on the way in and closes it on the way
+out, whichever key left, so the page is held only while it is on show and a
+half typed name goes with it (`f` on the sector asks for it again). The root
+calls `AtlasState` to open, close, tick and draw, and `session::handle_event`
+and `handle_escape` for keys; it knows nothing else of the atlas.
+
+- **On open** the session takes the map this replica holds and asks for the
+  player's ship. Until both are there the page says which one it waits for,
+  and Esc leaves.
+- **On tick** it takes the events, then the map, in that order: the map is
+  refreshed before an answer goes out. When the map and the player's ship
+  disagree on it being in the air it asks for the ship again. A landing the
+  session had not seen is a banner, on open as well, and the ship's line in
+  the panel says to press `o` until every report is read.
+- **Frames.** A ship moves with no event behind it, so a tick asks for a
+  frame once a minute while any is out and once a second in the last ten
+  minutes of the next to land. Nothing out, nothing asked.
+- **Who sees what.** `Reach::covers` is the rule, and `view.rs` applies it to
+  the snapshot: a near player gets no find, building site, ship bound there
+  or captain from past the wall, and a base there is "a base past the wall"
+  with no coordinates. Their own ship and the report of it are always
+  theirs. The chart and the bases go to the plan whole, because the launch is
+  worked out against them whole.
+
+| Key | On the map |
+|---|---|
+| arrows, `h` `j` `k` `l` | move; shift or a capital goes five |
+| click | the cursor to a sector |
+| `Tab`, `Shift+Tab` | pack the ship, from fuel or from the hold |
+| `Enter` | launch at the sector under the cursor |
+| `o` | the oldest report not read |
+| `f` | the cards of what was found here |
+| `b`, `s` | start an outpost here, give all the salvage it needs to one |
+| `u` | another point for the ship |
+| `Esc`, `q` | leave |
+
+Packing: up and down pick the gauge, left and right move points, `Tab` goes
+on, `Enter` launches, `o` opens a report from here too, `Esc` is back to the
+map; so is a launch. Cards: `Tab` or left and right
+turn them, `Esc`, `q` or `Enter` closes. On a find of the player's own with no
+name every key is the name's: `Enter` keeps it (the suggested one if nothing
+is typed) and `Esc` leaves it for later. The digits, `?` and the music keys
+are the global ones except while a name is typed. The tables are in
+`input.rs`, and the hints under the page are read from them.
+
+## 7. Telemetry
 
 `late_ssh_atlas_total{beat}`, `metrics::AtlasBeat`:
 
@@ -166,16 +220,19 @@ the failures log as error events: `atlas_command_failed`,
 `atlas_ship_load_failed`, `atlas_settle_failed`. The map's re-read is
 `late_ssh_pg_refresh_seconds` under `atlas`.
 
-## 7. Tests
+## 8. Tests
 
 `svc_test.rs` drives the service against a real database with the clock
-handed in; `world_test.rs`, `expedition_test.rs`, `sim_test.rs`,
+handed in; `session_test.rs` plays through an app session's keys on the same
+house, and `view_test.rs` holds the wall to it; `world_test.rs`, `expedition_test.rs`, `sim_test.rs`,
 `name_test.rs` are pure. `make test ARGS="-p late-ssh --lib -E 'test(atlas)'"`.
 
-## 8. Gaps
+## 9. Gaps
 
-- No page opens the atlas: there is no `Screen` for it, and no session holds
-  its state. The service runs and keeps a world open all the same.
+- A ship that comes home is told only on the page: nothing on Home, the hub
+  card or a notification says so.
+- The wall says nothing of how to pass it.
+- A card cannot be shared out of the terminal.
 - Names are checked for length and printing, not for what they say: the AI
   screen does not read them, and nobody can take one down.
 - Nothing closes a world. Finding the source is logged and changes nothing,

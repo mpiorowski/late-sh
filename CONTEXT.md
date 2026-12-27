@@ -89,8 +89,8 @@ behind sticky sessions:
   the LISTEN is live (re-read there: it is the seed and the reconnect
   catch-up) and `Signal::Notify` per notify, and re-reads into a
   process-shared `watch`. Never open a domain-owned LISTEN connection. Copy news,
-  daily matches, the field and the atlas (re-read only), the pot (payload applied in order),
-  shop (several channels). Payloads carry ids, never state.
+  daily matches, the field and the atlas (re-read only), the pot (payload applied
+  in order), shop (several channels). Payloads carry ids, never state.
 - **Background work dedupes through the DB**: claim a row first, or be
   idempotent and cheap enough to run on every replica.
 - **Switches and fuses are rows**, never memory.
@@ -164,7 +164,7 @@ still to walk always lands in the Clubhouse, and one a drain handoff moved
 off an updating pod lands on the page it left (`handoff`).
 
 Not in the cycle: the door screens (from the hub), the daily match board and
-house tables (from the Lobby), the Realm board, the paired Scratchpad, the
+house tables (from the Lobby), the Realm board, the atlas, the paired Scratchpad, the
 Nightcap (behind the Clubhouse) and the undercity street. Overlays: Settings
 `Ctrl+O`, Lobby `Ctrl+G`, Home's layouts `Ctrl+E`, Shop `Ctrl+S`, the guide `?`, the
 bonsai `w`, the pet's care box `p` and the reef full screen `a` (Home's keys), the profile modal, The Late Edition `/paper`. Global keys and the

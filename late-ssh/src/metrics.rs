@@ -3370,6 +3370,7 @@ mod inner {
             Screen::DailyMatch => "daily_match",
             Screen::HouseTable => "house_table",
             Screen::Realm => "realm",
+            Screen::Atlas => "atlas",
             Screen::Scratchpad => "scratchpad",
         }
     }

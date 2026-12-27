@@ -6,8 +6,8 @@
 //! back as [`Reply::Ignored`], except while a name is typed: then every key
 //! is the name's.
 
-use super::state::{Ask, CardName, Helm, MapKey, Mode, PackKey};
-use super::ui::MapGrid;
+use super::state::{Ask, CardName, Deck, Helm, MapKey, Mode, PackKey, Stage, Turn};
+use super::ui::{Hint, MapGrid, Stays};
 use super::world::SUGGESTED_NAME_MAX;
 use crate::app::common::textarea_input::{EditOutcome, handle_single_line_edit};
 use crate::app::input::{MouseButton, MouseEvent, MouseEventKind, ParsedInput};
@@ -32,11 +32,12 @@ enum Press {
 }
 
 use Press::{Arrow, BackTab, Key, ShiftArrow};
+use Stays::{Always, WithRoom};
 
 struct Binding<K: 'static> {
     on: &'static [Press],
     does: K,
-    hint: Option<(&'static str, &'static str)>,
+    hint: Option<Hint>,
 }
 
 const ENTER: &[Press] = &[Key(b'\r'), Key(b'\n')];
@@ -45,101 +46,167 @@ const BACK: &[Press] = &[Key(ESC), Key(b'q'), Key(b'Q')];
 /// How far a capital or a shifted arrow goes.
 const STRIDE: i32 = 5;
 
-const fn go(on: &'static [Press], columns: i32, rows: i32) -> Binding<MapKey> {
+const fn quiet<K>(on: &'static [Press], does: K) -> Binding<K> {
     Binding {
         on,
-        does: MapKey::Move { columns, rows },
+        does,
         hint: None,
     }
 }
 
-const fn on<K>(
+const fn shown<K>(
     on: &'static [Press],
     does: K,
     key: &'static str,
     words: &'static str,
+    stays: Stays,
 ) -> Binding<K> {
     Binding {
         on,
         does,
-        hint: Some((key, words)),
+        hint: Some(Hint { key, words, stays }),
     }
 }
 
-/// The hints fill the page of an 80 column terminal, which is why the arrows
-/// have none.
+const fn go(columns: i32, rows: i32) -> MapKey {
+    MapKey::Move { columns, rows }
+}
+
+/// More than an 80 column terminal has room to hint at. The arrows are tried
+/// without being told, so they go first; then what is asked for least often.
 const MAP: &[Binding<MapKey>] = &[
-    go(&[Arrow(b'A'), Key(b'k')], 0, -1),
-    go(&[Arrow(b'B'), Key(b'j')], 0, 1),
-    go(&[Arrow(b'C'), Key(b'l')], 1, 0),
-    go(&[Arrow(b'D'), Key(b'h')], -1, 0),
-    go(&[ShiftArrow(b'A'), Key(b'K')], 0, -STRIDE),
-    go(&[ShiftArrow(b'B'), Key(b'J')], 0, STRIDE),
-    go(&[ShiftArrow(b'C'), Key(b'L')], STRIDE, 0),
-    go(&[ShiftArrow(b'D'), Key(b'H')], -STRIDE, 0),
-    on(&[Key(b'\t')], MapKey::PackFirst, "Tab", "pack"),
-    Binding {
-        on: &[BackTab],
-        does: MapKey::PackLast,
-        hint: None,
-    },
-    on(ENTER, MapKey::Launch, "Enter", "launch"),
-    on(&[Key(b'o'), Key(b'O')], MapKey::OpenLanded, "o", "report"),
-    on(&[Key(b'u'), Key(b'U')], MapKey::UpgradeShip, "u", "upgrade"),
-    on(&[Key(b'b'), Key(b'B')], MapKey::StartOutpost, "b", "build"),
-    on(&[Key(b's'), Key(b'S')], MapKey::GiveSalvage, "s", "give"),
-    on(BACK, MapKey::Leave, "Esc", "leave"),
+    shown(
+        &[Arrow(b'A'), Key(b'k')],
+        go(0, -1),
+        "arrows",
+        "move",
+        WithRoom(6),
+    ),
+    quiet(&[Arrow(b'B'), Key(b'j')], go(0, 1)),
+    quiet(&[Arrow(b'C'), Key(b'l')], go(1, 0)),
+    quiet(&[Arrow(b'D'), Key(b'h')], go(-1, 0)),
+    quiet(&[ShiftArrow(b'A'), Key(b'K')], go(0, -STRIDE)),
+    quiet(&[ShiftArrow(b'B'), Key(b'J')], go(0, STRIDE)),
+    quiet(&[ShiftArrow(b'C'), Key(b'L')], go(STRIDE, 0)),
+    quiet(&[ShiftArrow(b'D'), Key(b'H')], go(-STRIDE, 0)),
+    shown(&[Key(b'\t')], MapKey::PackFirst, "Tab", "pack", WithRoom(1)),
+    quiet(&[BackTab], MapKey::PackLast),
+    shown(ENTER, MapKey::Launch, "Enter", "launch", Always),
+    shown(
+        &[Key(b'o'), Key(b'O')],
+        MapKey::OpenLanded,
+        "o",
+        "report",
+        Always,
+    ),
+    shown(
+        &[Key(b'f'), Key(b'F')],
+        MapKey::ShowFinds,
+        "f",
+        "finds",
+        WithRoom(2),
+    ),
+    shown(
+        &[Key(b'b'), Key(b'B')],
+        MapKey::StartOutpost,
+        "b",
+        "build",
+        WithRoom(3),
+    ),
+    shown(
+        &[Key(b's'), Key(b'S')],
+        MapKey::GiveSalvage,
+        "s",
+        "give",
+        WithRoom(4),
+    ),
+    shown(
+        &[Key(b'u'), Key(b'U')],
+        MapKey::UpgradeShip,
+        "u",
+        "upgrade",
+        WithRoom(5),
+    ),
+    shown(BACK, MapKey::Leave, "Esc", "leave", Always),
 ];
 
 const PACK: &[Binding<PackKey>] = &[
-    on(&[Arrow(b'A'), Key(b'k')], PackKey::Up, "↑↓", "gauge"),
-    Binding {
-        on: &[Arrow(b'B'), Key(b'j')],
-        does: PackKey::Down,
-        hint: None,
-    },
-    on(&[Arrow(b'C'), Key(b'l')], PackKey::Load, "←→", "points"),
-    Binding {
-        on: &[Arrow(b'D'), Key(b'h')],
-        does: PackKey::Unload,
-        hint: None,
-    },
-    on(&[Key(b'\t')], PackKey::Next, "Tab", "next"),
-    Binding {
-        on: &[BackTab],
-        does: PackKey::Previous,
-        hint: None,
-    },
-    on(ENTER, PackKey::Launch, "Enter", "launch"),
-    on(BACK, PackKey::Back, "Esc", "map"),
+    shown(
+        &[Arrow(b'A'), Key(b'k')],
+        PackKey::Up,
+        "↑↓",
+        "gauge",
+        Always,
+    ),
+    quiet(&[Arrow(b'B'), Key(b'j')], PackKey::Down),
+    shown(
+        &[Arrow(b'C'), Key(b'l')],
+        PackKey::Load,
+        "←→",
+        "points",
+        Always,
+    ),
+    quiet(&[Arrow(b'D'), Key(b'h')], PackKey::Unload),
+    shown(&[Key(b'\t')], PackKey::Next, "Tab", "next", Always),
+    quiet(&[BackTab], PackKey::Previous),
+    shown(ENTER, PackKey::Launch, "Enter", "launch", Always),
+    // The panel says to press it whenever a report waits, packing or not.
+    quiet(&[Key(b'o'), Key(b'O')], PackKey::OpenLanded),
+    shown(BACK, PackKey::Back, "Esc", "map", Always),
 ];
 
-/// A card with a name on it only closes.
-const SHOWN: &[Binding<()>] = &[
-    on(BACK, (), "Esc", "close"),
-    Binding {
-        on: ENTER,
-        does: (),
-        hint: None,
-    },
+/// From card to card, where more than one is up. These work while a name is
+/// typed too, and leave what is typed on its card.
+const TURN: &[Binding<Turn>] = &[
+    shown(&[Key(b'\t')], Turn::Next, "Tab", "next", Always),
+    quiet(&[BackTab], Turn::Previous),
 ];
+
+/// The same from a card with nothing to type, where the arrows are free.
+const TURN_ARROWS: &[Binding<Turn>] = &[
+    quiet(&[Arrow(b'C'), Key(b'l')], Turn::Next),
+    quiet(&[Arrow(b'D'), Key(b'h')], Turn::Previous),
+];
+
+const CLOSE: &[Binding<()>] = &[shown(BACK, (), "Esc", "close", Always), quiet(ENTER, ())];
+
+/// A name that is sent has nothing to do but be left.
+const CLOSE_SENT: &[Binding<()>] = &[shown(BACK, (), "Esc", "close", Always)];
 
 /// The keys of a name being typed are every text field's
 /// (`common/textarea_input.rs`); these are the two that end it.
-const NAMING_HINTS: [(&str, &str); 2] = [("Enter", "keep the name"), ("Esc", "later")];
+const KEEP_HINT: Hint = Hint {
+    key: "Enter",
+    words: "keep it",
+    stays: Always,
+};
+const LATER_HINT: Hint = Hint {
+    key: "Esc",
+    words: "later",
+    stays: Always,
+};
 
 /// The hints for what is up: the card's while there is one, else the page's.
-pub fn hints(helm: &Helm) -> Vec<(&'static str, &'static str)> {
-    fn of<K>(table: &[Binding<K>]) -> Vec<(&'static str, &'static str)> {
+pub fn hints(helm: &Helm) -> Vec<Hint> {
+    fn of<K>(table: &[Binding<K>]) -> Vec<Hint> {
         table.iter().filter_map(|binding| binding.hint).collect()
     }
     match &helm.mode {
         Mode::Map => of(MAP),
         Mode::Packing(_) => of(PACK),
-        Mode::Card(card) => match &card.name {
-            CardName::Kept(_) => of(SHOWN),
-            CardName::Naming(_) => NAMING_HINTS.to_vec(),
-        },
+        Mode::Cards(deck) => {
+            let turn = match deck.several() {
+                true => of(TURN),
+                false => Vec::new(),
+            };
+            match &deck.open().name {
+                CardName::Kept(_) | CardName::Unnamed => [turn, of(CLOSE)].concat(),
+                CardName::Naming(naming) => match naming.stage {
+                    Stage::Typing => [vec![KEEP_HINT], turn, vec![LATER_HINT]].concat(),
+                    Stage::Sent(_) => of(CLOSE_SENT),
+                },
+            }
+        }
     }
 }
 
@@ -160,30 +227,70 @@ pub fn handle_event(helm: &mut Helm, grid: Option<MapGrid>, event: &ParsedInput)
                 None => Reply::Ignored,
             }
         }
-        Mode::Card(card) => {
-            let at = card.at();
-            match &mut card.name {
-                CardName::Kept(_) => match find(SHOWN, event) {
-                    Some(()) => {
-                        helm.show_map();
-                        Reply::Taken
-                    }
-                    None => Reply::Ignored,
-                },
-                CardName::Naming(naming) => {
-                    match handle_single_line_edit(&mut naming.input, event, SUGGESTED_NAME_MAX) {
-                        EditOutcome::Submit => Reply::Ask(naming.keep(at)),
-                        EditOutcome::Cancel => {
-                            helm.show_map();
-                            Reply::Taken
-                        }
-                        // A key the field has no use for is not the page's
-                        // either: Tab would leave the name half typed.
-                        EditOutcome::Handled | EditOutcome::Ignored => Reply::Taken,
-                    }
+        Mode::Cards(deck) => match card_key(deck, event) {
+            CardKey::Ignored => Reply::Ignored,
+            CardKey::Taken => Reply::Taken,
+            CardKey::Close => {
+                helm.show_map();
+                Reply::Taken
+            }
+            CardKey::Ask(ask) => Reply::Ask(ask),
+        },
+    }
+}
+
+/// What a key came to on the cards.
+enum CardKey {
+    Ignored,
+    Taken,
+    Close,
+    Ask(Ask),
+}
+
+fn card_key(deck: &mut Deck, event: &ParsedInput) -> CardKey {
+    let card = deck.open_mut();
+    match &mut card.name {
+        CardName::Kept(_) | CardName::Unnamed => {
+            match (
+                find(CLOSE, event),
+                find(TURN, event).or(find(TURN_ARROWS, event)),
+            ) {
+                (Some(()), _) => CardKey::Close,
+                (None, Some(turn)) => {
+                    deck.turn(turn);
+                    CardKey::Taken
                 }
+                (None, None) => CardKey::Ignored,
             }
         }
+        CardName::Naming(naming) => match (&naming.stage, find(TURN, event)) {
+            (Stage::Sent(_), _) => match find(CLOSE_SENT, event) {
+                Some(()) => CardKey::Close,
+                None => CardKey::Taken,
+            },
+            (Stage::Typing, Some(turn)) => {
+                deck.turn(turn);
+                CardKey::Taken
+            }
+            (Stage::Typing, None) => {
+                let before = naming.input.clone();
+                match handle_single_line_edit(&mut naming.input, event, SUGGESTED_NAME_MAX) {
+                    EditOutcome::Submit => CardKey::Ask(naming.send(card.at)),
+                    EditOutcome::Cancel => CardKey::Close,
+                    // The field counts characters and the plate columns, so
+                    // an edit can still be one too many.
+                    EditOutcome::Handled => {
+                        if !naming.fits() {
+                            naming.input = before;
+                        }
+                        CardKey::Taken
+                    }
+                    // A key the field has no use for is not the page's
+                    // either.
+                    EditOutcome::Ignored => CardKey::Taken,
+                }
+            }
+        },
     }
 }
 
@@ -208,8 +315,8 @@ fn handle_mouse(helm: &mut Helm, grid: Option<MapGrid>, mouse: MouseEvent) -> Re
             helm.point_at(at);
             Reply::Taken
         }
-        (Mode::Card(_), Some(_)) => Reply::Taken,
-        (Mode::Map | Mode::Packing(_) | Mode::Card(_), None) => Reply::Ignored,
+        (Mode::Cards(_), Some(_)) => Reply::Taken,
+        (Mode::Map | Mode::Packing(_) | Mode::Cards(_), None) => Reply::Ignored,
     }
 }
 

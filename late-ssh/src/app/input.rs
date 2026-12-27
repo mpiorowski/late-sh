@@ -1711,6 +1711,12 @@ fn handle_dedicated_screen_input(app: &mut App, ctx: InputContext, event: &Parse
         return crate::app::door::realm::input::handle_event(app, event);
     }
 
+    if ctx.screen == Screen::Atlas {
+        // The atlas leaves `?` to the guide itself, except in a name being
+        // typed.
+        return crate::app::atlas::session::handle_event(app, event);
+    }
+
     if ctx.screen == Screen::Scratchpad {
         // Unlike the daily board / house table above, this is a free-typing
         // text editor, not a game board: '?' is a character someone can
@@ -2153,6 +2159,10 @@ fn dispatch_escape(app: &mut App) {
         // Esc puts away what is on top before it puts the whole board away;
         // the realm owns the order (`door::realm::input::handle_escape`).
         crate::app::door::realm::input::handle_escape(app);
+        return;
+    }
+    if ctx.screen == Screen::Atlas {
+        crate::app::atlas::session::handle_escape(app);
         return;
     }
     // Esc from a house table mirrors the daily board: peel chat selection
@@ -3255,6 +3265,8 @@ fn handle_arrow_for_screen(app: &mut App, screen: Screen, key: u8) -> bool {
         // Realm arrows are routed by the full-screen dispatch before this
         // match; nothing to do here.
         Screen::Realm => false,
+        // Atlas arrows are consumed in handle_dedicated_screen_input.
+        Screen::Atlas => false,
         // Scratchpad arrows are consumed in handle_dedicated_screen_input.
         Screen::Scratchpad => false,
     }
@@ -3557,7 +3569,9 @@ fn game_owns_ctrl_s(app: &App) -> bool {
         Screen::Lateania => app.lateania_state.is_some(),
         Screen::GreenDragon => app.greendragon_state.is_some(),
         Screen::Darkroom => app.darkroom_state.is_some(),
-        Screen::DailyMatch | Screen::HouseTable | Screen::Realm | Screen::City => true,
+        Screen::DailyMatch | Screen::HouseTable | Screen::Realm | Screen::Atlas | Screen::City => {
+            true
+        }
         // Menus, launchers and plain pages. A running terminal door never
         // gets here, so its screen only ever means the launcher.
         Screen::Dashboard
@@ -4155,6 +4169,9 @@ fn dispatch_screen_key(app: &mut App, screen: Screen, byte: u8) {
         }
         Screen::Realm => {
             // Realm keys are handled in handle_dedicated_screen_input.
+        }
+        Screen::Atlas => {
+            // Atlas keys are handled in handle_dedicated_screen_input.
         }
         Screen::Scratchpad => {
             // Scratchpad keys are handled in handle_dedicated_screen_input.

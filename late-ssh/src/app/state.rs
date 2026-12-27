@@ -1006,6 +1006,8 @@ pub struct App {
     pub(crate) daily: crate::app::lobby::daily::state::DailyState,
     /// Realm territory-conquest games: per-session snapshot + board state.
     pub(crate) realm: crate::app::door::realm::state::RealmState,
+    /// The atlas: the shared map, this player's ship, and its page.
+    pub(crate) atlas: crate::app::atlas::session::AtlasState,
     /// The Arcade's shared board (`app/field`): the board as this session
     /// last read it, and its cursor.
     pub(crate) field: crate::app::field::state::FieldState,
@@ -2012,6 +2014,11 @@ impl App {
                 config.user_id,
                 username.clone(),
             ),
+            atlas: crate::app::atlas::session::AtlasState::new(
+                config.atlas_service.clone(),
+                config.user_id,
+                username.clone(),
+            ),
             field: crate::app::field::state::FieldState::new(
                 config.field_service.clone(),
                 config.user_id,
@@ -2846,6 +2853,10 @@ impl App {
             self.house.close();
         }
 
+        if self.screen == Screen::Atlas {
+            self.atlas.close();
+        }
+
         // A Nightcap stool is held only while its owner is in the room.
         // There are six of them and sitting is the room's one verb, so a
         // seat kept across a screen change is a claim that outlives the
@@ -2957,6 +2968,9 @@ impl App {
         }
         if self.screen == Screen::Profiles {
             self.enter_directory();
+        }
+        if self.screen == Screen::Atlas {
+            self.atlas.open();
         }
         if self.screen == Screen::Clubhouse {
             self.enter_clubhouse();

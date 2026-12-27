@@ -96,6 +96,7 @@ impl HubView<'_> {
             HubGame::Darkroom => self.darkroom_live,
             HubGame::GreenDragon => self.greendragon_live,
             HubGame::NightCity
+            | HubGame::Atlas
             | HubGame::Minecraft
             | HubGame::VintageStory
             | HubGame::Rebels
@@ -333,6 +334,7 @@ pub fn draw_games_hub(frame: &mut Frame, area: Rect, view: &HubView<'_>) {
         HubGame::Realm => {
             crate::app::door::realm::landing_ui::draw_landing(frame, body[1], view.realm, scroll)
         }
+        HubGame::Atlas => crate::app::atlas::landing_ui::draw_landing(frame, body[1], scroll),
         HubGame::Minecraft => crate::app::door::minecraft::ui::draw_landing(frame, body[1], scroll),
         HubGame::VintageStory => {
             crate::app::door::vintagestory::ui::draw_landing(frame, body[1], scroll)
@@ -683,6 +685,7 @@ fn draw_footer(frame: &mut Frame, area: Rect, selected: HubGame) {
         HubGame::NightCity => &[switch, scroll, ("Enter", "descend")],
         HubGame::Minecraft | HubGame::VintageStory => &[switch, scroll],
         HubGame::Realm => &[switch, scroll, ("Enter", "enter the realm")],
+        HubGame::Atlas => &[switch, scroll, ("Enter", "open the atlas")],
         HubGame::Dcss
         | HubGame::Nethack
         | HubGame::Brogue

@@ -318,6 +318,7 @@ struct DrawContext<'a> {
     lobby: &'a crate::app::lobby::state::LobbyState,
     daily: &'a crate::app::lobby::daily::state::DailyState,
     realm: &'a crate::app::door::realm::state::RealmState,
+    atlas: &'a crate::app::atlas::session::AtlasState,
     /// The realm board's chat: shown in place of the rail, hidden with an
     /// unread count, or absent while the board has no room.
     realm_chat: Option<crate::app::door::realm::ui::RealmChatPane<'a>>,
@@ -1955,6 +1956,7 @@ impl App {
                         lobby: &self.lobby,
                         daily: &self.daily,
                         realm: &self.realm,
+                        atlas: &self.atlas,
                         realm_chat: Some(realm_chat),
                         paper_modal: self.paper.modal.as_ref(),
                         stream_modal: self.stream_modal.as_ref(),
@@ -2806,6 +2808,7 @@ impl App {
                     .unwrap_or(crate::app::door::realm::ui::RealmChatPane::Absent),
                 terminal_images,
             ),
+            Screen::Atlas => ctx.atlas.draw(frame, inner),
             Screen::HouseTable => crate::app::lobby::house::ui::draw(
                 frame,
                 inner,
@@ -3340,6 +3343,7 @@ fn app_frame_title(screen: Screen, ctx: &DrawContext<'_>) -> Line<'static> {
         Screen::DailyMatch => "Daily Match",
         Screen::HouseTable => "House Table",
         Screen::Realm => "Realm",
+        Screen::Atlas => "Atlas",
         Screen::Scratchpad => "Scratchpad",
     };
     spans.push(Span::styled(

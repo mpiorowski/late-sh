@@ -18,7 +18,7 @@ use ratatui::{
 
 use super::expedition::{Bases, Chart, Outpost, Reach, Salvage, ShipPoints};
 use super::site::Rarity;
-use super::world::{Coord, Signal, Site, World};
+use super::world::{Coord, HOME, Signal, Site, World};
 use super::{map_ui, panel_ui};
 use crate::app::common::primitives::{draw_too_small, hint_line};
 use crate::app::common::theme;
@@ -43,19 +43,18 @@ pub struct AtlasView<'a> {
     /// The gauge the keys change; `None` while they move the cursor.
     pub focus: Option<Gauge>,
     pub salvage: Salvage,
+    /// Trips that are back and not looked at yet.
+    pub reports: usize,
     pub now: DateTime<Utc>,
-    /// The page's keys and what they do, from whoever handles them.
-    pub keys: &'a [(&'a str, &'a str)],
+    /// The keys and what they do (`input::hints`).
+    pub keys: &'a [Hint],
 }
 
 impl AtlasView<'_> {
     /// Past the wall for a player who may not go there: nothing of it is
     /// shown, whoever has been.
     pub(super) fn is_static(&self, at: Coord) -> bool {
-        match self.reach {
-            Reach::Near => at.is_deep(),
-            Reach::Deep => false,
-        }
+        !self.reach.covers(at)
     }
 
     pub(super) fn finds_at(&self, at: Coord) -> &[Find] {
@@ -76,7 +75,8 @@ pub struct Find {
     pub site: Site,
     /// `None` until its finder names it.
     pub name: Option<String>,
-    pub finder: String,
+    /// `None` once the account is gone.
+    pub finder: Option<String>,
     pub found_on: NaiveDate,
 }
 
@@ -90,7 +90,8 @@ pub struct Rising {
 /// A ship in flight.
 #[derive(Clone, Debug)]
 pub struct Trip {
-    pub captain: String,
+    /// `None` once the account is gone.
+    pub captain: Option<String>,
     pub from: Coord,
     pub target: Coord,
     pub launched_at: DateTime<Utc>,
@@ -111,6 +112,22 @@ pub enum Gauge {
     Fuel,
     Scanner,
     Hold,
+}
+
+/// A key and what it does, for the row under the page or a card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hint {
+    pub key: &'static str,
+    pub words: &'static str,
+    pub stays: Stays,
+}
+
+/// Which hints a narrow row keeps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stays {
+    Always,
+    /// The highest goes first.
+    WithRoom(u8),
 }
 
 /// Where the map landed, for the mouse.
@@ -185,21 +202,55 @@ pub fn draw(frame: &mut Frame, area: Rect, view: &AtlasView<'_>) -> Option<MapGr
     Some(grid)
 }
 
-/// The keys on one row of `area`, `down` from its top.
-pub(super) fn draw_keys(frame: &mut Frame, area: Rect, down: u16, keys: &[(&str, &str)]) {
+/// The keys on one row of `area`, `down` from its top, as many as fit.
+pub(super) fn draw_keys(frame: &mut Frame, area: Rect, down: u16, keys: &[Hint]) {
     let row = Rect {
         y: area.y + down,
         height: 1,
         ..area
     };
-    frame.render_widget(Paragraph::new(hint_line(keys)), row);
+    frame.render_widget(Paragraph::new(keys_line(keys, area.width)), row);
+}
+
+fn keys_line(keys: &[Hint], width: u16) -> Line<'static> {
+    let mut keys = keys.to_vec();
+    loop {
+        let shown: Vec<_> = keys.iter().map(|hint| (hint.key, hint.words)).collect();
+        let line = hint_line(&shown);
+        let first_to_go = keys
+            .iter()
+            .enumerate()
+            .filter_map(|(i, hint)| match hint.stays {
+                Stays::Always => None,
+                Stays::WithRoom(rank) => Some((rank, i)),
+            })
+            .max();
+        match first_to_go {
+            Some((_, i)) if line.width() > usize::from(width) => keys.remove(i),
+            Some(_) | None => return line,
+        };
+    }
 }
 
 // What the surfaces share
 
+/// A player by name, for as long as they have an account.
+pub(super) fn player_name(name: Option<&str>) -> &str {
+    name.unwrap_or("someone")
+}
+
 /// A sector as it is written everywhere: column, then row.
 pub(super) fn sector_name(at: Coord) -> String {
     format!("{},{}", at.x(), at.y())
+}
+
+/// Where ships launch from, as a player with this reach may know it.
+pub(super) fn base_name(reach: Reach, at: Coord) -> String {
+    match (at == HOME, reach.covers(at)) {
+        (true, _) => "home".to_string(),
+        (false, true) => format!("outpost {}", sector_name(at)),
+        (false, false) => "a base past the wall".to_string(),
+    }
 }
 
 /// `1 sector`, `3 sectors`.
@@ -210,15 +261,29 @@ pub(super) fn count(n: u32, one: &str, many: &str) -> String {
     }
 }
 
-/// How long until `at`, its two largest units, rounded up to the minute.
+/// How close to landing a ship is counted down by the second.
+pub(super) const LAST_MINUTES: Duration = Duration::minutes(10);
+
+/// How long until `at`: its two largest units, rounded up to the minute, and
+/// by the second at the end.
 pub(super) fn time_left(now: DateTime<Utc>, at: DateTime<Utc>) -> String {
-    let minutes = (at - now + Duration::seconds(59)).num_minutes().max(0);
+    let left = at - now;
+    if left <= Duration::zero() {
+        return "a moment".to_string();
+    }
+    if left < LAST_MINUTES {
+        let seconds = left.num_seconds() + 1;
+        return match (seconds / 60, seconds % 60) {
+            (0, s) => format!("{s}s"),
+            (m, s) => format!("{m}m {s}s"),
+        };
+    }
+    let minutes = (left + Duration::seconds(59)).num_minutes();
     let (days, hours, minutes) = (minutes / 1440, minutes / 60 % 24, minutes % 60);
-    match (days, hours, minutes) {
-        (0, 0, 0) => "a moment".to_string(),
-        (0, 0, m) => format!("{m}m"),
-        (0, h, m) => format!("{h}h {m}m"),
-        (d, h, _) => format!("{d}d {h}h"),
+    match (days, hours) {
+        (0, 0) => format!("{minutes}m"),
+        (0, h) => format!("{h}h {minutes}m"),
+        (d, h) => format!("{d}d {h}h"),
     }
 }
 

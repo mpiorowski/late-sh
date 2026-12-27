@@ -11,7 +11,10 @@ use super::expedition::{
     Flight, Fuel, Hours, Loadout, Misfit, OUTPOST_COST, Outpost, Plan, Refusal, Sky, Survey,
     fuel_needed, plan,
 };
-use super::ui::{AtlasView, Find, Gauge, count, heat, rarity_color, row, sector_name, time_left};
+use super::ui::{
+    AtlasView, Find, Gauge, base_name, count, heat, player_name, rarity_color, row, sector_name,
+    time_left,
+};
 use super::world::HOME;
 use crate::app::common::{composer::wrap_read_only, text_layout, theme};
 
@@ -58,6 +61,16 @@ fn heading(words: String) -> Line<'static> {
     ))
 }
 
+/// What the player should not have to look for.
+fn news(words: String) -> Line<'static> {
+    Line::from(Span::styled(
+        words,
+        Style::default()
+            .fg(theme::SUCCESS())
+            .add_modifier(Modifier::BOLD),
+    ))
+}
+
 // The sector
 
 fn sector_lines(view: &AtlasView<'_>, width: usize, room: usize) -> Vec<Line<'static>> {
@@ -81,10 +94,7 @@ fn sector_lines(view: &AtlasView<'_>, width: usize, room: usize) -> Vec<Line<'st
         Survey::Lit { .. } => "lit",
     };
     let (base, distance) = view.bases.nearest(at);
-    let from = match base == HOME {
-        true => "home".to_string(),
-        false => format!("outpost {}", sector_name(base)),
-    };
+    let from = base_name(view.reach, base);
     let mut lines = vec![
         row(title, dim(state), width),
         text(format!(
@@ -107,7 +117,12 @@ fn sector_lines(view: &AtlasView<'_>, width: usize, room: usize) -> Vec<Line<'st
     if let Some(first) = bound.iter().min_by_key(|trip| trip.lands_at) {
         let left = time_left(view.now, first.lands_at);
         around.push(dim(match bound.len() {
-            1 => format!("{} lands here in {left}", first.captain),
+            1 => {
+                let lands = format!(" lands here in {left}");
+                let room = width.saturating_sub(text_layout::width(&lands));
+                let captain = player_name(first.captain.as_deref());
+                text_layout::ellipsize(captain, room) + &lands
+            }
             ships => format!("{ships} ships land here, one in {left}"),
         }));
     }
@@ -175,7 +190,7 @@ fn find_lines(find: &Find, width: usize) -> [Line<'static>; 3] {
             Span::styled(rarity.label(), Style::default().fg(rarity_color(rarity))),
         ]),
         dim(text_layout::ellipsize(
-            &format!("found by {}", find.finder),
+            &format!("found by {}", player_name(find.finder.as_deref())),
             width,
         )),
     ]
@@ -222,14 +237,22 @@ fn ship_lines(view: &AtlasView<'_>, width: usize) -> Vec<Line<'static>> {
             .into_iter()
             .map(|line| Line::from(Span::styled(line, style))),
     );
-    lines.push(match view.mine {
-        None => text("The ship is home."),
-        Some(trip) => text(format!(
+    if let Some(trip) = view.mine {
+        lines.push(text(format!(
             "In flight to {}: {}",
             sector_name(trip.target),
             time_left(view.now, trip.lands_at)
-        )),
-    });
+        )));
+    }
+    match (view.mine, view.reports) {
+        (None, 0) => lines.push(text("The ship is home.")),
+        (None, 1) => lines.push(news("The ship is back. Press o.".to_string())),
+        (Some(_), 0) => {}
+        (None, reports) | (Some(_), reports) => {
+            let reports = count(reports as u32, "report", "reports");
+            lines.push(news(format!("{reports} waiting. Press o.")));
+        }
+    }
     let next = match view.ship.upgrade() {
         Some(upgrade) => dim(format!("next point {}", upgrade.cost.0)),
         None => dim("full size"),
@@ -291,7 +314,7 @@ fn verdict(view: &AtlasView<'_>) -> (String, Style) {
     }
 }
 
-fn misfit_words(misfit: Misfit) -> String {
+pub(super) fn misfit_words(misfit: Misfit) -> String {
     match misfit {
         Misfit::Unpacked { points } => format!(
             "{} left to place.",
@@ -304,7 +327,7 @@ fn misfit_words(misfit: Misfit) -> String {
     }
 }
 
-fn refusal_words(refusal: Refusal) -> String {
+pub(super) fn refusal_words(refusal: Refusal) -> String {
     match refusal {
         Refusal::Home => "The ship is already home. Pick another sector.".to_string(),
         Refusal::BeyondTheWall => "Past the wall. Your ship cannot go there.".to_string(),

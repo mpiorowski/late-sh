@@ -39,6 +39,17 @@ pub enum Reach {
     Deep,
 }
 
+impl Reach {
+    /// Whether a player with this reach is shown what is at `at`. Past the
+    /// wall there is only static for the ones who may not go there.
+    pub fn covers(self, at: Coord) -> bool {
+        match self {
+            Reach::Near => !at.is_deep(),
+            Reach::Deep => true,
+        }
+    }
+}
+
 /// The points a ship has to split, from [`ShipPoints::START`] to
 /// [`ShipPoints::CAP`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]

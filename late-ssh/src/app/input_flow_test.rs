@@ -1697,6 +1697,7 @@ async fn ctrl_s_stays_in_native_games() {
         Screen::DailyMatch,
         Screen::HouseTable,
         Screen::Realm,
+        Screen::Atlas,
         Screen::City,
     ] {
         app.set_screen(screen);

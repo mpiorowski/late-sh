@@ -19,7 +19,7 @@
 //! card is the night city's front door, and Enter takes the same descent as
 //! `0` on the Lounge (`deadchannel/city/input.rs`). Realm is the house's
 //! standing world (`door/realm`): one season at a time, its card the way in
-//! for players and watchers alike.
+//! for players and watchers alike. Atlas is the shared dark map (`atlas`).
 
 use std::cell::Cell;
 
@@ -34,6 +34,7 @@ pub enum HubGame {
     NightCity,
     Lateania,
     Realm,
+    Atlas,
     Minecraft,
     VintageStory,
     Rebels,
@@ -85,10 +86,11 @@ impl HubGame {
     /// doors: Green Dragon (our native LORD remake, filed with the BBS doors
     /// it descends from) and the foreign upstream terminal games hosted on a
     /// PTY.
-    pub const ALL: [HubGame; 16] = [
+    pub const ALL: [HubGame; 17] = [
         HubGame::NightCity,
         HubGame::Lateania,
         HubGame::Realm,
+        HubGame::Atlas,
         HubGame::Dcss,
         HubGame::Nethack,
         HubGame::Brogue,
@@ -119,6 +121,7 @@ impl HubGame {
             HubGame::NightCity => "Night City",
             HubGame::Lateania => "Lateania",
             HubGame::Realm => "Realm",
+            HubGame::Atlas => "Atlas",
             HubGame::Minecraft => "Minecraft",
             HubGame::VintageStory => "Vintage Story",
             HubGame::Rebels => "Rebels",
@@ -145,6 +148,7 @@ impl HubGame {
             HubGame::NightCity => Some(DoorCard::NightCity),
             HubGame::Lateania => Some(DoorCard::Lateania),
             HubGame::Realm => Some(DoorCard::Realm),
+            HubGame::Atlas => Some(DoorCard::Atlas),
             HubGame::Minecraft | HubGame::VintageStory => None,
             HubGame::Rebels => Some(DoorCard::Rebels),
             HubGame::Nethack => Some(DoorCard::Nethack),
@@ -162,7 +166,9 @@ impl HubGame {
 
     pub fn group(self) -> HubGroup {
         match self {
-            HubGame::NightCity | HubGame::Lateania | HubGame::Realm => HubGroup::House,
+            HubGame::NightCity | HubGame::Lateania | HubGame::Realm | HubGame::Atlas => {
+                HubGroup::House
+            }
             HubGame::Dcss | HubGame::Nethack | HubGame::Brogue => HubGroup::Roguelikes,
             HubGame::Darkroom | HubGame::Zork | HubGame::Bashquest => HubGroup::Remakes,
             HubGame::Minecraft | HubGame::VintageStory => HubGroup::Servers,
@@ -185,6 +191,7 @@ impl HubGame {
             HubGame::NightCity
             | HubGame::Lateania
             | HubGame::Realm
+            | HubGame::Atlas
             | HubGame::Minecraft
             | HubGame::VintageStory
             | HubGame::Rebels
@@ -212,6 +219,7 @@ impl HubGame {
             HubGame::NightCity
             | HubGame::Lateania
             | HubGame::Realm
+            | HubGame::Atlas
             | HubGame::Minecraft
             | HubGame::VintageStory
             | HubGame::Rebels
@@ -244,7 +252,9 @@ impl HubGame {
     /// and Vintage Story have no session here at all, and Night City is not a door: the street
     /// keeps a runner standing on its own (`deadchannel/street`). The Realm
     /// board stays open across a hop, so an open board is the test;
-    /// `App::tick` closes it after the same window off screen.
+    /// `App::tick` closes it after the same window off screen. The atlas has
+    /// nothing to hop back to: its page closes on the way out and the ship
+    /// flies on without it.
     pub(crate) fn live_screen(self, app: &App) -> Option<Screen> {
         match self {
             HubGame::Lateania => app.lateania_recently_active().then_some(Screen::Lateania),
@@ -275,6 +285,7 @@ impl HubGame {
                 .is_some()
                 .then_some(Screen::GreenDragon),
             HubGame::NightCity
+            | HubGame::Atlas
             | HubGame::Minecraft
             | HubGame::VintageStory
             | HubGame::Usurper

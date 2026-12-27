@@ -631,6 +631,12 @@ impl App {
         if self.screen == Screen::Realm {
             self.realm.touch_board();
         }
+        let atlas_tick = self.atlas.tick();
+        changed |= atlas_tick.changed;
+        if let Some(b) = atlas_tick.banner {
+            self.banner = Some(b);
+            changed = true;
+        }
         // Modal cursor, pending claim, and glow follow the daily snapshot.
         self.lobby.sync(&self.daily);
         // The match chat room id only becomes known once the board's row
@@ -1794,6 +1800,7 @@ impl App {
             | Screen::City
             | Screen::DailyMatch
             | Screen::Realm
+            | Screen::Atlas
             | Screen::Scratchpad => Place::Whole,
         }
     }

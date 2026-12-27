@@ -24,6 +24,7 @@ pub enum DoorCard {
     NightCity,
     Lateania,
     Realm,
+    Atlas,
     Rebels,
     Nethack,
     Dcss,
@@ -38,10 +39,11 @@ pub enum DoorCard {
 }
 
 impl DoorCard {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::NightCity,
         Self::Lateania,
         Self::Realm,
+        Self::Atlas,
         Self::Rebels,
         Self::Nethack,
         Self::Dcss,
@@ -62,6 +64,7 @@ impl DoorCard {
             Self::NightCity => "night_city",
             Self::Lateania => "lateania",
             Self::Realm => "realm",
+            Self::Atlas => "atlas",
             Self::Rebels => "rebels",
             Self::Nethack => "nethack",
             Self::Dcss => "dcss",
@@ -87,6 +90,7 @@ impl DoorCard {
             Self::NightCity => "Night City",
             Self::Lateania => "Lateania",
             Self::Realm => "Realm",
+            Self::Atlas => "Atlas",
             Self::Rebels => "Rebels",
             Self::Nethack => "NetHack",
             Self::Dcss => "DCSS",

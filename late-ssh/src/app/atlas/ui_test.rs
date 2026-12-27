@@ -5,12 +5,25 @@ use std::collections::HashMap;
 use chrono::{DateTime, Duration, NaiveDate, TimeZone, Utc};
 use ratatui::{Frame, Terminal, backend::TestBackend, buffer::Buffer, layout::Rect, style::Color};
 
-use super::card_ui::{self, CardView, Plate};
+use super::card_ui::{self, CardView, Place, Plate};
 use super::expedition::{Bases, Chart, OUTPOST_COST, Outpost, Reach, Salvage, ShipPoints};
 use super::picture;
-use super::ui::{self, AtlasView, Draft, Find, Gauge, MapGrid, Rising, Trip};
+use super::ui::{self, AtlasView, Draft, Find, Gauge, Hint, MapGrid, Rising, Stays, Trip};
 use super::world::{Coord, Danger, HEIGHT, HOME, SiteSlot, WALL_RADIUS, WIDTH, World, WorldSeed};
 use crate::app::common::composer::new_themed_textarea;
+
+const KEYS: [Hint; 2] = [
+    Hint {
+        key: "arrows",
+        words: "move",
+        stays: Stays::WithRoom(1),
+    },
+    Hint {
+        key: "Enter",
+        words: "launch",
+        stays: Stays::Always,
+    },
+];
 
 /// What the root leaves a page of an 80 by 24 terminal, inside its frame.
 const PAGE: (u16, u16) = (78, 22);
@@ -57,7 +70,7 @@ fn house() -> House {
                 vec![Find {
                     name: (sector.x() % 2 == 0).then(|| site.suggested_name()),
                     site,
-                    finder: "mira".to_string(),
+                    finder: Some("mira".to_string()),
                     found_on: NaiveDate::from_ymd_opt(2026, 5, 3).unwrap(),
                 }],
             );
@@ -74,7 +87,7 @@ fn house() -> House {
         .expect("a rough sector by the outpost");
     chart.scout(fled);
     let trip = |captain: &str, from, target, gone: i64| Trip {
-        captain: captain.to_string(),
+        captain: Some(captain.to_string()),
         from,
         target,
         launched_at: now() - Duration::hours(gone),
@@ -115,8 +128,9 @@ impl House {
             },
             focus: Some(Gauge::Fuel),
             salvage: Salvage(14),
+            reports: 0,
             now: now(),
-            keys: &[("arrows", "move"), ("Tab", "pack"), ("Enter", "launch")],
+            keys: &KEYS,
         }
     }
 
@@ -400,18 +414,19 @@ fn a_small_page_keeps_the_ship_and_the_keys() {
     let finds = ["Lantern", "Second Lantern", "Third Lantern"].map(|name| Find {
         site,
         name: Some(name.to_string()),
-        finder: "mira".to_string(),
+        finder: Some("mira".to_string()),
         found_on: now().date_naive(),
     });
     crowded.finds.insert(full, finds.to_vec());
     crowded.others[0].target = full;
+    crowded.others[0].captain = None;
     let said = words(&crowded.view(full));
     for part in [
         "Lantern",
         "Second Lantern",
         "Third Lantern",
         "12 of",
-        "ola lands here",
+        "someone lands here in 14h 0m",
         "Salvage 14",
     ] {
         assert!(said.contains(part), "no {part:?} in {said}");
@@ -422,6 +437,16 @@ fn a_small_page_keeps_the_ship_and_the_keys() {
         ..house.view(HOME)
     };
     assert!(words(&home).contains("The ship is home."));
+    let back = AtlasView { reports: 1, ..home };
+    assert!(words(&back).contains("The ship is back. Press o."));
+    let out = AtlasView {
+        reports: 2,
+        ..house.view(HOME)
+    };
+    let said = words(&out);
+    for part in ["In flight to 31,24", "2 reports waiting. Press o."] {
+        assert!(said.contains(part), "no {part:?} in {said}");
+    }
 }
 
 #[test]
@@ -437,9 +462,13 @@ fn the_card_shows_the_find_and_takes_its_name() {
             site: find.site,
             at: sector,
             plate,
-            finder: &find.finder,
+            finder: find.finder.as_deref(),
             found_on: find.found_on,
-            keys: &[("Enter", "keep")],
+            place: Place {
+                number: 2,
+                total: 3,
+            },
+            keys: &KEYS,
         };
         let (buffer, ()) = render((80, 24), |frame, area| card_ui::draw(frame, area, &view));
         rows(&buffer).join("\n")
@@ -457,7 +486,8 @@ fn the_card_shows_the_find_and_takes_its_name() {
         "found by mira",
         "3 May 2026",
         &format!("{},{}", sector.x(), sector.y()),
-        "Enter keep",
+        "Enter launch",
+        "2 of 3",
     ] {
         assert!(named.contains(part), "no {part:?} in\n{named}");
     }
@@ -469,6 +499,7 @@ fn the_card_shows_the_find_and_takes_its_name() {
         input
     };
     let (empty, lamplight) = (input(""), input("Lamplight"));
+    assert!(card(Plate::Unnamed).contains("Not named yet"));
     let suggested = card(Plate::Naming {
         input: &empty,
         suggested: name,

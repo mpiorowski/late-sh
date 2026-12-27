@@ -7,12 +7,13 @@
 use chrono::NaiveDate;
 use ratatui_textarea::{TextArea, WrapMode};
 
-use super::card_ui::{CardView, Plate};
+use super::card_ui::{CardView, Place, Plate};
 use super::expedition::{Loadout, ShipPoints};
 use super::picture::{self, Picture};
-use super::ui::{Draft, Gauge};
-use super::world::{Coord, HEIGHT, HOME, Site, SiteSlot, WIDTH};
+use super::ui::{Draft, Gauge, Hint};
+use super::world::{Coord, HEIGHT, HOME, SUGGESTED_NAME_MAX, Site, SiteSlot, WIDTH};
 use crate::app::common::composer::new_themed_textarea;
+use crate::app::common::text_layout;
 
 /// What the player asks of the game.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,6 +24,10 @@ pub enum Ask {
     },
     /// The next ship that is back and not looked at yet.
     OpenLanded,
+    /// The cards of what was found in the sector.
+    ShowFinds {
+        at: Coord,
+    },
     /// `name` for the find in `slot` of `at`, never empty.
     KeepName {
         at: Coord,
@@ -45,8 +50,20 @@ pub enum Ask {
 pub struct CardFind {
     pub at: Coord,
     pub site: Site,
-    pub finder: String,
+    /// `None` once the account is gone.
+    pub finder: Option<String>,
     pub found_on: NaiveDate,
+    pub name: FindName,
+}
+
+/// What a find is called, to the player who looks at it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FindName {
+    Named(String),
+    /// Somebody else's to name, and not named yet.
+    Unnamed,
+    /// The player's own to name, in this slot of its sector.
+    Yours(SiteSlot),
 }
 
 pub struct Helm {
@@ -62,11 +79,22 @@ pub(super) enum Mode {
     Map,
     /// The gauge the arrows change.
     Packing(Gauge),
-    Card(Box<Card>),
+    Cards(Deck),
+}
+
+/// The cards that are up together: a sector's finds, or a trip's.
+pub(super) struct Deck {
+    /// At least one.
+    cards: Vec<Card>,
+    /// The one on top, always one of them.
+    open: usize,
 }
 
 pub(super) struct Card {
-    find: CardFind,
+    pub(super) at: Coord,
+    site: Site,
+    finder: Option<String>,
+    found_on: NaiveDate,
     /// Drawn once, when the card opens.
     picture: Picture,
     pub(super) name: CardName,
@@ -74,14 +102,30 @@ pub(super) struct Card {
 
 pub(super) enum CardName {
     Kept(String),
+    Unnamed,
     Naming(Naming),
 }
 
-/// The finder's own find, before it has a name.
+/// The player's own find, before it has a name.
 pub(super) struct Naming {
     slot: SiteSlot,
     pub(super) input: TextArea<'static>,
     suggested: String,
+    pub(super) stage: Stage,
+}
+
+pub(super) enum Stage {
+    Typing,
+    /// This name is asked for and not answered yet: nothing is typed and
+    /// nothing is sent until it is.
+    Sent(String),
+}
+
+/// Which way to turn the cards.
+#[derive(Clone, Copy)]
+pub(super) enum Turn {
+    Next,
+    Previous,
 }
 
 /// What a key does on the map.
@@ -92,6 +136,7 @@ pub(super) enum MapKey {
     PackLast,
     Launch,
     OpenLanded,
+    ShowFinds,
     UpgradeShip,
     StartOutpost,
     GiveSalvage,
@@ -110,6 +155,7 @@ pub(super) enum PackKey {
     Load,
     Unload,
     Launch,
+    OpenLanded,
     Back,
 }
 
@@ -140,29 +186,15 @@ impl Helm {
     pub fn focus(&self) -> Option<Gauge> {
         match &self.mode {
             Mode::Packing(gauge) => Some(*gauge),
-            Mode::Map | Mode::Card(_) => None,
+            Mode::Map | Mode::Cards(_) => None,
         }
     }
 
     /// The card that is up, with `keys` under it.
-    pub fn card<'a>(&'a self, keys: &'a [(&'a str, &'a str)]) -> Option<CardView<'a>> {
+    pub fn card<'a>(&'a self, keys: &'a [Hint]) -> Option<CardView<'a>> {
         match &self.mode {
             Mode::Map | Mode::Packing(_) => None,
-            Mode::Card(card) => Some(CardView {
-                picture: &card.picture,
-                site: card.find.site,
-                at: card.find.at,
-                plate: match &card.name {
-                    CardName::Kept(name) => Plate::Named(name),
-                    CardName::Naming(naming) => Plate::Naming {
-                        input: &naming.input,
-                        suggested: &naming.suggested,
-                    },
-                },
-                finder: &card.find.finder,
-                found_on: card.find.found_on,
-                keys,
-            }),
+            Mode::Cards(deck) => Some(deck.view(keys)),
         }
     }
 
@@ -179,32 +211,51 @@ impl Helm {
         }
     }
 
-    /// Put up the card of a find with a name.
-    pub fn show_find(&mut self, find: CardFind, name: String) {
-        self.put_up(find, CardName::Kept(name));
+    /// Put up the cards of `first` and `rest`, `first` on top.
+    pub fn show_finds(&mut self, first: CardFind, rest: Vec<CardFind>) {
+        self.mode = Mode::Cards(Deck {
+            cards: std::iter::once(first).chain(rest).map(Card::new).collect(),
+            open: 0,
+        });
     }
 
-    /// Put up the card of the player's own find in `slot`, to name it.
-    pub fn name_find(&mut self, find: CardFind, slot: SiteSlot) {
-        let naming = Naming {
-            slot,
-            input: new_themed_textarea("", WrapMode::None, true),
-            suggested: find.site.suggested_name(),
-        };
-        self.put_up(find, CardName::Naming(naming));
+    /// The find in `slot` of `at` has its name: if its card is still up, it
+    /// carries it from now on.
+    pub fn name_kept(&mut self, at: Coord, slot: SiteSlot, name: String) {
+        match &mut self.mode {
+            Mode::Map | Mode::Packing(_) => {}
+            Mode::Cards(deck) => {
+                for card in &mut deck.cards {
+                    if card.at == at && card.name.is_wanted_for(slot) {
+                        card.name = CardName::Kept(name.clone());
+                    }
+                }
+            }
+        }
     }
 
-    /// Back to the map, whatever is up.
-    pub fn show_map(&mut self) {
+    /// The name that was sent did not land: back to typing, with what was
+    /// typed still there.
+    pub fn name_refused(&mut self) {
+        match &mut self.mode {
+            Mode::Map | Mode::Packing(_) => {}
+            Mode::Cards(deck) => match &mut deck.open_mut().name {
+                CardName::Kept(_) | CardName::Unnamed => {}
+                CardName::Naming(naming) => naming.stage = Stage::Typing,
+            },
+        }
+    }
+
+    /// The ship is away, so the packing is done with.
+    pub fn launched(&mut self) {
+        match self.mode {
+            Mode::Packing(_) => self.show_map(),
+            Mode::Map | Mode::Cards(_) => {}
+        }
+    }
+
+    pub(super) fn show_map(&mut self) {
         self.mode = Mode::Map;
-    }
-
-    fn put_up(&mut self, find: CardFind, name: CardName) {
-        self.mode = Mode::Card(Box::new(Card {
-            picture: picture::draw(find.site.kind, find.site.seed),
-            find,
-            name,
-        }));
     }
 
     pub(super) fn point_at(&mut self, at: Coord) {
@@ -227,6 +278,7 @@ impl Helm {
             MapKey::PackLast => self.pack(Gauge::Hold),
             MapKey::Launch => self.launch(),
             MapKey::OpenLanded => Some(Ask::OpenLanded),
+            MapKey::ShowFinds => Some(Ask::ShowFinds { at }),
             MapKey::UpgradeShip => Some(Ask::UpgradeShip),
             MapKey::StartOutpost => Some(Ask::StartOutpost { at }),
             MapKey::GiveSalvage => Some(Ask::GiveSalvage { to: at }),
@@ -262,6 +314,7 @@ impl Helm {
                 None
             }
             (PackKey::Launch, _) => self.launch(),
+            (PackKey::OpenLanded, _) => Some(Ask::OpenLanded),
         }
     }
 
@@ -299,24 +352,114 @@ impl Helm {
     }
 }
 
-impl Naming {
-    /// The name as typed, or the suggested one when nothing is.
-    pub(super) fn keep(&self, at: Coord) -> Ask {
-        let typed = self.input.lines().join(" ");
-        let name = match typed.trim() {
-            "" => self.suggested.clone(),
-            typed => typed.to_string(),
+impl Deck {
+    pub(super) fn several(&self) -> bool {
+        self.cards.len() > 1
+    }
+
+    pub(super) fn open(&self) -> &Card {
+        &self.cards[self.open]
+    }
+
+    pub(super) fn open_mut(&mut self) -> &mut Card {
+        &mut self.cards[self.open]
+    }
+
+    /// The card after or before the open one, round the ends.
+    pub(super) fn turn(&mut self, turn: Turn) {
+        let step = match turn {
+            Turn::Next => 1,
+            Turn::Previous => self.cards.len() - 1,
         };
-        Ask::KeepName {
-            at,
-            slot: self.slot,
-            name,
+        self.open = (self.open + step) % self.cards.len();
+    }
+
+    fn view<'a>(&'a self, keys: &'a [Hint]) -> CardView<'a> {
+        let card = self.open();
+        CardView {
+            picture: &card.picture,
+            site: card.site,
+            at: card.at,
+            plate: match &card.name {
+                CardName::Kept(name) => Plate::Named(name),
+                CardName::Unnamed => Plate::Unnamed,
+                CardName::Naming(naming) => match &naming.stage {
+                    Stage::Typing => Plate::Naming {
+                        input: &naming.input,
+                        suggested: &naming.suggested,
+                    },
+                    Stage::Sent(name) => Plate::Sent(name),
+                },
+            },
+            finder: card.finder.as_deref(),
+            found_on: card.found_on,
+            place: Place {
+                number: self.open + 1,
+                total: self.cards.len(),
+            },
+            keys,
         }
     }
 }
 
 impl Card {
-    pub(super) fn at(&self) -> Coord {
-        self.find.at
+    fn new(find: CardFind) -> Card {
+        let CardFind {
+            at,
+            site,
+            finder,
+            found_on,
+            name,
+        } = find;
+        Card {
+            at,
+            site,
+            finder,
+            found_on,
+            picture: picture::draw(site.kind, site.seed),
+            name: match name {
+                FindName::Named(name) => CardName::Kept(name),
+                FindName::Unnamed => CardName::Unnamed,
+                FindName::Yours(slot) => CardName::Naming(Naming {
+                    slot,
+                    input: new_themed_textarea("", WrapMode::None, true),
+                    suggested: site.suggested_name(),
+                    stage: Stage::Typing,
+                }),
+            },
+        }
+    }
+}
+
+impl CardName {
+    fn is_wanted_for(&self, wanted: SiteSlot) -> bool {
+        match self {
+            CardName::Kept(_) | CardName::Unnamed => false,
+            CardName::Naming(naming) => naming.slot == wanted,
+        }
+    }
+}
+
+impl Naming {
+    /// What is typed fits the plate, and every character of it shows.
+    pub(super) fn fits(&self) -> bool {
+        let typed = self.input.lines().join(" ");
+        text_layout::width(&typed) <= SUGGESTED_NAME_MAX
+            && typed.chars().all(|ch| text_layout::char_width(ch) > 0)
+    }
+
+    /// Send the name as typed, or the suggested one when nothing is.
+    pub(super) fn send(&mut self, at: Coord) -> Ask {
+        let typed = self.input.lines().join(" ");
+        let name = match typed.trim() {
+            "" => self.suggested.clone(),
+            typed => typed.to_string(),
+        };
+        self.stage = Stage::Sent(name.clone());
+        Ask::KeepName {
+            at,
+            slot: self.slot,
+            name,
+        }
     }
 }

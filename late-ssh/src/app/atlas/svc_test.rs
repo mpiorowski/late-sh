@@ -33,17 +33,17 @@ use crate::test_helpers::new_test_db;
 const SEED: WorldSeed = WorldSeed(7);
 const HOUR: Duration = Duration::from_secs(5);
 
-struct House {
-    test_db: TestDb,
-    svc: AtlasService,
-    kira: User,
-    ola: User,
+pub(super) struct House {
+    pub(super) test_db: TestDb,
+    pub(super) svc: AtlasService,
+    pub(super) kira: User,
+    pub(super) ola: User,
     /// When the world opened.
-    start: DateTime<Utc>,
+    pub(super) start: DateTime<Utc>,
 }
 
 /// A house with a world open and `runners` holding a standing runner.
-async fn house_with(runners: &[&str]) -> House {
+pub(super) async fn house_with(runners: &[&str]) -> House {
     let test_db = new_test_db().await;
     let kira = create_test_user(&test_db.db, "kira").await;
     let ola = create_test_user(&test_db.db, "ola").await;
@@ -79,11 +79,11 @@ async fn house_with(runners: &[&str]) -> House {
 
 impl House {
     /// The time `hours` of flight after the world opened.
-    fn hour(&self, hours: i64) -> DateTime<Utc> {
+    pub(super) fn hour(&self, hours: i64) -> DateTime<Utc> {
         self.start + chrono::Duration::from_std(HOUR).expect("an hour") * hours as i32
     }
 
-    async fn act(
+    pub(super) async fn act(
         &self,
         user: &User,
         command: AtlasCommand,
@@ -100,14 +100,14 @@ impl House {
         self.svc.load_ship_at(user.id, now).await.expect("a ship")
     }
 
-    async fn map(&self, now: DateTime<Utc>) -> std::sync::Arc<AtlasSnapshot> {
+    pub(super) async fn map(&self, now: DateTime<Utc>) -> std::sync::Arc<AtlasSnapshot> {
         self.svc.refresh_at(now).await.expect("refresh");
         let rx = self.svc.subscribe_snapshot();
         let map = rx.borrow().clone();
         map.expect("a map once it is read")
     }
 
-    async fn fund(&self, user: &User, salvage: i32) {
+    pub(super) async fn fund(&self, user: &User, salvage: i32) {
         fund(&self.test_db.db, user.id, salvage).await;
     }
 }
@@ -132,7 +132,7 @@ async fn fund(db: &Db, user_id: Uuid, salvage: i32) {
 
 /// The first sector `away` from home with this danger, a main site, and
 /// something to haul.
-fn sector(away: u8, danger: Danger) -> Coord {
+pub(super) fn sector(away: u8, danger: Danger) -> Coord {
     let world = World::new(SEED);
     Coord::all()
         .find(|at| {

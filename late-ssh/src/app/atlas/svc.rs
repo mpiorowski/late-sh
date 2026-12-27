@@ -210,6 +210,18 @@ pub enum AtlasEvent {
     },
 }
 
+impl AtlasEvent {
+    /// Whose business it is.
+    pub fn user_id(&self) -> Uuid {
+        match self {
+            AtlasEvent::Ship { user_id, .. }
+            | AtlasEvent::Done { user_id, .. }
+            | AtlasEvent::Refused { user_id, .. }
+            | AtlasEvent::Failed { user_id } => *user_id,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct AtlasService {
     db: Db,
