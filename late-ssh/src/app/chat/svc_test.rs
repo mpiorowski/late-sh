@@ -1293,6 +1293,7 @@ async fn editing_a_news_card_is_refused() {
             title: "Edit story".to_string(),
             summary: "• one".to_string(),
             ascii_art: String::new(),
+            blurb: None,
         },
     )
     .await

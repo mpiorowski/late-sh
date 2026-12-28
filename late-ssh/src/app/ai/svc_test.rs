@@ -49,6 +49,15 @@ fn extract_json_object_unwraps_a_fenced_reply() {
     );
 }
 
+/// Schema mode comes back fenced now and then: the fence goes at the call,
+/// once for every caller, and bare JSON passes through.
+#[test]
+fn strip_code_fence_unwraps_a_fenced_schema_reply() {
+    assert_eq!(strip_code_fence("```json\n{\"a\": 1}\n```"), "{\"a\": 1}");
+    assert_eq!(strip_code_fence("```\n{\"a\": 1}\n```"), "{\"a\": 1}");
+    assert_eq!(strip_code_fence(" {\"a\": 1}\n"), "{\"a\": 1}");
+}
+
 #[test]
 fn extract_json_object_unwraps_a_fence_with_no_language_tag() {
     assert_eq!(extract_json_object("```\n{\"a\": 1}\n```"), "{\"a\": 1}");

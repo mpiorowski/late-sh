@@ -58,6 +58,7 @@ fn article(id: u128, author: Uuid, created_minutes: i64) -> ArticleFeedItem {
             title: format!("Article {id}"),
             summary: "Summary".to_string(),
             ascii_art: "...".to_string(),
+            blurb: None,
         },
         author_username: "author".to_string(),
         body: late_core::models::article_body::BodyStatus::Pending,
@@ -107,6 +108,7 @@ async fn a_load_landing_out_of_order_never_takes_a_read_back() {
         title: "Title".to_string(),
         summary: "Summary".to_string(),
         ascii_art: "...".to_string(),
+        blurb: None,
     };
     let first = Article::create_by_user_id(&client, sharer.id, share("https://example.com/m1"))
         .await
@@ -318,6 +320,7 @@ async fn a_save_moves_the_cursor_on_and_a_refused_one_leaves_it() {
             title: "Title".to_string(),
             summary: "Summary".to_string(),
             ascii_art: "...".to_string(),
+            blurb: None,
         };
         stories.push(
             Article::create_by_user_id(&client, sharer.id, params)
@@ -391,6 +394,7 @@ async fn the_reader_can_save_again_a_story_it_unsaved_past_the_snapshot() {
             title: "Title".to_string(),
             summary: "Summary".to_string(),
             ascii_art: "...".to_string(),
+            blurb: None,
         };
         stories.push(
             Article::create_by_user_id(&client, sharer.id, params)
@@ -451,6 +455,7 @@ async fn an_unsave_pressed_while_its_save_is_out_lands_after_it() {
             title: "Title".to_string(),
             summary: "Summary".to_string(),
             ascii_art: "...".to_string(),
+            blurb: None,
         },
     )
     .await
@@ -593,6 +598,7 @@ async fn a_body_answer_reaches_only_the_session_that_asked() {
             title: "Title".to_string(),
             summary: "Summary".to_string(),
             ascii_art: "...".to_string(),
+            blurb: None,
         },
     )
     .await
@@ -714,7 +720,7 @@ async fn thumbnails_are_painted_newest_first_a_few_a_tick() {
     assert_eq!(painted(&state), stories[..1]);
 }
 
-/// A #lounge card folds on the clock, ten minutes after its share, with no
+/// A #lounge card folds on the clock, thirty minutes after its share, with no
 /// snapshot behind it: the tick that crosses the line reports the cards
 /// changed, once, so chat lays its rows out again.
 #[tokio::test]
@@ -734,6 +740,7 @@ async fn a_card_folding_on_the_clock_reports_the_cards_changed_once() {
             title: "Fold".to_string(),
             summary: "Summary".to_string(),
             ascii_art: "...".to_string(),
+            blurb: None,
         },
     )
     .await
@@ -752,7 +759,7 @@ async fn a_card_folding_on_the_clock_reports_the_cards_changed_once() {
     )
     .await;
 
-    assert!(!state.tick(minutes(9)).cards_changed, "still fresh");
-    assert!(state.tick(minutes(10)).cards_changed, "the fold");
-    assert!(!state.tick(minutes(11)).cards_changed, "folded already");
+    assert!(!state.tick(minutes(29)).cards_changed, "still fresh");
+    assert!(state.tick(minutes(30)).cards_changed, "the fold");
+    assert!(!state.tick(minutes(31)).cards_changed, "folded already");
 }

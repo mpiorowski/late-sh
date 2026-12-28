@@ -480,6 +480,20 @@ const LOUNGE_ART_MIN_WIDTH: usize = 40;
 /// sliver. Under it a video card keeps its ascii art.
 const LOUNGE_PICTURE_MIN_WIDTH: usize = 60;
 
+/// In front of the title of a video to watch: a News video's card (Enter
+/// opens its reader, where `w` plays it), and the preview of a YouTube link
+/// in chat (Enter plays it).
+pub(crate) const WATCH_MARK: &str = "▶ ";
+
+/// What a folded card says its story is about: the sentence written for it,
+/// else its summary's first point.
+fn card_blurb(article: &Article) -> Option<String> {
+    match &article.blurb {
+        Some(blurb) => Some(blurb.clone()),
+        None => summary_points(&article.summary).into_iter().next(),
+    }
+}
+
 /// A News share's card in #lounge, drawn in place of its message's line
 /// (`📰 Title url`), in `width` columns. Fresh (`card_form` at `now_utc`):
 /// the title, up to three bullets of the summary one row each, where it is
@@ -487,8 +501,9 @@ const LOUNGE_PICTURE_MIN_WIDTH: usize = 60;
 /// story's art at the right when the card is wide enough. `picture` is its
 /// video's thumbnail as this terminal paints it (`news::State::pictures`):
 /// it takes the art's place on a card wide enough for it, the card padded
-/// to its rows. Folded: the title and where it is from, the whole width
-/// and no art. Chat lays the rows under the author's header.
+/// to its rows. Folded: the title, one line on what it is about and where
+/// it is from, the whole width and no art. A video's title is behind
+/// [`WATCH_MARK`] in both. Chat lays the rows under the author's header.
 pub(crate) fn lounge_card_lines(
     item: &ArticleFeedItem,
     picture: Option<&[Line<'static>]>,
@@ -496,7 +511,7 @@ pub(crate) fn lounge_card_lines(
     now_utc: DateTime<Utc>,
 ) -> Vec<Line<'static>> {
     let article = &item.article;
-    let form = card_form(item, now_utc);
+    let form = card_form(article.created, now_utc);
     let art = match (form, picture) {
         (CardForm::Folded, _) => Art::None,
         (CardForm::Fresh, Some(picture)) if width >= LOUNGE_PICTURE_MIN_WIDTH => {
@@ -509,9 +524,16 @@ pub(crate) fn lounge_card_lines(
     };
     let text_width = width.saturating_sub(art.columns());
     let faint = Style::default().fg(theme::TEXT_FAINT());
+    let watch_mark = match is_watchable(&article.url) {
+        true => WATCH_MARK,
+        false => "",
+    };
 
     let mut rows: Vec<Vec<Span<'static>>> = vec![vec![Span::styled(
-        text_layout::ellipsize(&format!("📰 {}", article.title.trim()), text_width),
+        text_layout::ellipsize(
+            &format!("📰 {watch_mark}{}", article.title.trim()),
+            text_width,
+        ),
         Style::default()
             .fg(theme::AMBER())
             .add_modifier(Modifier::BOLD),
@@ -528,7 +550,14 @@ pub(crate) fn lounge_card_lines(
                 )]);
             }
         }
-        CardForm::Folded => {}
+        CardForm::Folded => {
+            if let Some(line) = card_blurb(article) {
+                rows.push(vec![Span::styled(
+                    text_layout::ellipsize(&line, text_width),
+                    Style::default().fg(theme::CHAT_BODY()),
+                )]);
+            }
+        }
     }
 
     let mut meta = vec![Span::styled(domain_label(&article.url), faint)];

@@ -96,6 +96,10 @@ impl PetSpecies {
 /// windows and the reading live in `late-ssh/src/app/pet/session.rs`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PetMood {
+    /// Days together have gone by with nobody playing with it. Read from
+    /// the row (`played_day`), not from the session, so a profile shows it
+    /// while the owner is away, and only a play ends it.
+    Restless,
     /// Just petted (a click on it).
     Purring,
     /// Its owner won something lately.
@@ -104,10 +108,6 @@ pub enum PetMood {
     Sulking,
     /// Its owner said something lately.
     Chatty,
-    /// Days together have gone by with nobody playing with it. Read from
-    /// the row (`played_day`), not from the session, so a profile shows it
-    /// while the owner is away.
-    Restless,
     /// No key from its owner in a long while, or no owner online at all.
     Asleep,
     /// Music is on and nothing else is happening.
@@ -118,11 +118,11 @@ pub enum PetMood {
 
 impl PetMood {
     pub const ALL: [PetMood; 8] = [
+        PetMood::Restless,
         PetMood::Purring,
         PetMood::Proud,
         PetMood::Sulking,
         PetMood::Chatty,
-        PetMood::Restless,
         PetMood::Asleep,
         PetMood::Vibing,
         PetMood::Idle,

@@ -42,7 +42,7 @@ late-ssh/src/app/audio/
 ├── nudge.rs                # the plain-ssh nudge: where the hand was (RadioNudgeSpot) and the line
 ├── stations.rs             # server-side stream/station registry and URL resolution
 ├── viz.rs                  # render_eq + Spectrum: live client spectrum, wall-tick ambient fallback
-├── youtube.rs              # URL parsing + watch_url + optional YouTube Data API validation client, thumbnail fetch
+├── youtube.rs              # URL parsing + watch_url + optional YouTube Data API client (booth validation; a video's title and description for `../ai/video_blurb.rs`), thumbnail fetch
 ├── thumbnail.rs            # pure: a fetched thumbnail shrunk to what the live strip's picture column uses (168x96 pixels); News video stories use the same
 ├── booth/
 │   ├── mod.rs
@@ -421,7 +421,7 @@ Model helpers (`late-core/src/models/media_queue_item.rs`, `media_source.rs`):
 - **Guide vs `/audio`.** The Pair guide tab (`?`) explains music setup and controls. `/audio` and `/audio fallback` are staff submit commands. Don't conflate.
 - **No public submit route.** Reading the queue is public via `/api/listen`; submitting still requires the SSH booth modal or the staff `/audio` command.
 - **Region locks / embedding disabled** may still be partly regional. `/audio` and booth both use the YouTube Data API now, so public/non-embeddable/upcoming/duration failures are caught at submit time. A client may still report `error`, but the server treats that as diagnostics only.
-- **`LATE_YOUTUBE_API_KEY` is optional in the dev profile and required in prod** (`config.rs` profiles), but YouTube submissions and fallback updates require it at runtime. Without it, booth submit is disabled and staff `/audio` fails validation.
+- **`LATE_YOUTUBE_API_KEY` is optional in the dev profile and required in prod** (`config.rs` profiles), but YouTube submissions and fallback updates require it at runtime. Without it, booth submit is disabled, staff `/audio` fails validation, and chat's YouTube previews get no new line (`../ai/CONTEXT.md`, Video blurbs).
 - **Queue state-drift / singleton-violation stuck state** (`infra/RUNBOOK.md` incident log). The class of bug is non-atomic two-write transitions (DB row status + in-memory `state.current_item_id`); outside the reconciliation contract (`QUEUE.md`) a divergence needs a pod restart to clear. Any new code that flips `media_queue_items.status` or mutates `current_item_id` must route through that contract.
 
 ---

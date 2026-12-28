@@ -243,16 +243,17 @@ fn a_play_ahead_of_the_days_count_is_still_that_days_play() {
 }
 
 #[test]
-fn a_restless_pet_still_shows_what_just_happened_and_never_sleeps() {
+fn a_restless_pet_is_restless_whatever_else_happens() {
     let shown = PetMood::ALL.map(|mood| (unsettled(mood, true), unsettled(mood, false)));
     assert_eq!(
         shown,
         [
-            (PetMood::Purring, PetMood::Purring),
-            (PetMood::Proud, PetMood::Proud),
-            (PetMood::Sulking, PetMood::Sulking),
-            (PetMood::Chatty, PetMood::Chatty),
+            // A stored `restless` that a play has settled since.
             (PetMood::Restless, PetMood::Idle),
+            (PetMood::Restless, PetMood::Purring),
+            (PetMood::Restless, PetMood::Proud),
+            (PetMood::Restless, PetMood::Sulking),
+            (PetMood::Restless, PetMood::Chatty),
             (PetMood::Restless, PetMood::Asleep),
             (PetMood::Restless, PetMood::Vibing),
             (PetMood::Restless, PetMood::Idle),

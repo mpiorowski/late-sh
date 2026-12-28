@@ -65,6 +65,10 @@ crate::user_scoped_model! {
         pub title: String,
         pub summary: String,
         pub ascii_art: String,
+        // The story in one sentence, for its folded #lounge card (migration
+        // 311): `None` before blurbs, for an X post, and when the AI gave
+        // none.
+        pub blurb: Option<String>,
     }
 }
 
@@ -237,8 +241,8 @@ impl Article {
         }
         let row = tx
             .query_one(
-                "INSERT INTO articles (user_id, url, title, summary, ascii_art)
-                 VALUES ($1, $2, $3, $4, $5)
+                "INSERT INTO articles (user_id, url, title, summary, ascii_art, blurb)
+                 VALUES ($1, $2, $3, $4, $5, $6)
                  RETURNING *",
                 &[
                     &user_id,
@@ -246,6 +250,7 @@ impl Article {
                     &params.title,
                     &params.summary,
                     &params.ascii_art,
+                    &params.blurb,
                 ],
             )
             .await?;

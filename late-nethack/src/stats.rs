@@ -3,7 +3,7 @@
 // reserved `late_*` handle namespace, so no player can ever claim it) and,
 // instead of a nethack child on a PTY, gets a tail of the append-only log
 // files nethack writes into VAR_PLAYGROUND: `xlogfile` (one line per finished
-// game; XLOGFILE is compiled in unconditionally on 5.0.0) and `livelog`
+// game; XLOGFILE is compiled in unconditionally on 5.0.1) and `livelog`
 // (live mid-run achievement events; needs the LIVELOG compile chain plus the
 // sysconf `LIVELOG=` mask, both asserted/set fail-closed in
 // docker/doors/nethack.Dockerfile).

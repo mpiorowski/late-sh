@@ -95,7 +95,12 @@ fn billed_card(backers: &[(&str, SparCorner)]) -> SparCard {
 /// The card's rows as text, `secs` after it was posted, less the blanks
 /// each ends on.
 fn rows(card: &SparCard, secs: i64) -> Vec<String> {
-    lounge_card_lines(card, 100, posted() + chrono::Duration::seconds(secs))
+    rows_in(card, 100, secs)
+}
+
+/// The same in `width` columns.
+fn rows_in(card: &SparCard, width: usize, secs: i64) -> Vec<String> {
+    lounge_card_lines(card, width, posted() + chrono::Duration::seconds(secs))
         .into_iter()
         .map(|line| {
             line.spans
@@ -113,16 +118,17 @@ fn a_card_in_its_weigh_in_says_what_is_at_stake_and_how_each_pet_fights() {
     assert_eq!(
         rows(&title_card(), 7),
         [
-            "⚔ rug bout · Stout (Stout_owner) holds the rug, 2 defenses · weigh-in 20s",
+            "🥊 rug bout · Stout (Stout_owner) holds the rug, 2 defenses · weigh-in 20s",
             "",
             // The holder starts a step up: they meet a spot left of the center.
-            "                  ^ ^       u u",
-            "                 (-.-) ~   (o.o) ~",
-            // The crown is by the holder's name.
-            "     Mochi [        ·    ◆    ·    ·    ·       ] Stout 👑",
-            "  quick (sidestep) vs bookish (brace) · Mochi's style has the edge · Mochi staked 1,000 chips",
+            "                ^ ^       u u",
+            "               (-.-) ~   (o.o) ~",
+            // The crown is after the holder's name, and the challenger's
+            // name starts the row, as every row under it does.
+            "Mochi    [        ·    ◆    ·    ·    ·       ] Stout 👑",
+            "quick (sidestep) vs bookish (brace) · Mochi's style has the edge · Mochi staked 1,000 chips",
             // The keys first, each with what its corner is worth so far.
-            "  j/k, then 1 Mochi (+4%) · 2 Stout (+4%) · bet 1,000 to win 2,000 · Mochi: fan · Stout: ola",
+            "j/k, then 1 Mochi (+4%) · 2 Stout (+4%) · bet 1,000 to win 2,000 · Mochi: fan · Stout: ola",
         ]
     );
 }
@@ -144,7 +150,7 @@ fn a_restless_pet_is_named_restless_on_its_card() {
     let text = &rows(&card, 7)[5];
     assert!(
         text.starts_with(
-            "  quick (sidestep) vs bookish (brace), restless · Mochi's style has the edge"
+            "quick (sidestep) vs bookish (brace), restless · Mochi's style has the edge"
         ),
         "{text}"
     );
@@ -157,7 +163,7 @@ fn a_card_not_rolled_yet_says_what_a_backer_is_worth_and_what_each_corner_has() 
     let footer = |card: &SparCard, secs: i64| rows(card, secs)[6].clone();
     assert_eq!(
         footer(&billed_card(&[]), 7),
-        "  j/k, then 1 Mochi · 2 Stout · bet 1,000 to win 2,000 · each backer: +4% on tied beats"
+        "j/k, then 1 Mochi · 2 Stout · bet 1,000 to win 2,000 · each backer: +4% on tied beats"
     );
 
     let full = billed_card(&[
@@ -171,18 +177,18 @@ fn a_card_not_rolled_yet_says_what_a_backer_is_worth_and_what_each_corner_has() 
     ]);
     assert_eq!(
         footer(&full, 7),
-        "  j/k, then 1 Mochi (+20%, full) · 2 Stout · bet 1,000 to win 2,000 · Mochi: al, bo, cy, di, ed, fi"
+        "j/k, then 1 Mochi (+20%, full) · 2 Stout · bet 1,000 to win 2,000 · Mochi: al, bo, cy, di, ed, fi"
     );
 
     // Its weigh-in has run out and the roll is not in: no beat is shown.
     let rows = rows(&full, WEIGH_IN_SECS + 2);
     assert_eq!(
         rows[0],
-        "⚔ rug bout · Stout (Stout_owner) holds the rug, 2 defenses · the bell!"
+        "🥊 rug bout · Stout (Stout_owner) holds the rug, 2 defenses · the bell!"
     );
     assert_eq!(
         rows[5],
-        "  quick (sidestep) vs bookish (brace) · Mochi's style has the edge · Mochi staked 1,000 chips"
+        "quick (sidestep) vs bookish (brace) · Mochi's style has the edge · Mochi staked 1,000 chips"
     );
 }
 
@@ -192,16 +198,16 @@ fn a_live_card_shows_one_beat_and_never_how_the_bout_ends() {
     assert_eq!(
         rows,
         [
-            "⚔ rug bout · Stout (Stout_owner) holds the rug, 2 defenses · beat 3",
+            "🥊 rug bout · Stout (Stout_owner) holds the rug, 2 defenses · beat 3",
             "",
             // Stout has shoved back from the last spot: they meet one
             // short of it, and the marker points the way the push went.
-            "                            ^ ^       u u",
-            "                           (o.O) ~   (*.*) /",
-            "     Mochi [        ·    ·    ·    ◀    ·       ] Stout 👑",
-            "  3. Stout catches Mochi mid-sidestep and shoves",
+            "                          ^ ^       u u",
+            "                         (T_T) ~   (*.*) /",
+            "Mochi    [        ·    ·    ·    ◀    ·       ] Stout 👑",
+            "3. Stout catches Mochi mid-sidestep and shoves",
             // What each corner was worth when the bell rang.
-            "  backing Mochi (+4%): fan · backing Stout (+4%): ola",
+            "backing Mochi (+4%): fan · backing Stout (+4%): ola",
         ]
     );
     assert!(
@@ -219,18 +225,46 @@ fn a_settled_card_says_where_the_rug_went_and_who_picked_the_winner() {
     assert_eq!(
         rows(&card, WEIGH_IN_SECS + BEAT_SECS * replay.beats.len() as i64),
         [
-            "⚔ rug bout · Stout (Stout_owner) holds the rug, 2 defenses · 👑 Mochi takes the rug!",
+            "🥊 rug bout · Stout (Stout_owner) holds the rug, 2 defenses · 👑 Mochi takes the rug!",
             "",
             // They meet a step past the last spot: Stout is over its own name.
-            "                                      ^ ^       u u",
-            "                                     (*.*) ~   (-.-) \\",
+            "                                    ^ ^       u u",
+            "                                   (*.*) ~   (-.-) \\",
             // The crown has changed ends, and the rug has not moved.
-            "  👑 Mochi [        ·    ·    ·    ·    ·    ▶  ] Stout",
-            "  Mochi (Mochi_owner) pushed Stout (Stout_owner) off the rug in 8 beats · Mochi wins 2,000 chips",
+            "Mochi 👑 [        ·    ·    ·    ·    ·    ▶  ] Stout",
+            "Mochi (Mochi_owner) pushed Stout (Stout_owner) off the rug in 8 beats · Mochi wins 2,000 chips",
             // fan's cheering took Mochi through one tied beat.
-            "  won 2,000 chips: fan · cheers won Mochi 1 beat · Enter replay",
+            "won 2,000 chips: fan · cheers won Mochi 1 beat · Enter replay",
         ]
     );
+}
+
+/// A bout that ended long ago is old news: its first row, then both pets'
+/// eyes as the bout left them and how it ended.
+#[test]
+fn a_bout_settled_half_an_hour_ago_folds_to_its_pets_eyes_and_how_it_ended() {
+    let card = title_card();
+    // Whole to the last second of its half hour.
+    assert_eq!(rows(&card, 30 * 60 - 1).len(), 7);
+    assert_eq!(
+        rows_in(&card, 120, 30 * 60),
+        [
+            "🥊 rug bout · Stout (Stout_owner) holds the rug, 2 defenses · 👑 Mochi takes the rug!",
+            "(*.*) ~  (-.-) \\  Mochi (Mochi_owner) pushed Stout (Stout_owner) off the rug in 8 beats · Mochi wins 2,000 chips",
+        ]
+    );
+    // A narrower card cuts the ending, never the pets.
+    assert_eq!(
+        rows_in(&card, 40, 30 * 60)[1],
+        "(*.*) ~  (-.-) \\  Mochi (Mochi_owner) p…"
+    );
+}
+
+/// A card not rolled never folds, however long its bell is in coming: there
+/// is no ending to fold it to.
+#[test]
+fn a_card_whose_bell_never_rang_stays_whole() {
+    assert_eq!(rows(&billed_card(&[]), 2 * 60 * 60).len(), 7);
 }
 
 #[test]
@@ -242,7 +276,7 @@ fn a_card_narrower_than_its_rug_takes_shorter_steps_and_keeps_both_pets() {
     // Its last beat, live: Stout goes off the rug.
     let last_beat = WEIGH_IN_SECS + BEAT_SECS * (replay.beats.len() as i64 - 1);
     let rows: Vec<String> =
-        lounge_card_lines(&card, 44, posted() + chrono::Duration::seconds(last_beat))
+        lounge_card_lines(&card, 42, posted() + chrono::Duration::seconds(last_beat))
             .into_iter()
             .map(|line| {
                 line.spans
@@ -251,8 +285,8 @@ fn a_card_narrower_than_its_rug_takes_shorter_steps_and_keeps_both_pets() {
                     .collect::<String>()
             })
             .collect();
-    assert_eq!(rows[3], "                 (*.*) ~   (-.-) \\");
-    assert_eq!(rows[4], "     Mochi [        ·····▶      ] Stout 👑");
+    assert_eq!(rows[3], "               (*.*) ~   (-.-) \\");
+    assert_eq!(rows[4], "Mochi    [        ·····▶      ] Stout 👑");
 }
 
 /// Backers see what their corner did once it is over: the beats each
@@ -278,6 +312,6 @@ fn a_settled_card_credits_each_corner_with_the_beats_it_cheered_through() {
     );
     assert_eq!(
         rows(&card, settled)[6],
-        "  won 2,000 chips: fan · cheers won Mochi 2 beats and Stout 1 beat · Enter replay"
+        "won 2,000 chips: fan · cheers won Mochi 2 beats and Stout 1 beat · Enter replay"
     );
 }
