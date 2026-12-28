@@ -2535,6 +2535,15 @@ fn chat_state_with_cyberspace(
     chat_state_sharing_summary(test_db, user_id, summary)
 }
 
+/// The video blurb service with no AI and no YouTube key behind it.
+fn video_blurbs_off(db: &late_core::db::Db) -> crate::app::ai::video_blurb::VideoBlurbService {
+    crate::app::ai::video_blurb::VideoBlurbService::new(
+        db.clone(),
+        crate::app::ai::svc::AiService::new(false, None),
+        crate::app::audio::youtube::YoutubeClient::new(None),
+    )
+}
+
 /// A session on `summary`: two of these on one service see the same
 /// summary events, as two sessions of one account on one process do.
 fn chat_state_sharing_summary(
@@ -2550,6 +2559,7 @@ fn chat_state_sharing_summary(
     let chat = crate::app::chat::svc::ChatService::new(db.clone(), notifications.clone());
     let ai = crate::app::ai::svc::AiService::new(false, None);
     let translation = crate::app::ai::translate::TranslationService::new(db.clone(), ai.clone());
+    let video_blurbs = video_blurbs_off(&db);
     let articles = crate::app::chat::news::svc::ArticleService::new(
         db.clone(),
         ai,
@@ -2567,6 +2577,7 @@ fn chat_state_sharing_summary(
             chat,
             translation,
             summary,
+            video_blurbs,
             notifications,
             articles,
             feeds: crate::app::chat::feeds::svc::FeedService::new(db.clone()),
@@ -3716,6 +3727,7 @@ async fn auto_mode_requests_fire_without_a_pending_placeholder() {
     let ai = crate::app::ai::svc::AiService::new(false, None);
     let translation = crate::app::ai::translate::TranslationService::new(db.clone(), ai.clone());
     let summary = crate::app::ai::summary::SummaryService::new(db.clone(), ai.clone());
+    let video_blurbs = video_blurbs_off(&db);
     let mut translation_events = translation.subscribe();
     let articles = crate::app::chat::news::svc::ArticleService::new(
         db.clone(),
@@ -3729,6 +3741,7 @@ async fn auto_mode_requests_fire_without_a_pending_placeholder() {
             chat: chat.clone(),
             translation,
             summary,
+            video_blurbs,
             notifications,
             articles,
             feeds: crate::app::chat::feeds::svc::FeedService::new(db.clone()),
@@ -3825,6 +3838,7 @@ async fn a_name_hit_waits_for_its_message_then_lands() {
     let ai = crate::app::ai::svc::AiService::new(false, None);
     let translation = crate::app::ai::translate::TranslationService::new(db.clone(), ai.clone());
     let summary = crate::app::ai::summary::SummaryService::new(db.clone(), ai.clone());
+    let video_blurbs = video_blurbs_off(&db);
     let articles = crate::app::chat::news::svc::ArticleService::new(
         db.clone(),
         ai,
@@ -3837,6 +3851,7 @@ async fn a_name_hit_waits_for_its_message_then_lands() {
             chat: chat.clone(),
             translation,
             summary,
+            video_blurbs,
             notifications,
             articles,
             feeds: crate::app::chat::feeds::svc::FeedService::new(db.clone()),
@@ -3980,6 +3995,7 @@ async fn author_shared_translations_show_without_auto_mode_or_t() {
     let ai = crate::app::ai::svc::AiService::new(false, None);
     let translation = crate::app::ai::translate::TranslationService::new(db.clone(), ai.clone());
     let summary = crate::app::ai::summary::SummaryService::new(db.clone(), ai.clone());
+    let video_blurbs = video_blurbs_off(&db);
     let mut translation_events = translation.subscribe();
     let articles = crate::app::chat::news::svc::ArticleService::new(
         db.clone(),
@@ -3993,6 +4009,7 @@ async fn author_shared_translations_show_without_auto_mode_or_t() {
             chat,
             translation: translation.clone(),
             summary,
+            video_blurbs,
             notifications,
             articles,
             feeds: crate::app::chat::feeds::svc::FeedService::new(db.clone()),
@@ -5059,15 +5076,78 @@ async fn selected_video_carries_the_thumbnail_title() {
 
     state.inline_image_cache.insert(
         link.id,
-        InlinePreview::Video {
+        InlinePreview::Video(VideoPreview {
+            video_id: "dQw4w9WgXcQ".to_string(),
             picture: Vec::new(),
             title: Some("Never Gonna Give You Up".to_string()),
-        },
+            blurb: None,
+        }),
     );
     assert_eq!(title(&state), Some("Never Gonna Give You Up".to_string()));
 
     state.selected_message_id = Some(reply.id);
     assert_eq!(title(&state), None);
+}
+
+/// Only the rooms anyone may walk into have their videos asked about.
+#[test]
+fn a_video_is_asked_about_in_public_rooms_only() {
+    let asked = [
+        RoomKind::Lounge,
+        RoomKind::Language,
+        RoomKind::Topic(RoomVisibility::Public),
+        RoomKind::Topic(RoomVisibility::Private),
+        RoomKind::Game(RoomVisibility::Public),
+        RoomKind::Game(RoomVisibility::Private),
+        RoomKind::Dm,
+        RoomKind::Deadchannel,
+        RoomKind::Nightcap,
+    ]
+    .map(room_takes_video_blurbs);
+    assert_eq!(
+        asked,
+        [true, true, true, false, true, false, false, false, false]
+    );
+}
+
+/// A line written about a video lands on every preview of it this session
+/// holds, and only for a video this session asked about: the feed carries
+/// the other sessions' too.
+#[tokio::test]
+async fn a_video_blurb_lands_on_the_previews_of_its_video() {
+    use crate::app::ai::video_blurb::VideoBlurbEvent;
+
+    let test_db = crate::test_helpers::new_test_db().await;
+    let viewer = late_core::test_utils::create_test_user(&test_db.db, "blurb_viewer").await;
+    let mut state = counter_test_state(&test_db, viewer.id);
+    let ids = [Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3)];
+    for (id, video_id) in ids.into_iter().zip(["asked", "asked", "elsewhere"]) {
+        state.inline_image_cache.insert(
+            id,
+            InlinePreview::Video(VideoPreview {
+                video_id: video_id.to_string(),
+                picture: Vec::new(),
+                title: None,
+                blurb: None,
+            }),
+        );
+    }
+    state.video_blurbs_requested.insert("asked".to_string());
+
+    for video_id in ["asked", "elsewhere"] {
+        state.video_blurb_service.emit_for_test(VideoBlurbEvent {
+            video_id: video_id.to_string(),
+            blurb: "What it is about.".to_string(),
+        });
+    }
+    assert!(state.tick().changed);
+
+    let blurbs = ids.map(|id| match state.inline_image_cache.get(&id) {
+        Some(InlinePreview::Video(video)) => video.blurb.clone(),
+        Some(InlinePreview::Image(_)) | None => panic!("a video preview"),
+    });
+    let line = Some("What it is about.".to_string());
+    assert_eq!(blurbs, [line.clone(), line, None]);
 }
 
 /// A room's tail can land before the room list that names the room: the

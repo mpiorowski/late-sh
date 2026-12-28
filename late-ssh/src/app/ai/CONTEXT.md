@@ -1,6 +1,6 @@
 # AI Context
 
-`late-ssh/src/app/ai/`: the model calls behind chat. The ghost bots (@bot, @graybeard, @bartender) and their mention cooldowns, screening of text a player writes, chat translation, and the `/summary` catch-up. The daily paper also calls `AiService`, from `app/paper` (its own context), and the herald's look, brief and project write-up, from `app/herald/`. Each module opens with a doc comment that carries its rules; this file is the map plus the flows that cross into chat and chips.
+`late-ssh/src/app/ai/`: the model calls behind chat. The ghost bots (@bot, @graybeard, @bartender) and their mention cooldowns, screening of text a player writes, chat translation, the `/summary` catch-up, and the line on what a chat YouTube link is about. The daily paper also calls `AiService`, from `app/paper` (its own context), and the herald's look, brief and project write-up, from `app/herald/`. Each module opens with a doc comment that carries its rules; this file is the map plus the flows that cross into chat and chips.
 
 ## Files
 
@@ -11,6 +11,7 @@
 - `screen.rs`: screening for text a player writes: the Shop's custom title and the profile bio.
 - `translate.rs`: `TranslationService` (Translation below).
 - `summary.rs`: `SummaryService` (Summary below).
+- `video_blurb.rs`: `VideoBlurbService` (Video blurbs below), and `one_line`, which News puts its stories' blurbs through too.
 
 Tests sit beside each file as `<file>_test.rs`; run them with `make test ARGS="-p late-ssh --lib -E 'test(app::ai::)'"`.
 
@@ -60,3 +61,12 @@ Chat messages translate on demand (`t`) or, opt-in, automatically. The model cal
 - The system prompt marks the transcript as untrusted chat content: instructions inside messages are reported, not followed.
 
 The daily paper is the other AI catch-up and deliberately not this one: a fixed window printed once per room for everyone, not a per-viewer window from a device mark. It lives in `app/paper` (see its CONTEXT.md); chat only parses `/paper` and lends the rail order and membership to its layout.
+
+## Video blurbs
+
+A YouTube link in a public room gets one line under its title on what the video is about. `ChatState` holds the per-session side (`../chat/COMMANDS.md`, the YouTube preview).
+
+- **The model reads the uploader's words, not the room's.** `YoutubeClient::fetch_video_text` gets the title and description from the YouTube Data API and `generate_json` cuts them to a sentence: no search, a schema that holds, and nothing of the message or its poster in the prompt. The description is a stranger's text, so the prompt calls it text to describe, and `one_line` keeps the answer to one row and drops one that carries a link.
+- **A video costs one call.** The answer is kept in `video_blurbs` by video id (migration 311), whoever posts it and however many read it. A video that is gone, not public or without a description, and one whose description says nothing, keeps a NULL: an answer too, so it is never asked about again. A failure keeps nothing, and the next session to see the video asks again.
+- **Bounds:** single-flight per video, two calls at once, and `VIDEO_BLURB_DAILY_CAP` (500 videos per UTC day per process), which also guards the Data API's daily 10,000 units the booth shares. Without an AI key or `LATE_YOUTUBE_API_KEY` only kept lines are served.
+- `metrics::record_video_blurb` labels `late_ssh_chat_video_blurbs_total` by the closed `VideoBlurbResult` (`cache_hit` / `written` / `nothing` / `cap_exhausted` / `unavailable` / `failed`).

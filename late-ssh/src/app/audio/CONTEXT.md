@@ -42,7 +42,7 @@ late-ssh/src/app/audio/
 ├── nudge.rs                # the plain-ssh nudge: where the hand was (RadioNudgeSpot) and the line
 ├── stations.rs             # server-side stream/station registry and URL resolution
 ├── viz.rs                  # render_eq + Spectrum: live client spectrum, wall-tick ambient fallback
-├── youtube.rs              # URL parsing + watch_url + optional YouTube Data API validation client, thumbnail fetch
+├── youtube.rs              # URL parsing + watch_url + optional YouTube Data API client (booth validation; a video's title and description for `../ai/video_blurb.rs`), thumbnail fetch
 ├── thumbnail.rs            # pure: a fetched thumbnail shrunk to what the live strip's picture column uses (168x96 pixels); News video stories use the same
 ├── booth/
 │   ├── mod.rs

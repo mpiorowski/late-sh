@@ -183,6 +183,11 @@ async fn main() -> anyhow::Result<()> {
         late_ssh::app::ai::translate::TranslationService::new(db.clone(), ai_service.clone());
     let summary_service =
         late_ssh::app::ai::summary::SummaryService::new(db.clone(), ai_service.clone());
+    let video_blurb_service = late_ssh::app::ai::video_blurb::VideoBlurbService::new(
+        db.clone(),
+        ai_service.clone(),
+        late_ssh::app::audio::youtube::YoutubeClient::new(config.youtube_api_key.clone()),
+    );
     let chat_service = ChatService::new_with_active_users(
         db.clone(),
         notification_service.clone(),
@@ -552,6 +557,7 @@ async fn main() -> anyhow::Result<()> {
         ai_service: ai_service.clone(),
         translation_service: translation_service.clone(),
         summary_service: summary_service.clone(),
+        video_blurb_service: video_blurb_service.clone(),
         paper_service: paper_service.clone(),
         herald_service: herald_service.clone(),
         jobs_service: jobs_service.clone(),

@@ -24,3 +24,27 @@ fn oembed_title_rejects_a_blank_title_and_a_non_json_body() {
     // A private video's oEmbed answer is a bare "Unauthorized".
     assert!(oembed_title(b"Unauthorized").is_err());
 }
+
+/// Only a public video with a description has words to read.
+#[test]
+fn video_text_is_a_public_videos_description() {
+    let text = |privacy: &str, description: &str| {
+        let item: VideoItem = serde_json::from_value(serde_json::json!({
+            "snippet": {"title": " Kitchen tour ", "description": description},
+            "contentDetails": {},
+            "status": {"privacyStatus": privacy},
+        }))
+        .expect("item");
+        video_text(item)
+    };
+
+    assert_eq!(
+        text("public", " Round my kitchen.\n"),
+        Some(VideoText {
+            title: "Kitchen tour".to_string(),
+            description: "Round my kitchen.".to_string(),
+        })
+    );
+    assert_eq!(text("public", "  "), None);
+    assert_eq!(text("unlisted", "Round my kitchen."), None);
+}

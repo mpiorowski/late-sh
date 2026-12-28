@@ -27,6 +27,7 @@ fn article_params(user_id: Uuid, url: &str, title: &str) -> ArticleParams {
         title: title.to_string(),
         summary: "Summary".to_string(),
         ascii_art: "...".to_string(),
+        blurb: None,
     }
 }
 
@@ -60,6 +61,7 @@ async fn list_articles_publishes_snapshot_with_seeded_articles() {
             title: "First Post".to_string(),
             summary: "Summary one".to_string(),
             ascii_art: ".:-\n+*#".to_string(),
+            blurb: None,
         },
     )
     .await
@@ -114,6 +116,7 @@ async fn list_articles_resolves_multiple_authors() {
             title: "Alice Article".to_string(),
             summary: "By alice".to_string(),
             ascii_art: "...".to_string(),
+            blurb: None,
         },
     )
     .await
@@ -128,6 +131,7 @@ async fn list_articles_resolves_multiple_authors() {
             title: "Bob Article".to_string(),
             summary: "By bob".to_string(),
             ascii_art: "###".to_string(),
+            blurb: None,
         },
     )
     .await
@@ -169,6 +173,7 @@ async fn process_url_emits_failed_event_for_duplicate_url() {
             title: "Already Exists".to_string(),
             summary: "Old summary".to_string(),
             ascii_art: "...".to_string(),
+            blurb: None,
         },
     )
     .await

@@ -37,6 +37,7 @@ use crate::app::ai::summary::{
     SummaryBasis, SummaryEvent, SummaryOutcome, SummaryService, SummaryWindow,
 };
 use crate::app::ai::translate::{TranslationEvent, TranslationOutcome, TranslationService};
+use crate::app::ai::video_blurb::{VideoBlurbEvent, VideoBlurbService};
 use crate::app::artboard::gallery::card::state::LoungeCardState;
 use crate::app::common::overlay::{Overlay, OverlayInk, OverlayLine, OverlaySpan};
 
@@ -1022,6 +1023,16 @@ pub struct ChatState {
     /// This session's `/summary` requests still waiting for an answer. The
     /// feed carries every session's results; only these are taken.
     pub(crate) summary_requests: HashSet<Uuid>,
+    /// What a chat YouTube link is about, handle + result feed
+    /// (`app/ai/video_blurb.rs`), the same fire-and-forget contract.
+    pub(crate) video_blurb_service: VideoBlurbService,
+    video_blurb_rx: tokio::sync::broadcast::Receiver<VideoBlurbEvent>,
+    /// The videos this session asked about, once each: a video with nothing
+    /// to say never answers.
+    pub(crate) video_blurbs_requested: HashSet<String>,
+    /// The lines that came back, by video id. A preview takes its own when
+    /// it lands and when the line does, whichever is later.
+    video_blurbs: HashMap<String, String>,
     /// This session's translations for the current target language, keyed by
     /// message id. Cleared when the target language changes.
     pub(crate) translations: HashMap<Uuid, TranslationDisplay>,
@@ -1317,6 +1328,7 @@ pub(crate) struct ChatServices {
     pub chat: ChatService,
     pub translation: crate::app::ai::translate::TranslationService,
     pub summary: crate::app::ai::summary::SummaryService,
+    pub video_blurbs: crate::app::ai::video_blurb::VideoBlurbService,
     pub notifications: NotificationService,
     pub articles: news::svc::ArticleService,
     pub feeds: feeds::svc::FeedService,
@@ -1350,6 +1362,7 @@ impl ChatState {
             chat: service,
             translation: translation_service,
             summary: summary_service,
+            video_blurbs: video_blurb_service,
             notifications: notification_service,
             articles: article_service,
             feeds: feed_service,
@@ -1445,6 +1458,10 @@ impl ChatState {
             summary_rx: summary_service.subscribe(),
             summary_service,
             summary_requests: HashSet::new(),
+            video_blurb_rx: video_blurb_service.subscribe(),
+            video_blurb_service,
+            video_blurbs_requested: HashSet::new(),
+            video_blurbs: HashMap::new(),
             translations: HashMap::new(),
             translation_hidden: HashSet::new(),
             spoilers_revealed: HashSet::new(),
@@ -2016,6 +2033,33 @@ impl ChatState {
             }
         }
         banner
+    }
+
+    /// Drain the lines written about chat's videos, each onto the previews
+    /// of its video. The feed carries every session's; only the videos this
+    /// one asked about are taken. A line lost to a lagging feed is only a
+    /// preview without one.
+    fn drain_video_blurbs(&mut self) {
+        loop {
+            let event = match self.video_blurb_rx.try_recv() {
+                Ok(event) => event,
+                Err(TryRecvError::Lagged(_)) => continue,
+                Err(TryRecvError::Empty | TryRecvError::Closed) => break,
+            };
+            if !self.video_blurbs_requested.contains(&event.video_id) {
+                continue;
+            }
+            for preview in self.inline_image_cache.values_mut() {
+                match preview {
+                    InlinePreview::Video(video) if video.video_id == event.video_id => {
+                        video.blurb = Some(event.blurb.clone());
+                        self.context_epoch += 1;
+                    }
+                    InlinePreview::Video(_) | InlinePreview::Image(_) => {}
+                }
+            }
+            self.video_blurbs.insert(event.video_id, event.blurb);
+        }
     }
 
     /// Drain `/summary` results. A ready summary opens the shared overlay
@@ -3201,10 +3245,10 @@ impl ChatState {
         // The oEmbed title rides with the thumbnail; until it lands, or
         // when YouTube would not name the video, the player says so plainly.
         let title = match self.inline_image_cache.get(&message.id) {
-            Some(InlinePreview::Video {
+            Some(InlinePreview::Video(VideoPreview {
                 title: Some(title), ..
-            }) => title.clone(),
-            Some(InlinePreview::Video { title: None, .. })
+            })) => title.clone(),
+            Some(InlinePreview::Video(VideoPreview { title: None, .. }))
             | Some(InlinePreview::Image(_))
             | None => "YouTube video".to_string(),
         };
@@ -5640,9 +5684,15 @@ impl ChatState {
             }
             self.inline_image_requested.remove(&msg_id);
             match result {
-                Ok(lines) => {
+                Ok(mut preview) => {
+                    match &mut preview {
+                        InlinePreview::Video(video) => {
+                            video.blurb = self.video_blurbs.get(&video.video_id).cloned();
+                        }
+                        InlinePreview::Image(_) => {}
+                    }
                     self.inline_image_failures.remove(&msg_id);
-                    self.inline_image_cache.insert(msg_id, lines);
+                    self.inline_image_cache.insert(msg_id, preview);
                     self.context_epoch += 1;
                 }
                 Err(error) => {
@@ -5696,7 +5746,18 @@ impl ChatState {
             now,
         );
 
+        let blurbs_allowed = self
+            .room_by_id(room_id)
+            .is_some_and(|room| room_takes_video_blurbs(room.kind));
         for (msg_id, source) in requests {
+            match &source {
+                InlinePreviewSource::Video { video_id }
+                    if blurbs_allowed && self.video_blurbs_requested.insert(video_id.clone()) =>
+                {
+                    self.video_blurb_service.request(video_id.clone());
+                }
+                InlinePreviewSource::Video { .. } | InlinePreviewSource::Image(_) => {}
+            }
             self.inline_image_requested.insert(msg_id);
             self.track_inline_image_id(msg_id);
             let tx_clone = tx.clone();
@@ -5857,7 +5918,8 @@ impl ChatState {
             || !self.event_rx.is_empty()
             || !self.moderation_event_rx.is_empty()
             || !self.translation_rx.is_empty()
-            || !self.summary_rx.is_empty();
+            || !self.summary_rx.is_empty()
+            || !self.video_blurb_rx.is_empty();
         self.drain_username_directory();
         let changed = self.drain_snapshot() || changed;
         let banner = self.drain_events();
@@ -5867,6 +5929,7 @@ impl ChatState {
         let changed = self.pins.expire(Utc::now()) || changed;
         let translation_banner = self.drain_translation_events();
         let (summary_banner, summary_overlay_promoted) = self.drain_summary_events();
+        self.drain_video_blurbs();
         let moderation_banner = self.drain_moderation_events();
         let feeds_tick = self.feeds.tick();
         let news_tick = self.news.tick(Utc::now());
@@ -7952,12 +8015,38 @@ fn message_is_ignored_in(ignored: &HashSet<Uuid>, message: &ChatMessage) -> bool
 pub enum InlinePreview {
     /// An image link's picture.
     Image(InlineImagePreview),
-    /// A YouTube link's thumbnail, and the video's title when YouTube's
-    /// oEmbed named it (a private or deleted video has none).
-    Video {
-        picture: InlineImagePreview,
-        title: Option<String>,
-    },
+    /// A YouTube link's video.
+    Video(VideoPreview),
+}
+
+/// What a YouTube link's preview shows.
+#[derive(Clone, Debug)]
+pub struct VideoPreview {
+    pub video_id: String,
+    pub picture: InlineImagePreview,
+    /// Its title, when YouTube's oEmbed named it (a private or deleted
+    /// video has none).
+    pub title: Option<String>,
+    /// One line on what it is about (`app/ai/video_blurb.rs`), once there
+    /// is one.
+    pub blurb: Option<String>,
+}
+
+/// Whether a video linked in a room of this kind is asked about: only in
+/// the rooms anyone may walk into. What people link in a DM, a private room
+/// or the two hidden rooms never leaves for the AI.
+fn room_takes_video_blurbs(kind: RoomKind) -> bool {
+    match kind {
+        RoomKind::Lounge
+        | RoomKind::Language
+        | RoomKind::Topic(RoomVisibility::Public)
+        | RoomKind::Game(RoomVisibility::Public) => true,
+        RoomKind::Topic(RoomVisibility::Private)
+        | RoomKind::Game(RoomVisibility::Private)
+        | RoomKind::Dm
+        | RoomKind::Deadchannel
+        | RoomKind::Nightcap => false,
+    }
 }
 
 impl InlinePreview {
@@ -7965,7 +8054,7 @@ impl InlinePreview {
     pub fn picture(&self) -> &InlineImagePreview {
         match self {
             Self::Image(picture) => picture,
-            Self::Video { picture, .. } => picture,
+            Self::Video(video) => &video.picture,
         }
     }
 }
@@ -7996,10 +8085,12 @@ async fn fetch_inline_preview(
                     None
                 }
             };
-            Ok(InlinePreview::Video {
+            Ok(InlinePreview::Video(VideoPreview {
+                video_id,
                 picture: picture?,
                 title,
-            })
+                blurb: None,
+            }))
         }
     }
 }

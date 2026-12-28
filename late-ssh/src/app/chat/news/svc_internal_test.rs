@@ -252,6 +252,7 @@ fn shared(id: u128, url: &str, minutes: i64) -> ArticleFeedItem {
             title: "Title".to_string(),
             summary: "Summary".to_string(),
             ascii_art: "...".to_string(),
+            blurb: None,
         },
         author_username: "author".to_string(),
         body: BodyStatus::Unavailable,
