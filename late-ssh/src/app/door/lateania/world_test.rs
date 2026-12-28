@@ -3015,7 +3015,7 @@ fn each_fjord_zone_has_a_notable_and_a_night_prowling_rare_with_the_ice_finds() 
         let lo = FROSTFJORD_BASE + z * FROSTFJORD_ZONE_STRIDE;
         (lo..lo + FROSTFJORD_ZONE_STRIDE).contains(&s.home)
     };
-    for z in 0..FROSTFJORD_ZONES {
+    for (z, rare_name) in FROSTFJORD_RARES.iter().enumerate() {
         let finds = super::super::items::frostfjord_find_ids(z);
         let bosses: Vec<&MobSpawn> = world
             .spawns
@@ -3036,7 +3036,7 @@ fn each_fjord_zone_has_a_notable_and_a_night_prowling_rare_with_the_ice_finds() 
         let rare = world
             .spawns
             .iter()
-            .find(|s| s.name == FROSTFJORD_RARES[z])
+            .find(|s| s.name == *rare_name)
             .unwrap_or_else(|| panic!("zone {z}'s rare elite spawns"));
         assert!(in_zone(rare, z as u32), "the rare dens in its own zone");
         assert!(!rare.boss, "a rare elite is not a zone boss");
