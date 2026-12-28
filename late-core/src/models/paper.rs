@@ -114,7 +114,7 @@ impl PaperSectionKind {
 
 /// A public room the sweeper has not settled for this edition: no row yet,
 /// a `printing` row past the stale bound, or a `failed` row under the
-/// attempt cap. Counts cover the edition's window and exclude system-feed
+/// attempt cap. Counts cover the edition's window and leave out activity
 /// lines. Carries what a page needs, so an in-memory preview can lay one
 /// out without a row.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -362,14 +362,13 @@ impl PaperRoomEdition {
                         COUNT(DISTINCT msg.user_id)::bigint AS author_count
                  FROM chat_rooms r
                  JOIN chat_messages msg ON msg.room_id = r.id
-                 JOIN users author ON author.id = msg.user_id
                  WHERE r.visibility = 'public'
                    AND r.kind IN ('lounge', 'topic', 'language')
                    AND COALESCE(r.slug, r.language_code) IS NOT NULL
                    AND r.slug IS DISTINCT FROM $6
                    AND msg.created >= $2
                    AND msg.created < $3
-                   AND COALESCE((author.settings->>'system')::boolean, false) = false
+                   AND NOT msg.is_activity
                    AND NOT EXISTS (
                         SELECT 1 FROM paper_room_editions e
                         WHERE e.room_id = r.id

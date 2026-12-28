@@ -1,10 +1,11 @@
-use late_core::models::pet::{
-    Form, PetCompanion, PetSpecies, Pick, Stage, TreatKind, Trick, VisitKind,
-};
+use late_core::models::pet::{Form, PetCompanion, PetSpecies, Pick, Stage, TreatKind, VisitKind};
 use late_core::test_utils::{TestDb, create_test_user};
 
-use super::{Naming, Order, handle_order, naming_banner, parse_name_order, parse_order};
+use super::{
+    Naming, Order, handle_order, naming_banner, parse_name_order, parse_order, parse_spar_order,
+};
 use crate::app::pet::session::Toy;
+use crate::app::pet::spar::svc::SparTarget;
 use crate::app::pet::svc::PetCommand;
 use crate::app::state::App;
 use crate::app::zen::state::{Dir, Look, Node, RiceLayout, TileKind, ZenState};
@@ -78,7 +79,7 @@ async fn a_right_click_or_the_status_row_opens_the_care_box_and_q_closes_it() {
     click(&mut app, 2, frame.zone.x + 1, frame.zone.y + 1);
     assert!(app.show_pet_modal, "a right click on the tile");
     let plain = render_plain(&mut app);
-    for row in ["treat", "grow", "play", "tricks", "came by"] {
+    for row in ["treat", "grow", "play", "came by"] {
         assert!(plain.contains(row), "the care box lists {row}:\n{plain}");
     }
     assert!(plain.contains("an egg · day 1 · bond 0"), "{plain}");
@@ -87,12 +88,12 @@ async fn a_right_click_or_the_status_row_opens_the_care_box_and_q_closes_it() {
         !plain.contains("/pet reset"),
         "an egg has nothing to change yet:\n{plain}"
     );
-    assert!(plain.contains("space pet it"), "{plain}");
+    assert!(plain.contains("w pet it"), "{plain}");
 
-    // Space is a click on the pet: the day's pat, with the box still up.
+    // `w` is a click on the pet: the day's pat, with the box still up.
     let today = chrono::Utc::now().date_naive();
     assert!(!app.pet_state.petted_on(today));
-    app.handle_input(b" ");
+    app.handle_input(b"w");
     assert!(app.pet_state.petted_on(today));
     assert!(app.show_pet_modal);
 
@@ -112,7 +113,7 @@ async fn a_right_click_or_the_status_row_opens_the_care_box_and_q_closes_it() {
 }
 
 #[tokio::test]
-async fn the_care_box_hatches_what_its_owner_picks_plays_and_teaches() {
+async fn the_care_box_hatches_what_its_owner_picks_and_plays() {
     let (_test_db, mut app) = home_with_pet("pet-input-care", 2).await;
     wait_for_render_contains(&mut app, "ready to hatch").await;
 
@@ -149,16 +150,6 @@ async fn the_care_box_hatches_what_its_owner_picks_plays_and_teaches() {
         app.pet_state.plaything().map(|toy| toy.toy),
         Some(Toy::Mouse)
     );
-
-    // The teach row starts on the first trick; `t` moves it, `p` is a
-    // day's practice of the one it points at.
-    assert_eq!(app.pet_state.teaching(), Some(Trick::Spin));
-    app.handle_input(b"t");
-    assert_eq!(app.pet_state.teaching(), Some(Trick::Bow));
-    app.handle_input(b"p");
-    wait_for_render_contains(&mut app, "bow 1/3").await;
-    assert_eq!(app.pet_state.growth().learning, Some(Trick::Bow));
-    assert_eq!(app.pet_state.animal(), Some(PetSpecies::Dog));
 }
 
 /// A pet with its treats grows when its owner picks one of the two drawings
@@ -299,6 +290,36 @@ fn the_words_after_pet_are_an_order_or_nothing() {
     ] {
         assert_eq!(parse_order(nothing), None, "{nothing:?}");
     }
+}
+
+#[test]
+fn the_words_after_spar_are_the_holder_or_a_member() {
+    assert_eq!(
+        parse_spar_order(""),
+        Some(Order::Spar {
+            target: SparTarget::RugHolder,
+        })
+    );
+    for member in ["@mat", "mat"] {
+        assert_eq!(
+            parse_spar_order(member),
+            Some(Order::Spar {
+                target: SparTarget::User("mat".to_string()),
+            }),
+            "{member:?}"
+        );
+    }
+    // A style is the day's treat, not a word to type: the usage says so,
+    // and a member who goes by the word is still `@style`.
+    for nothing in ["@", "style", "Style", "style sly", "@mat now"] {
+        assert_eq!(parse_spar_order(nothing), None, "{nothing:?}");
+    }
+    assert_eq!(
+        parse_spar_order("@style"),
+        Some(Order::Spar {
+            target: SparTarget::User("style".to_string()),
+        })
+    );
 }
 
 #[test]

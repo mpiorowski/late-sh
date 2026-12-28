@@ -22,10 +22,12 @@ late-core/
     radio.rs           station catalogue, RADIO_SLOTS (see app/audio/STATIONS.md)
     vocab.rs           the tag vocabulary (skills, langs)
     daily.rs           stable FNV-1a/splitmix64, seeded shuffle, the shared daily pick rule
-    nonogram.rs        pack schema, clue derivation, daily selection
+    nonogram.rs        pack schema, clue derivation, line solver, daily selection
+    mural.rs           a shared picture cut into nonogram panels: clues, solvability, nudges
     word_wheel.rs      Word Wheel pack schema, word rule, daily pick seed
     chess_puzzle.rs    Chess Puzzle pack schema (three rating tiers), daily pick seed
-    bin/               pack generators: gen_nonograms, gen_word_wheel, gen_chess_puzzles
+    bin/               pack generators: gen_nonograms, gen_word_wheel, gen_chess_puzzles;
+                       murals checks the Mural's pictures and prints their SQL
     icecast.rs audio.rs ascii.rs api_types.rs shutdown.rs
 ```
 
@@ -40,7 +42,13 @@ late-core/
   `user_id` in SQL: `user_scoped_model!` and explicit `_by_user` variants. A
   missing scope is a security bug.
 - **Cascades.** Foreign keys are `ON DELETE CASCADE`: deleting a user deletes
-  their data.
+  their data. The exceptions are `ON DELETE SET NULL`, on a column that
+  names a user in a row the house keeps: a match's or a pot's winner, a
+  round's buyer, who made a room. `field_moves.user_id` is one of them:
+  the house's board is shared, so a deleted account's cells stay open
+  under a nameless hand (`late-ssh/src/app/field/CONTEXT.md`).
+  `field_boards.picture_id` has no `ON DELETE`: a picture that was played
+  is part of that board.
 - **Migrations are forward only.** Never edit an applied migration. A table's
   change notice belongs in an `AFTER INSERT OR UPDATE` trigger so no write path
   can forget it (chips do this); app-side `pg_notify` calls are debt, listed in
@@ -79,8 +87,9 @@ late-core/
   ledger sums to its balance. The one exception is the admin `/grant` command
   (`UserChips::admin_grant`): no ledger row by decision. `chip_user_changed`
   comes from `user_chips` triggers. Top Chips ranks credits that count as
-  earnings (no table bets, gifts, stipend, referral payouts or monthly prizes;
-  no debit ever counts): `app/leaderboard/CONTEXT.md`.
+  earnings (no table bets, rug bout stakes or payouts, gifts, stipend, referral
+  payouts or monthly prizes; no debit ever counts):
+  `app/leaderboard/CONTEXT.md`.
 - **`game_payout_claims`.** Reusable claim rows,
   `UNIQUE(user_id, game, payout_kind, period_kind, period_key)`.
   `GamePayout::grant_multi` writes several keys (an event row and a 30-day
@@ -104,5 +113,7 @@ beside the model (`models/user.rs` / `models/user_test.rs`).
 the W3C trace-context propagator. `http_telemetry_middleware` emits server
 spans (`http.route` when a route matched, a fixed `unmatched` otherwise, so
 scanner traffic cannot mint span names; the raw path stays in `url.path`). `TracedExt::send_traced` names client spans
-`{method} {scheme://host/path}`; query strings never reach a span
-(`span_url`), so send API keys in headers.
+`{method} {host[:port]}` (`client_span_name`: spanmetrics keys series on the
+name, so a per-call path would mint them without bound); the path goes to
+`url.full` and query strings never reach a span (`span_url`), so send API keys
+in headers.

@@ -18,8 +18,11 @@ use crate::app::common::{
     markdown::{render_body_to_lines, wrap_plain_line},
     theme,
 };
+use crate::app::pet::spar::svc::SparCard;
+use crate::app::pet::spar::ui::lounge_card_lines as spar_card_lines;
 use late_core::models::{
     article::ArticleFeedItem,
+    chat_message::ChatMessage,
     chat_message_gild::{ChatMessageGildSummary, GildTier},
     chat_message_reaction::ChatMessageReactionSummary,
 };
@@ -227,14 +230,25 @@ pub(super) fn wrap_message_to_lines(
 /// The #lounge card a message draws as, in place of its line.
 #[derive(Clone, Copy)]
 pub(super) enum LoungeCard<'a> {
-    /// A News share, drawn from its story.
-    News(&'a ArticleFeedItem),
+    /// A News share, drawn from its story. `picture`: its video's
+    /// thumbnail, once this session has painted it. `now_utc`: the card
+    /// folds once it is old news.
+    News {
+        item: &'a ArticleFeedItem,
+        picture: Option<&'a [Line<'static>]>,
+        now_utc: chrono::DateTime<chrono::Utc>,
+    },
     /// A hung Artboard piece, drawn from the piece. `gated`: the viewer
     /// still has the Artboard content disclaimer on, so the card names the
     /// piece without showing it.
     Piece {
         piece: &'a GalleryPiece,
         gated: bool,
+    },
+    /// A cozy pet spar card, drawn live beat-by-beat then settled.
+    Spar {
+        card: &'a SparCard,
+        now_utc: chrono::DateTime<chrono::Utc>,
     },
 }
 
@@ -262,7 +276,7 @@ pub(super) fn wrap_chat_entry_to_lines(
     // line (`📰 Title url`), so the line itself shows nothing under the
     // header, gets no link preview, and is never translated.
     let body = match card {
-        Some(LoungeCard::News(_) | LoungeCard::Piece { .. }) => "",
+        Some(LoungeCard::News { .. } | LoungeCard::Piece { .. } | LoungeCard::Spar { .. }) => "",
         None => body,
     };
     let report_payload = system_text
@@ -308,9 +322,21 @@ pub(super) fn wrap_chat_entry_to_lines(
     };
 
     let card_lines = match card {
-        Some(LoungeCard::News(item)) => Some(lounge_card_lines(item, width.saturating_sub(1))),
+        Some(LoungeCard::News {
+            item,
+            picture,
+            now_utc,
+        }) => Some(lounge_card_lines(
+            item,
+            picture,
+            width.saturating_sub(1),
+            now_utc,
+        )),
         Some(LoungeCard::Piece { piece, gated }) => {
             Some(piece_card_lines(piece, width.saturating_sub(1), gated))
+        }
+        Some(LoungeCard::Spar { card, now_utc }) => {
+            Some(spar_card_lines(card, width.saturating_sub(1), now_utc))
         }
         None => None,
     };
@@ -386,15 +412,21 @@ fn translation_lines(
     }
 }
 
-/// A #lounge system-feed line (see `activity/lounge.rs`). The prefix alone
-/// is NOT trusted: callers must also check the author is the system user
-/// before styling, so neither a human named "system" nor a pasted "· " can
-/// spoof the authorless row.
-pub(crate) fn parse_system_line(body: &str) -> Option<&str> {
-    let text = body
-        .strip_prefix(crate::app::activity::lounge::SYSTEM_LINE_PREFIX)?
-        .trim();
-    (!text.is_empty()).then_some(text)
+/// The text of a #lounge activity line (see `activity/lounge.rs`): the
+/// message when it was stored as one (`ChatMessage::is_activity`), without
+/// the `· ` its body carries for IRC. `None` for every other message,
+/// whatever its body starts with.
+pub(crate) fn activity_line_text(message: &ChatMessage) -> Option<&str> {
+    match message.is_activity {
+        true => Some(
+            message
+                .body
+                .strip_prefix(crate::app::activity::lounge::SYSTEM_LINE_PREFIX)
+                .unwrap_or(&message.body)
+                .trim(),
+        ),
+        false => None,
+    }
 }
 
 /// System lines render as exactly one authorless row — a stacked run must

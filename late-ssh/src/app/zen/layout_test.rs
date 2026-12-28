@@ -198,7 +198,7 @@ fn the_stock_now_tile_takes_the_rest_over_the_bonsai_at_its_rows() {
             Gaps::uniform(rice.look.gap as u16),
             &all_up(&rice.root),
         );
-        (rects[6], rects[7], rects[8])
+        (rects[5], rects[6], rects[7])
     };
 
     let (music, now, bonsai) = stock(60);
@@ -224,11 +224,11 @@ fn the_stock_now_tile_takes_the_rest_over_the_bonsai_at_its_rows() {
     assert_eq!(bonsai.1.height, HOME_BONSAI_ROWS + 1);
 }
 
-/// The stock band over the chat, on Home's rules: the reef on two thirds of
-/// it and the pet on the last, the same rows, so the pet has the glass on its
-/// left to go and watch.
+/// The stock band over the chat, on Home's rules: the reef takes the full
+/// width over the chat, with no pet tile beside it (the pet strolls the
+/// chat's Compose rule instead).
 #[test]
-fn the_stock_band_is_two_thirds_reef_and_a_third_pet() {
+fn the_stock_band_is_full_width_reef() {
     let rice = RiceLayout::home();
     let rects = tile_rects(
         &rice.root,
@@ -237,19 +237,11 @@ fn the_stock_band_is_two_thirds_reef_and_a_third_pet() {
         &all_up(&rice.root),
     );
     assert_eq!(
-        rects[1..4],
+        rects[1..3],
         [
-            (TileKind::Aquarium, Rect::new(24, 0, 100, 12)),
-            (TileKind::Pet, Rect::new(125, 0, 51, 12)),
+            (TileKind::Aquarium, Rect::new(24, 0, 152, 12)),
             (TileKind::Chat, Rect::new(24, 12, 152, 48)),
         ]
-    );
-    assert_eq!(
-        pet_neighbours(&rects, RULES_GAPS),
-        Neighbours {
-            tank: Some(WatchSide::Left),
-            bonsai: None,
-        }
     );
 }
 

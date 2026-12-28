@@ -10,7 +10,7 @@ use ratatui::{
 use uuid::Uuid;
 
 use crate::app::{
-    common::theme,
+    common::{primitives::thousands, theme},
     lobby::house::{
         game_ui::{
             draw_game_frame_with_info_sidebar, draw_game_overlay, info_label_value, info_tagline,
@@ -20,7 +20,7 @@ use crate::app::{
             levels::{Cell, MAX_HEIGHT, SsnakeLevel},
             settings::{
                 SSNAKE_BONUS_FOOD_MULTIPLIER, SSNAKE_CLEAR_CHIPS, SSNAKE_CRASH_CHIPS,
-                SSNAKE_EDGE_BONUS_CHIPS, SSNAKE_FOOD_CHIPS,
+                SSNAKE_DAILY_CHIP_LIMIT, SSNAKE_EDGE_BONUS_CHIPS, SSNAKE_FOOD_CHIPS,
             },
             state::{MAX_SEATS, Motion, Pos, SsnakeColor, SsnakePhase, State},
             svc::{SsnakeChipKind, SsnakePlayerSnapshot, SsnakeSnapshot},
@@ -478,6 +478,12 @@ fn info_lines(state: &State, usernames: &UsernameLookup<'_>) -> Vec<Line<'static
         info_tagline("Your take is pending until"),
         info_tagline("you stand up; that is when"),
         info_tagline("it reaches your balance."),
+        info_tagline(&format!(
+            "You bank at most {} a",
+            thousands(SSNAKE_DAILY_CHIP_LIMIT)
+        )),
+        info_tagline("day (UTC); past that the"),
+        info_tagline("arena pays nothing."),
     ]);
     lines
 }

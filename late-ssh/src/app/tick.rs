@@ -1,12 +1,16 @@
 use late_core::MutexRecover;
+use late_core::models::field::FieldGame;
 use late_core::models::leaderboard::{ArcadeGame, DailyPuzzle, ScoreGame};
 use std::time::{Duration, Instant};
 
 use super::state::App;
 use crate::app::activity::event::ActivityKind;
+use crate::app::arcade::state::LobbyCard;
+use crate::app::common::away::ATTENTION_ACTIVE_WINDOW;
 use crate::app::common::primitives::Screen;
 use crate::app::common::theme;
 use crate::app::directory::state::Shelf;
+use crate::app::field::state::Screen as FieldScreen;
 use crate::app::files::inline_image::InlineImageRenderSettings;
 use crate::metrics::Place;
 use crate::session::SessionMessage;
@@ -31,9 +35,6 @@ pub(crate) const IDLE_TICK: Duration = Duration::from_millis(500);
 /// After any input, hold the hot cadence briefly so async responses to that
 /// input (menu DB loads, chat send echo) land at typing latency.
 const POST_INPUT_HOT_WINDOW: Duration = Duration::from_secs(2);
-/// A second of attention counts as `Active` when a key landed this
-/// recently; past it the terminal is only left open.
-const ATTENTION_ACTIVE_WINDOW: Duration = Duration::from_secs(300);
 
 impl App {
     /// Advance world time by one tick. Returns true when anything render-
@@ -237,6 +238,15 @@ impl App {
                 "That piece was taken down.",
             ));
         }
+        let spar_tick = self.spar_cards.tick(chrono::Utc::now());
+        changed |= spar_tick.cards_changed;
+        if spar_tick.cards_changed {
+            self.chat.spar_cards_changed();
+        }
+        if let Some(banner) = spar_tick.banner {
+            self.banner = Some(banner);
+            changed = true;
+        }
         if let Some(b) = chat_tick.banner {
             self.banner = Some(b);
             changed = true;
@@ -276,7 +286,8 @@ impl App {
         self.chat.poll_inline_images(inline_image_render_settings);
         if self.screen == Screen::Arcade
             && self.arcade.is_playing_game
-            && self.arcade.game_selection == ArcadeGame::Puzzle(DailyPuzzle::SlidingPuzzle)
+            && self.arcade.game_selection
+                == LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::SlidingPuzzle))
         {
             changed |= self.sliding_puzzle_state.poll_art();
         }
@@ -515,37 +526,41 @@ impl App {
         // steering keys, so a run that kept moving would end unseen.
         if self.screen == Screen::Arcade && self.arcade.is_playing_game && !self.arcade.rules_open {
             match self.arcade.game_selection {
-                ArcadeGame::Score(ScoreGame::Lateris) => {
+                LobbyCard::Game(ArcadeGame::Score(ScoreGame::Lateris)) => {
                     changed |= self.tetris_state.tick();
                 }
-                ArcadeGame::Score(ScoreGame::Snake) => {
+                LobbyCard::Game(ArcadeGame::Score(ScoreGame::Snake)) => {
                     changed |= self.snake_state.tick();
                 }
-                ArcadeGame::Score(ScoreGame::Traffic) => {
+                LobbyCard::Game(ArcadeGame::Score(ScoreGame::Traffic)) => {
                     changed |= self.traffic_state.tick();
                 }
                 // Solitaire is otherwise event-driven; only the win cascade
                 // has frames to spend, and it stops asking once it lands.
-                ArcadeGame::Puzzle(DailyPuzzle::Solitaire) => {
+                LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::Solitaire)) => {
                     changed |= self.solitaire_state.tick_win_animation();
                 }
                 // The opponent's reply lands a few frames after the
                 // player's move, so the move shows before the answer.
-                ArcadeGame::Puzzle(DailyPuzzle::ChessPuzzle) => {
+                LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::ChessPuzzle)) => {
                     changed |= self.chess_puzzle_state.tick();
                 }
-                // Turn-based boards move only on input.
-                ArcadeGame::Score(ScoreGame::TwentyFortyEight)
-                | ArcadeGame::Puzzle(
-                    DailyPuzzle::LeWord
-                    | DailyPuzzle::RubiksCube
-                    | DailyPuzzle::SlidingPuzzle
-                    | DailyPuzzle::Sudoku
-                    | DailyPuzzle::Nonogram
-                    | DailyPuzzle::Minesweeper
-                    | DailyPuzzle::Netwalk
-                    | DailyPuzzle::WordWheel
-                    | DailyPuzzle::Quartets,
+                // Turn-based boards move only on input, and the shared board
+                // on its own tick above, whatever the page.
+                LobbyCard::Field
+                | LobbyCard::Game(
+                    ArcadeGame::Score(ScoreGame::TwentyFortyEight)
+                    | ArcadeGame::Puzzle(
+                        DailyPuzzle::LeWord
+                        | DailyPuzzle::RubiksCube
+                        | DailyPuzzle::SlidingPuzzle
+                        | DailyPuzzle::Sudoku
+                        | DailyPuzzle::Nonogram
+                        | DailyPuzzle::Minesweeper
+                        | DailyPuzzle::Netwalk
+                        | DailyPuzzle::WordWheel
+                        | DailyPuzzle::Quartets,
+                    ),
                 ) => {}
             }
         }
@@ -593,6 +608,11 @@ impl App {
             changed = true;
         }
         changed |= self.usermap.tick();
+        let field_tick = self.field.tick();
+        changed |= field_tick.changed;
+        if let Some(b) = field_tick.banner {
+            self.banner = Some(b);
+        }
         let realm_tick = self.realm.tick();
         changed |= realm_tick.changed;
         if let Some(b) = realm_tick.banner {
@@ -1220,6 +1240,10 @@ impl App {
             self.banner = Some(banner);
             changed = true;
         }
+        if let Some((room_id, action)) = pet_ticked.chat_action {
+            self.chat.send_room_action(room_id, &action);
+            changed = true;
+        }
         if let Some(inputs) = pet_frame {
             changed |= anim_half
                 && crate::app::pet::ui::frame_changed(
@@ -1345,8 +1369,9 @@ impl App {
                     // once, so a full tank never looks like a broken streak.
                     ActivityKind::AquariumFryNoRoom if user_id == self.user_id => {
                         Some(crate::app::common::primitives::Banner::info(&format!(
-                            "Your streak hatched no fry: you already own {} fish",
-                            late_core::models::marketplace::AQUARIUM_MAX_FISH
+                            "Your streak hatched no fry: {} fish in the tank, or {} owned of its kind, is the most",
+                            late_core::models::marketplace::AQUARIUM_MAX_FISH,
+                            late_core::models::marketplace::AQUARIUM_MAX_OWNED_PER_SPECIES
                         )))
                     }
                     // A second device of yours connecting settled a death.
@@ -1415,9 +1440,6 @@ impl App {
         // static eq strip, which the frame diff then drops.
         changed |= anim_half
             && (self.show_bonsai_modal || (self.on_home() && self.home.paints_on_half_edge()));
-        // The `now` tile draws a shooter's cue: the aim is stored, the
-        // half-tick edge paints it.
-        changed |= anim_half && self.home_shows_now() && self.live.aiming();
 
         // Home's marquees: track rows and the friends row scroll while their
         // text overflows. The marquee moves at most once per
@@ -1555,7 +1577,6 @@ impl App {
             || self.screen == Screen::City
             || crate::app::door::hub::state::animates(self)
             || crate::app::deadchannel::lounge::svc::animates(self)
-            || (self.home_shows_now() && self.live.aiming())
             || (self.on_home() && self.home.paints_on_half_edge())
             || self.lively_ascii_visible()
             || self.last_pet_frame.get().is_some()
@@ -1672,7 +1693,8 @@ impl App {
     /// screen, and a place held under a second may never count as a visit.
     fn record_attention(&mut self) {
         let now = Instant::now();
-        let seconds = now.duration_since(self.attention_mark).as_secs_f64();
+        let elapsed = now.duration_since(self.attention_mark);
+        let seconds = elapsed.as_secs_f64();
         self.attention_mark = now;
         let place = self.attention_place();
         let tenure = self.tenure();
@@ -1683,10 +1705,13 @@ impl App {
         }
         let presence = self.attention_presence();
         crate::metrics::record_attention(self.screen, place, presence, tenure, seconds);
-        // The pet's door treat counts the same seconds: keys landing, in a
-        // door.
+        // Late Time counts the same seconds, and so does the pet's door
+        // treat: keys landing, in a door.
         match presence {
             crate::metrics::Presence::Active => {
+                let until = chrono::Utc::now();
+                self.leaderboard_service
+                    .note_active(self.user_id, until - elapsed, until);
                 self.pet_state.note_active_seconds(self.screen, seconds);
             }
             crate::metrics::Presence::Idle => {}
@@ -1716,11 +1741,20 @@ impl App {
                 Some(room) => Place::Home(room),
                 None => Place::Whole,
             },
-            Screen::Arcade => match self.arcade.is_playing_game {
-                true => Place::Game(crate::app::arcade::ui::game_for_selection(
-                    self.arcade.game_selection,
-                )),
-                false => Place::Whole,
+            Screen::Arcade => match (self.arcade.is_playing_game, self.arcade.game_selection) {
+                (false, _) => Place::Whole,
+                (true, LobbyCard::Field) => match self.field.screen() {
+                    FieldScreen::Board(board) => match board.kind() {
+                        FieldGame::Mural => Place::Mural,
+                        FieldGame::Quilt => Place::Quilt,
+                        FieldGame::Minefield => Place::Minefield,
+                    },
+                    FieldScreen::Vote(_) => Place::BoardVote,
+                    FieldScreen::Unread => Place::Whole,
+                },
+                (true, LobbyCard::Game(game)) => {
+                    Place::Game(crate::app::arcade::ui::game_for_selection(game))
+                }
             },
             Screen::HouseTable => match self.house.client() {
                 Some(client) => Place::Game(crate::app::lobby::house::registry::activity_game_for(

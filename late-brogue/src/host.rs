@@ -30,7 +30,7 @@ enum StopReason {
 }
 
 /// Configuration for a single brogue child process.
-pub struct HostConfig {
+pub(crate) struct HostConfig {
     /// Path to the brogue curses binary (e.g. `/usr/games/brogue`).
     pub bin: String,
     /// Root of the playground. The child runs with cwd
@@ -60,12 +60,12 @@ enum Command {
 /// channel end, and it runs the SIGHUP-save teardown (see [`run_bridge`]) before
 /// exiting on its own; it is deliberately NOT aborted, since aborting would
 /// SIGKILL brogue mid-game and lose the run.
-pub struct PtyHost {
+pub(crate) struct PtyHost {
     cmd_tx: mpsc::Sender<Command>,
 }
 
 impl PtyHost {
-    pub fn spawn(
+    pub(crate) fn spawn(
         cfg: HostConfig,
         live: std::sync::Arc<LiveRegistry>,
         handle: Handle,
@@ -94,11 +94,11 @@ impl PtyHost {
         Self { cmd_tx }
     }
 
-    pub fn send_input(&self, bytes: Vec<u8>) {
+    pub(crate) fn send_input(&self, bytes: Vec<u8>) {
         let _ = self.cmd_tx.try_send(Command::Input(bytes));
     }
 
-    pub fn resize(&self, cols: u16, rows: u16) {
+    pub(crate) fn resize(&self, cols: u16, rows: u16) {
         let _ = self.cmd_tx.try_send(Command::Resize { cols, rows });
     }
 }

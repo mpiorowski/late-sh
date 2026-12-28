@@ -189,7 +189,8 @@ async fn the_frame_title_offers_the_hop_only_where_backtick_answers() {
 
     // The Arcade's own page does nothing on backtick, so it says nothing.
     app.set_screen(Screen::Arcade);
-    app.arcade.game_selection = ArcadeGame::Puzzle(DailyPuzzle::LeWord);
+    app.arcade.game_selection =
+        crate::app::arcade::state::LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::LeWord));
     assert!(!render_plain(&mut app).contains(HINT));
 
     // An open daily is a stop on the cycle, and the title says so after its name.
@@ -200,10 +201,11 @@ async fn the_frame_title_offers_the_hop_only_where_backtick_answers() {
         "{playing}"
     );
 
-    // Home is the cycle's base.
+    // Home is the cycle's base and answers the key, but its title stays
+    // the room's: the `now` tile's rows name the key there.
     app.arcade.is_playing_game = false;
     app.set_screen(Screen::Dashboard);
-    assert!(render_plain(&mut app).contains(HINT));
+    assert!(!render_plain(&mut app).contains(HINT));
 
     // Another main page does nothing on backtick either.
     app.set_screen(Screen::Leaderboard);

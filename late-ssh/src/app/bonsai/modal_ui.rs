@@ -1,6 +1,6 @@
 use ratatui::{
     Frame,
-    layout::{Constraint, Flex, Layout, Rect},
+    layout::{Constraint, Flex, Layout, Position, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Borders, Clear, Paragraph},
@@ -8,8 +8,9 @@ use ratatui::{
 
 use crate::app::{
     bonsai::{
-        render::{apply_sway, canvas_lines},
-        state::{BonsaiState, CANVAS_HEIGHT, CANVAS_WIDTH, branch_label},
+        render::{apply_sway, canvas_lines, sway_offset},
+        session::BonsaiSession,
+        state::{BonsaiState, CANVAS_HEIGHT, CANVAS_WIDTH, CursorSpot, MAX_BRANCHES, branch_label},
     },
     common::{primitives::center_lines, theme},
 };
@@ -19,7 +20,35 @@ use crate::app::{
 const MODAL_WIDTH: u16 = CANVAS_WIDTH as u16 + 12;
 const MODAL_HEIGHT: u16 = CANVAS_HEIGHT as u16 + 7;
 
-pub(crate) fn draw(frame: &mut Frame, area: Rect, state: &BonsaiState, wall_tick: usize) {
+/// Where one frame drew the canvas, and at which sway.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct CanvasHit {
+    /// The tree's part of the modal; the canvas may be cut by it.
+    area: Rect,
+    left: u16,
+    top: u16,
+    wall_tick: usize,
+}
+
+impl CanvasHit {
+    /// The canvas cell drawn at a frame position, the sway undone. The
+    /// column may fall outside the canvas; only a click outside the tree's
+    /// area has no cell.
+    pub(crate) fn canvas_cell(&self, column: u16, row: u16) -> Option<(isize, isize)> {
+        if !self.area.contains(Position::new(column, row)) || row < self.top {
+            return None;
+        }
+        let y = (row - self.top) as usize;
+        if y >= CANVAS_HEIGHT {
+            return None;
+        }
+        let sway = sway_offset(self.wall_tick, y, CANVAS_HEIGHT) as isize;
+        Some((column as isize - self.left as isize - sway, y as isize))
+    }
+}
+
+pub(crate) fn draw(frame: &mut Frame, area: Rect, session: &BonsaiSession, wall_tick: usize) {
+    let state = &session.tree;
     let popup = centered_rect(MODAL_WIDTH, MODAL_HEIGHT, area);
     frame.render_widget(Clear, popup);
 
@@ -42,12 +71,13 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, state: &BonsaiState, wall_tick
     ])
     .split(inner);
 
-    draw_tree(frame, layout[0], state, wall_tick);
+    let hit = draw_tree(frame, layout[0], state, wall_tick);
+    session.canvas_hit.set(Some(hit));
     draw_status(frame, layout[1], state);
     draw_footer(frame, layout[2]);
 }
 
-fn draw_tree(frame: &mut Frame, area: Rect, state: &BonsaiState, wall_tick: usize) {
+fn draw_tree(frame: &mut Frame, area: Rect, state: &BonsaiState, wall_tick: usize) -> CanvasHit {
     let mut tree_lines = canvas_lines(state, true);
     apply_sway(&mut tree_lines, wall_tick);
     center_lines(&mut tree_lines, area.width as usize, CANVAS_WIDTH);
@@ -61,6 +91,12 @@ fn draw_tree(frame: &mut Frame, area: Rect, state: &BonsaiState, wall_tick: usiz
     }
     lines.append(&mut tree_lines);
     frame.render_widget(Paragraph::new(lines), area);
+    CanvasHit {
+        area,
+        left: area.x + area.width.saturating_sub(CANVAS_WIDTH as u16) / 2,
+        top: area.y + top_pad as u16,
+        wall_tick,
+    }
 }
 
 fn draw_status(frame: &mut Frame, area: Rect, state: &BonsaiState) {
@@ -69,6 +105,16 @@ fn draw_status(frame: &mut Frame, area: Rect, state: &BonsaiState) {
     let selected = state
         .selected_branch()
         .map(|branch| {
+            match state.cursor_spot() {
+                CursorSpot::Tip => {}
+                CursorSpot::MidBranch => {
+                    return format!(
+                        "branch {} mid-branch: x cuts all {} lit segments",
+                        branch.id,
+                        state.selected_cut().len()
+                    );
+                }
+            }
             let ramification = if branch.ramification > 0 {
                 format!(" p{}/3", branch.ramification)
             } else {
@@ -88,7 +134,19 @@ fn draw_status(frame: &mut Frame, area: Rect, state: &BonsaiState) {
             )
         })
         .unwrap_or_else(|| "no branch selected".to_string());
-    let summary = Line::from(vec![
+    let summary = summary_line(state, health_color, status);
+
+    let detail = detail_line(&selected, state.message.as_deref());
+
+    frame.render_widget(Paragraph::new(vec![summary, detail]), area);
+}
+
+/// The care box's first status row: age, vigor, stress and its word, then
+/// how many branches the tree holds against the cap, so a slowing tree can
+/// be read before it stops. At the cap the count says what to do.
+fn summary_line(state: &BonsaiState, health_color: Color, status: &str) -> Line<'static> {
+    let branches = state.graph.branches.len();
+    let mut spans = vec![
         Span::styled(
             format!("Day {}", state.age_days),
             Style::default().fg(theme::TEXT_DIM()),
@@ -105,22 +163,20 @@ fn draw_status(frame: &mut Frame, area: Rect, state: &BonsaiState) {
         ),
         dot(),
         Span::styled(status.to_string(), Style::default().fg(health_color)),
-    ]);
-    let summary = if state.is_full() {
-        let mut spans = summary.spans;
-        spans.push(dot());
+        dot(),
+    ];
+    if state.is_full() {
         spans.push(Span::styled(
-            "full: cut to make room",
+            format!("{branches}/{MAX_BRANCHES} full: cut to make room"),
             Style::default().fg(theme::AMBER()),
         ));
-        Line::from(spans).centered()
     } else {
-        summary.centered()
-    };
-
-    let detail = detail_line(&selected, state.message.as_deref());
-
-    frame.render_widget(Paragraph::new(vec![summary, detail]), area);
+        spans.push(Span::styled(
+            format!("{branches}/{MAX_BRANCHES} branches"),
+            Style::default().fg(theme::TEXT_DIM()),
+        ));
+    }
+    Line::from(spans).centered()
 }
 
 fn status_label(state: &BonsaiState) -> &'static str {
@@ -164,7 +220,7 @@ fn draw_footer(frame: &mut Frame, area: Rect) {
         key("w"),
         text(" water"),
         gap(),
-        key("tab"),
+        key("tab/click"),
         text(" sel"),
         gap(),
         key("←↓↑→/hjkl"),
@@ -237,3 +293,7 @@ fn centered_rect(width: u16, height: u16, area: Rect) -> Rect {
         .split(vertical[0]);
     horizontal[0]
 }
+
+#[cfg(test)]
+#[path = "modal_ui_test.rs"]
+mod modal_ui_test;

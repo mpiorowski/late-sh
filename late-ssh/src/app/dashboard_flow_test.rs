@@ -518,8 +518,9 @@ async fn the_headline_on_a_booth_track_tunes_in_then_opens_the_booth() {
         )
         .await
         .expect("queue a track");
-    // The `now` tile's headline row: `• booth strip-booth-… s1`.
-    wait_for_render_contains(&mut app, "booth strip-booth-").await;
+    // The `now` tile's headline row: `• Blue in Green s1`. The row is too
+    // narrow to name who queued it after the title.
+    wait_for_render_contains(&mut app, "\u{2022} Blue in Green").await;
 
     app.handle_input(b"s1");
     assert_eq!(app.paired_source, AudioSource::Youtube, "s1 tunes in");
@@ -566,7 +567,9 @@ async fn the_headline_on_a_booth_track_that_left_the_booth_changes_nothing() {
         )
         .await
         .expect("queue a track");
-    wait_for_render_contains(&mut app, "booth strip-gone-").await;
+    // A page this short has no row for the `now` tile's headline: the
+    // status bar's strip is what says the track is up.
+    wait_for_render_contains(&mut app, "now Naima").await;
 
     // The track is skipped, and the key lands before the next tick.
     app.audio
@@ -595,7 +598,7 @@ async fn the_headline_on_a_booth_track_that_left_the_booth_changes_nothing() {
 #[tokio::test]
 async fn enter_on_a_lounge_card_opens_the_reader() {
     use crate::app::ai::svc::AiService;
-    use crate::app::chat::news::svc::ArticleService;
+    use crate::app::chat::news::svc::{ArticleService, ThumbnailSource};
     use crate::app::chat::notifications::svc::NotificationService;
     use crate::app::chat::svc::ChatService;
     use late_core::models::article::{Article, ArticleParams};
@@ -628,9 +631,14 @@ async fn enter_on_a_lounge_card_opens_the_reader() {
         test_db.db.clone(),
         NotificationService::new(test_db.db.clone()),
     );
-    ArticleService::new(test_db.db.clone(), AiService::new(false, None), chat)
-        .post_lounge_card(&article)
-        .await;
+    ArticleService::new(
+        test_db.db.clone(),
+        AiService::new(false, None),
+        chat,
+        ThumbnailSource::Off,
+    )
+    .post_lounge_card(&article)
+    .await;
     let mut app = make_app(test_db.db.clone(), me.id, "lounge-card-flow-it");
     app.resize(160, 40).expect("resize test terminal");
     wait_for_render_contains(&mut app, "share a link in News").await;
@@ -888,7 +896,7 @@ async fn a_piece_taken_down_behind_the_disclaimer_does_not_open() {
 #[tokio::test]
 async fn r_in_the_reader_replies_to_the_storys_lounge_card() {
     use crate::app::ai::svc::AiService;
-    use crate::app::chat::news::svc::ArticleService;
+    use crate::app::chat::news::svc::{ArticleService, ThumbnailSource};
     use crate::app::chat::notifications::svc::NotificationService;
     use crate::app::chat::svc::ChatService;
     use late_core::models::article::{Article, ArticleParams};
@@ -921,9 +929,14 @@ async fn r_in_the_reader_replies_to_the_storys_lounge_card() {
         test_db.db.clone(),
         NotificationService::new(test_db.db.clone()),
     );
-    ArticleService::new(test_db.db.clone(), AiService::new(false, None), chat)
-        .post_lounge_card(&article)
-        .await;
+    ArticleService::new(
+        test_db.db.clone(),
+        AiService::new(false, None),
+        chat,
+        ThumbnailSource::Off,
+    )
+    .post_lounge_card(&article)
+    .await;
     let card = ChatMessage::list_recent(&client, lounge.id, 1)
         .await
         .expect("list lounge")
@@ -2001,7 +2014,13 @@ fn report_paired_cli(
                 client_kind: ClientKind::Cli,
                 ssh_mode: ClientSshMode::Native,
                 platform: ClientPlatform::Linux,
-                capabilities: capabilities.iter().map(|c| c.to_string()).collect(),
+                capabilities: capabilities
+                    .iter()
+                    .map(|name| {
+                        crate::app::audio::client_state::Capability::parse(name)
+                            .expect("a capability this server knows")
+                    })
+                    .collect(),
                 video_blockers: blockers.to_vec(),
                 muted: false,
                 volume_percent: 30,

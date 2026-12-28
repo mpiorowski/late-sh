@@ -34,8 +34,8 @@ pub struct CareBootstrap {
 pub enum SproutFate {
     /// It rooted as the plant `creature`, in the water.
     Rooted { creature: String },
-    /// It withered: the owner already owns the cap of plants, in the water
-    /// and parked together, so nothing grew.
+    /// It withered: the water is full of plants, or the species it would
+    /// have been is at its owned cap, so nothing grew.
     Withered,
 }
 
@@ -223,7 +223,7 @@ impl AquariumService {
                 tracing::info!(
                     user_id = %user_id,
                     username = %username,
-                    "aquarium sprout withered, the owner has the cap of plants"
+                    "aquarium sprout withered, no room for another plant"
                 );
                 let _ = self
                     .activity_feed
@@ -319,8 +319,7 @@ impl AquariumService {
         if care_rules::hatches_fry(streak) {
             let stock = marketplace::swimming_fish_in_tx(&tx, user_id).await?;
             if let Some(parent) = care_rules::pick_by_weight(&stock, rand::random()) {
-                let spawn =
-                    marketplace::hatch_aquarium_fry_in_tx(&tx, user_id, parent.item_id).await?;
+                let spawn = marketplace::hatch_aquarium_fry_in_tx(&tx, user_id, parent).await?;
                 if spawn == TankSpawn::Swimming {
                     AquariumCare::set_fry(&*tx, user_id, &parent.creature, today).await?;
                     marketplace::notify_user_shop_changed(&*tx, user_id).await?;
@@ -373,8 +372,9 @@ pub(crate) fn sprout_fate_banner(fate: &SproutFate) -> Banner {
             "Your sprout took root: a {creature} grows in the tank"
         )),
         SproutFate::Withered => Banner::info(&format!(
-            "Your sprout withered: you already own {} plants",
-            marketplace::AQUARIUM_MAX_PLANTS
+            "Your sprout withered: {} plants in the tank, or {} owned of its kind, is the most",
+            marketplace::AQUARIUM_MAX_PLANTS,
+            marketplace::AQUARIUM_MAX_OWNED_PER_SPECIES
         )),
     }
 }
@@ -385,8 +385,8 @@ mod svc_test;
 
 /// The sprout clock inside a transaction: a sprout past its week roots as
 /// one of the catalog's plants, any of them as likely as the next
-/// (`pick_plant_evenly`), or withers when the owner has the cap of plants
-/// already; then a due sprout comes up on the bare floor (`true`). The
+/// (`pick_plant_evenly`), or withers when there is no room for it
+/// (`TankSpawn::NoRoom`); then a due sprout comes up on the bare floor (`true`). The
 /// row's own gates make both idempotent. A catalog with no plants is a
 /// deploy mistake, not a bare floor: the sprout has already left the row,
 /// so it fails loudly.

@@ -3,17 +3,15 @@
 //! the same room see the same thing in the same order, but for the viewer's
 //! own stream and door game, which their own strip leaves out (`Viewer`).
 //!
-//! One queue and one overlay:
-//! - **The queue.** Everything waits in one queue, first come first served.
-//!   Whatever is up stays at least its minimum (`min_for`); after that it
-//!   hands over as soon as anything is waiting, and with nothing waiting it
-//!   comes down `LIVE_MAX_UP` after it went up. Anything that waits longer
-//!   than `LIVE_MAX_WAIT` is dropped.
-//! - **The aim.** While a pool shooter moves the cue, that table is drawn
-//!   over whatever the queue has up. The queue's clock keeps running
-//!   underneath.
+//! Everything waits in one of two lanes, first come first served: booth
+//! tracks, and everything else. The strip takes from the tracks first.
+//! Whatever is up stays at least its minimum (`min_for`); after that it
+//! hands over as soon as anything is waiting, and with nothing waiting it
+//! comes down `LIVE_MAX_UP` after it went up. A track's minimum is the
+//! maximum, so it is up exactly that long. Anything that waits longer than
+//! `LIVE_MAX_WAIT` is dropped.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
@@ -22,10 +20,10 @@ use crate::app::door::spectate::state::{LiveGameKey, LiveRow};
 
 /// What the live strip can show, and the panel rows it shares with the
 /// strip (a stream, a game; `panel::PanelTarget`). Closed:
-/// a new source has to say its minimum (`min_for`), what it looks like
-/// (`ui.rs`), and what the keys do to it (`input.rs`) before it builds. The
-/// order of the variants only breaks a tie between two stamps of the same
-/// instant.
+/// a new source has to say its minimum (`min_for`), which lane it waits in
+/// (`lane`), what it looks like (`ui.rs`), and what the keys do to it
+/// (`input.rs`) before it builds. The order of the variants only breaks a
+/// tie between two stamps of the same instant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum LiveSource {
     /// A daily match in play, by match id.
@@ -76,15 +74,34 @@ impl Viewer<'_> {
     }
 }
 
-/// An aim older than this is a player who stopped, not one lining up.
-pub const LIVE_AIM_WINDOW: Duration = Duration::from_secs(8);
+/// The two lanes of the queue. The strip always takes from `Tracks` first:
+/// a track somebody just put in the booth is the room's to hear now, and a
+/// move or a game that started can wait its five minutes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Lane {
+    Tracks,
+    Rest,
+}
+
+fn lane(source: LiveSource) -> Lane {
+    match source {
+        LiveSource::BoothTrack(_) => Lane::Tracks,
+        LiveSource::DailyMatch(_)
+        | LiveSource::DailyResult(_)
+        | LiveSource::Stream(_)
+        | LiveSource::DoorGame(_)
+        | LiveSource::Realm(_) => Lane::Rest,
+    }
+}
+
 /// A match move or result stays up at least this long.
 pub const LIVE_MATCH_MIN: Duration = Duration::from_secs(60);
-/// A booth track stays up at least this long: long enough to hear what it
-/// is and tune in.
-pub const LIVE_TRACK_MIN: Duration = Duration::from_secs(2 * 60);
-/// A stream that just went live stays up at least this long, the same as a
-/// booth track: long enough to see who it is and open the watch page.
+/// A booth track stays up at least this long: what the booth plays is what
+/// the house shares, so the room gets the whole stretch to hear what it is
+/// and tune in. It equals `LIVE_MAX_UP`, so a track is up exactly this long.
+pub const LIVE_TRACK_MIN: Duration = Duration::from_secs(5 * 60);
+/// A stream that just went live stays up at least this long: long enough to
+/// see who it is and open the watch page.
 pub const LIVE_STREAM_MIN: Duration = Duration::from_secs(2 * 60);
 /// A door game that just started stays up at least this long, the same as a
 /// stream: long enough to see who is playing and hop in to watch.
@@ -126,9 +143,6 @@ pub struct LiveCandidate {
     /// went live, when a door game started. A match that moves again joins
     /// again at the back.
     pub updated: DateTime<Utc>,
-    /// When somebody last acted on it right now, if they have: a pool
-    /// shooter moving their cue, the one source of it today.
-    pub aimed_at: Option<Instant>,
 }
 
 /// What the queue has up, and since when.
@@ -175,30 +189,16 @@ pub fn within_minimum(featured: Featured, now_utc: DateTime<Utc>) -> bool {
     now_utc < featured.since + min_for(featured.source)
 }
 
-/// The table somebody is lining up a shot on, drawn over what the queue has
-/// up, the freshest aim if several.
-pub fn aim_overlay(candidates: &[LiveCandidate], now: Instant) -> Option<LiveSource> {
-    candidates
-        .iter()
-        .filter(|candidate| {
-            candidate
-                .aimed_at
-                .is_some_and(|at| now.saturating_duration_since(at) < LIVE_AIM_WINDOW)
-        })
-        .max_by_key(|candidate| candidate.aimed_at)
-        .map(|candidate| candidate.source)
-}
-
 /// Run the queue from the stamps up to `now_utc`, from data every session
 /// and every replica shares. Returns what is up and when it went up, or
 /// `None` when the strip is down.
 ///
-/// Walks from one moment that matters to the next: a stamp joining the
-/// queue, the end of the up source's minimum, the end of its `LIVE_MAX_UP`.
+/// Walks from one moment that matters to the next: a stamp joining its
+/// lane, the end of the up source's minimum, the end of its `LIVE_MAX_UP`.
 /// At each, waiting entries past `LIVE_MAX_WAIT` are dropped; when the up
 /// source may hand over (its minimum is done, or nothing is up) the oldest
-/// waiting entry goes up; with nothing waiting it stays until
-/// `LIVE_MAX_UP`, then the strip comes down.
+/// booth track goes up, else the oldest of the rest; with nothing waiting
+/// it stays until `LIVE_MAX_UP`, then the strip comes down.
 fn replay(
     candidates: &[LiveCandidate],
     now_utc: DateTime<Utc>,
@@ -224,8 +224,8 @@ fn replay(
             Some((source, since)) => at >= since + min_for(source),
             None => true,
         };
-        if may_hand_over && !waiting.is_empty() {
-            up = Some((waiting.remove(0).source, at));
+        if may_hand_over && let Some(next) = take_next(&mut waiting) {
+            up = Some((next.source, at));
         } else if let Some((_, since)) = up
             && waiting.is_empty()
             && at >= since + max_up
@@ -257,6 +257,19 @@ fn replay(
         at = next;
     }
     up
+}
+
+/// Take the entry that goes up next: the oldest booth track, else the oldest
+/// of the rest. `waiting` is in arrival order.
+fn take_next<'a>(waiting: &mut Vec<&'a LiveCandidate>) -> Option<&'a LiveCandidate> {
+    let oldest_track = waiting
+        .iter()
+        .position(|entry| lane(entry.source) == Lane::Tracks);
+    match oldest_track {
+        Some(index) => Some(waiting.remove(index)),
+        None if waiting.is_empty() => None,
+        None => Some(waiting.remove(0)),
+    }
 }
 
 #[cfg(test)]

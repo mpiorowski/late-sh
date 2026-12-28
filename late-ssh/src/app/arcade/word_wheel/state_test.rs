@@ -220,13 +220,14 @@ fn saved_words_restore_without_reaching_their_rank_again() {
             state.has_unfinished_daily(),
             state.message()
         ),
-        (4, 26, Rank::Bronze, false, "Keep going.")
+        (4, 26, Rank::Bronze, true, "Keep going.")
     );
     play(&mut state, "rabbit");
     assert_eq!((state.score(), state.message()), (29, "RABBIT +3."));
 
-    // Short of Bronze the wheel is still unfinished, so backtick keeps it;
-    // Bronze is a win and the wheel leaves the cycle, like any solved daily.
+    // Short of Gold the wheel is still unfinished, so backtick keeps it:
+    // Bronze and Silver are the easy and medium wins, and the hard one is
+    // still on the board, like a started hard Sudoku. Gold leaves the cycle.
     let short_of_bronze = State::new(
         Uuid::now_v7(),
         service(),
@@ -241,6 +242,37 @@ fn saved_words_restore_without_reaching_their_rank_again() {
             short_of_bronze.has_unfinished_daily()
         ),
         (Rank::Start, true)
+    );
+
+    // Walk the wheel's answers in order: the stop holds through Silver and
+    // goes at Gold.
+    let answers = &daily(today).wheel.answers;
+    let at = |count: usize| {
+        let found: Vec<&str> = answers[..count].iter().map(String::as_str).collect();
+        State::new(
+            Uuid::now_v7(),
+            service(),
+            Some(Today {
+                daily: daily(today),
+                saved: Some(saved(today, "rabcikt", &found)),
+            }),
+        )
+    };
+    let first_at = |rank: Rank| {
+        (1..=answers.len())
+            .find(|count| at(*count).rank() >= rank)
+            .expect("every rank is reachable")
+    };
+    let silver = at(first_at(Rank::Silver));
+    let gold = at(first_at(Rank::Gold));
+    assert_eq!(
+        (
+            silver.rank(),
+            silver.has_unfinished_daily(),
+            gold.rank(),
+            gold.has_unfinished_daily()
+        ),
+        (Rank::Silver, true, Rank::Gold, false)
     );
 
     for other in [

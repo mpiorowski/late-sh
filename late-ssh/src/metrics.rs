@@ -20,12 +20,14 @@ use crate::app::audio::svc::{BoothFavoriteOutcome, ThumbnailFetch};
 use crate::app::bonsai::state::BonsaiAction;
 use crate::app::bonsai::svc::BonsaiActionResult;
 use crate::app::calendar::svc::{CalendarAnnouncement, CalendarOp, CalendarWrite};
+use crate::app::chat::headline::Headline;
 use crate::app::chat::news::svc::{
-    BodyFetchOutcome, NewsCardOutcome, NewsSaveOutcome, XMediaLookup,
+    BodyFetchOutcome, NewsCardOutcome, NewsSaveOutcome, NewsThumbnailFetch, XMediaLookup,
 };
 use crate::app::chat::svc::{GildRefusal, SendRefusal};
 use crate::app::clubhouse::nightcap::svc::{NightcapHouseFailure, NightcapOrderResult};
 use crate::app::clubhouse::state::Tutorial;
+use crate::app::clubhouse::whats_next::state::Answer as WhatsNextAnswer;
 use crate::app::comeback::state::{Beat as ComebackBeat, Moment as ComebackMoment};
 use crate::app::common::primitives::Screen;
 use crate::app::deadchannel::haunt::state::GateVerdict;
@@ -38,12 +40,14 @@ use crate::app::door::zork::protocol::{Action as ZorkAction, Edition as ZorkEdit
 use crate::app::games::chips::svc::{GiftDrinkRefusal, RoundRefusal};
 use crate::app::leaderboard::svc::AwardAnnouncementOutcome;
 use crate::app::lobby::daily::svc::{DailyWinPayout, PoolShotOutcome, SnapshotRowError};
+use crate::app::pet::spar::svc::{SparBellLabel, SparCornerLabel, SparPayoutLabel, SparStartLabel};
 use crate::app::pet::svc::{PetAction, PetActionResult, TreatBeat, VisitBeat};
 use crate::app::pot::svc::{PotRefusal, PotReminderOutcome};
 use crate::app::presence::svc::PulseSampleOutcome;
 use crate::app::referral::svc::{NewcomerMinuteResult, ReferralAttachOutcome, ReferralSettlement};
-use crate::app::video::state::{WatchOutcome, WatchSource};
+use crate::app::video::state::{StreamPicture, StreamPlace, WatchOutcome, WatchSource};
 use crate::ircd::conn::{IrcHistoryOutcome, IrcHistoryRequest};
+use crate::paired_clients::StreamSound;
 use crate::pg_listener::Refresh;
 use crate::terminal_probe::ProbeBacklog;
 use late_core::models::article_body::BodyStatus;
@@ -442,7 +446,8 @@ pub enum LoungeBeat {
 }
 
 /// One beat of the ring (`deadchannel/ring`): a call made, turned down by
-/// the row, accepted, declined, lapsed; a bet taken or turned down; a
+/// the row, accepted, declined, lapsed, or left unanswered and started as
+/// a bout against the called runner's deck; a bet taken or turned down; a
 /// round locked, a round the clock forced, a round resolved, a bout
 /// ended; a fighter's end settled on their sheet, a bet paid, one whose
 /// runner had left, a settle or a pay that erred; a deck set; a row that
@@ -455,6 +460,7 @@ pub enum RingBeat {
     AcceptRefused,
     Declined,
     Expired,
+    NoShow,
     Bet,
     BetRefused,
     Locked,
@@ -696,6 +702,14 @@ pub enum Place {
     Home(HomeRoom),
     /// The open Arcade board or House Table game.
     Game(ActivityGame),
+    /// The minefield, the Arcade's shared board, while it is the open one.
+    Minefield,
+    /// The Mural, the same shared board on its second game.
+    Mural,
+    /// The Quilt, the same shared board on its third.
+    Quilt,
+    /// The shared board while the house votes on the next one.
+    BoardVote,
     MapShelf,
     PeopleShelf,
     JobsShelf,
@@ -872,11 +886,13 @@ mod inner {
     use tokio::sync::Semaphore;
 
     use crate::app::activity::event::GameFamily;
+    use crate::app::clubhouse::whats_next::state::Choice as WhatsNextChoice;
 
     use super::BartenderMemoryWrite;
     use super::BoothFavoriteOutcome;
     use super::DoorKind;
     use super::GalleryCardOutcome;
+    use super::Headline;
     use super::HomeRoom;
     use super::PosterBeat;
     use super::PulseSampleOutcome;
@@ -886,6 +902,7 @@ mod inner {
     use super::SlidingPuzzleArtLoad;
     use super::StreakDay;
     use super::VoteCallOutcome;
+    use super::WhatsNextAnswer;
     use super::{
         ActivityGame, ArcadeDailyLoad, ArcadeDifficulty, ArcadeFinish, ArcadeMode,
         AwardAnnouncementOutcome, BioScreenOutcome, DailyPuzzle, DailyWinPayout, DoorCard,
@@ -903,7 +920,10 @@ mod inner {
         SshRejectReason, SummaryResult, TailorBeat, ThumbnailFetch, TranslationResult,
         VizWireBands, WatchDoor,
     };
-    use super::{BodyFetchOutcome, BodyStatus, WatchOutcome, WatchSource};
+    use super::{
+        BodyFetchOutcome, BodyStatus, StreamPicture, StreamPlace, StreamSound, WatchOutcome,
+        WatchSource,
+    };
     use super::{BonsaiAction, BonsaiActionResult};
     use super::{CalendarAnnouncement, CalendarOp, CalendarRefusalKind, CalendarWrite};
     use super::{
@@ -913,9 +933,10 @@ mod inner {
     use super::{ComebackBeat, ComebackMoment};
     use super::{IrcHistoryOutcome, IrcHistoryRequest};
     use super::{NewcomerMinuteResult, ReferralAttachOutcome, ReferralSettlement, ReferralSource};
-    use super::{NewsCardOutcome, NewsSaveOutcome, XMediaLookup};
+    use super::{NewsCardOutcome, NewsSaveOutcome, NewsThumbnailFetch, XMediaLookup};
     use super::{PetAction, PetActionResult, TreatBeat, VisitBeat};
     use super::{PollOutcome, PolledFeed};
+    use super::{SparBellLabel, SparCornerLabel, SparPayoutLabel, SparStartLabel};
     use super::{Tenure, Tutorial};
     use super::{
         ZorkAction, ZorkCatalogueRead, ZorkEdition, ZorkSessionEnd, ZorkSuggestion,
@@ -1230,6 +1251,16 @@ mod inner {
         })
     }
 
+    fn chat_headlines_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_chat_headlines_total")
+                .with_description("Headlines the house posted and pinned, by kind")
+                .build()
+        })
+    }
+
     fn chat_messages_edited_total() -> &'static Counter<u64> {
         static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
         METRIC.get_or_init(|| {
@@ -1312,7 +1343,6 @@ mod inner {
             PetAction::Earn => "earn",
             PetAction::Give => "give",
             PetAction::Play => "play",
-            PetAction::Practice => "practice",
             PetAction::SeenVisits => "seen_visits",
             PetAction::Species => "species",
             PetAction::Reset => "reset",
@@ -1395,6 +1425,86 @@ mod inner {
         })
     }
 
+    fn pet_spar_start_label(outcome: SparStartLabel) -> &'static str {
+        match outcome {
+            SparStartLabel::Friendly => "friendly",
+            SparStartLabel::Claim => "claim",
+            SparStartLabel::Title => "title",
+            SparStartLabel::Refused => "refused",
+            SparStartLabel::Failed => "failed",
+        }
+    }
+
+    fn pet_spar_corner_label(outcome: SparCornerLabel) -> &'static str {
+        match outcome {
+            SparCornerLabel::Picked => "picked",
+            SparCornerLabel::Refused => "refused",
+            SparCornerLabel::Failed => "failed",
+        }
+    }
+
+    fn pet_spar_bell_label(outcome: SparBellLabel) -> &'static str {
+        match outcome {
+            SparBellLabel::Rolled => "rolled",
+            SparBellLabel::Already => "already",
+            SparBellLabel::Failed => "failed",
+        }
+    }
+
+    fn pet_spar_bells_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_pet_spar_bells_total")
+                .with_description(
+                    "Bells rung on a pet spar by this replica, by how they settled (it rolled the bout, another replica already had, failed)",
+                )
+                .build()
+        })
+    }
+
+    fn pet_spar_payout_label(outcome: SparPayoutLabel) -> &'static str {
+        match outcome {
+            SparPayoutLabel::Paid => "paid",
+            SparPayoutLabel::Already => "already",
+            SparPayoutLabel::Failed => "failed",
+        }
+    }
+
+    fn pet_spar_payouts_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_pet_spar_payouts_total")
+                .with_description(
+                    "Pet spar stake payouts tried by this replica, by how they settled (it paid the stakes, another replica already had, failed)",
+                )
+                .build()
+        })
+    }
+
+    fn pet_spars_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_pet_spars_total")
+                .with_description(
+                    "/spar requests, by how they settled (the stake of one that started, refused, failed)",
+                )
+                .build()
+        })
+    }
+
+    fn pet_spar_corners_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_pet_spar_corners_total")
+                .with_description("Corner picks on a pet spar, by how they settled")
+                .build()
+        })
+    }
+
     fn round_refusal_label(refusal: RoundRefusal) -> &'static str {
         match refusal {
             RoundRefusal::EmptyHouse => "empty_house",
@@ -1411,6 +1521,28 @@ mod inner {
             GiftDrinkRefusal::AllHolding => "all_holding",
             GiftDrinkRefusal::InsufficientChips => "insufficient_chips",
         }
+    }
+
+    fn ssnake_chips_withheld_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_ssnake_chips_withheld_total")
+                .with_description(
+                    "Super Snake winnings not banked because the player hit the daily limit",
+                )
+                .build()
+        })
+    }
+
+    fn poker_loss_limit_refusals_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_poker_loss_limit_refusals_total")
+                .with_description("Poker seats refused because the player hit the daily loss limit")
+                .build()
+        })
     }
 
     fn gift_drinks_total() -> &'static Counter<u64> {
@@ -1539,6 +1671,107 @@ mod inner {
             PotRefusal::CapReached { .. } => "cap_reached",
             PotRefusal::InsufficientChips { .. } => "insufficient_chips",
         }
+    }
+
+    fn field_refusal_label(refusal: crate::app::field::svc::FieldRefusal) -> &'static str {
+        use crate::app::field::svc::FieldRefusal;
+        match refusal {
+            FieldRefusal::BoardMoved => "board_moved",
+            FieldRefusal::AlreadyOpen => "already_open",
+            FieldRefusal::Flagged { .. } => "flagged",
+            FieldRefusal::NothingThere => "nothing_there",
+            FieldRefusal::DigitSeen { .. } => "digit_seen",
+            FieldRefusal::DigitTried { .. } => "digit_tried",
+            FieldRefusal::VoteClosed => "vote_closed",
+            FieldRefusal::RationSpent { .. } => "ration_spent",
+            FieldRefusal::CraterToday { .. } => "crater_today",
+            FieldRefusal::MarkCap { .. } => "mark_cap",
+            FieldRefusal::NotOpenYet { .. } => "not_open_yet",
+        }
+    }
+
+    fn field_opens_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_field_opens_total")
+                .with_description(
+                    "Opens asked of the house field, by result (opened, crater, refused, failed) and, for a refusal, its reason; a refusal spent nothing",
+                )
+                .build()
+        })
+    }
+
+    fn field_cells_opened_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_field_cells_opened_total")
+                .with_description("Cells uncovered on the house field, floods counted whole")
+                .build()
+        })
+    }
+
+    fn field_openings_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_field_openings_total")
+                .with_description("House field openings due for #lounge, by how the claim ended")
+                .build()
+        })
+    }
+
+    fn field_boards_cleared_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_field_boards_cleared_total")
+                .with_description("House field boards cleared, by game; each opens a vote")
+                .build()
+        })
+    }
+
+    fn field_boards_raised_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_field_boards_raised_total")
+                .with_description("House field boards raised by a vote, by game")
+                .build()
+        })
+    }
+
+    fn field_votes_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_field_votes_total")
+                .with_description("Votes on the next house field board, by result and game")
+                .build()
+        })
+    }
+
+    fn field_rewards_paid_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_field_rewards_paid_total")
+                .with_description("Hands paid their share of a cleared house field board")
+                .build()
+        })
+    }
+
+    fn field_marks_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_field_marks_total")
+                .with_description(
+                    "Marks asked of the house field, by result (flag, question, cleared, refused, failed) and, for a refusal, its reason",
+                )
+                .build()
+        })
     }
 
     fn pot_tickets_total() -> &'static Counter<u64> {
@@ -2015,6 +2248,30 @@ mod inner {
         })
     }
 
+    fn stream_sound_switches_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_stream_sound_switches_total")
+                .with_description(
+                    "F5 switches of a stream playing in the terminal, by the sound it went to: stream, music",
+                )
+                .build()
+        })
+    }
+
+    fn stream_picture_switches_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_stream_picture_switches_total")
+                .with_description(
+                    "F4 steps of a stream's picture, by where the key was pressed (own_room: the stream's room, elsewhere: a room it followed the user into) and the size it went to: small, mid, full, off",
+                )
+                .build()
+        })
+    }
+
     fn pulse_samples_total() -> &'static Counter<u64> {
         static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
         METRIC.get_or_init(|| {
@@ -2046,6 +2303,18 @@ mod inner {
                 .u64_counter("late_ssh_news_cards_total")
                 .with_description(
                     "News share cards in #lounge by outcome: posted, refused (room rules), post_failed, link_failed (posted but not pointed at its story)",
+                )
+                .build()
+        })
+    }
+
+    fn news_thumbnails_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_news_thumbnails_total")
+                .with_description(
+                    "YouTube thumbnail fetches for News video stories, once per story per replica",
                 )
                 .build()
         })
@@ -2545,6 +2814,7 @@ mod inner {
             RingBeat::AcceptRefused => "accept_refused",
             RingBeat::Declined => "declined",
             RingBeat::Expired => "expired",
+            RingBeat::NoShow => "no_show",
             RingBeat::Bet => "bet",
             RingBeat::BetRefused => "bet_refused",
             RingBeat::Locked => "locked",
@@ -2837,6 +3107,11 @@ mod inner {
         chat_messages_edited_total().add(1, &[]);
     }
 
+    /// A headline written to its room (`app/chat/headline.rs`).
+    pub fn record_chat_headline(headline: Headline) {
+        chat_headlines_total().add(1, &[KeyValue::new("headline", headline.label())]);
+    }
+
     fn game_family_label(family: GameFamily) -> &'static str {
         match family {
             GameFamily::ArcadeDaily => "arcade_daily",
@@ -2903,6 +3178,8 @@ mod inner {
             Refresh::CalendarNotices => "calendar_notices",
             Refresh::RealmGames => "realm_games",
             Refresh::GalleryCards => "gallery_cards",
+            Refresh::PetSpars => "pet_spars",
+            Refresh::Field => "field",
         }
     }
 
@@ -3063,6 +3340,10 @@ mod inner {
             Place::Whole => "none",
             Place::Home(room) => home_room_label(room),
             Place::Game(game) => game_label(game),
+            Place::Minefield => "minefield",
+            Place::Mural => "mural",
+            Place::Quilt => "quilt",
+            Place::BoardVote => "board_vote",
             Place::MapShelf => "map",
             Place::PeopleShelf => "people",
             Place::JobsShelf => "jobs",
@@ -3181,6 +3462,33 @@ mod inner {
     /// A first visit's tour skipped the board, confirmed.
     pub fn record_tour_board_skip() {
         tour_board_skips_total().add(1, &[]);
+    }
+
+    fn whats_next_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_tour_whats_next_total")
+                .with_description(
+                    "What a first-visit tour's closing box was answered with: read against the done stop's count, the boxes shown",
+                )
+                .build()
+        })
+    }
+
+    fn whats_next_label(answer: WhatsNextAnswer) -> &'static str {
+        match answer {
+            WhatsNextAnswer::Took(WhatsNextChoice::HouseBoard(_)) => "house_board",
+            WhatsNextAnswer::Took(WhatsNextChoice::Puzzle { .. }) => "puzzle",
+            WhatsNextAnswer::Took(WhatsNextChoice::Dungeon) => "dungeon",
+            WhatsNextAnswer::Took(WhatsNextChoice::SayHi) => "say_hi",
+            WhatsNextAnswer::LookedAround => "look_around",
+        }
+    }
+
+    /// The box a first visit's tour ends on was answered.
+    pub fn record_whats_next(answer: WhatsNextAnswer) {
+        whats_next_total().add(1, &[KeyValue::new("choice", whats_next_label(answer))]);
     }
 
     fn session_ends_total() -> &'static Counter<u64> {
@@ -3693,6 +4001,42 @@ mod inner {
         );
     }
 
+    fn stream_sound_label(sound: StreamSound) -> &'static str {
+        match sound {
+            StreamSound::Stream => "stream",
+            StreamSound::Music => "music",
+        }
+    }
+
+    /// Music against stream is how often people would rather keep the
+    /// house playing under a stream.
+    pub(crate) fn record_stream_sound_switch(sound: StreamSound) {
+        stream_sound_switches_total().add(1, &[KeyValue::new("sound", stream_sound_label(sound))]);
+    }
+
+    /// The picture is one choice for the session; `place` is where the
+    /// key was pressed, so it says whether people size it in the stream's
+    /// room or once it has followed them out.
+    pub(crate) fn record_stream_picture_switch(place: StreamPlace, picture: StreamPicture) {
+        let place = match place {
+            StreamPlace::OwnRoom => "own_room",
+            StreamPlace::Elsewhere => "elsewhere",
+        };
+        let picture = match picture {
+            StreamPicture::Small => "small",
+            StreamPicture::Mid => "mid",
+            StreamPicture::Full => "full",
+            StreamPicture::Off => "off",
+        };
+        stream_picture_switches_total().add(
+            1,
+            &[
+                KeyValue::new("place", place),
+                KeyValue::new("picture", picture),
+            ],
+        );
+    }
+
     fn news_save_label(outcome: NewsSaveOutcome) -> &'static str {
         match outcome {
             NewsSaveOutcome::Saved => "saved",
@@ -3735,6 +4079,16 @@ mod inner {
     /// share people only find in News.
     pub fn record_news_card(outcome: NewsCardOutcome) {
         news_cards_total().add(1, &[KeyValue::new("outcome", news_card_label(outcome))]);
+    }
+
+    /// A failed fetch leaves the story its ascii art until it leaves the
+    /// snapshot or the replica restarts.
+    pub fn record_news_thumbnail(outcome: NewsThumbnailFetch) {
+        let outcome = match outcome {
+            NewsThumbnailFetch::Fetched => "fetched",
+            NewsThumbnailFetch::Failed => "failed",
+        };
+        news_thumbnails_total().add(1, &[KeyValue::new("outcome", outcome)]);
     }
 
     fn gallery_card_label(outcome: GalleryCardOutcome) -> &'static str {
@@ -3920,6 +4274,31 @@ mod inner {
         pet_visits_total().add(1, &[KeyValue::new("beat", pet_visit_beat_label(beat))]);
     }
 
+    pub fn record_pet_spar(outcome: SparStartLabel) {
+        pet_spars_total().add(
+            1,
+            &[KeyValue::new("outcome", pet_spar_start_label(outcome))],
+        );
+    }
+
+    pub fn record_pet_spar_corner(outcome: SparCornerLabel) {
+        pet_spar_corners_total().add(
+            1,
+            &[KeyValue::new("outcome", pet_spar_corner_label(outcome))],
+        );
+    }
+
+    pub fn record_pet_spar_payout(outcome: SparPayoutLabel) {
+        pet_spar_payouts_total().add(
+            1,
+            &[KeyValue::new("outcome", pet_spar_payout_label(outcome))],
+        );
+    }
+
+    pub fn record_pet_spar_bell(outcome: SparBellLabel) {
+        pet_spar_bells_total().add(1, &[KeyValue::new("outcome", pet_spar_bell_label(outcome))]);
+    }
+
     /// A settled round. The price is burned whole, and the
     /// drinks are counted separately from the rounds because the interesting
     /// number is how many of them ever get drunk.
@@ -3939,6 +4318,16 @@ mod inner {
     pub fn record_gift_drink_bought(chips: i64) {
         gift_drinks_total().add(1, &[]);
         gift_drink_chips_burned_total().add(chips.max(0) as u64, &[]);
+    }
+
+    /// Super Snake winnings a settlement dropped at the daily limit.
+    pub fn record_ssnake_chips_withheld(chips: i64) {
+        ssnake_chips_withheld_total().add(chips.max(0) as u64, &[]);
+    }
+
+    /// A poker seat refused at the daily loss limit.
+    pub fn record_poker_loss_limit_refusal() {
+        poker_loss_limit_refusals_total().add(1, &[]);
     }
 
     pub fn record_gift_drink_refused(refusal: GiftDrinkRefusal) {
@@ -4028,6 +4417,88 @@ mod inner {
     /// count; a sweep with no pot in its window is silence, not an outcome.
     pub fn record_pot_reminder(outcome: PotReminderOutcome) {
         pot_reminders_total().add(1, &[KeyValue::new("outcome", pot_reminder_label(outcome))]);
+    }
+
+    /// One open asked of the house field, however it ended.
+    pub fn record_field_open(result: crate::app::field::svc::OpenResult) {
+        use crate::app::field::svc::OpenResult;
+        let (result, reason) = match result {
+            OpenResult::Opened => ("opened", "none"),
+            OpenResult::Crater => ("crater", "none"),
+            OpenResult::Refused(refusal) => ("refused", field_refusal_label(refusal)),
+            OpenResult::Failed => ("failed", "none"),
+        };
+        field_opens_total().add(
+            1,
+            &[
+                KeyValue::new("result", result),
+                KeyValue::new("reason", reason),
+            ],
+        );
+    }
+
+    /// The cells one open uncovered. Its own counter rather than a label:
+    /// a flood's size is unbounded cardinality.
+    pub fn record_field_cells_opened(cells: u32) {
+        field_cells_opened_total().add(u64::from(cells), &[]);
+    }
+
+    pub fn record_field_board_cleared(game: late_core::models::field::FieldGame) {
+        field_boards_cleared_total().add(1, &[KeyValue::new("game", game.as_str())]);
+    }
+
+    /// The board a vote raised.
+    pub fn record_field_board_raised(game: late_core::models::field::FieldGame) {
+        field_boards_raised_total().add(1, &[KeyValue::new("raised", game.as_str())]);
+    }
+
+    /// One vote on the next board, however it ended.
+    pub fn record_field_vote(result: crate::app::field::svc::VoteResult) {
+        use crate::app::field::svc::VoteResult;
+        let (result, game) = match result {
+            VoteResult::Cast(game) => ("cast", game.as_str()),
+            VoteResult::Refused(_) => ("refused", "none"),
+            VoteResult::Failed => ("failed", "none"),
+        };
+        field_votes_total().add(
+            1,
+            &[KeyValue::new("result", result), KeyValue::new("game", game)],
+        );
+    }
+
+    /// The opening sweep's claim. Only the claims that happened or errored
+    /// count; a sweep with no opening due is silence, not an outcome.
+    pub fn record_field_opening(outcome: crate::app::field::svc::OpeningOutcome) {
+        use crate::app::field::svc::OpeningOutcome;
+        let outcome = match outcome {
+            OpeningOutcome::Posted => "posted",
+            OpeningOutcome::Failed => "failed",
+        };
+        field_openings_total().add(1, &[KeyValue::new("outcome", outcome)]);
+    }
+
+    pub fn record_field_rewards_paid(hands: u32) {
+        field_rewards_paid_total().add(u64::from(hands), &[]);
+    }
+
+    /// One mark asked of the house field, however it ended.
+    pub fn record_field_mark(result: crate::app::field::svc::MarkResult) {
+        use crate::app::field::svc::MarkResult;
+        use late_core::models::field::FieldMarkKind;
+        let (result, reason) = match result {
+            MarkResult::Set(FieldMarkKind::Flag) => ("flag", "none"),
+            MarkResult::Set(FieldMarkKind::Question) => ("question", "none"),
+            MarkResult::Cleared => ("cleared", "none"),
+            MarkResult::Refused(refusal) => ("refused", field_refusal_label(refusal)),
+            MarkResult::Failed => ("failed", "none"),
+        };
+        field_marks_total().add(
+            1,
+            &[
+                KeyValue::new("result", result),
+                KeyValue::new("reason", reason),
+            ],
+        );
     }
 
     pub fn record_calendar_write(write: CalendarWrite) {
@@ -4944,6 +5415,7 @@ mod inner {
     use super::BoothFavoriteOutcome;
     use super::DoorKind;
     use super::GalleryCardOutcome;
+    use super::Headline;
     use super::PosterBeat;
     use super::PulseSampleOutcome;
     use super::RadioNudgeSpot;
@@ -4952,6 +5424,7 @@ mod inner {
     use super::SlidingPuzzleArtLoad;
     use super::StreakDay;
     use super::VoteCallOutcome;
+    use super::WhatsNextAnswer;
     use super::{
         ActivityGame, ArcadeDailyLoad, ArcadeDifficulty, ArcadeFinish, ArcadeMode,
         AwardAnnouncementOutcome, BioScreenOutcome, DailyPuzzle, DailyWinPayout, DoorCard,
@@ -4969,7 +5442,10 @@ mod inner {
         SshRejectReason, SummaryResult, TailorBeat, ThumbnailFetch, TranslationResult,
         VizWireBands, WatchDoor,
     };
-    use super::{BodyFetchOutcome, BodyStatus, WatchOutcome, WatchSource};
+    use super::{
+        BodyFetchOutcome, BodyStatus, StreamPicture, StreamPlace, StreamSound, WatchOutcome,
+        WatchSource,
+    };
     use super::{BonsaiAction, BonsaiActionResult};
     use super::{CalendarAnnouncement, CalendarOp, CalendarRefusalKind, CalendarWrite};
     use super::{
@@ -4979,9 +5455,10 @@ mod inner {
     use super::{ComebackBeat, ComebackMoment};
     use super::{IrcHistoryOutcome, IrcHistoryRequest};
     use super::{NewcomerMinuteResult, ReferralAttachOutcome, ReferralSettlement, ReferralSource};
-    use super::{NewsCardOutcome, NewsSaveOutcome, XMediaLookup};
+    use super::{NewsCardOutcome, NewsSaveOutcome, NewsThumbnailFetch, XMediaLookup};
     use super::{PetAction, PetActionResult, TreatBeat, VisitBeat};
     use super::{PollOutcome, PolledFeed};
+    use super::{SparBellLabel, SparCornerLabel, SparPayoutLabel, SparStartLabel};
     use super::{Tenure, Tutorial};
     use super::{
         ZorkAction, ZorkCatalogueRead, ZorkEdition, ZorkSessionEnd, ZorkSuggestion,
@@ -5030,6 +5507,7 @@ mod inner {
     pub fn record_render_pass(_reason: RenderReason, _screen: Screen, _seconds: f64) {}
     pub fn record_chat_message_sent() {}
     pub fn record_chat_message_edited() {}
+    pub fn record_chat_headline(_headline: Headline) {}
     pub fn record_game_win(_game: ActivityGame) {}
     pub fn record_session_start(
         _stage: SessionStartStage,
@@ -5063,6 +5541,7 @@ mod inner {
     pub fn record_place_visit(_screen: Screen, _place: Place, _tenure: Tenure) {}
     pub fn record_tour_stop(_stop: Tutorial) {}
     pub fn record_tour_board_skip() {}
+    pub fn record_whats_next(_answer: WhatsNextAnswer) {}
     pub fn record_session_end(_tenure: Tenure, _screen: Screen) {}
     pub fn record_screensaver(
         _trigger: ScreensaverTrigger,
@@ -5093,9 +5572,12 @@ mod inner {
     pub fn record_news_body_fetch(_outcome: BodyFetchOutcome) {}
     pub fn record_news_reader_opened(_status: BodyStatus) {}
     pub(crate) fn record_video_watch(_source: &WatchSource, _outcome: WatchOutcome) {}
+    pub(crate) fn record_stream_sound_switch(_sound: StreamSound) {}
+    pub(crate) fn record_stream_picture_switch(_place: StreamPlace, _picture: StreamPicture) {}
     pub fn record_pulse_sample(_outcome: PulseSampleOutcome) {}
     pub fn record_news_save(_outcome: NewsSaveOutcome) {}
     pub fn record_news_card(_outcome: NewsCardOutcome) {}
+    pub fn record_news_thumbnail(_outcome: NewsThumbnailFetch) {}
     pub fn record_gallery_card(_outcome: GalleryCardOutcome) {}
     pub fn record_gallery_vote_call(_outcome: VoteCallOutcome) {}
     pub fn record_song_queued(_reward: SongQueueReward) {}
@@ -5117,9 +5599,15 @@ mod inner {
     pub fn record_pet_stage_up(_stage: late_core::models::pet::Stage) {}
     pub fn record_pet_treat(_kind: late_core::models::pet::TreatKind, _beat: TreatBeat) {}
     pub fn record_pet_visit(_beat: VisitBeat) {}
+    pub fn record_pet_spar(_outcome: SparStartLabel) {}
+    pub fn record_pet_spar_corner(_outcome: SparCornerLabel) {}
+    pub fn record_pet_spar_payout(_outcome: SparPayoutLabel) {}
+    pub fn record_pet_spar_bell(_outcome: SparBellLabel) {}
     pub fn record_round_bought(_patrons: i64, _chips: i64) {}
     pub fn record_round_refused(_refusal: RoundRefusal) {}
     pub fn record_gift_drink_bought(_chips: i64) {}
+    pub fn record_ssnake_chips_withheld(_chips: i64) {}
+    pub fn record_poker_loss_limit_refusal() {}
     pub fn record_gift_drink_refused(_refusal: GiftDrinkRefusal) {}
     pub fn record_nightcap_order(_result: NightcapOrderResult) {}
     pub fn record_nightcap_house_failure(_failure: NightcapHouseFailure) {}
@@ -5129,6 +5617,14 @@ mod inner {
     pub fn record_pot_buy_refused(_refusal: PotRefusal) {}
     pub fn record_pot_drawn(_payout: i64, _tickets: i64) {}
     pub fn record_pot_reminder(_outcome: PotReminderOutcome) {}
+    pub fn record_field_open(_result: crate::app::field::svc::OpenResult) {}
+    pub fn record_field_cells_opened(_cells: u32) {}
+    pub fn record_field_board_cleared(_game: late_core::models::field::FieldGame) {}
+    pub fn record_field_board_raised(_game: late_core::models::field::FieldGame) {}
+    pub fn record_field_vote(_result: crate::app::field::svc::VoteResult) {}
+    pub fn record_field_opening(_outcome: crate::app::field::svc::OpeningOutcome) {}
+    pub fn record_field_rewards_paid(_hands: u32) {}
+    pub fn record_field_mark(_result: crate::app::field::svc::MarkResult) {}
     pub fn record_calendar_write(_write: CalendarWrite) {}
     pub fn record_calendar_refusal(_kind: CalendarRefusalKind) {}
     pub fn record_calendar_failure(_op: CalendarOp) {}

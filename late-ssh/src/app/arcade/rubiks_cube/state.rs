@@ -34,6 +34,15 @@ pub struct CubeMove {
     pub inverse: bool,
 }
 
+/// A middle layer, turned the way its guide face turns, as standard
+/// notation has it: M like L, E like D, S like F.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Slice {
+    Middle,
+    Equator,
+    Standing,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ViewTurn {
     Up,
@@ -218,9 +227,26 @@ impl State {
         self.apply_move_labeled(cube_move, label);
     }
 
+    /// Turn a middle layer relative to the current view: its guide slot
+    /// resolves to the absolute face there, and the layer between that face
+    /// and its opposite turns the way the face would.
+    pub fn apply_relative_slice(&mut self, slice: Slice, inverse: bool) {
+        let guide = self.view.resolve_face(slice.guide());
+        let label = if inverse {
+            format!("{}'", slice.label())
+        } else {
+            slice.label().to_string()
+        };
+        self.apply_turn_labeled(|stickers| apply_slice(stickers, guide, inverse), label);
+    }
+
     fn apply_move_labeled(&mut self, cube_move: CubeMove, label: String) {
+        self.apply_turn_labeled(|stickers| apply_move(stickers, cube_move), label);
+    }
+
+    fn apply_turn_labeled(&mut self, turn: impl FnOnce(&mut [[Sticker; 9]; 6]), label: String) {
         self.clear_reset_pending();
-        self.apply_move_internal(cube_move);
+        turn(&mut self.stickers);
         self.user_moves = self.user_moves.saturating_add(1);
         self.message = if self.is_solved() {
             self.record_solved();
@@ -256,10 +282,6 @@ impl State {
             ArcadeFinish::Won,
         );
         self.svc.record_win_task(self.user_id, self.puzzle_date);
-    }
-
-    fn apply_move_internal(&mut self, cube_move: CubeMove) {
-        apply_move(&mut self.stickers, cube_move);
     }
 }
 
@@ -320,11 +342,23 @@ pub fn scrambled_stickers(puzzle_date: NaiveDate) -> [[Sticker; 9]; 6] {
 
 fn apply_move(stickers: &mut [[Sticker; 9]; 6], cube_move: CubeMove) {
     let (axis, layer, normal_sign) = move_axis(cube_move.face);
-    let mut quarter_turns = if cube_move.inverse {
-        normal_sign
-    } else {
-        -normal_sign
-    };
+    turn_layer(stickers, axis, layer, normal_sign, cube_move.inverse);
+}
+
+/// The middle layer on `guide`'s axis, turned the way `guide` turns.
+fn apply_slice(stickers: &mut [[Sticker; 9]; 6], guide: Face, inverse: bool) {
+    let (axis, _, normal_sign) = move_axis(guide);
+    turn_layer(stickers, axis, 0, normal_sign, inverse);
+}
+
+fn turn_layer(
+    stickers: &mut [[Sticker; 9]; 6],
+    axis: Axis,
+    layer: i8,
+    normal_sign: i8,
+    inverse: bool,
+) {
+    let mut quarter_turns = if inverse { normal_sign } else { -normal_sign };
     while quarter_turns < 0 {
         quarter_turns += 4;
     }
@@ -390,13 +424,6 @@ fn next_seed(seed: &mut u64) -> u64 {
 }
 
 impl CubeMove {
-    pub fn inverse(self) -> Self {
-        Self {
-            face: self.face,
-            inverse: !self.inverse,
-        }
-    }
-
     pub fn label(self) -> String {
         let face = match self.face {
             Face::Up => "U",
@@ -410,6 +437,24 @@ impl CubeMove {
             format!("{face}'")
         } else {
             face.to_string()
+        }
+    }
+}
+
+impl Slice {
+    fn guide(self) -> Face {
+        match self {
+            Slice::Middle => Face::Left,
+            Slice::Equator => Face::Down,
+            Slice::Standing => Face::Front,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Slice::Middle => "M",
+            Slice::Equator => "E",
+            Slice::Standing => "S",
         }
     }
 }

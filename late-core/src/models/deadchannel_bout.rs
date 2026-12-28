@@ -5,6 +5,10 @@
 //! `deadchannel_ring_decks` (the deck each runner brings), and the channel
 //! a bout's every change travels on.
 //!
+//! A call the runner called takes becomes a bout between the two of them. A
+//! call nobody takes in its time becomes one too: the caller against the
+//! deck of the runner called, `called_absent` on the row (migration 300).
+//!
 //! A bout is truth: who fought, who won and who bet decide who is paid, so
 //! it is a row, and every change to it is one conditional statement that
 //! says whether it landed, so the caller knows whether it won; a stored
@@ -95,7 +99,9 @@ pub enum BoutOutcome {
     /// The call ended unaccepted: turned down, taken back by the caller,
     /// or refused at the accept.
     Declined,
-    /// Nobody answered the call before it lapsed.
+    /// Nobody answered the call and it could not become a bout against
+    /// the called runner's deck either: the ring was taken, the pair had
+    /// fought that day, or a runner had walked off.
     Expired,
 }
 
@@ -156,6 +162,9 @@ pub struct Bout {
     pub caller_settled_at: Option<DateTime<Utc>>,
     /// The called runner's settle claim, same terms.
     pub called_settled_at: Option<DateTime<Utc>>,
+    /// The call ran out untaken and became a bout all the same: the
+    /// called corner is the runner's deck, with nobody standing in it.
+    pub called_absent: bool,
 }
 
 /// What a new call says. The id is minted on insert.
@@ -186,13 +195,25 @@ pub enum CallResult {
     TooSoon,
 }
 
+/// How a call becomes a bout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Start {
+    /// The runner called took it, inside its time.
+    Taken,
+    /// Its time ran out with nobody taking it: the called runner's deck
+    /// fights with nobody standing in the corner.
+    Unanswered,
+}
+
 /// What an accept came back with. The bout is boxed: it dwarfs the
 /// refusals.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AcceptResult {
     /// The bout is on: decks in, round 1, the bell set.
     Accepted(Box<Bout>),
-    /// No open call under that id: accepted, declined or lapsed already.
+    /// No open call under that id for this start: accepted, declined or
+    /// lapsed already, or on the other side of its time (a call taken
+    /// late, a call started unanswered early).
     Gone,
     /// Another bout took the ring first.
     RingTaken,
@@ -224,6 +245,7 @@ impl Bout {
             outcome: outcome.as_deref().map(BoutOutcome::parse).transpose()?,
             caller_settled_at: row.get("caller_settled_at"),
             called_settled_at: row.get("called_settled_at"),
+            called_absent: row.get("called_absent"),
         })
     }
 
@@ -253,6 +275,21 @@ impl Bout {
     /// Whether the call became a bout.
     pub fn is_accepted(&self) -> bool {
         self.accepted_at.is_some()
+    }
+
+    /// Whether nobody stands in `side`'s corner: the deck of a runner who
+    /// did not take the call fights there by itself.
+    pub fn absent(&self, side: Side) -> bool {
+        match side {
+            Side::Caller => false,
+            Side::Called => self.called_absent,
+        }
+    }
+
+    /// The corner `user_id` stands in and plays: `None` for anyone else,
+    /// and for the runner whose deck fights without them.
+    pub fn standing_side(&self, user_id: Uuid) -> Option<Side> {
+        self.side_of(user_id).filter(|side| !self.absent(*side))
     }
 
     /// Put a call on the row. Refused while a bout is being fought (the
@@ -367,10 +404,13 @@ impl Bout {
         row.as_ref().map(Self::from_row).transpose()
     }
 
-    /// Accept an open call: snapshot both decks, store the duel, start
-    /// round 1 due by `deadline_at` and ring the bell at `bell_at`. One
-    /// conditional update on a call still open and not past its time at
-    /// `now`; `Gone` when there is none.
+    /// Turn an open call into a bout: snapshot both decks, store the
+    /// duel, start round 1 due by `deadline_at` and ring the bell at
+    /// `bell_at`. One conditional update on a call still open, and on the
+    /// side of its time `start` names at `now`: `Taken` only before it
+    /// runs out, `Unanswered` (which sets `called_absent`) only once it
+    /// has, so a late accept and the sweeper never both win one call.
+    /// `Gone` when there is none.
     ///
     /// Accepting is what claims the ring and the pair's day, through the
     /// unique indexes `deadchannel_bouts_one_ring` and
@@ -387,6 +427,7 @@ impl Bout {
     pub async fn accept(
         client: &mut impl GenericClient,
         id: Uuid,
+        start: Start,
         caller_deck: &Value,
         called_deck: &Value,
         state: &Value,
@@ -394,6 +435,10 @@ impl Bout {
         deadline_at: DateTime<Utc>,
         now: DateTime<Utc>,
     ) -> Result<AcceptResult> {
+        let called_absent = match start {
+            Start::Taken => false,
+            Start::Unanswered => true,
+        };
         let savepoint = client
             .transaction()
             .await
@@ -402,9 +447,10 @@ impl Bout {
             .query_opt(
                 "UPDATE deadchannel_bouts
                  SET accepted_at = $2, bell_at = $3, deadline_at = $4,
-                     caller_deck = $5, called_deck = $6, state = $7
+                     caller_deck = $5, called_deck = $6, state = $7,
+                     called_absent = $8
                  WHERE id = $1 AND accepted_at IS NULL AND ended_at IS NULL
-                   AND expires_at > $2
+                   AND (expires_at <= $2) = $8
                  RETURNING *",
                 &[
                     &id,
@@ -414,6 +460,7 @@ impl Bout {
                     caller_deck,
                     called_deck,
                     state,
+                    &called_absent,
                 ],
             )
             .await;
@@ -467,22 +514,23 @@ impl Bout {
         row.as_ref().map(Self::from_row).transpose()
     }
 
-    /// End every unanswered call at or past its time as expired. Returns
-    /// the ones this call ended: whoever ends one says so on the wire.
-    pub async fn expire_calls(
+    /// Every open call at or past its time at `now`, the oldest first:
+    /// what the sweeper starts as a bout against the called runner's deck
+    /// (`accept` with `Start::Unanswered`), or ends as expired when it
+    /// cannot.
+    pub async fn lapsed_calls(
         client: &impl GenericClient,
         now: DateTime<Utc>,
     ) -> Result<Vec<Bout>> {
         let rows = client
             .query(
-                "UPDATE deadchannel_bouts
-                 SET ended_at = $1, outcome = $2
+                "SELECT * FROM deadchannel_bouts
                  WHERE accepted_at IS NULL AND ended_at IS NULL AND expires_at <= $1
-                 RETURNING *",
-                &[&now, &BoutOutcome::Expired.as_str()],
+                 ORDER BY called_at, id",
+                &[&now],
             )
             .await
-            .context("expiring the lapsed calls")?;
+            .context("listing the lapsed calls")?;
         rows.iter().map(Self::from_row).collect()
     }
 
@@ -615,25 +663,25 @@ impl Bout {
         rows.iter().map(Self::from_row).collect()
     }
 
-    /// Every runner's ring record over the fought bouts that ended, as
-    /// (wins, losses). A draw counts for neither; a runner with no win or
-    /// loss is absent.
+    /// Every runner's ring record over the bouts two runners fought to an
+    /// end, as (wins, losses). A draw counts for neither, and so does a
+    /// bout against a deck with nobody in its corner, for both runners: a
+    /// win over the ring's own hand is no record, and nobody loses a
+    /// fight they were not at. A runner with no win or loss is absent.
     pub async fn records(client: &impl GenericClient) -> Result<HashMap<Uuid, (i32, i32)>> {
         let rows = client
             .query(
-                "SELECT user_id,
-                        (count(*) FILTER (WHERE won))::int AS wins,
-                        (count(*) FILTER (WHERE NOT won))::int AS losses
-                 FROM (
-                     SELECT caller_user_id AS user_id, outcome = 'caller' AS won
-                     FROM deadchannel_bouts
-                     WHERE accepted_at IS NOT NULL AND outcome IN ('caller', 'called')
-                     UNION ALL
-                     SELECT called_user_id AS user_id, outcome = 'called' AS won
-                     FROM deadchannel_bouts
-                     WHERE accepted_at IS NOT NULL AND outcome IN ('caller', 'called')
-                 ) AS fights
-                 GROUP BY user_id",
+                "SELECT fighter.user_id,
+                        (count(*) FILTER (WHERE fighter.won))::int AS wins,
+                        (count(*) FILTER (WHERE NOT fighter.won))::int AS losses
+                 FROM deadchannel_bouts AS bout
+                 CROSS JOIN LATERAL (VALUES
+                     (bout.caller_user_id, bout.outcome = 'caller'),
+                     (bout.called_user_id, bout.outcome = 'called')
+                 ) AS fighter(user_id, won)
+                 WHERE bout.accepted_at IS NOT NULL AND NOT bout.called_absent
+                   AND bout.outcome IN ('caller', 'called')
+                 GROUP BY fighter.user_id",
                 &[],
             )
             .await

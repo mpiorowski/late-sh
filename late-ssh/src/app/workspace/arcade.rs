@@ -6,7 +6,7 @@
 
 use late_core::models::leaderboard::{ArcadeGame, DailyPuzzle};
 
-use crate::app::state::App;
+use crate::app::{arcade::state::LobbyCard, state::App};
 
 /// The stop for the active Arcade board, but only when that board is a daily
 /// in progress. Personal/practice boards return `None` so backtick never
@@ -14,7 +14,7 @@ use crate::app::state::App;
 /// cycle). Le Word, Rubik's Cube, Word Wheel and Quartets are daily-only;
 /// Sliding Puzzle exposes a separate personal mode.
 pub(crate) fn active_daily_stop(app: &App) -> Option<DailyPuzzle> {
-    let ArcadeGame::Puzzle(puzzle) = app.arcade.game_selection else {
+    let LobbyCard::Game(ArcadeGame::Puzzle(puzzle)) = app.arcade.game_selection else {
         return None;
     };
     let is_daily = match puzzle {
@@ -102,6 +102,6 @@ pub(crate) fn open_stop(app: &mut App, puzzle: DailyPuzzle) {
         }
         DailyPuzzle::WordWheel | DailyPuzzle::Quartets => {}
     }
-    app.arcade.game_selection = ArcadeGame::Puzzle(puzzle);
+    app.arcade.game_selection = LobbyCard::Game(ArcadeGame::Puzzle(puzzle));
     app.arcade.is_playing_game = true;
 }

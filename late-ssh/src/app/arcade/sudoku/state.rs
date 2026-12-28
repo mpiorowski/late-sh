@@ -434,8 +434,10 @@ impl State {
             return;
         }
         self.clear_reset_pending();
-        let r = (self.cursor.0 as isize + dr).clamp(0, 8) as usize;
-        let c = (self.cursor.1 as isize + dc).clamp(0, 8) as usize;
+        // Off one edge comes back on the other, so the far side of the
+        // board is one key away (user feedback).
+        let r = (self.cursor.0 as isize + dr).rem_euclid(9) as usize;
+        let c = (self.cursor.1 as isize + dc).rem_euclid(9) as usize;
         self.cursor = (r, c);
     }
 

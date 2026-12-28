@@ -2,7 +2,7 @@ use crate::app::ai::ghost::GRAYBEARD_MENTION_COOLDOWN;
 use crate::app::common::primitives::thousands;
 use crate::app::common::qr::{Barcode, HalfBlock};
 use late_core::models::{
-    article::{NEWS_SHARE_MAX_PAID_PER_DAY, NEWS_SHARE_REWARD_CHIPS},
+    article::{NEWS_SHARE_COOLDOWN, NEWS_SHARE_MAX_PAID_PER_DAY, NEWS_SHARE_REWARD_CHIPS},
     article_save::NEWS_SAVED_LIMIT,
     asterion::ASTERION_DAILY_ESCAPE_PAYOUT,
     chat_message_gild::GildTier,
@@ -196,6 +196,7 @@ pub(crate) fn bot_app_context() -> String {
         - A buzz also comes out in your typing, in public rooms only (never DMs or private rooms). Letters inside a word get shuffled, more of them the drunker you are, but the first and last letter of every word stay put so it always stays readable. Tipsy is the odd stumbled word; wasted is most of the sentence, plus a *hic* dropped mid-sentence in about a third of messages (and once in a while at sloshed). Handles, room slugs, links, and code in backticks are never touched. The slurring is saved with the message, so it does not clear up when you sober up later.\n\
         - There is no separate top-level Chat screen. Home/Dashboard owns the chat room rail and chat center; top-level screens are Clubhouse (0), Home (1), The Arcade (2), Games (3), Artboard (4), People (5), Leaderboards (6), and Calendars (7).\n\
         - Users constantly ask how to see their mentions. The answer: Mentions is an entry in the Home (page 1) room rail, so press 1 then @ (or pick Mentions there); or click the \"unread N\" counter in the bottom-left border of the frame, right of the key hints; or press Ctrl+/ and type mentions. The unread count lives in the bottom border, selecting Mentions marks it read, and Enter previews a mention with its surrounding messages (Enter again jumps to it).\n\
+        - The house's own announcements in #lounge are headlines: the pot's draw and its last call, an invite paying out, a stream going live, a calendar event starting, a Realm world rising or falling, a shared board opening (the call to join it) and one done (the call to vote on the next), the week's featured project, the monthly award roll, and the Artboard wall's closing-week vote calls. Each is an ordinary message from the system user, and for 2 hours after it is posted its first line is pinned on the #lounge chat's title row on Home (page 1). Pressing o there goes to the message: the cursor lands on it, or the history view opens on it when it has scrolled far back. A newer headline takes the title, and an older one that still has time left comes back after it. Users who say they missed the awards or a pot draw: point them at the title row and o, or at Ctrl+/ then ?awards to search.\n\
         - Users miss their DMs the same way. A DM carrying unread messages is lifted out of the DM list at the bottom of the Home (page 1) room rail into an \"unread dms\" group directly under core, with its unread count beside it; once read it drops back into \"dms\" as soon as the user moves to another room. Favorited DMs stay in favorites instead, and a DM whose peer is ignored appears nowhere. Ctrl+/ also lists DMs unread-first, and /dm @user opens one.\n\
         - Game chats (a NetHack/DCSS/Brogue/Zork watch chat, a house table like poker, a Realm world, a daily match, a stream room) are ordinary chat rooms kept off the Home rail. Typing /fav in that chat puts it in the rail's favorites, where it stays (a stream's room after the stream ends too) until the user unfavorites it with f on the rail or /fav again; after that it is reachable from the game again, not the rail.\n\
         - The Games hub (page 3) is the dedicated landing for the door games Lateania, the Realm, NetHack, DCSS, Brogue, Usurper, Green Dragon, A Dark Room, dopewars, CodeKeep, BashQuest, Rebels, and Zork Trilogy; each is launched from there, not from its own top-level page. The Realm is the house's one standing world-conquest game: one season at a time, everyone in the house on the same map, the next world rising within a day of the last one falling (a #lounge headline announces both). Enter on its card opens the board to play or to watch; j on the map takes a spot while the gates are open (the roster has room and most of the world is still unclaimed). It is a campaign of orders: a few points a day, given in secret as takes or walls, all resolved at once when night falls at the house hour (the board's header counts down to it); o lists tonight's orders and the last night's dispatch, and the history view replays a night fight by fight (p). No leaving once in. Three ways to win, each after half the season played: hold the share of the world the overview names for three nights running, be the last one standing, or hold the biggest share when the season's clock runs out; the conqueror takes a chip pot shared with second and third in bigger wars. A world opened before the campaign still resolves each action the moment it is spent. Every world has its own public chat room, open to players and watchers alike: hidden by default so the board opens on the whole map, F4 on the board shows it as a right column (and hides it again; the title bar counts new messages while it is hidden), i types into it while it is shown. The hub also has info cards for our Minecraft and Vintage Story servers; see the Minecraft and Vintage Story topics. A Dark Room is the odd one out: it is an incremental, so it grows on its own while you are connected to late.sh (about three hours of village time a day, wherever you are in the app) instead of being played in one sitting. It has two endings that pay chips: flying the starship out pays 15,000 chips and the [ADE] badge, and doing it while carrying the fleet beacon taken off the immortal wanderer on the ravaged battleship pays 20,000 and the [ADB] badge. They are claimed separately, so one account can earn both. Each ending's chips land once per run and at most once every 30 days (each ending has its own 30 days, and its hub card counts them down); the badge lands once per account. The battleship itself only appears on the map once the account has finished the game at least once, so a first run never meets it.\n\
@@ -206,7 +207,7 @@ pub(crate) fn bot_app_context() -> String {
         - NetHack and DCSS take a per-account config file (.nethackrc / init.txt): press c on their Games hub card (or their landing page) to open a paste box, paste the whole file to save it, x clears back to defaults. It is stored on the account and applied at every launch, including resumes after a hangup-save. Brogue keeps its config per-player upstream already, so it has no paste box.\n\
         - People page 5 has three sections, stepped with [ and ]: the Map (the Earth shaded by who is where, online now, this month or everyone; /map lands on it; a user with no country set is not on it, Ctrl+O sets one), Profiles (one row per user who shared a project or posted a work card; s searches names, cards and projects), and Jobs (the remote job feed; /jobs lands on it, s searches postings, / keeps the ones that carry the user's tags, n posts one). Artboard has detailed page-local editing keybinds.\n\
         - Calendars page 7 is the events board. Anyone can post an event to the board (five a day), everyone sees it, and i says I'm in or I'm out; the count of who is in shows on the event. Your own events live on the same grid, drawn green against the board's amber, and nobody else ever sees them; b hides the board to see only yours. n creates a private event (type a title like movie night tomorrow at 9pm and the time fills in; flip the where-it-goes control to put it on the board), e edits your own (including changing between private and board), c duplicates any visible event into a new personal draft, d deletes your own; moderators can delete any post. v switches Month and List, [ and ] move a month, t is today; landing on a day marks its first event, j/k move along the day's events, click or Enter opens the marked event (an empty day starts a new one), right-click offers the actions you are allowed. A post shows up as a line in #lounge; every board event on today sits in one row across the top of Home for the whole day, a timed one with its start time and dimmed once it is over, and when a timed event starts #lounge gets a headline. Your own events show on page 7 only. Times use the account timezone or UTC; start and end accept hour-only 24-hour values. Making a board event private clears its RSVPs.\n\
-        - Leaderboards page 6 holds every board. The Boards section leads: Top Chips, Arcade Wins, Top Chat (public messages, messages outside the lounge, longest chat streak in days, and News posts, all monthly in UTC), and Late Time (monthly + all-time). Top Chat excludes bots, system lines, bartender mentions and generated News cards from chat totals and streaks; one News item adds exactly one to news posts only. Then the Games section: Lateania Adventurers (living characters by level, class shown on the row) and Lateania PvP (rivals slain in the Wildbound Waste), then a board triple for each roguelike door in DCSS, NetHack, Brogue order: Wins (all-time), Deepest Dive, and Top Score (monthly + all-time), fed spoof-proof from the games' own log files, seconds after a game ends. The Games section closes with dopewars Top Score: each player's best final cash on the street (monthly + all-time), fed the same way from the dopewars host's run log. Then per-game daily win counts and per-game high scores, each with monthly and all-time standings. A trailing Badge Guide entry explains what every award code means, how it is earned, and whether it pays chips. Daily quests render at the top of The Arcade (page 2). The Shop opens with Ctrl+S or the /shop composer command; active games, profile/job editors, and Artboard input keep their local Ctrl+S bindings.\n",
+        - Leaderboards page 6 holds every board. The Boards section leads: Top Chips, Arcade Wins, Top Chat (public messages, messages outside the lounge, longest chat streak in days, and News posts, all monthly in UTC), and Late Time (monthly + all-time; active time only, it stops a few minutes after the last key or IRC message, so a terminal left open earns nothing). Top Chat excludes bots, system lines, bartender mentions and generated News cards from chat totals and streaks; one News item adds exactly one to news posts only. Then the Games section: Lateania Adventurers (living characters by level, class shown on the row) and Lateania PvP (rivals slain in the Wildbound Waste), then a board triple for each roguelike door in DCSS, NetHack, Brogue order: Wins (all-time), Deepest Dive, and Top Score (monthly + all-time), fed spoof-proof from the games' own log files, seconds after a game ends. The Games section closes with dopewars Top Score: each player's best final cash on the street (monthly + all-time), fed the same way from the dopewars host's run log. Then per-game daily win counts and per-game high scores, each with monthly and all-time standings. A trailing Badge Guide entry explains what every award code means, how it is earned, and whether it pays chips. Daily quests render at the top of The Arcade (page 2). The Shop opens with Ctrl+S or the /shop composer command; active games, profile/job editors, and Artboard input keep their local Ctrl+S bindings.\n",
     );
     for topic in HelpTopic::ALL {
         out.push_str(&format!("## {}\n", topic.title()));
@@ -233,13 +234,15 @@ pub(crate) fn bartender_app_context() -> String {
     "APP CONTEXT (basic navigation):\n\
     - Screens: 0 Clubhouse (this room, the Late Lounge tavern), 1 Home (chat + music), 2 The Arcade (single-player games, daily quests at the top), 3 Games hub (Lateania, the Realm, NetHack, DCSS, Brogue, Usurper, Green Dragon, A Dark Room, dopewars, CodeKeep, BashQuest, Rebels, Zork Trilogy, Minecraft, Vintage Story), 4 Artboard (shared ASCII canvas), 5 People (three sections: the map of who is where, the people's projects and open-to-work cards, and the job feed), 6 Leaderboards (every board, monthly and all-time), 7 Calendars (the events board: anyone posts, i says I'm in; your own private events beside it).\n\
     - Tab / Shift+Tab cycles screens; number keys 0-7 jump straight to one.\n\
-    - Home is tiles you arrange yourself: Ctrl+E or /edit enters arrange mode (Esc when done), where Tab and the arrows focus any tile, space opens the tile picker for it, S splits, X closes, < > change width and { } height, F flips, R resets home, t walks a tile's title through named, a bare rule and hidden, and b gives the page a border (boxed tiles). O keeps the focused tile to the room the rail is on: in any other room it goes down and the tiles beside it take its space, and O again brings it back everywhere (the rail and chat tiles always stay). Tiles: the room rail, chat (up to ten, each bound to a room; the focused one is the page's chat and the rail follows it, the others watch; Alt+arrows, Alt+J/K or a click move the focus between them, and Space or Ctrl+/ on a room another tile shows goes to that tile), your bonsai, the reef (everyone has one, a fry and a sprout to start, more fish and plants in the Shop), the pet, music, the visualizer, a clock, the now tile, an ascii piece, the pulse and more; each names its own keys on the right of its title while you arrange. Home keeps up to nine named layouts per device, saved on the SSH key: 1 is home, 2 is street (an ascii piece and the tank over two chats, news and #announcements, with the clock, pulse, friends and activity, boxed), yours to arrange or delete. Ctrl+E then a digit loads one (Alt and the digit too, in one chord, on Home), Ctrl+E L lists them (Enter loads, n saves the page as a new layout, d deletes, R resets home), and /layout, /layout <name>, /layout save <name> do the same from any composer. Nothing switches a layout for you. On Home, w opens the bonsai, p the pet's care box (growing up, toys, tricks) and a the reef full screen (f feeds it), with or without their tiles on the page. Click the pet to pet it (the first pet of the day pays 100 chips), to hatch its egg, or to give it a treat a win earned, and it reads the rest of your session itself.\n\
+    - Home is tiles you arrange yourself: Ctrl+E or /edit enters arrange mode (Esc when done), where Tab and the arrows focus any tile, space opens the tile picker for it, S splits, X closes, < > change width and { } height, F flips, R resets home, t walks a tile's title through named, a bare rule and hidden, and b gives the page a border (boxed tiles). O keeps the focused tile to the room the rail is on: in any other room it goes down and the tiles beside it take its space, and O again brings it back everywhere (the rail and chat tiles always stay). Tiles: the room rail, chat (up to ten, each bound to a room; the focused one is the page's chat and the rail follows it, the others watch; Alt+arrows, Alt+J/K or a click move the focus between them, and Space or Ctrl+/ on a room another tile shows goes to that tile), your bonsai, the reef (everyone has one, a fry and a sprout to start, more fish and plants in the Shop), the pet, music, the visualizer, a clock, the now tile, an ascii piece, the pulse and more; each names its own keys on the right of its title while you arrange. Home keeps up to nine named layouts per device, saved on the SSH key: 1 is home, 2 is street (an ascii piece and the tank over two chats, news and #announcements, with the clock, pulse, friends and activity, boxed), yours to arrange or delete. Ctrl+E then a digit loads one (Alt and the digit too, in one chord, on Home), Ctrl+E L lists them (Enter loads, n saves the page as a new layout, d deletes, R resets home), and /layout, /layout <name>, /layout save <name> do the same from any composer. Nothing switches a layout for you. On Home, w opens the bonsai, p the pet's care box (growing up, toys, its spar style) and a the reef full screen; inside each, w does the day's care (water, pet, feed), with or without their tiles on the page. Click the bonsai to open its care and water it. Click a name in the friends tile to open their profile. Click the pet to pet it (the first pet of the day pays 100 chips), to hatch its egg, or to give it a treat a win earned, and it reads the rest of your session itself.\n\
+    - The first card of The Arcade (2), under Shared Games, is one board everybody plays together: Enter opens it. There are three games, and the card and the page wear the name of the one that is up. Everyone gets 10 moves per UTC day. A slip costs no chips, but that person is out until 00:00 UTC. The Minefield is Minesweeper, 96 by 26 with 520 mines: an open that floods a patch counts as one, the first open of a board is safe, and a mine leaves a crater with the name of whoever hit it. The Mural is a hidden picture, 75 by 60, and nobody is told what it is until it is done. It is cut into 20 panels lettered A to T, each a nonogram: the numbers on a row or column are its runs of filled cells in order, at least one blank between them. Filling a cell that should be blank is the slip. Once a row or column of a panel has all its cells, the rest of it is blank and a fill there is refused for free. The Quilt is 23 sudokus lettered A to W, joined at the corners: a box two of them share has to fit both. 1 to 9 places a digit on the cursor, and a wrong one is the slip. A wrong digit leaves the cell open with a red cross, and the line under the board says which digits were tried there. A digit that is already in the same row, column or box, or was already tried there, is refused for free. The Mural and the Quilt never need a guess; the Minefield sometimes does. hjkl or arrows move, HJKL jumps a panel on the Mural and half a sudoku on the Quilt, Space or Enter opens or fills, f or x marks a cell (a flag or a cross, then a question mark; on the Quilt only the question mark), g jumps to the latest move, [ and ] page through past boards, ! shows the rules. Marks are free, 10 a day, 60 on the Mural, and anyone can clear one; a flagged or crossed cell will not open until it is cleared. Cells have names so chat can point at one: C7 on the Minefield (row C, column 7), F 3,7 on the Mural and the Quilt (panel or sudoku F, row 3, column 7). When a board is done, everyone with 6 or more moves on it (slips count) gets 1,000 chips, #lounge hears how it went and what the picture was, and it counts on the profile of everyone who helped. Then the house votes on the next board: open the card, j and k move, Space votes, and a vote can be changed until it closes at 20:00 UTC the next day. The winner opens right then. The game just played is not on the list, and the Mural is only there when it has a new picture. A tie goes to the game that has been away the longest. After somebody has made a move, Home's now tile shows the board each day with the moves they have left and the backtick goes there, until they have been away 3 days.\n\
     - Ctrl+O opens Settings from anywhere. Ctrl+G opens the Lobby (daily correspondence games plus the fixed house tables: Poker, Blackjack, Asterion, Tron, Super Snake). Ctrl+S opens the Shop (active games, profile/job editors, and Artboard input keep their local binding); /shop is its typed fallback.\n\
-    - The now tile on Home's right column (its `── now ──` rule) is one list of what waits on you and what is happening in the house, top to bottom: the backtick stops (a daily match on your move, a house table you sit at, an unfinished Arcade daily, a door game left running, a watch kept open; each row wears ` and a click goes straight there), what waits on you (a daily result, unread DMs and mentions, and one care row naming the companions still due today with their keys, tank a, tree w and pet p, each opening that companion's box), the headline (one thing that just happened, drawn with its picture while it is new, then as one row), the live things to join (streams on air, door games running, links shared to News in the last hour; never your own stream or game, which the house sees instead), the house's tables, and the counts with ^G for the Lobby. Every row from what waits on you down to the live things wears s1, s2 and on, counted from the top, and s then the number or a click opens it. Headlines take turns in the order they happened: a track queued in the YouTube booth stays at least two minutes, a daily move or result at least one, and with nothing waiting the last one stays up to five. A pool player lining up a shot is shown over whatever is up while the cue moves. On a match the headline's row opens it; on a track it tunes you in to YouTube, or opens the booth if you are already there; a result opens nothing.\n\
+    - The now tile on Home's right column (its `── now ──` rule) is one list of what waits on you and what is happening in the house, top to bottom: the backtick stops (a daily match on your move, the shared board, while you have moves left on it today, drawn as a small picture of the board with the cells left and your moves, a house table you sit at, an unfinished Arcade daily, a door game left running, a watch kept open; each row wears ` and a click goes straight there), what waits on you (a daily result, unread DMs and mentions, and one care row naming the companions still due today with their keys, tank a, tree w and pet p, each opening that companion's box), the headline (one thing that just happened, drawn with its picture while it is new, then as one row), the live things to join (streams on air, door games running, links shared to News in the last hour; never your own stream or game, which the house sees instead), the house's tables, and the counts with ^G for the Lobby. Every row from what waits on you down to the live things wears s1, s2 and on, counted from the top, and s then the number or a click opens it. Headlines take turns in the order they happened, but a track queued in the YouTube booth goes up next, ahead of whatever else is waiting: a track stays exactly five minutes, a daily move or result at least one, and with nothing waiting the last one stays up to five. On a match the headline's row opens it; on a track it tunes you in to YouTube, or opens the booth if you are already there; a result opens nothing.\n\
     - When a terminal swallows a chord, the composer has a typed fallback that does the same thing: /settings (Ctrl+O), /lobby (Ctrl+G), /edit (Ctrl+E), /layout (Ctrl+E L), /redraw (Ctrl+R), /guide (?).\n\
     - Ctrl+/ opens jump search across rooms and DMs (/picker types it); typing ?query searches messages.\n\
     - Home's room rail also holds RSS, News, Cyberspace, Voice, Mentions, and Discover. When a patron asks where their mentions are: press 1 then @ (or pick Mentions in the rail), or click the \"unread N\" counter in the bottom-left border, right of the key hints.\n\
     - A DM with unread messages jumps to an \"unread dms\" group directly under core in that rail, so nobody has to scroll to the bottom to find it; it drops back down to \"dms\" once it has been read and you move on.\n\
+    - A channel with unread messages shows a bright name and a count. If nobody has written there for a week the count stays but the row goes dim: old backlog, nothing new. DMs never dim.\n\
     - In the Clubhouse: arrows/hjkl walk, i talks (it floats over your head and lands in #lounge), w waves, x dances, Enter interacts with a landmark.\n\
     - Nightcap, the ai-free bar out back: n from anywhere in the Clubhouse, or Enter at the back door past the end of the counter. Six stools, 1-6 sit or stand, only the seated may speak (i), d opens a fixed drink menu paid in chips, c carves a line into your stool, Esc comes back inside. No bartender and no bot answers out there.\n\
     - Pressing ? anywhere opens the full in-app guide, with a tab per topic; / inside it searches every tab (n/N for the next or previous match), g/G jump to the top or end, Ctrl+D/U move half a page.\n\
@@ -314,7 +317,7 @@ fn pair_help_lines(listen_url: &str) -> Vec<String> {
     lines.extend([
         "".to_string(),
         listen_url.to_string(),
-        "scan with your phone or open the link on any device".to_string(),
+        "scan with your phone, open the link on any device, or press c to copy it".to_string(),
         "".to_string(),
         "Trouble?".to_string(),
         "  The terminal-specific tabs below cover copy, links, images, selection, notifications, and CLI YouTube.".to_string(),
@@ -381,6 +384,7 @@ fn chips_help_lines() -> Vec<String> {
     let floor = CHIP_FLOOR;
     let water = crate::app::bonsai::svc::WATER_CHIP_BONUS;
     let asterion = ASTERION_DAILY_ESCAPE_PAYOUT;
+    let field = crate::app::field::board::FieldRules::HOUSE;
 
     let mut lines = vec![
         "Late Chips".to_string(),
@@ -454,6 +458,8 @@ fn chips_help_lines() -> Vec<String> {
         "    Poker, Blackjack these are real betting: you put chips in and can lose them.".to_string(),
         "                     Winnings come from the pot or the dealer, not from a fixed payout,".to_string(),
         format!("                     and the {floor}-chip floor is restored if you bust."),
+        format!("                     Poker has a daily loss limit: once another stack could put you more than {} down", thousands(crate::app::lobby::house::poker::settings::POKER_DAILY_LOSS_LIMIT)),
+        "                     on the day, you cannot sit until 00:00 UTC. Winnings are not limited.".to_string(),
         "".to_string(),
         "5. Games hub (page 3)".to_string(),
         "  Door games pay for big feats, and they are the biggest payouts in the app. Every one of them repeats:".to_string(),
@@ -501,6 +507,7 @@ fn chips_help_lines() -> Vec<String> {
         "  A link that is already in News cannot be shared again, so a story only ever pays its first sharer.".to_string(),
         "  You are paid once per link. Deleting your own story and re-sharing it pays nothing the second time.".to_string(),
         format!("  At most {NEWS_SHARE_MAX_PAID_PER_DAY} shares a day (UTC) are paid. Shares past that still publish, for nothing."),
+        format!("  One share every {} minutes a person, paid or not. Deleting your last share gives the wait back.", NEWS_SHARE_COOLDOWN.as_secs() / 60),
         "".to_string(),
         "8. Bringing music".to_string(),
         format!("  Queueing a YouTube track in the Music Booth (v then v) pays {SONG_QUEUE_REWARD_CHIPS} chips."),
@@ -545,6 +552,14 @@ fn chips_help_lines() -> Vec<String> {
         ),
         "  The payout is announced in #lounge, naming you both.".to_string(),
         "  Invite rewards do not count toward Top Chips.".to_string(),
+        "".to_string(),
+        "13. The shared board: Minefield, Mural, Quilt (top of The Arcade, page 2)".to_string(),
+        format!(
+            "  When the shared board is done, everyone who made {} or more moves on it gets {} chips.",
+            field.reward_opens,
+            thousands(field.reward_chips)
+        ),
+        "  Everybody gets the same. A slip counts as a move too, and costs no chips.".to_string(),
         "".to_string(),
         "What does not pay chips".to_string(),
         "  Chatting, showcases, profiles, voice, and the Artboard pay nothing. Sharing a link to News does pay, and so does queueing music; see 7 and 8 above.".to_string(),
@@ -591,11 +606,14 @@ pub(crate) fn chat_help_lines(keep_composer_focused: bool) -> Vec<String> {
         "  /picker            open the room picker (same as Ctrl+/)",
         "  /fav               favorite / unfavorite the room you are typing in, game and stream chats included",
         "  /petname [name]    show or set your pet's name",
-        "  /pet <order>       cat, dog or bird changes what your hatched pet is; away and out put it away and bring it back; reset starts it over as an egg",
+        "  /pet <order>       /pet @user pats their pet, /pet visit @user sends yours, /pet spar @user starts a rug bout; cat|dog|bird, away, out, reset",
+        "  /visit @user       send your hatched pet to visit another member's pet for an hour",
+        "  /spar              a shot at the rug's holder for 1,000 chips (/spar @user spars anyone); the bout plays in #lounge, then your pet rests 3h",
         "  /brb [reason]      away until your next key, a reason is posted here (the screensaver covers the screen; Settings, Tweaks, Screensaver)",
         "  /coffee            post a coffee cup",
         "  /tea               post a tea cup",
         "  /shrug             post ¯\\_(ツ)_/¯",
+        "  /slap @name        slap someone around a bit (add `with <thing>` to pick what)",
         "  /ultimate          open owned Ultimate Spells",
         "  /profile [@user]   open your profile, or another user's profile",
         "  /chips [@user]     the same profile, scrolled to the chip ledger",
@@ -605,6 +623,7 @@ pub(crate) fn chat_help_lines(keep_composer_focused: bool) -> Vec<String> {
         "  /private #room     create a private room",
         "  /roominfo          set this room's topic & rules (owner, or a mod)",
         "  /rules             show this room's rules",
+        "  /topic             show this room's whole topic (the header cuts a long one)",
         "  /invite @user      add a user to the current room",
         "  /kick @user        remove a user from your private room (or a mod)",
         "  /ban @user         ban from your stream room; add 7d and a reason",
@@ -627,7 +646,8 @@ pub(crate) fn chat_help_lines(keep_composer_focused: bool) -> Vec<String> {
         "  /golive [title]    stream your screen via a browser publisher page",
         "  /golive obs [..]   stream from OBS over WHIP; /golive stop ends either",
         "  /watch @user       open someone's live stream (browser via paired CLI, else QR)",
-        "  /watch             stream switch: live rooms play above the chat (late CLI); /watch turns it off, or back on",
+        "  /watch             stop the stream playing in your terminal (late CLI), or play this live room's; F4 and F5 do the same and more",
+        "                     F4 sizes its picture (small, mid, full, off), F5 swaps its sound for the house music, and back",
         "                     setup and OBS details live in the Streaming tab",
         "  /roll [NdM ...]    roll dice (default d20), e.g. /roll 3d6 2d20",
         "  /sheet [@user]     your character sheet, or another user's (#dnd)",
@@ -644,7 +664,7 @@ pub(crate) fn chat_help_lines(keep_composer_focused: bool) -> Vec<String> {
         "  /paper             The Late Edition: yesterday's #announcements word for word,",
         "                     then graybeard's column per public room that talked (5+",
         "                     messages), rooms you are not in, what we were reading; pops",
-        "                     once a day at login (after the tour, on a first visit)",
+        "                     once a day at login (not on the visit that walks the tour)",
         "                     (Ctrl+O Tweaks → Daily paper at login turns the pop off)",
         "                     on the web too: late.sh/paper (announcements, what we were",
         "                     reading, outside; never the room columns), RSS at late.sh/paper/feed.xml",
@@ -693,6 +713,7 @@ pub(crate) fn chat_help_lines(keep_composer_focused: bool) -> Vec<String> {
         "  new messages       a rule marks where you left off, in the room and in /history",
         "  t                  translate selected message (press again to hide)",
         "  g                  gild selected message (three tiers, chips to the author)",
+        "  o                  go to the headline pinned on the room's title (up for 2 hours)",
         "",
         "Translation",
         "  t                  translate the selected message into your language",
@@ -878,6 +899,7 @@ fn social_help_lines() -> Vec<String> {
         "  d                 dismiss selected entry",
         "  r                 refresh RSS now",
         "  After sharing, the URL becomes a public News article and its card goes up in #lounge.",
+        "  A share inside the News cooldown is refused and the entry stays.",
         "",
         "Cyberspace",
         "  cyberspace.online is a small, human social network like ours; late.sh",
@@ -1039,13 +1061,14 @@ fn arcade_help_lines() -> Vec<String> {
         "  Enter             play selected game",
         "  !                 the selected or open game's rules and what it pays; the only place a game's rules are written",
         "  Esc / q           leave current game",
-        "  `                 in a daily puzzle: hop games waiting on you (boards, tables, dailies, live dungeons)",
+        "  `                 in a daily puzzle or on the shared board: hop games waiting on you (boards, the shared board, tables, dailies, live dungeons)",
         "  s                 in the lobby: copy your day card (one square per daily won today, its icon beneath, plus your streak)",
         "  o                 in the lobby: who solved the selected daily today, by difficulty, hardest first; order is shuffled daily, nobody is first (dailies run on the UTC day). Esc closes.",
         "  s                 on a finished daily: copy that puzzle's share card, ready to paste anywhere",
         "",
         "Notes",
         "  Game-specific controls appear inside the Arcade page; ! opens the rules of whichever game is selected or open.",
+        "  On top, under Shared Games, is one big board we all play together, 10 moves a day each. It's the Minefield (Minesweeper), the Mural (a hidden picture in nonograms) or the Quilt (sudokus joined at the corners), and when one is done we vote on the next. ! on it has the rules and what it pays. Once you've played, Home's now tile shows the board each day with the moves you have left.",
         "  Sliding Puzzle: the tiles are a gallery piece, yesterday's most applauded first, one piece a day. i toggles numbered tiles; the view is session only and keeps the same board and rewards.",
         "  Daily puzzle completions, run scores, chips, payouts, and leaderboards are covered in Economy.",
         "",
@@ -1058,7 +1081,7 @@ fn arcade_help_lines() -> Vec<String> {
         "  [LA]      Lateris (Tetris)",
         "  [24#]     2048",
         "  [SN]      Snake",
-        "  [LATE]    Late Time, to whoever spent the most time online that month.",
+        "  [LATE]    Late Time, to whoever was active the longest that month.",
         "            First place only, so no rank digit.",
         "  [DRNK]    Top Drinkers, retired: no longer awarded. Holders keep it; it went to",
         "            whoever took the most buzz from drinks in a month. No rank digit, no chips.",
@@ -1116,16 +1139,15 @@ fn lobby_help_lines() -> Vec<String> {
         "  i                 type into it while it is shown; a clicked message takes the message keys until Esc lets it go",
         "",
         "Home's now tile lists what waits on you and what is happening, top to bottom:",
-        "  `                 the backtick stops: a match on your move, a table you sit at, an unfinished daily, a door game left running, a watch kept open; a click goes straight there",
+        "  `                 the backtick stops: a match on your move, the shared board while you have moves left today, a table you sit at, an unfinished daily, a door game left running, a watch kept open; a click goes straight there",
         "  a w p             the care row: the companions still due today, tank a, tree w, pet p; each opens its box, as a click on it does",
         "  s1-s9             every other row, counted from the top: what waits on you (a result, unread DMs and mentions), the headline (one thing that just happened, its picture while it is new), the live things to join; a click does the same",
         "  ^G                the house's tables and the counts under them: the Lobby",
         "The headline is a daily match move or result (yours included), a track queued in the YouTube booth, a stream gone live, or a door game started (never your own stream or game):",
-        "  things take turns in the order they happened",
-        "  a track stays at least two minutes, a move or a result (with the final board) at least one",
+        "  a track queued in the booth goes up next, ahead of whatever else is waiting; the rest take turns in the order they happened",
+        "  a track stays exactly five minutes, a move or a result (with the final board) at least one",
         "  with nothing waiting the last one stays up to five minutes, then it goes away on its own",
         "  anything that waited ten minutes for its turn is dropped",
-        "  a pool player lining up a shot is shown over whatever is up (you see their cue move)",
         "  the headline's row on a match watches it; on a track it tunes in to YouTube (already there, it opens the booth); a result opens nothing",
         "  a link shared to News is a live row for an hour and its card in #lounge (Enter on it reads the story)",
         "",
@@ -1205,13 +1227,7 @@ fn lateania_help_lines() -> Vec<String> {
         "  Esc               leave the active world back to the Games hub",
         "  ?                 open global guide from the hub or active game",
         "",
-        "Rebels in the Sky",
-        "  Pirate basketball across the galaxy, proxied live from frittura.org.",
-        "  3 then Enter      open the Games hub, select Rebels, connect",
-        "  Esc / Ctrl-C      quit the game; you return to the Games hub",
-        "  Disconnecting (or the server closing) also returns to the hub.",
-        "",
-        "Lateania",
+        "Playing",
         "  w/s + Enter       choose your calling (1-9 quick-pick the first nine)",
         "  w/a/s/d or arrows move north/west/south/east",
         "  < / >             move up / down where exits exist",
@@ -1364,6 +1380,10 @@ fn vintagestory_help_lines() -> Vec<String> {
         "                    click the underside without Shift, with air below it",
         "  From Golden Combs beekeeping: skeps, ceramic hives, and Langstroth hives with",
         "                    frames; bees need flowers nearby and pollinate your crops",
+        "  Gearlock Firearms four guns (musket, two-barreled arquebus, petronel, and",
+        "                    four-barreled derringer): buy a schematic from a trader, smith",
+        "                    a Gearlock mechanism, finish it with a temporal gear; they fire",
+        "                    paper cartridges with dry grass, Alt+R reloads, Alt+F holsters",
         "",
         "Land claims (built into the game)",
         "  /land claim new   start a claim, then mark two opposite corners:",
@@ -1383,6 +1403,7 @@ fn vintagestory_help_lines() -> Vec<String> {
         "  Outside claims anything goes. PvP is on. Fire spreads, so keep it off wood.",
         "  The world's clock stops while nobody is online.",
         "  Iron, meteoric iron, and steel arrows never break on impact.",
+        "  The sailboat sails twice as fast as vanilla, and a ridden elk runs 25% faster.",
         "  X-ray mods (Block Overlay and its kind) are refused when you join.",
     ]
     .into_iter()
@@ -1420,7 +1441,7 @@ fn overview_lines() -> Vec<String> {
         "e edit your own, d delete your own (moderators any post), i I'm in or I'm out.",
         "c duplicates any visible event into a personal draft with editable dates/times.",
         "v Month or List, b show or hide the board, [ ] month, t today.",
-        "Arrows move days (a day marks its first event), j/k move along the day's events,",
+        "Arrows or h/l move days (a day marks its first event), j/k move along the day's events,",
         "Enter opens the marked event, or starts a new one on an empty day.",
         "Click selects; double-click opens; right-click offers what you may do.",
         "Editor: Tab fields, Post to picks the board or just me, Ctrl+S saves,",
@@ -1465,6 +1486,9 @@ fn overview_lines() -> Vec<String> {
         "arcade name (claimed once, the first time you play), and anyone can watch.",
         "Watchers suggest a command with a chat line starting > (>open mailbox);",
         "F3 types the newest one at an empty prompt, Enter sends it. F4 opens the chat.",
+        "Rebels in the Sky is pirate basketball across the galaxy, proxied live from",
+        "frittura.org: Esc or Ctrl-C quits it, and a disconnect from either side also",
+        "returns you to the Games hub.",
         "",
         "People has its own guide tab; Artboard keeps page-local editing help.",
         "Artboard may contain NSFW content: V views this visit, A always views",
@@ -1620,6 +1644,7 @@ fn news_help_lines() -> Vec<String> {
         "  A link already in News cannot be shared again, so only the first sharer is paid.".to_string(),
         "  You are paid once per link: deleting your own story and re-sharing it pays nothing.".to_string(),
         format!("  At most {NEWS_SHARE_MAX_PAID_PER_DAY} shares a day (UTC) are paid; the rest still publish, for nothing."),
+        format!("  One share every {} minutes a person, paid or not; deleting your last share gives the wait back.", NEWS_SHARE_COOLDOWN.as_secs() / 60),
         "  Full chip rules live in the Chips tab.".to_string(),
         "".to_string(),
     ];
@@ -1688,7 +1713,8 @@ fn news_help_lines() -> Vec<String> {
             "  1. AI researches the link and writes a compact summary",
             "  2. ASCII art / preview is generated when possible",
             "  3. the story lands in the shared feed for everyone",
-            "  4. its card goes up in #lounge as your line: title, summary, art (Enter on it opens the story)",
+            "  4. its card goes up in #lounge as your line: title, summary, art (Enter on it opens the story);",
+            "     once your cooldown is over it folds to its title and where it is from",
             "  5. the chips land in your balance",
             "  6. late.sh fetches the page's text for the reader (not for videos or X posts)",
             "",
@@ -1704,7 +1730,8 @@ fn news_help_lines() -> Vec<String> {
             "",
             "Notes",
             "  summaries are intentionally compact for terminal reading",
-            "  thumbnails only render when they fit the layout",
+            "  a story's art shows at its right when the list or a fresh #lounge card is wide enough",
+            "  a YouTube story shows its video's thumbnail there in place of the ascii art",
             "  the room acts like a curated backlog, not high-speed chat",
         ]
         .into_iter()
@@ -1760,7 +1787,7 @@ fn layouts_help_lines() -> Vec<String> {
         "Everywhere on Home",
         "  w                 open Bonsai Care, tile or no tile, arranging or not",
         "  p                 open the pet's care box, the same (with a message selected, p is its author's profile)",
-        "  a                 the reef full screen, the same: f feeds it, s opens the Shop for more fish, q or a closes",
+        "  a                 the reef full screen, the same: w feeds it, s opens the Shop for more fish, q or a closes",
         "  m  - =  v x  v1-5 mute, volume, audio source, and station, as everywhere",
         "  click             the pet: pet it, give it a waiting treat, or pick what it hatches or grows into; its floor: throw a ball",
         "  right-click       the pet's tile: its care box (or a click on its status row)",
@@ -2068,12 +2095,15 @@ fn streaming_help_lines() -> Vec<String> {
         "",
         "Watching",
         "  /watch @user       open someone's live stream (browser via paired CLI, else QR)",
-        "  /watch             stream switch: live rooms play above the chat (late CLI); /watch turns it off, or back on",
-        "  F4                 while a stream plays in its room: hide the chat so the picture takes the whole pane; F4 again brings it back",
-        "  click the picture  full screen; f or Esc goes back to the room",
+        "  A live room plays its stream above the chat by itself (late CLI), and the stream follows you into the other Home rooms.",
+        "  F4                 the picture's size, the same in every room: small, mid, full (the chat hidden), off",
+        "  F5                 while a stream plays, seen or only heard: hear the house music instead of the stream's own sound (room voices stay), F5 again for the stream; kept for the session",
+        "  picture off with the house music stops the stream; F4 or F5 in a live room brings it back",
+        "  /watch             the same stop, and the same start in a live room, as a command",
+        "  click the picture  full screen; f or Esc goes back to the chat",
         "  Live streams also show under the room rail's `stream` section, and an",
         "  `is live` line hits #lounge once media flows.",
-        "  Watch pages are born silent: nothing is audible until the viewer turns sound on.",
+        "  Watch pages start with sound on; a browser that blocks autoplay shows an unmute button.",
         "  When a friend goes live you get a banner and a desktop notification.",
         "",
         "Your audience",
@@ -2142,6 +2172,7 @@ fn bonsai_help_lines() -> Vec<String> {
         "  tab / n           select the next live tip",
         "  shift-tab         select the previous live tip",
         "  wheel             scroll-select tips with the mouse",
+        "  click             select the branch under the pointer, tip or not",
         "  ←↓↑→ / hjkl       steer the selected tip's future growth",
         "  y / u             steer the selected tip up-left / up-right",
         "  x                 cut the selected branch and everything above it",
@@ -2165,8 +2196,9 @@ fn bonsai_help_lines() -> Vec<String> {
         "",
         "Selecting a tip",
         "  tab / n and shift-tab cycle only the live tips: the branch ends that can still grow.",
-        "  The trunk is never selectable; structure branches are skipped until they become tips.",
-        "  Steering, pinching, and splitting all act on the selected tip.",
+        "  Click any live branch to select it, also one behind the tips; a click close by takes the nearest. Only the trunk's first segment is out of reach.",
+        "  Everything lit is what x would cut, so a click mid-branch shows the whole piece that would go. A click never cuts by itself.",
+        "  Steering, pinching, and splitting act on a selected tip only; a branch behind the tips can only be cut.",
         "",
         "Steering (wiring)",
         "  Arrows or hjkl point the selected tip: h/← left, l/→ right, k/↑ straight up, j/↓ straight down, y up-left, u up-right.",
@@ -2230,7 +2262,7 @@ fn bonsai_help_lines() -> Vec<String> {
         "",
         "Pet Companion",
         "  yours already     every account has one, an egg at first: nothing about it is bought",
-        "  tile              a tile of Home, beside the tank if you put it there",
+        "  roaming           your active pet strolls along the Compose rule in chat and sits in the top-right corner of other pages without needing a dedicated Home box (you can still add a Pet tile in Ctrl+E if you like)",
         "  it hatches        the day after it arrives the egg is ready: click it, and in the care box press 1 for a cat, 2 for a dog",
         "                    or 3 for a bird. The egg waits as long as you like. Until it is ready the row under it",
         "                    says when, and a pat makes it rock",
@@ -2243,29 +2275,47 @@ fn bonsai_help_lines() -> Vec<String> {
         "  nothing to feed   it reads your session: a win makes it proud for half an hour, a loss makes it sulk for ten minutes,",
         "                    a message you send makes it chatty, music makes it vibe, ten quiet minutes and it sleeps",
         "  restless          three days together with nobody playing with it and it paces, eyes o.O, and will not sleep. Your",
-        "                    profile says so to everyone (no play in 3 days). Five fetches of a toy in a day, or a day's practice",
-        "                    of a trick it is still learning, is a play and settles it. It costs nothing: no treat, trick or stage goes",
+        "                    profile says so to everyone (no play in 3 days). Five fetches of a toy in a day, or a spar you start,",
+        "                    is a play and settles it. No treat or stage goes, but on the rug it is one down on the first tied",
+        "                    beat (spar style, below), in the spar that settles it too",
         "  a treat a day     the first win of a UTC day in any game earns it, and so do ten active minutes in one door. It is named",
         "                    for where it came from: puzzle (a daily puzzle), arcade (a score game), match (a daily match), table (a card",
         "                    or casino table), door. It waits in the pouch under the tile: click it, or the pet, to give it.",
         "                    While one waits no other is earned",
-        "  today's title     the treat it ate today shows until the UTC day ends: a title after its name (the bookish for puzzle,",
+        "  today's title     the first treat it ate today shows until the UTC day ends: a title after its name (the bookish for puzzle,",
         "                    the quick for arcade, the cunning for match, the lucky for table, the brave for door) and a small thing",
         "                    it carries beside its feet. Tomorrow it goes by whatever you feed it then",
-        "  click it          the first click of the day pets it for 100 chips; after that a click gives a waiting treat, or it purrs",
-        "                    and does a trick it knows. Move the cursor in its tile and it walks after it; click the floor to throw a ball",
-        "  care box          p on Home, right-click its tile, or click its status row:",
-        "                    space or Enter pets it (as a click on it does), f give the treat, 1 2 3 hatch a ready egg,",
-        "                    1 2 pick how it grows, b ball, m toy mouse, t p r pick, practise and perform a trick",
-        "  tricks            spin, bow, hop, dance: three separate days of practice each, one practice a day; switching trick starts over",
-        "  visitors          on someone else's profile, p pets their pet (once a day) and v sends yours over (one call a day).",
-        "                    A pet sent over stays an hour: it stands in their pet's box, care box and profile under your name,",
-        "                    and your own tile says where it is. Your tile and care box show who came by and who is over now",
+        "  click it          the first click of the day pets it for 100 chips; after that a click gives a waiting treat, or it purrs.",
+        "                    Move the cursor in its tile and it walks after it; click the floor to throw a ball",
+        "  care box          p on Home or right-click your pet: a big 10-row interactive pen where up to 3 visiting guests play too.",
+        "                    w pets it, f give the treat, g pats the newest guest, 1 2 3 hatch a ready egg,",
+        "                    1 2 pick how it grows, b ball, m toy mouse",
+        "  visitors          /pet @user pats their pet from chat (or Shift+P on a selected message), /visit @user sends yours over",
+        "                    for an hour (you can visit several friends a day!), or use p/v on their profile. House pets live with @bartender, @bot and @graybeard",
+        "                    A pet staying with yours walks the Compose rule beside it, and \"2 came by [p]\" there counts the pats and calls",
+        "                    you have not looked at: p opens the care box, which names them",
+        "  rug bouts         /spar @user: two pets push each other off a rug, played out on one live card in #lounge. The house has one rug:",
+        "                    the first winner takes it, /spar alone challenges its holder, and a pet that beats the holder takes it,",
+        "                    whoever started the bout. A shot at the holder costs its challenger 1,000 chips: 2,000 back for taking the rug,",
+        "                    nothing otherwise, and the holder earns 250 for the defense. Any other spar is free. The holder wears a crown",
+        "                    on cards, on their profile and in the care box. Your pet rests three hours after a spar you start. Select the",
+        "                    card with j/k: during the 25 second weigh-in 1 or 2 backs a pet, and Enter plays a finished bout again.",
+        "                    A spar counts as play",
+        "  picking a side    counts: each backer gives their pet +4% to win a tied beat, up to +20% with five in its corner, which is",
+        "                    up to one more bout won in ten. The card shows what each corner is worth and, once it is over, the beats",
+        "                    each corner cheered its pet through. One pick a bout, and it is final. A pick is a 1,000 chip bet:",
+        "                    2,000 back if your pet wins, your stake back on a draw, nothing if it loses, paid when the card ends",
+        "  spar style        the treat your pet ate today: the brave (a door) and the lucky (a table) shove, the bookish (a puzzle board)",
+        "                    braces, the quick (a score run) and the cunning (a match) sidestep. Shove beats sidestep, sidestep beats",
+        "                    brace, brace beats shove, about 63 bouts in 100. The first treat it eats in a day sets the style until",
+        "                    midnight UTC, and a second one changes nothing: pick the day's first game by who holds the rug. A pet",
+        "                    not fed today has no style. On the first tied beat a treat today is one up and restlessness one",
+        "                    down, and the pet ahead takes it. A bonded pet can hold on once at the rug's edge",
         "  its stage, title and mood show on your profile, so friends can see how your night is going",
         "  it comes along    once hatched it sits in a corner beside an open Arcade game when the board leaves room, and follows",
         "                    you in the Clubhouse as one letter at your heel (c cat, d dog, b bird) that everyone in the room sees",
         "  /petname [name]   show or set your pet's name",
-        "  /pet cat          or dog, or bird: changes what a hatched pet is. Its days, picks, tricks and name stay",
+        "  /pet cat          or dog, or bird: changes what a hatched pet is. Its days, picks and name stay",
         "  /pet away         puts it away, /pet out brings it back: while away its Home tile only holds a note, it has no profile",
         "                    portrait, Arcade corner or Clubhouse heel, asks for no petting, and pays no chips",
         "  /pet reset        turns it back into an egg on its first day (it asks first: /pet reset yes does it). Its name stays",

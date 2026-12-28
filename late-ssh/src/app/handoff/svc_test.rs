@@ -36,7 +36,7 @@ fn pair_reconnect_cli(app: &App) -> mpsc::Receiver<PairControlMessage> {
         registration_id,
         ClientAudioState {
             client_kind: ClientKind::Cli,
-            capabilities: vec!["reconnect".to_string()],
+            capabilities: vec![crate::app::audio::client_state::Capability::Reconnect],
             ..ClientAudioState::default()
         },
     );

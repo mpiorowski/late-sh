@@ -290,7 +290,8 @@ fn cell_span(state: &State, row: usize, col: usize) -> Span<'static> {
     let is_same_num = !is_selected && value != 0 && value == sel_val;
 
     // Foreground: colour each digit by its value; givens are a calmer shade,
-    // your entries are bright and bold, conflicts red.
+    // your entries are bright and bold, conflicts red, and a digit placed all
+    // nine times fades, so what is left to place stands out (user feedback).
     let mut style = if value == 0 {
         if has_notes {
             Style::default().fg(theme::AMBER_DIM())
@@ -301,6 +302,8 @@ fn cell_span(state: &State, row: usize, col: usize) -> Span<'static> {
         Style::default()
             .fg(theme::ERROR())
             .add_modifier(Modifier::BOLD)
+    } else if digit_is_used_up(&state.grid, value) {
+        Style::default().fg(dim(digit_color(value), 35))
     } else if is_fixed {
         Style::default().fg(dim(digit_color(value), 66))
     } else {
@@ -334,6 +337,11 @@ fn cell_span(state: &State, row: usize, col: usize) -> Span<'static> {
         },
         style,
     )
+}
+
+/// Every one of the nine places for `value` is filled.
+fn digit_is_used_up(grid: &[[u8; 9]; 9], value: u8) -> bool {
+    grid.iter().flatten().filter(|cell| **cell == value).count() >= 9
 }
 
 fn cell_has_duplicate(grid: &[[u8; 9]; 9], row: usize, col: usize) -> bool {

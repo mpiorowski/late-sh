@@ -299,9 +299,9 @@ Status (2026-09-02): all four stages and the eligibility gate exist in
 this directory, `late-ssh/src/app/deadchannel/` (see `CONTEXT.md` beside this file), built
 for several replicas (every cap and stamp a conditional claim on the
 user row). The haunting is open to everyone: stage 1 arms for every
-session (the mods met it cold first, as the playtest); stages 2-4 sit behind connected time, touched
-settings, and an AI-screened bio with placeholder thresholds (8 hours of
-online time, 2 keys, 100 characters; the length is only the floor under
+session (the mods met it cold first, as the playtest); stages 2-4 sit behind active time, touched
+settings, and an AI-screened bio with placeholder thresholds (2 hours on the
+Late Time board's all-time total, 2 keys, 100 characters; the length is only the floor under
 which no screen is spent, the AI screen does the judging).
 
 - **The game is never announced; it arrives.** Onboarding as haunting: the
@@ -1949,12 +1949,25 @@ owed at four levels of every climb after the first. It is the arena of
 three places: bits, not chips; live slots, not stances; a bell per
 bout, not a nightly card.
 
-- **Live, not correspondence.** A marked runner on the wire calls
-  another; they accept; the bell rings five minutes later; the bout is
-  four rounds of thirty seconds at most. A fight two people play while
-  the street watches is the spectacle. The deck playing itself offline
-  ("PvP at forty people") survives only as the clock's hand: a corner
-  that lays nothing in time is played by the ring's obvious round.
+- **Live, and never left waiting.** A marked runner on the wire calls
+  another; they accept; the bell rings a minute later; the bout is
+  four rounds of forty-five seconds at most. A fight two people play
+  while the street watches is the spectacle. A call nobody takes in
+  five minutes is fought all the same, the caller against the deck of
+  the runner called: the deck playing itself offline ("PvP at forty
+  people") is the corner nobody stands in, laid every round by the
+  ring's obvious round, the same hand that plays a corner that lays
+  nothing in time. A call is never a wait on another person: the gate
+  shuts the road while one is open, and a fight that needs two people
+  at one hour is a fight most calls never get.
+- **Nobody there is said, everywhere.** A bout against a deck names the
+  corner `their name's deck` on the wire and on every row of the panel,
+  marks it `not here`, and stays off both runners' records: a win over
+  the ring's own hand is no record, and nobody loses a fight they were
+  not at. The book, the purse and the gate are the same as any bout's.
+  Only runners who are not away can be called, so a call is for
+  somebody who can step in and the deck is what answers when they do
+  not. Nobody steps in late.
 - **Marks in the ropes, anyone at the rail.** Only a runner with a mark
   calls or is called, so the ring is what the top of the climb opens.
   Any standing runner watches and bets, which is how a level 2 is in
@@ -1987,14 +2000,16 @@ bout, not a nightly card.
   clock. One slot more than three energy buys at a card apiece makes
   every round short of energy and never of slots, and where the empty
   slot sits is a choice.
-- **The clock.** A call waits ten minutes. The accept deals round one
-  and sets the bell five minutes out, the betting window, and the
-  fighters can lay round one in the meantime. Round one has thirty
-  seconds from the bell; every later round has six seconds to watch
-  the last one come out, then thirty. Both locked with the bell rung,
-  it comes out at once. At zero what is laid is locked and a corner
-  that laid nothing is played by the clock's hand, so a bout with bets
-  on it always finishes.
+- **The clock.** A call gives five minutes to step in. The accept, or
+  the call running out, deals round one and sets the bell a minute out,
+  the betting window, and the fighters can lay round one in the
+  meantime. Round one has forty-five seconds from the bell; every later
+  round has six seconds to watch the last one come out, then
+  forty-five. The bell is short and the round is long on purpose: the
+  wait is the part nobody came for, and a hand of five cards takes
+  reading. Both locked with the bell rung, it comes out at once. At
+  zero what is laid is locked and a corner that laid nothing is played
+  by the clock's hand, so a bout with bets on it always finishes.
 - **One ring, a pair once a day.** One bout at a time, no calls while
   it is taken, one open call per caller, and two runners fight each
   other once a UTC day whichever of them calls. Unique indexes on the
@@ -2017,7 +2032,7 @@ bout, not a nightly card.
   for the bout set mentions the caller. A runner down in the city gets
   the ring's notice on the street (a call to them, a bout set or on)
   with the key that steps in, and is never walked there.
-  The five minutes before the bell are the betting window the nightly
+  The minute before the bell is the betting window the nightly
   card's hours were. The wire carries three lines (the call, the bout
   set, how it ended); there is no announcer ghost, no share card for a
   bout, and the reveal is the whole round shown at once, not a
@@ -2041,17 +2056,21 @@ bout, not a nightly card.
   them is not measured.
 
 What the decisions cost, named so the dashboard can say whether to pay
-it: with no fallback opponent, a marked runner at a gate cannot walk
-the road until another marked runner is on the wire and accepts (the
-`ring_owed` beat counts every step turned down there); a runner past
+it: a marked runner at a gate cannot walk the road until another marked
+runner is on the wire and not away to call (the `ring_owed` beat counts
+every step turned down there, and `no_show` against `accepted` says how
+often the ring is a duel and how often a deck); a bout against a deck
+is the easier one, played by the floor, for the same gate and purse; a
+runner past
 level 3 on a second climb owes a bout before their next step; a call
 is a DM to the runner called and a line on the wire, limited only by one open
-call per caller, the ten-minute expiry, and the same runner not rung
-again until the last call's ten minutes are up; and watching is at the
+call per caller, the five-minute window, and the same runner not rung
+again until the last call's five minutes are up; and watching is at the
 RING shop only.
 
-Still open: a fallback opponent if `ring_owed` says runners sit at the
-gate for days, a spar with no gate and no book, a belt for the top of
+Still open: stepping in late to a bout your deck is fighting, a call
+back to a runner who is calling you counting as the accept, a spar with
+no gate and no book, a belt for the top of
 the record, bounties on top of the ring, a share card for a bout, and
 watching from somewhere other than the shop.
 
@@ -2130,8 +2149,9 @@ Sequencing, each phase testing something before paying for the next:
   placeholders: 100 bio characters as the floor under which no screen is
   spent, lowered from 200 on 2026-09-02 when a real mod's honest bio came
   in at 199, the AI screen doing the judging above it; 2 of a closed
-  list of 11 deliberately set keys; 7 days of lifetime connected time
-  from the online-time leaderboard's table rather than account age,
+  list of 11 deliberately set keys; 2 hours on the Late Time leaderboard's all-time total (time at the
+  keys, plus the connected time counted before it left idle time out)
+  rather than account age,
   since an account that signed up and left is not invested; people will
   paste a generated bio to clear the screen and that is fine, the gate
   measures investment, not authorship), and the two whisper pools: the

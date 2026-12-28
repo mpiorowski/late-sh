@@ -39,6 +39,7 @@ pub fn draw_game(frame: &mut Frame, area: Rect, state: &State, show_bottom_bar: 
         keys: keys_line(
             vec![
                 ("u/d/l/r/f/b", "turn"),
+                ("m/e/s", "slice"),
                 ("Shift", "inverse"),
                 ("0", "reset daily"),
                 ("v/arrows", "rotate view"),

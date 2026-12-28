@@ -17,6 +17,8 @@ fn message(seconds_ago: i64, user_id: Uuid, body: &str) -> ChatMessage {
         updated: created,
         reply_to_message_id: None,
         reply_to_user_id: None,
+        is_activity: false,
+        pinned_until: None,
         room_id: Uuid::from_u128(2),
         user_id,
         body: body.to_string(),

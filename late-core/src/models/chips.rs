@@ -15,6 +15,41 @@ pub const MONTH_TS_FILTER: &str =
     "date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'";
 /// How many ledger rows a profile shows.
 pub const PROFILE_LEDGER_ROWS: i64 = 100;
+/// The most one player can gift to others (`/gift`) in a rolling 7 days,
+/// summed from their `chip_gift_sent` ledger rows.
+pub const GIFT_WEEKLY_LIMIT: i64 = 10_000;
+
+/// A gift refused because it would take the sender past
+/// [`GIFT_WEEKLY_LIMIT`]. `remaining` is what they can still send now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GiftWeeklyLimitExceeded {
+    pub remaining: i64,
+}
+
+impl std::fmt::Display for GiftWeeklyLimitExceeded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "weekly gift limit is {GIFT_WEEKLY_LIMIT} chips; you can send {} more right now",
+            self.remaining
+        )
+    }
+}
+
+impl std::error::Error for GiftWeeklyLimitExceeded {}
+
+/// What [`UserChips::credit_daily_capped`] managed to bank against a
+/// per-reason allowance for the current UTC day.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DailyCappedCredit {
+    /// The whole amount fit and landed.
+    Full { balance: i64 },
+    /// Only `credited` of the amount fit under the limit; the rest was
+    /// never minted.
+    Clipped { credited: i64, balance: i64 },
+    /// The day's allowance was already spent: nothing was written.
+    Spent,
+}
 
 /// The three daily-puzzle difficulty tiers. One enum owns both reward
 /// scales: the chip bonus a daily win pays (mirrored in seeded
@@ -112,6 +147,13 @@ chip_moves!(
     /// The flat bonus for the first pet feeding of the day. `source_ref` is
     /// the UTC date it was paid for, which is also what makes it daily.
     PetFed,
+    /// The stake of a pick of a side in a rug bout. May drain the balance
+    /// to zero (a lost stake restores the floor afterwards). `source_ref`
+    /// is the spar id.
+    PetSparStake,
+    /// A rug bout's stake coming back: double for a pick of the winner,
+    /// the stake itself on a draw. `source_ref` is the spar id.
+    PetSparPayout,
     /// The flat bonus for the first aquarium feeding of the day. Same
     /// `source_ref` story as [`ChipMove::PetFed`].
     AquariumFed,
@@ -120,8 +162,8 @@ chip_moves!(
     PetPetted,
     /// Post-settlement top-up back to [`CHIP_FLOOR`]. Has its own write path
     /// ([`UserChips::restore_floor`]), never goes through [`UserChips::apply`].
-    /// `source_ref` is the round or hand id whose settlement emptied the
-    /// balance, so the top-up sits next to the bet that caused it.
+    /// `source_ref` is the round, hand or rug bout id whose settlement
+    /// emptied the balance, so the top-up sits next to the bet that caused it.
     FloorRestore,
     /// Chips handed to another player with `/gift`. `source_ref` is the
     /// recipient's user id.
@@ -191,6 +233,11 @@ chip_moves!(
     DrinkPurchase,
     ShopPurchase,
     QuestReward,
+    /// A share in a cleared shared board (`app/field`): the same flat
+    /// sum to every hand with enough opens on it, paid by the open that
+    /// cleared it, in that open's transaction. `source_ref` is the board's
+    /// id.
+    FieldCleared,
     /// History only: the daily streak paid chips once. Nothing writes this
     /// reason any more; the rows it left stay readable.
     DailyQuestStreakReward,
@@ -277,6 +324,8 @@ impl ChipMove {
             Self::PetFed => "pet_fed",
             Self::AquariumFed => "aquarium_fed",
             Self::PetPetted => "pet_petted",
+            Self::PetSparStake => "pet_spar_stake",
+            Self::PetSparPayout => "pet_spar_payout",
             Self::FloorRestore => "floor_restore",
             Self::GiftSent => "chip_gift_sent",
             Self::GiftReceived => "chip_gift_received",
@@ -294,6 +343,7 @@ impl ChipMove {
             Self::DrinkPurchase => "drink_purchase",
             Self::ShopPurchase => "shop_purchase",
             Self::QuestReward => "quest_reward",
+            Self::FieldCleared => "field_cleared",
             Self::DailyQuestStreakReward => "daily_quest_streak_reward",
             Self::DailyPuzzleWin => "daily_puzzle_win",
             Self::AsterionEscape => "asterion_escape",
@@ -345,6 +395,7 @@ impl ChipMove {
             Self::SsnakeArenaEarned | Self::SsnakeArenaLost => "ssnake_visits",
             Self::BonsaiWatered => "bonsai_trees",
             Self::PetFed | Self::PetPetted => "pet_companions",
+            Self::PetSparStake | Self::PetSparPayout => "pet_spars",
             Self::AquariumFed => "user_aquarium_care",
             Self::GildSent | Self::GildReceived => "chat_message_gilds",
             Self::CrownTaken => "crown_reigns",
@@ -356,6 +407,7 @@ impl ChipMove {
             Self::DrinkPurchase => "bartender",
             Self::ShopPurchase => "marketplace_item",
             Self::QuestReward => "quest_assignment",
+            Self::FieldCleared => "field_board",
             Self::DailyQuestStreakReward => "daily_quest_streak",
             Self::DailyPuzzleWin
             | Self::AsterionEscape
@@ -398,6 +450,7 @@ impl ChipMove {
             }
             Self::BlackjackPayout
             | Self::PokerPayout
+            | Self::PetSparPayout
             | Self::BonsaiWatered
             | Self::PetFed
             | Self::AquariumFed
@@ -410,6 +463,7 @@ impl ChipMove {
             | Self::ArtboardPrize
             | Self::SongQueued
             | Self::QuestReward
+            | Self::FieldCleared
             | Self::DailyQuestStreakReward
             | Self::DailyPuzzleWin
             | Self::AsterionEscape
@@ -445,9 +499,11 @@ impl ChipMove {
             | Self::OldSignalSlain
             | Self::ReferralReward
             | Self::ReferralWelcome => ChipDirection::Credit,
-            Self::BlackjackBet | Self::PokerBet | Self::ShopPurchase | Self::SsnakeArenaLost => {
-                ChipDirection::Debit { floor: 0 }
-            }
+            Self::BlackjackBet
+            | Self::PokerBet
+            | Self::PetSparStake
+            | Self::ShopPurchase
+            | Self::SsnakeArenaLost => ChipDirection::Debit { floor: 0 },
             Self::GiftSent
             | Self::GildSent
             | Self::PotTicket
@@ -473,7 +529,9 @@ impl ChipMove {
     /// decide the board. Monthly prizes stay out, every one, today's
     /// gallery prize and any added later: a prize is the result of a
     /// month's board, never an earning on Top Chips, and one first place
-    /// would decide the next month. Gilds received stay in: a gild
+    /// would decide the next month. Rug bout payouts stay out: the house
+    /// pays them at fixed odds, so backing the stronger style mints chips
+    /// with no cap. Gilds received stay in: a gild
     /// burns a third on the way, so it cannot funnel for free, and it is
     /// paid for a message other people rated. The pot stays in: the house
     /// mints it. Admin grants never reach the ledger at all
@@ -486,6 +544,8 @@ impl ChipMove {
             | Self::BlackjackPayout
             | Self::PokerBet
             | Self::PokerPayout
+            | Self::PetSparStake
+            | Self::PetSparPayout
             | Self::FloorRestore
             | Self::GiftSent
             | Self::GiftReceived
@@ -510,6 +570,7 @@ impl ChipMove {
             | Self::NewsShared
             | Self::SongQueued
             | Self::QuestReward
+            | Self::FieldCleared
             | Self::DailyQuestStreakReward
             | Self::DailyPuzzleWin
             | Self::AsterionEscape
@@ -791,7 +852,8 @@ impl UserChips {
     }
 
     /// Top the balance back up to [`CHIP_FLOOR`] after a losing house-table
-    /// settlement. `source_ref` is the round or hand id that emptied it.
+    /// or rug bout settlement. `source_ref` is the round, hand or rug bout
+    /// id that emptied it.
     pub async fn restore_floor(client: &Client, user_id: Uuid, source_ref: &str) -> Result<Self> {
         ensure!(
             !source_ref.is_empty(),
@@ -841,7 +903,8 @@ impl UserChips {
     /// the other party's id as `source_ref`. The debit and credit are
     /// separate statements, so this takes the transaction that makes them
     /// atomic. Returns `None` when the sender cannot cover the gift and keep
-    /// the floor.
+    /// the floor, and fails with [`GiftWeeklyLimitExceeded`] when the gift
+    /// would take the sender past [`GIFT_WEEKLY_LIMIT`] over the last 7 days.
     pub async fn transfer_gift(
         tx: &Transaction<'_>,
         sender_id: Uuid,
@@ -856,6 +919,32 @@ impl UserChips {
         // spuriously failing.
         Self::ensure_in(tx, sender_id).await?;
         Self::ensure_in(tx, recipient_id).await?;
+
+        // Lock the sender's row before summing, so two gifts racing from
+        // the same sender serialize here and the second one's sum (a fresh
+        // statement under READ COMMITTED) sees the first one's ledger row.
+        tx.execute(
+            "SELECT 1 FROM user_chips WHERE user_id = $1 FOR UPDATE",
+            &[&sender_id],
+        )
+        .await?;
+        let sent_this_week: i64 = tx
+            .query_one(
+                "SELECT COALESCE(SUM(-delta), 0)::bigint
+                 FROM chip_ledger
+                 WHERE user_id = $1
+                   AND reason = $2
+                   AND created_at > now() - interval '7 days'",
+                &[&sender_id, &ChipMove::GiftSent.reason()],
+            )
+            .await?
+            .get(0);
+        if sent_this_week + amount > GIFT_WEEKLY_LIMIT {
+            return Err(GiftWeeklyLimitExceeded {
+                remaining: (GIFT_WEEKLY_LIMIT - sent_this_week).max(0),
+            }
+            .into());
+        }
 
         let Some(sender) = Self::apply(
             tx,
@@ -880,6 +969,86 @@ impl UserChips {
             bail!("gift credit returned no row");
         };
         Ok(Some((sender, recipient)))
+    }
+
+    /// Credit `amount` as `mv`, clipped to what is left of `daily_limit` for
+    /// that reason today (UTC day, summed from the user's ledger rows of the
+    /// same reason). Locks the user's `user_chips` row before summing, so two
+    /// credits racing for the same allowance serialize and the second sees
+    /// the first one's ledger row; the caller owns the transaction. Credits
+    /// only: a capped debit means nothing.
+    pub async fn credit_daily_capped(
+        tx: &Transaction<'_>,
+        user_id: Uuid,
+        mv: ChipMove,
+        amount: i64,
+        source_ref: &str,
+        daily_limit: i64,
+    ) -> Result<DailyCappedCredit> {
+        ensure!(amount > 0, "capped credit amount must be positive");
+        ensure!(daily_limit > 0, "daily limit must be positive");
+        match mv.direction() {
+            ChipDirection::Credit => {}
+            ChipDirection::Debit { .. } | ChipDirection::Restore | ChipDirection::Retired => {
+                bail!("daily cap applies to credits only")
+            }
+        }
+
+        Self::ensure_in(tx, user_id).await?;
+        tx.execute(
+            "SELECT 1 FROM user_chips WHERE user_id = $1 FOR UPDATE",
+            &[&user_id],
+        )
+        .await?;
+        let credited_today: i64 = tx
+            .query_one(
+                "SELECT COALESCE(SUM(delta), 0)::bigint
+                 FROM chip_ledger
+                 WHERE user_id = $1
+                   AND reason = $2
+                   AND created_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'",
+                &[&user_id, &mv.reason()],
+            )
+            .await?
+            .get(0);
+        let credit = amount.min((daily_limit - credited_today).max(0));
+        if credit == 0 {
+            return Ok(DailyCappedCredit::Spent);
+        }
+
+        let Some(chips) = Self::apply(tx, user_id, mv, credit, source_ref).await? else {
+            bail!("capped credit returned no row");
+        };
+        match credit == amount {
+            true => Ok(DailyCappedCredit::Full {
+                balance: chips.balance,
+            }),
+            false => Ok(DailyCappedCredit::Clipped {
+                credited: credit,
+                balance: chips.balance,
+            }),
+        }
+    }
+
+    /// What the user is up (positive) or down (negative) at the poker table
+    /// this UTC day: the sum of their [`ChipMove::PokerBet`] and
+    /// [`ChipMove::PokerPayout`] rows.
+    pub async fn poker_net_today(client: &impl GenericClient, user_id: Uuid) -> Result<i64> {
+        let row = client
+            .query_one(
+                "SELECT COALESCE(SUM(delta), 0)::bigint
+                 FROM chip_ledger
+                 WHERE user_id = $1
+                   AND reason IN ($2, $3)
+                   AND created_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'",
+                &[
+                    &user_id,
+                    &ChipMove::PokerBet.reason(),
+                    &ChipMove::PokerPayout.reason(),
+                ],
+            )
+            .await?;
+        Ok(row.get(0))
     }
 
     /// A gild's chip movement: the buyer pays `price` under the floor guard,

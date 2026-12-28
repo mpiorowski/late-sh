@@ -11,9 +11,10 @@ the budget is the gate for phase 3, not for anything shipped today.
 What exists today: `activity/lounge.rs` posts every event
 `filter::lounge_includes` approves, guarded only by the per-(user,
 event-shape) 30-minute repeat window. That is a per-person politeness rule,
-not a room-level one, and it holds because events are rare. Why rarity is
-the whole point, and the measurements behind it, are in the root
-`AUDIENCE.md`.
+not a room-level one. The TUI draws the feed as a one-row ticker above the
+composer, never as chat rows, so volume costs the ticker's worth, not the
+conversation's room; IRC history replays the rows as lines. The volume and
+why rarity still matters are in the root `AUDIENCE.md`.
 
 ## What this design is not
 

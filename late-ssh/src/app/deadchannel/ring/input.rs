@@ -77,7 +77,8 @@ pub fn handle_event(app: &mut App, event: &ParsedInput) -> bool {
         }
         // The last round came out under a fighter's fingers: a card key
         // a moment late is still the ring's, not the page it names.
-        (Key::Digit(_), Phase::Over { live, .. }) if live.bout.side_of(app.user_id).is_some() => {}
+        (Key::Digit(_), Phase::Over { live, .. })
+            if live.bout.standing_side(app.user_id).is_some() => {}
         (Key::Digit(pick), Phase::Empty) if marked => app.ring.flip_pick(usize::from(pick)),
         (Key::Digit(_), _) => return false,
         (Key::Lock, Phase::Set { .. } | Phase::On { .. }) => app.ring.lock(),
@@ -85,11 +86,21 @@ pub fn handle_event(app: &mut App, event: &ParsedInput) -> bool {
         (Key::Side, Phase::Set { .. }) => app.ring.swap_corner(),
         (Key::Up, Phase::Empty) => app.ring.cursor_up(),
         (Key::Down, Phase::Empty) => {
-            let roster = roster(&app.presence.records, &app.runner_looks, app.user_id);
+            let roster = roster(
+                &app.presence.records,
+                &app.runner_looks,
+                &app.away_user_ids,
+                app.user_id,
+            );
             app.ring.cursor_down(roster.len());
         }
         (Key::Call, Phase::Empty) => {
-            let roster = roster(&app.presence.records, &app.runner_looks, app.user_id);
+            let roster = roster(
+                &app.presence.records,
+                &app.runner_looks,
+                &app.away_user_ids,
+                app.user_id,
+            );
             app.ring.call(&roster);
         }
         (Key::Accept, Phase::Empty) => app.ring.accept(),

@@ -59,7 +59,6 @@ pub(crate) fn candidates(snapshot: &QueueSnapshot) -> Vec<LiveCandidate> {
         .map(|item| LiveCandidate {
             source: LiveSource::BoothTrack(item.id),
             updated: item.queued_at,
-            aimed_at: None,
         })
         .collect()
 }
@@ -122,19 +121,19 @@ pub(crate) fn glow(track: &TrackStripView) -> bool {
     }
 }
 
-/// `booth mat · Song Title`, after the rule label.
+/// `Song Title · booth mat`: the title takes the room it needs, and who
+/// queued it follows whole or not at all, since the track is what a narrow
+/// row (Home's `now` tile, the status bar) is there to say.
 pub(crate) fn compact_spans(rest: u16, track: &TrackStripView) -> Vec<Span<'static>> {
     let rest = usize::from(rest);
-    let lead = format!("booth {} · ", submitter(track));
-    let lead = text_layout::ellipsize(&lead, rest);
-    let left = rest.saturating_sub(text_layout::width(&lead));
-    vec![
-        Span::styled(lead, Style::default().fg(theme::TEXT_DIM())),
-        Span::styled(
-            text_layout::ellipsize(&title(track), left),
-            Style::default().fg(theme::TEXT()),
-        ),
-    ]
+    let title = text_layout::ellipsize(&title(track), rest);
+    let tail = format!(" · booth {}", submitter(track));
+    let left = rest.saturating_sub(text_layout::width(&title));
+    let mut spans = vec![Span::styled(title, Style::default().fg(theme::TEXT()))];
+    if text_layout::width(&tail) <= left {
+        spans.push(Span::styled(tail, Style::default().fg(theme::TEXT_DIM())));
+    }
+    spans
 }
 
 /// A play mark across the picture column, for a track whose thumbnail has

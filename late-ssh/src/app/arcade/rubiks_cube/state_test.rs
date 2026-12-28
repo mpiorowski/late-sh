@@ -165,3 +165,53 @@ fn opposite_view_turns_restore_orientation() {
         assert_eq!(view, CubeView::default());
     }
 }
+
+/// The front face of a cube fresh from `turn` on a solved cube.
+fn front_after(turn: impl FnOnce(&mut State)) -> [Sticker; 9] {
+    let mut state = solved_state();
+    turn(&mut state);
+    state.stickers[Face::Front.index()]
+}
+
+/// A slice turns the middle layer the way its guide face turns (M like L,
+/// E like D, S like F), so the front's middle column after `m` reads as its
+/// left column after `l`, and four of any slice restore the cube.
+#[test]
+fn slices_turn_the_middle_layer_like_their_guide_face() {
+    let after_l = front_after(|state| state.apply_relative_move(Face::Left, false));
+    let after_m = front_after(|state| state.apply_relative_slice(Slice::Middle, false));
+    let after_d = front_after(|state| state.apply_relative_move(Face::Down, false));
+    let after_e = front_after(|state| state.apply_relative_slice(Slice::Equator, false));
+    assert_eq!(
+        (
+            [after_m[1], after_m[4], after_m[7]],
+            [after_e[3], after_e[4], after_e[5]],
+        ),
+        (
+            [after_l[0], after_l[3], after_l[6]],
+            [after_d[6], after_d[7], after_d[8]],
+        )
+    );
+    for slice in [Slice::Middle, Slice::Equator, Slice::Standing] {
+        let mut state = solved_state();
+        state.apply_relative_slice(slice, false);
+        assert!(!state.is_solved(), "{slice:?} did not move");
+        state.apply_relative_slice(slice, true);
+        assert!(
+            state.is_solved(),
+            "{slice:?} and its inverse did not restore"
+        );
+        for _ in 0..4 {
+            state.apply_relative_slice(slice, false);
+        }
+        assert!(state.is_solved(), "four {slice:?} did not restore");
+    }
+}
+
+/// A slice is a counted move, named in standard notation.
+#[test]
+fn a_slice_counts_as_a_move_and_names_itself() {
+    let mut state = solved_state();
+    state.apply_relative_slice(Slice::Standing, true);
+    assert_eq!((state.user_moves(), state.message()), (1, "Move S'"));
+}

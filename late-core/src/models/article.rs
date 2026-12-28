@@ -2,7 +2,8 @@ use anyhow::Result;
 use chrono::{DateTime, Utc};
 use std::collections::HashMap;
 use std::sync::Arc;
-use tokio_postgres::Client;
+use std::time::Duration;
+use tokio_postgres::{Client, GenericClient};
 use uuid::Uuid;
 
 use crate::models::article_body::BodyStatus;
@@ -18,6 +19,12 @@ pub const NEWS_SHARE_REWARD_CHIPS: i64 = 500;
 /// "share the good ones", and 1,500 chips sits under a completionist arcade
 /// day. Shares past the cap still publish, they just mint nothing.
 pub const NEWS_SHARE_MAX_PAID_PER_DAY: i64 = 3;
+
+/// How long one person waits between shares. A share costs an AI call and
+/// puts a card in #lounge, so a run of links from one sharer crowds the room
+/// out; one every ten minutes is "share the good one". The record is the
+/// sharer's newest `articles` row, so deleting a share gives the wait back.
+pub const NEWS_SHARE_COOLDOWN: Duration = Duration::from_secs(10 * 60);
 
 /// What one share actually minted, decided by [`Article::create_shared`].
 /// The banner and the metric read this, never the constant, so an unpaid
@@ -130,12 +137,30 @@ impl Article {
     }
 
     /// Delete a share and hand back the row as it went, `None` when it was
-    /// already gone. The card pointer is read by the delete itself, so a
-    /// card linked while the delete ran is never missed.
-    pub async fn delete_returning(client: &Client, id: Uuid) -> Result<Option<Self>> {
-        let row = client
-            .query_opt("DELETE FROM articles WHERE id = $1 RETURNING *", &[&id])
-            .await?;
+    /// already gone or is not `deleter`'s to take down: the sharer is named
+    /// in the statement itself, never checked beside it. The card pointer
+    /// is read by the delete too, so a card linked while the delete ran is
+    /// never missed.
+    pub async fn delete_returning(
+        client: &Client,
+        id: Uuid,
+        deleter: ArticleDeleter,
+    ) -> Result<Option<Self>> {
+        let row = match deleter {
+            ArticleDeleter::Sharer(user_id) => {
+                client
+                    .query_opt(
+                        "DELETE FROM articles WHERE id = $1 AND user_id = $2 RETURNING *",
+                        &[&id, &user_id],
+                    )
+                    .await?
+            }
+            ArticleDeleter::Staff => {
+                client
+                    .query_opt("DELETE FROM articles WHERE id = $1 RETURNING *", &[&id])
+                    .await?
+            }
+        };
         Ok(row.map(Self::from))
     }
 
@@ -170,7 +195,9 @@ impl Article {
     /// Publish an article and pay its author [`NEWS_SHARE_REWARD_CHIPS`],
     /// once per URL per user for all time and at most
     /// [`NEWS_SHARE_MAX_PAID_PER_DAY`] times per UTC day. Returns the article
-    /// and what the share actually minted.
+    /// and what the share actually minted. A sharer inside
+    /// [`NEWS_SHARE_COOLDOWN`] publishes nothing: the error is
+    /// [`ShareRefusal::Cooldown`].
     ///
     /// The `articles` row cannot be the record of payment: a delete frees the
     /// URL to be shared again, so paying on insert alone would let one player
@@ -203,6 +230,11 @@ impl Article {
             &[&user_id],
         )
         .await?;
+        // Under the lock, so two shares by one person landing together
+        // cannot both find the cooldown clear.
+        if let Some(remaining) = Self::share_cooldown_remaining(&tx, user_id).await? {
+            return Err(ShareRefusal::Cooldown { remaining }.into());
+        }
         let row = tx
             .query_one(
                 "INSERT INTO articles (user_id, url, title, summary, ascii_art)
@@ -252,6 +284,31 @@ impl Article {
         Ok((article, reward))
     }
 
+    /// How much longer `user_id` waits before sharing again, or `None` when
+    /// they may share now: [`NEWS_SHARE_COOLDOWN`] from their newest share.
+    /// Asked twice a share: before the AI is paid for, and by
+    /// [`Self::create_shared`] under its lock, which is the one that holds.
+    pub async fn share_cooldown_remaining(
+        client: &impl GenericClient,
+        user_id: Uuid,
+    ) -> Result<Option<Duration>> {
+        let row = client
+            .query_one(
+                "SELECT EXTRACT(EPOCH FROM (
+                     max(created) + make_interval(secs => $2::double precision)
+                         - current_timestamp
+                 ))::double precision AS remaining_secs
+                 FROM articles
+                 WHERE user_id = $1
+                   AND created > current_timestamp
+                       - make_interval(secs => $2::double precision)",
+                &[&user_id, &NEWS_SHARE_COOLDOWN.as_secs_f64()],
+            )
+            .await?;
+        let remaining_secs: Option<f64> = row.get("remaining_secs");
+        Ok(remaining_secs.map(Duration::from_secs_f64))
+    }
+
     pub async fn find_by_url(client: &Client, url: &str) -> Result<Option<Self>> {
         let row = client
             .query_opt("SELECT * FROM articles WHERE url = $1", &[&url])
@@ -275,7 +332,6 @@ pub const ARTICLES_CHANGED_CHANNEL: &str = "articles_changed";
 
 #[derive(Clone, Default)]
 pub struct ArticleSnapshot {
-    pub user_id: Option<Uuid>,
     pub articles: Vec<ArticleFeedItem>,
     /// The newest shares with a card in #lounge, by the card's message id.
     /// Shared, so a session taking the snapshot copies a pointer.
@@ -312,10 +368,11 @@ pub struct ArticleFeedItem {
     pub body: BodyStatus,
 }
 
-/// Why a share was turned down: the link, or what the page behind it is.
-/// The sharer's problem to see, never ours to log as a failure; the text is
-/// the banner. Carried through `anyhow` as the typed error late-ssh's
-/// `share_failed` matches on, then on the event as `ArticleFailure::Refused`.
+/// Why a share was turned down: the link, what the page behind it is, or the
+/// sharer's own pace. The sharer's problem to see, never ours to log as a
+/// failure; its `Display` is the banner. Carried through `anyhow` as the typed
+/// error late-ssh's `share_failed` matches on, then on the event as
+/// `ArticleFailure::Refused`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShareRefusal {
     /// cyberspace.online's terms bar AI summaries of their content.
@@ -327,32 +384,38 @@ pub enum ShareRefusal {
     XUnconfirmed,
     XUnresolved,
     YoutubeUnresolved,
-}
-
-impl ShareRefusal {
-    pub fn message(self) -> &'static str {
-        match self {
-            ShareRefusal::AiBlocklisted => {
-                "cyberspace.online links can't be shared to news (their terms bar AI summaries)"
-            }
-            ShareRefusal::Exists => "Article exists",
-            ShareRefusal::Rejected => {
-                "Link was rejected due to content policy violations or being invalid."
-            }
-            ShareRefusal::XUnconfirmed => {
-                "X could not confirm this post is safe to share right now. Try again in a minute."
-            }
-            ShareRefusal::XUnresolved => {
-                "X could not resolve this post: it may be deleted, from a protected account, or not a post URL"
-            }
-            ShareRefusal::YoutubeUnresolved => "YouTube oEmbed could not resolve this video",
-        }
-    }
+    /// Inside [`NEWS_SHARE_COOLDOWN`] of this person's last share.
+    Cooldown {
+        remaining: Duration,
+    },
 }
 
 impl std::fmt::Display for ShareRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.message())
+        match self {
+            ShareRefusal::AiBlocklisted => f.write_str(
+                "cyberspace.online links can't be shared to news (their terms bar AI summaries)",
+            ),
+            ShareRefusal::Exists => f.write_str("Article exists"),
+            ShareRefusal::Rejected => f.write_str(
+                "Link was rejected due to content policy violations or being invalid.",
+            ),
+            ShareRefusal::XUnconfirmed => f.write_str(
+                "X could not confirm this post is safe to share right now. Try again in a minute.",
+            ),
+            ShareRefusal::XUnresolved => f.write_str(
+                "X could not resolve this post: it may be deleted, from a protected account, or not a post URL",
+            ),
+            ShareRefusal::YoutubeUnresolved => {
+                f.write_str("YouTube oEmbed could not resolve this video")
+            }
+            ShareRefusal::Cooldown { remaining } => write!(
+                f,
+                "One share every {} minutes, next in {} min",
+                NEWS_SHARE_COOLDOWN.as_secs() / 60,
+                remaining.as_millis().div_ceil(60_000).max(1)
+            ),
+        }
     }
 }
 
@@ -370,10 +433,19 @@ pub enum ArticleFailure {
 impl std::fmt::Display for ArticleFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ArticleFailure::Refused(refusal) => f.write_str(refusal.message()),
+            ArticleFailure::Refused(refusal) => write!(f, "{refusal}"),
             ArticleFailure::Errored(error) => f.write_str(error),
         }
     }
+}
+
+/// Who is taking a share down (`Article::delete_returning`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArticleDeleter {
+    /// The user who shared it: only their own share goes.
+    Sharer(Uuid),
+    /// Staff, who take down anyone's.
+    Staff,
 }
 
 #[derive(Clone, Debug)]
@@ -419,4 +491,19 @@ pub enum ArticleEvent {
     SaveRefused {
         user_id: Uuid,
     },
+}
+
+impl ArticleEvent {
+    /// The user the event is about. Every session hears every event and
+    /// takes its own.
+    pub fn user_id(&self) -> Uuid {
+        match self {
+            ArticleEvent::Created { user_id, .. }
+            | ArticleEvent::Failed { user_id, .. }
+            | ArticleEvent::Deleted { user_id }
+            | ArticleEvent::ReadsLoaded { user_id, .. }
+            | ArticleEvent::SavesLoaded { user_id, .. }
+            | ArticleEvent::SaveRefused { user_id } => *user_id,
+        }
+    }
 }

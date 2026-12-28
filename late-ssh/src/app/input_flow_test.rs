@@ -507,8 +507,10 @@ async fn topbar_clicks_precede_active_game_input_and_respect_app_modals() {
     let user = create_test_user(&test_db.db, "game-topbar-it").await;
     let mut app = make_app(test_db.db.clone(), user.id, "game-topbar-flow-it");
     app.set_screen(Screen::Arcade);
-    app.arcade.game_selection = late_core::models::leaderboard::ArcadeGame::Score(
-        late_core::models::leaderboard::ScoreGame::TwentyFortyEight,
+    app.arcade.game_selection = crate::app::arcade::state::LobbyCard::Game(
+        late_core::models::leaderboard::ArcadeGame::Score(
+            late_core::models::leaderboard::ScoreGame::TwentyFortyEight,
+        ),
     );
     app.handle_input(b"\r");
     assert!(app.arcade.is_playing_game);
@@ -1659,8 +1661,10 @@ async fn ctrl_s_stays_in_arcade_games_but_opens_shop_from_the_menu() {
     let user = create_test_user(&test_db.db, "ctrl-s-arcade-it").await;
     let mut app = make_app(test_db.db.clone(), user.id, "ctrl-s-arcade-flow-it");
     app.set_screen(Screen::Arcade);
-    app.arcade.game_selection = late_core::models::leaderboard::ArcadeGame::Score(
-        late_core::models::leaderboard::ScoreGame::TwentyFortyEight,
+    app.arcade.game_selection = crate::app::arcade::state::LobbyCard::Game(
+        late_core::models::leaderboard::ArcadeGame::Score(
+            late_core::models::leaderboard::ScoreGame::TwentyFortyEight,
+        ),
     );
     app.handle_input(b"\r");
     assert!(app.arcade.is_playing_game);
@@ -1819,8 +1823,9 @@ async fn the_idle_deadline_closes_a_forgotten_realm_board() {
 
 /// The world's chat is put away when the board opens, so the map has the
 /// screen, and the frame title names its key; F4 (not `c`) puts it up in
-/// the rail's place and `i` types into the world's own room, and F4 again
-/// hides it.
+/// the rail's place, where it has the keyboard: `i` types into the world's
+/// own room and the board's keys wait. F4 again hides it and hands them
+/// back.
 #[tokio::test]
 async fn the_realm_chat_is_hidden_until_asked_for() {
     use crate::app::activity::lounge::{SYSTEM_FINGERPRINT, SYSTEM_USERNAME};
@@ -1866,9 +1871,16 @@ async fn the_realm_chat_is_hidden_until_asked_for() {
 
     app.handle_input(b"\x1bOS");
     wait_for_render_contains(&mut app, "No messages yet").await;
-    wait_for_render_contains(&mut app, "F4 hide chat").await;
+    wait_for_render_contains(&mut app, "F4/Esc back to board").await;
     wait_for_render_not_contains(&mut app, "Realm \u{b7} F4 chat").await;
     assert_eq!(app.realm.shown_chat_room_id(), Some(room_id));
+
+    app.handle_input(b"o");
+    assert_eq!(
+        app.realm.board.as_ref().map(|board| board.view),
+        Some(crate::app::door::realm::state::RealmView::Map),
+        "the chat has the keyboard: o is not the board's while it is up"
+    );
 
     app.handle_input(b"i");
     assert!(app.chat.composing, "i opens the composer");
@@ -1882,14 +1894,20 @@ async fn the_realm_chat_is_hidden_until_asked_for() {
     wait_for_render_not_contains(&mut app, "No messages yet").await;
     assert_eq!(app.realm.shown_chat_room_id(), None, "F4 hides it again");
     assert_eq!(app.screen, Screen::Realm, "and the board stays up");
+    app.handle_input(b"o");
+    assert_eq!(
+        app.realm.board.as_ref().map(|board| board.view),
+        Some(crate::app::door::realm::state::RealmView::Orders),
+        "and the board has its keys back"
+    );
 }
 
-/// A lone Esc on the realm board peels a picked chat message first, the
-/// daily board's shape: the selection goes, the board stays. Only the next
-/// Esc puts the board away. Otherwise the selection would outlive the board
-/// and take `j`/`k` the moment it is reopened.
+/// With the world's chat up, `k` picks a message as it does in every chat.
+/// A lone Esc then peels in layers: the picked message, then the chat (the
+/// board's keys come back), and only then the board. A board opened again
+/// starts with the chat put away, so it never opens with its keys taken.
 #[tokio::test]
-async fn a_lone_esc_lets_go_of_a_picked_realm_chat_message_before_closing_the_board() {
+async fn realm_chat_takes_j_k_and_esc_peels_message_then_chat_then_board() {
     use crate::app::activity::lounge::{SYSTEM_FINGERPRINT, SYSTEM_USERNAME};
     use crate::app::common::primitives::Screen;
     use late_core::models::chat_message::{ChatMessage, ChatMessageParams};
@@ -1939,31 +1957,126 @@ async fn a_lone_esc_lets_go_of_a_picked_realm_chat_message_before_closing_the_bo
     wait_for_render_contains(&mut app, "F4 chat").await;
     app.handle_input(b"\x1bOS");
     wait_for_render_contains(&mut app, "the walls of season one").await;
-    assert!(
-        app.chat.select_message_by_id_in_room(room_id, message.id),
-        "a click picks the message"
+    app.handle_input(b"k");
+    assert_eq!(
+        app.chat.selected_message_id_in_room(room_id),
+        Some(message.id),
+        "k picks the message: the chat has the keyboard"
     );
 
-    app.handle_input(b"\x1b");
-    app.pending_escape_started_at = Some(std::time::Instant::now() - Duration::from_secs(1));
-    crate::app::input::flush_pending_escape(&mut app);
+    let lone_esc = |app: &mut crate::app::state::App| {
+        app.handle_input(b"\x1b");
+        app.pending_escape_started_at = Some(std::time::Instant::now() - Duration::from_secs(1));
+        crate::app::input::flush_pending_escape(app);
+    };
+    lone_esc(&mut app);
     assert_eq!(
         app.chat.selected_message_body_in_room(room_id),
         None,
         "Esc lets the message go"
     );
-    assert_eq!(app.screen, Screen::Realm, "and the board stays up");
-    assert!(app.realm.board.is_some());
+    assert_eq!(
+        app.realm.shown_chat_room_id(),
+        Some(room_id),
+        "the chat stays"
+    );
 
-    app.handle_input(b"\x1b");
-    app.pending_escape_started_at = Some(std::time::Instant::now() - Duration::from_secs(1));
-    crate::app::input::flush_pending_escape(&mut app);
+    lone_esc(&mut app);
+    assert_eq!(
+        app.realm.shown_chat_room_id(),
+        None,
+        "the next Esc puts the chat away"
+    );
+    assert_eq!(app.screen, Screen::Realm, "and the board stays up");
+
+    lone_esc(&mut app);
     assert_eq!(
         app.screen,
         Screen::Games,
-        "the next Esc puts the board away"
+        "the third Esc puts the board away"
     );
     assert!(app.realm.board.is_none());
+
+    app.realm.open_board(game.id, Screen::Games);
+    app.set_screen(Screen::Realm);
+    wait_for_render_contains(&mut app, "F4 chat").await;
+    app.handle_input(b"\x1bOS");
+    assert_eq!(app.realm.shown_chat_room_id(), Some(room_id));
+    crate::app::door::realm::input::close_board(&mut app);
+    app.realm.open_board(game.id, Screen::Games);
+    assert!(
+        !app.realm.chat_open,
+        "a board opens with the chat put away, its keys its own"
+    );
+}
+
+/// Shift+P pats the picked message's author's pet in a game's chat too:
+/// the key is one of the message keys a chat with a selection takes.
+#[tokio::test]
+async fn shift_p_on_a_picked_message_reaches_the_realm_chat() {
+    use crate::app::activity::lounge::{SYSTEM_FINGERPRINT, SYSTEM_USERNAME};
+    use crate::app::common::primitives::Screen;
+    use late_core::models::chat_message::{ChatMessage, ChatMessageParams};
+    use late_core::models::user::{User, UserParams};
+
+    let test_db = new_test_db().await;
+    let user = create_test_user(&test_db.db, "realm-chat-pat").await;
+    let mut app = make_app(test_db.db.clone(), user.id, "realm-chat-pat-it");
+    {
+        let client = test_db.db.get().await.expect("db");
+        User::create(
+            &client,
+            UserParams {
+                fingerprint: SYSTEM_FINGERPRINT.to_string(),
+                username: SYSTEM_USERNAME.to_string(),
+                settings: serde_json::json!({ "bot": true, "system": true }),
+            },
+        )
+        .await
+        .expect("create system user");
+    }
+    let game = app
+        .realm
+        .service()
+        .open_season()
+        .await
+        .expect("open season")
+        .expect("a world rises");
+    let room_id = game.chat_room_id.expect("the world has its room");
+    let message = {
+        let client = test_db.db.get().await.expect("db");
+        ChatMessage::create(
+            &client,
+            ChatMessageParams {
+                room_id,
+                user_id: user.id,
+                body: "who has a pet out".to_string(),
+            },
+        )
+        .await
+        .expect("create message")
+    };
+
+    app.set_screen(Screen::Games);
+    app.realm.open_board(game.id, Screen::Games);
+    app.set_screen(Screen::Realm);
+    wait_for_render_contains(&mut app, "F4 chat").await;
+    app.handle_input(b"\x1bOS");
+    wait_for_render_contains(&mut app, "who has a pet out").await;
+    app.handle_input(b"k");
+    assert_eq!(
+        app.chat.selected_message_id_in_room(room_id),
+        Some(message.id),
+        "k picks the message"
+    );
+
+    app.handle_input(b"P");
+
+    assert_eq!(
+        app.chat.selected_message_id_in_room(room_id),
+        None,
+        "the pat is sent and the message let go, as on Home"
+    );
 }
 
 /// A lone Esc never reaches the realm board's own keys: it is held as a
@@ -3136,6 +3249,14 @@ async fn client_side_chat_commands_render_without_persisting_messages() {
     )
     .await
     .expect("set rules");
+    ChatRoom::set_topic_and_rules(
+        &client,
+        lounge.id,
+        Some("the big room"),
+        Some("mind the gap"),
+    )
+    .await
+    .expect("set lounge rules");
 
     let mut app = make_app(test_db.db.clone(), viewer.id, "client-commands-flow-it");
 
@@ -3166,6 +3287,25 @@ async fn client_side_chat_commands_render_without_persisting_messages() {
     wait_for_render_contains(&mut app, "be kind").await;
     wait_for_render_contains(&mut app, "no spoilers").await;
     wait_for_render_contains(&mut app, "take the bins out").await;
+    app.handle_input(b"q");
+    assert!(!app.chat.has_overlay(), "q should close the rules overlay");
+
+    app.handle_input(b"i/topic\r");
+    wait_for_render_contains(&mut app, "#side topic").await;
+    wait_for_render_contains(&mut app, "cards and tea").await;
+    app.handle_input(b"q");
+
+    // Both answer for the room the composer writes to, which an embedded
+    // chat sets without moving the rail: the rail stays on #side here.
+    app.chat.start_composing_in_room(lounge.id);
+    app.handle_input(b"/topic\r");
+    wait_for_render_contains(&mut app, "#lounge topic").await;
+    wait_for_render_contains(&mut app, "the big room").await;
+    app.handle_input(b"q");
+    app.chat.start_composing_in_room(lounge.id);
+    app.handle_input(b"/rules\r");
+    wait_for_render_contains(&mut app, "#lounge rules").await;
+    wait_for_render_contains(&mut app, "mind the gap").await;
 
     let lounge_messages = ChatMessage::list_recent(&client, lounge.id, 20)
         .await
@@ -3175,7 +3315,7 @@ async fn client_side_chat_commands_render_without_persisting_messages() {
         .expect("list private room messages");
     assert!(
         lounge_messages.is_empty() && private_messages.is_empty(),
-        "expected /binds, /members, and /rules to stay client-side"
+        "expected /binds, /members, /rules and /topic to stay client-side"
     );
 }
 
@@ -4032,7 +4172,7 @@ async fn forced_tour_board_route_ends_in_the_chat_off_a_won_board() {
     assert!(app.arcade.is_playing_game);
     assert_eq!(
         app.arcade.game_selection,
-        ArcadeGame::Puzzle(DailyPuzzle::Netwalk)
+        crate::app::arcade::state::LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::Netwalk))
     );
     assert_eq!(app.netwalk_state.difficulty(), LENT_DIFFICULTY);
     assert!(app.netwalk_state.is_daily_active());
@@ -4128,20 +4268,26 @@ async fn forced_tour_board_route_ends_in_the_chat_off_a_won_board() {
     assert!(frame.contains("the tour · the week"), "frame={frame:?}");
     assert!(frame.contains("tomorrow"), "frame={frame:?}");
     assert!(
-        frame.contains("[Enter] finish the tour · into the chat"),
+        frame.contains("[Enter] finish the tour · then pick what's next"),
         "frame={frame:?}"
     );
     app.handle_input(b"o]");
     assert_eq!(app.clubhouse.tutorial, Tutorial::VisitWeek);
     assert!(!app.arcade.solvers_open);
 
-    // Enter lands in the chat: the tour is done, input is free again (the
-    // page keys work, as in the House route's test; this app has joined
-    // no room to compose in), and the Arcade still holds the won board.
+    // Enter lands in the chat under the box that asks what next: the tour
+    // is done, and Esc on the box frees input (the page keys work, as in
+    // the House route's test; this app has joined no room to compose in).
+    // The Arcade still holds the won board.
     app.handle_input(b"\r");
     assert_eq!(app.clubhouse.tutorial, Tutorial::Done);
     assert_eq!(app.screen, Screen::Dashboard);
     assert!(!app.arcade.is_playing_game);
+    assert!(app.clubhouse.whats_next.is_some());
+    app.handle_input(b"\x1b");
+    app.pending_escape_started_at = Some(std::time::Instant::now() - Duration::from_secs(1));
+    crate::app::input::flush_pending_escape(&mut app);
+    assert!(app.clubhouse.whats_next.is_none());
     app.handle_input(b"2");
     assert_eq!(app.screen, Screen::Arcade);
     assert!(!app.arcade.is_playing_game);
@@ -5346,7 +5492,7 @@ async fn the_second_chat_tile_draws_the_pages_card_when_it_is_active() {
     )
     .await
     .expect("create system user");
-    ChatMessage::create(
+    ChatMessage::create_activity_line(
         &client,
         ChatMessageParams {
             room_id: lounge.id,
@@ -6481,17 +6627,17 @@ async fn the_keepsake_keys_open_their_boxes_on_home_only() {
     );
 
     app.handle_input(b"1");
-    // The tiles name their keys the way the bonsai names `w care`.
+    // The reef's tile names its key the way the bonsai names `w care`.
+    // The pet has no tile on the stock Home to name `p` on.
     wait_for_render_contains(&mut app, "a reef").await;
-    wait_for_render_contains(&mut app, "p care").await;
     app.handle_input(b"a");
     assert!(app.show_aquarium_modal);
-    wait_for_render_contains(&mut app, "not fed today · f feed · s more fish · q close").await;
-    app.handle_input(b"f");
+    wait_for_render_contains(&mut app, "not fed today · w feed · s more fish · q close").await;
+    app.handle_input(b"w");
     assert!(
         app.aquarium_care
             .fed_on_day(chrono::Utc::now().date_naive()),
-        "f feeds the tank from the full view"
+        "w feeds the tank from the full view"
     );
     wait_for_render_contains(&mut app, "fed today · next fry in").await;
     app.handle_input(b"q");
@@ -6995,9 +7141,10 @@ async fn a_pet_put_away_leaves_its_tile_and_stops_asking_for_care() {
     assert!(app.attention_items().contains(&Item::PetPet));
 }
 
-/// Nobody buys a pet: a brand new account has an egg on the stock Home.
-/// `/pet away` typed in the composer puts it away, the tile stays and says
-/// how to bring it back, and `/pet out` does.
+/// Nobody buys a pet: a brand new account has an egg on the stock Home,
+/// strolling the chat's Compose rule (the stock Home has no pet tile).
+/// `/pet away` typed in the composer puts it away, the answer says how to
+/// bring it back and nothing of it is left to click, and `/pet out` does.
 #[tokio::test]
 async fn a_new_account_has_an_egg_and_pet_away_and_out_are_typed_in_chat() {
     use crate::app::zen::state::{RiceLayout, ZenState};
@@ -7030,10 +7177,11 @@ async fn a_new_account_has_an_egg_and_pet_away_and_out_are_typed_in_chat() {
         .message
         .clone();
     assert!(answer.contains("/pet out"), "{answer}");
-    let frame = render_plain(&mut app);
-    assert!(
-        frame.contains("back with /pet out"),
-        "the tile stays and says so: {frame}"
+    render_plain(&mut app);
+    assert_eq!(
+        app.last_pet_rect.get(),
+        None,
+        "it has left the Compose rule: no click target is left"
     );
 
     app.handle_input(b"/pet out\r");
@@ -8819,12 +8967,13 @@ async fn a_tile_kept_to_lounge_goes_down_in_other_rooms_and_comes_back() {
     );
 }
 
-/// The care click exists to reach what waits, and the stock reef and pet keep
-/// to #lounge. With the tank or the pet due the click takes the chat there,
-/// so it lands on a reef that can take the meal and a pet that can take the
-/// pat; with both tended, the room stays yours.
+/// The care click exists to reach what waits, and the stock reef keeps to
+/// #lounge. With the tank due the click takes the chat there, so it lands on
+/// a reef that can take the meal. The stock Home's pet has no tile: it
+/// strolls the Compose rule of whichever room is up, so with only the pet
+/// due, or nothing, the room stays yours.
 #[tokio::test]
-async fn the_care_click_lands_in_the_lounge_while_the_tank_or_the_pet_is_due() {
+async fn the_care_click_lands_in_the_lounge_while_the_tank_is_due() {
     let test_db = new_test_db().await;
     let user = create_test_user(&test_db.db, "care-reef-it").await;
     let client = test_db.db.get().await.expect("db client");
@@ -8853,23 +9002,19 @@ async fn the_care_click_lands_in_the_lounge_while_the_tank_or_the_pet_is_due() {
     assert_eq!(app.chat.selected_room_id, Some(lounge.id));
     assert!(app.reef_tile_inner().is_some(), "the click found the reef");
 
-    // The tank fed, the pet still waits beside it.
+    // The tank fed, the pet still waits: it is on this room's own Compose
+    // rule, so the click has nowhere to take the chat.
     app.handle_input(b"\x1f");
     app.handle_input(b"announcements\r");
     app.aquarium_care.feed();
-    render_plain(&mut app);
-    assert_eq!(
-        app.last_pet_rect.get(),
-        None,
-        "the pet is down in this room"
-    );
     crate::app::zen::input::open_care(&mut app);
-    assert_eq!(app.chat.selected_room_id, Some(lounge.id));
+    assert_eq!(app.chat.selected_room_id, Some(announcements.id));
     render_plain(&mut app);
-    assert!(app.last_pet_rect.get().is_some(), "the click found the pet");
+    assert!(
+        app.last_pet_rect.get().is_some(),
+        "the pet can take the pat where the click left the chat"
+    );
 
-    app.handle_input(b"\x1f");
-    app.handle_input(b"announcements\r");
     app.pet_state
         .pat(std::time::Instant::now(), chrono::Utc::now().date_naive());
     crate::app::zen::input::open_care(&mut app);
@@ -9057,4 +9202,172 @@ async fn leaving_a_synced_background_forgets_it_before_drawing() {
         drawn.add_modifier.contains(Modifier::REVERSED),
         "the reset frame filled from the synced canvas: {drawn:?}"
     );
+}
+
+/// A headline is pinned to its room's title: #lounge's rule shows the first
+/// line of it with the key, `o` puts the cursor on the message, and when
+/// the message is further back than the loaded tail `o` opens the history
+/// modal on it instead, as a search hit does.
+#[tokio::test]
+async fn a_headline_is_pinned_to_the_lounge_title_and_o_goes_to_its_message() {
+    const FIRST_LINE: &str = "The November awards are in!";
+
+    let test_db = new_test_db().await;
+    let user = create_test_user(&test_db.db, "pin-flow-it").await;
+    let house = create_test_user(&test_db.db, "pin-flow-house").await;
+    let client = test_db.db.get().await.expect("db client");
+    let lounge = ChatRoom::ensure_lounge(&client)
+        .await
+        .expect("ensure lounge room");
+    ChatRoomMember::join(&client, lounge.id, user.id)
+        .await
+        .expect("join lounge room");
+    let headline = ChatMessage::create_headline(
+        &client,
+        ChatMessageParams {
+            room_id: lounge.id,
+            user_id: house.id,
+            body: format!("{FIRST_LINE}\nChips: @pin-flow-it\nCongrats!"),
+        },
+        chrono::Utc::now() + chrono::Duration::hours(2),
+    )
+    .await
+    .expect("create headline");
+
+    let mut app = make_app(test_db.db.clone(), user.id, "pin-flow-it");
+    app.resize(200, 50).expect("resize test terminal");
+    // The key follows the first line on the title row only: the message
+    // itself goes on to its second line.
+    wait_for_render_contains(&mut app, &format!("{FIRST_LINE} o open")).await;
+    let frame = render_plain(&mut app);
+    assert_eq!(
+        frame.matches(FIRST_LINE).count(),
+        2,
+        "once on the title, once in the message: {frame:?}"
+    );
+    assert_eq!(
+        frame.matches("Congrats!").count(),
+        1,
+        "only the first line is pinned: {frame:?}"
+    );
+
+    assert_eq!(app.chat.selected_message_id, None);
+    app.handle_input(b"o");
+    assert_eq!(app.chat.selected_message_id, Some(headline.id));
+    assert!(!app.chat.history_modal.is_open());
+
+    // The same key with the message out of the loaded tail.
+    app.handle_input(b"G");
+    assert_eq!(app.chat.selected_message_id, None);
+    for (room, messages) in &mut app.chat.rooms {
+        if room.id == lounge.id {
+            messages.clear();
+        }
+    }
+    app.handle_input(b"o");
+    assert!(
+        app.chat.history_modal.is_open(),
+        "a pin further back than the tail opens in the history modal"
+    );
+}
+
+/// A click on a name in Home's friends tile opens that friend's profile;
+/// a click below the last name opens nothing (user feedback: "when clicking
+/// a name in the friends list I want their profile to open up").
+#[tokio::test]
+async fn a_click_on_a_friend_in_the_friends_tile_opens_their_profile() {
+    use crate::app::chat::state::ActiveFriend;
+    use crate::app::common::primitives::Screen;
+    use crate::app::zen::state::{Node, TileKind};
+    use late_core::models::user::{AudioSource, InteractionMode};
+
+    let test_db = new_test_db().await;
+    let viewer = create_test_user(&test_db.db, "friends-click-viewer").await;
+    let friend = create_test_user(&test_db.db, "friends-click-friend").await;
+    let mut app = make_app(test_db.db.clone(), viewer.id, "friends-click-flow-it");
+    app.resize(120, 40).expect("resize test terminal");
+    app.set_screen(Screen::Dashboard);
+    app.interaction_mode = InteractionMode::Hybrid;
+    app.home.rice.root = Node::leaf(TileKind::Friends);
+    app.home.focus = 0;
+    app.active_friends = vec![ActiveFriend {
+        user_id: friend.id,
+        username: "friends-click-friend".to_string(),
+        audio_source: AudioSource::Radio,
+        online_since: std::time::Instant::now(),
+        away: false,
+    }];
+    let (_, _, inner) = app.home_tile_rects()[0];
+
+    let below = format!("\x1b[<0;{};{}M", inner.x + 3, inner.y + 3);
+    app.handle_input(below.as_bytes());
+    assert!(!app.show_profile_modal, "no friend on that row");
+
+    let on_name = format!("\x1b[<0;{};{}M", inner.x + 3, inner.y + 1);
+    app.handle_input(on_name.as_bytes());
+    assert!(app.show_profile_modal, "the friend's row opens a profile");
+    wait_for_render_contains(&mut app, "profile · friends-click-friend").await;
+}
+
+/// A left-click on Home's bonsai tile is the tree's care in one gesture:
+/// the care box opens and a living tree is watered, its status row saying
+/// how it went. A click off the tile leaves the tree alone.
+#[tokio::test]
+async fn a_click_on_the_bonsai_tile_opens_care_and_waters_the_tree() {
+    use crate::app::common::primitives::Screen;
+    use crate::app::zen::state::{Dir, Node, TileKind};
+    use late_core::models::user::InteractionMode;
+
+    let test_db = new_test_db().await;
+    let viewer = create_test_user(&test_db.db, "bonsai-click-viewer").await;
+    let mut app = make_app(test_db.db.clone(), viewer.id, "bonsai-click-flow-it");
+    app.resize(120, 40).expect("resize test terminal");
+    app.set_screen(Screen::Dashboard);
+    app.interaction_mode = InteractionMode::Hybrid;
+    app.home.rice.root = Node::split(
+        Dir::Row,
+        500,
+        Node::leaf(TileKind::Bonsai),
+        Node::leaf(TileKind::Clock),
+    );
+    app.home.focus = 0;
+    let rects = app.home_tile_rects();
+    let (_, _, bonsai) = rects[0];
+    let (_, _, clock) = rects[1];
+
+    let off_tile = format!("\x1b[<0;{};{}M", clock.x + 2, clock.y + 2);
+    app.handle_input(off_tile.as_bytes());
+    assert!(
+        !app.show_bonsai_modal,
+        "a click elsewhere is not the tree's"
+    );
+
+    let on_tree = format!("\x1b[<0;{};{}M", bonsai.x + 2, bonsai.y + 2);
+    app.handle_input(on_tree.as_bytes());
+    assert!(app.show_bonsai_modal, "the click opens the care box");
+    wait_for_render_contains(&mut app, "Watered (+200 chips)").await;
+}
+
+/// The Pair guide's listen link copies with `c`, so it reaches a laptop
+/// without a phone scanning the QR first. Other topics leave `c` alone.
+#[tokio::test]
+async fn c_on_the_pair_guide_copies_the_listen_link() {
+    use crate::app::help_modal::data::HelpTopic;
+
+    let test_db = new_test_db().await;
+    let viewer = create_test_user(&test_db.db, "pair-copy-viewer").await;
+    let mut app = make_app(test_db.db.clone(), viewer.id, "pair-copy-flow-it");
+    app.show_help = true;
+
+    app.help_modal_state.open(HelpTopic::Chat);
+    app.handle_input(b"c");
+    assert_eq!(app.pending_clipboard, None, "c is the Pair topic's only");
+
+    app.help_modal_state.open(HelpTopic::Pair);
+    app.handle_input(b"c");
+    assert_eq!(
+        app.pending_clipboard,
+        Some(crate::app::state::listen_url(&app.web_url))
+    );
+    assert!(app.show_help, "copying keeps the guide open");
 }

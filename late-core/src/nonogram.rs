@@ -159,14 +159,32 @@ pub enum Cell {
     Empty,
 }
 
-/// Solves a puzzle by line logic alone: each row and column on its own is
-/// checked against every placement of its clue that fits the cells known so
-/// far, and a cell all those placements agree on is fixed. Passes repeat
-/// until nothing moves. Returns the grid when that fixes every cell; since
-/// each cell was forced, it is then also the only answer. `None` when the
-/// clues contradict themselves, or the logic stalls with cells still open,
-/// so that finishing would take a guess.
+/// Solves a puzzle by line logic alone, as far as it goes ([`line_logic`]).
+/// Returns the grid when that fixes every cell; since each cell was forced,
+/// it is then also the only answer. `None` when the clues contradict
+/// themselves, or the logic stalls with cells still open, so that finishing
+/// would take a guess.
 pub fn solve_by_lines(row_clues: &[Vec<u8>], col_clues: &[Vec<u8>]) -> Option<Vec<Vec<u8>>> {
+    line_logic(row_clues, col_clues)?
+        .into_iter()
+        .map(|row| {
+            row.into_iter()
+                .map(|cell| match cell {
+                    Cell::Filled => Some(1),
+                    Cell::Empty => Some(0),
+                    Cell::Unknown => None,
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// Everything line logic can say about a puzzle: each row and column on its
+/// own is checked against every placement of its clue that fits the cells
+/// known so far, and a cell all those placements agree on is fixed. Passes
+/// repeat until nothing moves; a cell still `Unknown` then would take a
+/// guess. `None` when the clues contradict themselves.
+pub(crate) fn line_logic(row_clues: &[Vec<u8>], col_clues: &[Vec<u8>]) -> Option<Vec<Vec<Cell>>> {
     let width = col_clues.len();
     let mut grid = vec![vec![Cell::Unknown; width]; row_clues.len()];
     loop {
@@ -190,20 +208,9 @@ pub fn solve_by_lines(row_clues: &[Vec<u8>], col_clues: &[Vec<u8>]) -> Option<Ve
             }
         }
         if !moved {
-            break;
+            return Some(grid);
         }
     }
-    grid.into_iter()
-        .map(|row| {
-            row.into_iter()
-                .map(|cell| match cell {
-                    Cell::Filled => Some(1),
-                    Cell::Empty => Some(0),
-                    Cell::Unknown => None,
-                })
-                .collect()
-        })
-        .collect()
 }
 
 /// Whether some placement of `clues` fits the known cells of `line`, so the

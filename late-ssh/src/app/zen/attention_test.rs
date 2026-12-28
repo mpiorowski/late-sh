@@ -19,7 +19,7 @@ fn nothing_waiting_is_an_empty_list() {
 }
 
 #[test]
-fn the_list_puts_results_first_then_people_and_the_companions() {
+fn the_list_puts_results_first_then_people_then_tree_pet_and_tank() {
     let dm = Item::Dm {
         room_id: Uuid::nil(),
         peer: "ana".to_string(),
@@ -38,7 +38,7 @@ fn the_list_puts_results_first_then_people_and_the_companions() {
         }],
         unread: vec![dm.clone(), mention.clone()],
         tank_due: true,
-        tree_due: false,
+        tree_due: true,
         pet_due: true,
     });
     assert_eq!(
@@ -50,8 +50,9 @@ fn the_list_puts_results_first_then_people_and_the_companions() {
             },
             dm,
             mention,
-            Item::FeedTank,
+            Item::WaterTree,
             Item::PetPet,
+            Item::FeedTank,
         ]
     );
     let words: Vec<String> = listed.iter().map(Item::label).collect();
@@ -61,14 +62,22 @@ fn the_list_puts_results_first_then_people_and_the_companions() {
             "result: battleship vs lee",
             "@ana · 3 new",
             "@bo in #lounge",
-            "tank",
+            "tree",
             "pet",
+            "tank",
         ]
     );
     let keys: Vec<Option<HouseKey>> = listed.iter().map(Item::care_key).collect();
     assert_eq!(
         keys,
-        vec![None, None, None, Some(HouseKey::Reef), Some(HouseKey::Care)]
+        vec![
+            None,
+            None,
+            None,
+            Some(HouseKey::Tend),
+            Some(HouseKey::Care),
+            Some(HouseKey::Reef),
+        ]
     );
 }
 

@@ -1,20 +1,11 @@
 use std::time::Instant;
 
 use chrono::{DateTime, NaiveDate, Utc};
+use late_core::models::field::FieldGame;
 use late_core::models::leaderboard::DailyPuzzle;
 use uuid::Uuid;
 
 use crate::metrics;
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ActivityCategory {
-    Session,
-    Game,
-    Bonsai,
-    /// The pet and the aquarium: private daily care, like the bonsai.
-    Companion,
-    Quest,
-}
 
 /// Who took a realm, and how the headline says they took it.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -23,6 +14,63 @@ pub struct RealmWinner {
     /// The realm's own words for how it was won ("conquered the realm"), so
     /// this domain never has to know its rules.
     pub took_it: &'static str,
+}
+
+/// What a cleared shared board was.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ClearedField {
+    Minefield,
+    /// What the picture turned out to be: told now, and never before.
+    Mural {
+        title: String,
+    },
+    Quilt,
+}
+
+/// A cleared shared board as #lounge is told it: the
+/// numbers the headline lists, read by the open that cleared it in that
+/// open's transaction (`app/field/svc.rs`).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FieldClearedStory {
+    /// Keys the #lounge repeat throttle.
+    pub board_id: Uuid,
+    pub number: i64,
+    pub field: ClearedField,
+    /// How long it stood, `6d 4h`.
+    pub took: String,
+    pub hands: u32,
+    /// Cells opened or filled: all there were.
+    pub cells: u32,
+    /// Mines hit, or wrong cells and digits, on the way.
+    pub craters: u32,
+    /// The named hands with the most good moves, most first, three at
+    /// most, each with its count: a minefield's flood is one open, so the
+    /// first click's luck does not top the list.
+    pub top: Vec<(String, u32)>,
+    /// The hands paid, the opens that took, and what each got.
+    pub paid: u32,
+    pub reward_opens: u32,
+    pub reward_chips: i64,
+    /// The games the house can now vote for, and when that closes and the
+    /// winner opens.
+    pub next: Vec<FieldGame>,
+    pub vote_closes_at: DateTime<Utc>,
+}
+
+/// A shared board opening, as #lounge is told it: the board is in play,
+/// and these are the rules a newcomer needs to join it. Claimed once the
+/// house hour comes (`app/field/svc.rs::claim_opening`).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FieldOpenedStory {
+    /// Keys the #lounge repeat throttle.
+    pub board_id: Uuid,
+    pub number: i64,
+    pub game: FieldGame,
+    /// Moves each person gets a UTC day.
+    pub daily_opens: u32,
+    /// The opens on a board that take a share when it falls, and the share.
+    pub reward_opens: u32,
+    pub reward_chips: i64,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -143,6 +191,18 @@ pub enum ActivityKind {
         ticket_price: i64,
         draws_in_secs: i64,
     },
+    /// The house field was cleared (`app/field`): whoever opened the last
+    /// cell is the line's author, with how many hands the board took and
+    /// how many mines were hit on the way. Once per board, by the write
+    /// that cleared it. `board_id` keys the #lounge repeat throttle.
+    /// Boxed: it is the longest story, and every event is as big as the
+    /// biggest.
+    FieldCleared(Box<FieldClearedStory>),
+    /// A house field board opened (`app/field`): the invitation to the
+    /// whole house. Nobody did anything, so there is no user. Once per
+    /// board, by the replica that claimed it. `board_id` keys the #lounge
+    /// repeat throttle.
+    FieldOpened(FieldOpenedStory),
     /// Someone this user invited became a regular, and both of them were
     /// paid for it. The event belongs to the inviter; `invitee` is the
     /// friend they brought. Once per invitee forever (the referral row is
@@ -223,8 +283,8 @@ pub enum ActivityKind {
     },
     /// The owner cut the sprout.
     AquariumSproutCut,
-    /// A sprout left a week withered: the owner already owns the cap of
-    /// plants, so nothing grew. Settled at login or on the day edge.
+    /// A sprout left a week withered: the tank had no room for another
+    /// plant, so nothing grew. Settled at login or on the day edge.
     AquariumSproutWithered,
     /// The first pet of the UTC day cleared the DB chip gate.
     PetPetted,
@@ -255,49 +315,6 @@ pub enum ActivityKind {
         /// rollover announced twice is announced once.
         day: i32,
     },
-}
-
-impl ActivityKind {
-    pub fn category(&self) -> ActivityCategory {
-        match self {
-            Self::UserJoined
-            | Self::UsernameEffectApplied { .. }
-            | Self::BadgeRented { .. }
-            | Self::TitleApplied { .. }
-            | Self::BurnMilestone { .. }
-            | Self::MessageGilded { .. }
-            | Self::RoundBought { .. }
-            | Self::PotDrawn { .. }
-            | Self::PotClosing { .. }
-            | Self::ReferralRewarded { .. }
-            | Self::CyberspacePosted { .. }
-            | Self::WentLive { .. }
-            | Self::WatchingStream { .. }
-            | Self::EventPosted { .. }
-            | Self::EventStarting { .. } => ActivityCategory::Session,
-            Self::GameWon { .. }
-            | Self::GameEvent { .. }
-            | Self::GameLost { .. }
-            | Self::GameStarted { .. }
-            | Self::BossSlain { .. }
-            | Self::SatDown { .. }
-            | Self::RealmCalls { .. }
-            | Self::RealmSeasonOpened { .. }
-            | Self::RealmSeasonEnded { .. }
-            | Self::DailyResult { .. } => ActivityCategory::Game,
-            Self::GameScored { .. } => ActivityCategory::Quest,
-            Self::BonsaiWatered | Self::BonsaiLost { .. } => ActivityCategory::Bonsai,
-            Self::AquariumFed
-            | Self::AquariumFryHatched { .. }
-            | Self::AquariumFryNoRoom
-            | Self::AquariumFishLost { .. }
-            | Self::AquariumSprouted { .. }
-            | Self::AquariumSproutRooted { .. }
-            | Self::AquariumSproutCut
-            | Self::AquariumSproutWithered
-            | Self::PetPetted => ActivityCategory::Companion,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -983,6 +1000,48 @@ impl ActivityEvent {
         )
     }
 
+    /// The house field was cleared, told from the side of whoever opened
+    /// the last cell.
+    pub fn field_cleared(
+        last_hand_id: Uuid,
+        last_hand: impl Into<String>,
+        story: FieldClearedStory,
+    ) -> Self {
+        let action = match &story.field {
+            ClearedField::Minefield => format!(
+                "opened the last cell of minefield board {}, cleared by {} hands",
+                story.number, story.hands
+            ),
+            ClearedField::Mural { title } => format!(
+                "filled the last cell of the mural, {} hands' work: {title}",
+                story.hands
+            ),
+            ClearedField::Quilt => format!(
+                "placed the last digit of the quilt, {} hands' work",
+                story.hands
+            ),
+        };
+        Self::new(
+            Some(last_hand_id),
+            last_hand,
+            ActivityKind::FieldCleared(Box::new(story)),
+            action,
+        )
+    }
+
+    /// A house field board opened. Attributed to nobody, like a realm
+    /// rising: the invitation is the house's, and the ticker line names
+    /// the board itself, "minefield board 8 is open in the Arcade".
+    pub fn field_opened(story: FieldOpenedStory) -> Self {
+        let action = format!("board {} is open in the Arcade", story.number);
+        Self::new(
+            None,
+            story.game.as_str(),
+            ActivityKind::FieldOpened(story),
+            action,
+        )
+    }
+
     /// A finished daily match with a winner. The line names only the winner and
     /// the game — "{winner} won a game of {game}" — never the loser: a friendly
     /// clubhouse feed, not a scoreboard that shames whoever lost. `match_id`
@@ -1294,10 +1353,6 @@ impl ActivityEvent {
             at: Instant::now(),
             occurred_at,
         }
-    }
-
-    pub fn category(&self) -> ActivityCategory {
-        self.kind.category()
     }
 }
 

@@ -1,7 +1,8 @@
 use crate::app::common::text_layout;
 
 use late_core::models::marketplace::{
-    BONSAI_CONSUMABLE_ITEM_KIND, CHAT_CONSUMABLE_ITEM_KIND, TankStockKind,
+    AQUARIUM_MAX_OWNED_PER_SPECIES, BONSAI_CONSUMABLE_ITEM_KIND, CHAT_CONSUMABLE_ITEM_KIND,
+    TankStockKind,
 };
 use ratatui::{
     Frame,
@@ -506,12 +507,12 @@ fn draw_item_detail(
     if item.is_sprout() {
         let dim = Style::default().fg(theme::TEXT_DIM());
         let plants_full =
-            state.owned_tank_stock(TankStockKind::Plant) >= TankStockKind::Plant.cap();
+            state.tank_stock_in_water(TankStockKind::Plant) >= TankStockKind::Plant.water_cap();
         let floor = match sprout {
             SproutStatus::Standing { .. } | SproutStatus::Rooting if plants_full => {
                 format!(
-                    "it will wither: you already own {} plants",
-                    TankStockKind::Plant.cap()
+                    "it will wither: {} plants in the tank, park one to let it root",
+                    TankStockKind::Plant.water_cap()
                 )
             }
             SproutStatus::Standing { days_to_root: 1 } => {
@@ -566,11 +567,14 @@ fn draw_item_detail(
             Span::styled(
                 match kind {
                     TankStockKind::Fish => {
-                        format!("max {} fish, in the tank or parked", kind.cap())
+                        format!(
+                            "max {} fish in the tank, {AQUARIUM_MAX_OWNED_PER_SPECIES} owned of each",
+                            kind.water_cap()
+                        )
                     }
                     TankStockKind::Plant => format!(
-                        "max {} plants, in the tank or parked; plants never die",
-                        kind.cap()
+                        "max {} plants in the tank, {AQUARIUM_MAX_OWNED_PER_SPECIES} owned of each; plants never die",
+                        kind.water_cap()
                     ),
                 },
                 Style::default().fg(theme::TEXT_DIM()),
@@ -579,15 +583,15 @@ fn draw_item_detail(
         if item.is_welcome_fish() {
             let dim = Style::default().fg(theme::TEXT_DIM());
             let fed_days = care.fed_days_to_next_fry_on(today);
-            let fish_full =
-                state.owned_tank_stock(TankStockKind::Fish) >= TankStockKind::Fish.cap();
+            let water_full =
+                state.tank_stock_in_water(TankStockKind::Fish) >= TankStockKind::Fish.water_cap();
             lines.push(Line::from(vec![
                 Span::raw("  next   "),
                 Span::styled(
                     match fed_days {
-                        _ if fish_full => format!(
-                            "no room for a fry: you already own {} fish",
-                            TankStockKind::Fish.cap()
+                        _ if water_full => format!(
+                            "no room for a fry: {} fish in the tank, park one to make room",
+                            TankStockKind::Fish.water_cap()
                         ),
                         1 => "a fry hatches at the next meal".to_string(),
                         days => format!("a fry hatches after {days} more straight fed days"),

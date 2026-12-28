@@ -1031,19 +1031,6 @@ impl State {
         format!("{}:{:02}.{}", mins, secs, tenth)
     }
 
-    /// Absolute `player_pos_m` value at which stage `idx` begins.
-    /// Stage 0 always starts at 0 (the pre-stage zone is before that).
-    pub fn stage_start_pos_m(&self, idx: usize) -> f32 {
-        let Some(track) = self.active_track else {
-            return 0.0;
-        };
-        let scale = self.distance_scale();
-        track.stages[..idx]
-            .iter()
-            .map(|s| s.distance_km * 1000.0 * scale)
-            .sum()
-    }
-
     fn is_near_stage_boundary(&self, pos: f32) -> bool {
         let Some(track) = self.active_track else {
             return false;

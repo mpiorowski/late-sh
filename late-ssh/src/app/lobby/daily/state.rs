@@ -7,7 +7,7 @@ use ratatui::layout::Rect;
 use tokio::sync::{broadcast, oneshot, watch};
 use uuid::Uuid;
 
-use crate::app::live::pick::{LIVE_AIM_WINDOW, LIVE_STAMP_HORIZON, LiveCandidate, LiveSource};
+use crate::app::live::pick::{LIVE_STAMP_HORIZON, LiveCandidate, LiveSource};
 use crate::app::{
     common::primitives::{Banner, Screen},
     games::{
@@ -116,10 +116,6 @@ pub struct DailyState {
 
     pub board: Option<DailyBoardState>,
 
-    /// The latest aim per match another player is lining up, and when it
-    /// arrived. Presentation only, like the aim itself: pruned past
-    /// `LIVE_AIM_WINDOW` on every tick, so it holds tables in play right now.
-    live_aims: HashMap<Uuid, (PoolAimShare, Instant)>,
     /// Matches that ended inside `LIVE_STAMP_HORIZON`, kept for the live
     /// strip (`note_results`) after their rows leave the snapshot.
     live_results: Vec<LiveResult>,
@@ -807,7 +803,6 @@ impl DailyState {
             own_loss: false,
             pool_finish_hold: None,
             board: None,
-            live_aims: HashMap::new(),
             live_results: Vec::new(),
         }
     }
@@ -872,8 +867,6 @@ impl DailyState {
             self.own_loss |= held.own_loss;
             changed = true;
         }
-        self.live_aims
-            .retain(|_, (_, at)| now.saturating_duration_since(*at) < LIVE_AIM_WINDOW);
         DailyTick {
             banner,
             changed,
@@ -994,13 +987,6 @@ impl DailyState {
                 by_user_id,
                 aim,
             } => {
-                // Every other player's aim is also news for the live strip.
-                // It is stored, not repainted: the strip repaints on the
-                // half-tick edge while it draws a cue (`LiveState::aiming`),
-                // so a shooter sweeping the cue costs no frames beyond that.
-                if by_user_id != self.user_id {
-                    self.live_aims.insert(match_id, (aim, Instant::now()));
-                }
                 let mut drawn_on = false;
                 if by_user_id != self.user_id
                     && let Some(board) = &mut self.board
@@ -1143,8 +1129,8 @@ impl DailyState {
     }
 
     /// Every active match, the viewer's own included, as the live strip
-    /// weighs it: its last write, and its shooter's aim if one is fresh.
-    /// Then every match that just ended, stamped with its finish.
+    /// weighs it: its last write. Then every match that just ended, stamped
+    /// with its finish.
     pub fn live_candidates(&self) -> Vec<LiveCandidate> {
         let active = self
             .snapshot
@@ -1153,34 +1139,26 @@ impl DailyState {
             .map(|item| LiveCandidate {
                 source: LiveSource::DailyMatch(item.id),
                 updated: item.updated,
-                aimed_at: self.live_aims.get(&item.id).map(|(_, at)| *at),
             });
         let results = self.live_results.iter().map(|noted| LiveCandidate {
             source: LiveSource::DailyResult(noted.item.id),
             updated: noted.item.updated,
-            aimed_at: None,
         });
         active.chain(results).collect()
     }
 
-    /// One active match as the live strip paints it: its board, and a fresh
-    /// aim if its shooter is lining up. `None` once it left the lobby.
+    /// One active match as the live strip paints it: its board. `None` once
+    /// it left the lobby.
     pub fn live_match_view(&self, match_id: Uuid) -> Option<MatchStripView<'_>> {
         let item = self
             .snapshot
             .active_matches
             .iter()
             .find(|item| item.id == match_id)?;
-        let aim = self
-            .live_aims
-            .get(&item.id)
-            .filter(|(_, at)| at.elapsed() < LIVE_AIM_WINDOW)
-            .map(|(aim, _)| aim);
         Some(MatchStripView {
             view: LiveView {
                 item,
                 board: &item.board,
-                aim,
             },
             finish: None,
         })
@@ -1230,7 +1208,6 @@ impl DailyState {
             view: LiveView {
                 item: &result.item,
                 board: &result.item.board,
-                aim: None,
             },
             finish: Some(result.headline.as_str()),
         })

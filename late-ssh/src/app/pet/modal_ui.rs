@@ -1,13 +1,13 @@
 //! The care box: a pen the pet walks in, with everything its owner can do
 //! for it listed underneath. The pen is the tile's own box (`draw_pet_box`),
-//! so a click on the pet, a ball on the floor and a trick all happen here
-//! exactly as they do on Home.
+//! so a click on the pet and a ball on the floor happen here exactly as
+//! they do on Home.
 //!
 //! Each care row is a label and pieces that flow under it: a row too long
 //! for the box goes on under its own value column, never past the border,
 //! and the box is as tall as its rows.
 
-use late_core::models::pet::{Form, PetSpecies, Stage, Trick, VisitKind};
+use late_core::models::pet::{Form, PetSpecies, Stage, TreatKind, VisitKind};
 use ratatui::{
     Frame,
     layout::{Constraint, Flex, Layout, Rect},
@@ -17,15 +17,23 @@ use ratatui::{
 };
 
 use super::session::PetState;
-use super::state::{FETCHES_A_PLAY, Need, TRICK_DAYS, hatch_wait, treat_title, treat_wait};
+use super::spar::state::{
+    CHEER_PERCENT, CHEER_PERCENT_CAP, DEFENSE_CHIPS, PAYOUT_TIMES, STAKE_CHIPS, Stance,
+    save_percent, style_of,
+};
+use super::spar::svc::{SparSheet, defenses_label};
+use super::state::{FETCHES_A_PLAY, Need, RESTLESS_DAYS, hatch_wait, treat_wait};
 use super::ui::{Neighbours, PetView, draw_pet_box, guest_label, pick_name, still_rows};
-use crate::app::common::{text_layout::clip_spans, theme};
+use crate::app::common::{primitives::thousands, text_layout::clip_spans, theme};
 
-const MODAL_WIDTH: u16 = 76;
-const PEN_ROWS: u16 = 6;
-/// The border, the pen, a blank, the summary, a blank, then the care rows,
-/// a blank and the key row.
-const CHROME_ROWS: u16 = 2 + PEN_ROWS + 3 + 2;
+const MODAL_WIDTH: u16 = 88;
+/// The pen's rows where the terminal has them.
+const PEN_ROWS: u16 = 10;
+/// The fewest it keeps on a short terminal: room for the pet and a toy.
+const MIN_PEN_ROWS: u16 = 6;
+/// Everything but the pen and the care rows: the border, a blank, the
+/// summary, a blank, then after the care rows a blank and the key row.
+const CHROME_ROWS: u16 = 2 + 3 + 2;
 /// The care rows' label column.
 const LABEL_WIDTH: usize = 9;
 /// The label and the column of air before it.
@@ -35,17 +43,32 @@ const PICK_CELL: usize = 13;
 /// How many visitors and guests a row names before it counts the rest.
 const NAMED: usize = 3;
 
-pub(crate) fn draw(frame: &mut Frame, area: Rect, view: &PetView<'_>) {
+pub(crate) fn draw(
+    frame: &mut Frame,
+    area: Rect,
+    view: &PetView<'_>,
+    spar_sheet: Option<SparSheet>,
+) {
     let state = view.state;
     let width = MODAL_WIDTH.min(area.width);
-    let rows = care_lines(state, usize::from(width.saturating_sub(2)));
-    let height = CHROME_ROWS + rows.len() as u16;
-    let popup = centered_rect(width, height, area);
+    let rows = care_lines(state, spar_sheet, usize::from(width.saturating_sub(2)));
+    // On a short terminal the pen gives up rows before a care row is cut.
+    let fixed = CHROME_ROWS + rows.len() as u16;
+    let pen_rows = area
+        .height
+        .saturating_sub(fixed)
+        .clamp(MIN_PEN_ROWS, PEN_ROWS);
+    let popup = centered_rect(width, fixed + pen_rows, area);
     frame.render_widget(Clear, popup);
 
+    // A crown goes by the name of the one that holds the rug.
+    let crown = match spar_sheet.and_then(|sheet| sheet.rug_defenses) {
+        Some(_) => "👑 ",
+        None => "",
+    };
     let title = match state.title() {
-        Some(title) => format!(" {} {title} ", state.display_name()),
-        None => format!(" {} ", state.display_name()),
+        Some(title) => format!(" {crown}{} {title} ", state.display_name()),
+        None => format!(" {crown}{} ", state.display_name()),
     };
     let block = Block::default()
         .title(title)
@@ -60,7 +83,7 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, view: &PetView<'_>) {
     frame.render_widget(block, popup);
 
     let layout = Layout::vertical([
-        Constraint::Length(PEN_ROWS),
+        Constraint::Length(pen_rows),
         Constraint::Length(1),
         Constraint::Length(1),
         Constraint::Length(1),
@@ -73,7 +96,10 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, view: &PetView<'_>) {
     draw_pet_box(frame, layout[0], view, Neighbours::default());
     frame.render_widget(Paragraph::new(summary_line(state).centered()), layout[2]);
     frame.render_widget(Paragraph::new(rows), layout[4]);
-    frame.render_widget(Paragraph::new(footer_line().centered()), layout[6]);
+    frame.render_widget(
+        Paragraph::new(footer_line(!state.guests().is_empty()).centered()),
+        layout[6],
+    );
 }
 
 /// What it is and how far along: `young cat · day 12 · bond 4 · idle`. An
@@ -172,7 +198,7 @@ fn flow(label_text: &str, pieces: Vec<Piece>, width: usize) -> Vec<Line<'static>
 /// what it can become (the three animals an egg hatches into, the two
 /// drawings a hatched pet grows into) in place of the row that says how
 /// far along it is.
-fn care_lines(state: &PetState, width: usize) -> Vec<Line<'static>> {
+fn care_lines(state: &PetState, spar_sheet: Option<SparSheet>, width: usize) -> Vec<Line<'static>> {
     let growth = state.growth();
     let stage = growth.stage();
     let hatched = match stage {
@@ -194,7 +220,7 @@ fn care_lines(state: &PetState, width: usize) -> Vec<Line<'static>> {
             ];
             pieces.extend(words(
                 gap(),
-                &format!("{name} {} for the day", treat_title(kind)),
+                &format!("{name} {} for the day", kind.title()),
             ));
             pieces
         }
@@ -209,7 +235,7 @@ fn care_lines(state: &PetState, width: usize) -> Vec<Line<'static>> {
             let mut pieces = words(dot(), &format!("ate a {} treat", kind.as_str()));
             pieces.extend(words(
                 dot(),
-                &format!("{name} {} until the day ends", treat_title(kind)),
+                &format!("{name} {} until the day ends", kind.title()),
             ));
             pieces
         }
@@ -247,60 +273,20 @@ fn care_lines(state: &PetState, width: usize) -> Vec<Line<'static>> {
         part(vec![key("m"), text(" toy mouse")]),
     ];
     play.extend(words(dot(), "or click the floor"));
-    let teaching = state.teaching();
-    // Why it is restless, and how far the fetches have got. A practice is
-    // offered only while there is a trick left to practise.
+    // Why it is restless, and how far the fetches have got.
     if let Some(days) = growth.unplayed_days() {
         let left = FETCHES_A_PLAY.saturating_sub(state.fetched_today());
         play.push(part(vec![glow("restless")]));
         play.extend(words(gap(), &format!("no play in {days} days,")));
         play.extend(words(
             gap(),
-            &match (left, teaching) {
-                (1, Some(_)) => "1 more fetch or a practice settles it".to_string(),
-                (left, Some(_)) => format!("{left} more fetches or a practice settle it"),
-                (1, None) => "1 more fetch settles it".to_string(),
-                (left, None) => format!("{left} more fetches settle it"),
+            &match left {
+                1 => "1 more fetch settles it".to_string(),
+                left => format!("{left} more fetches settle it"),
             },
         ));
     }
     rows.extend(flow("play", play, width));
-
-    let tricks = Trick::ALL
-        .into_iter()
-        .map(|trick| {
-            let known = growth.tricks.contains(&trick);
-            let progress = match (known, growth.learning == Some(trick)) {
-                (true, _) => " ✓".to_string(),
-                (false, true) => format!(" {}/{TRICK_DAYS}", growth.learning_days),
-                (false, false) => String::new(),
-            };
-            let word = format!("{}{progress}", trick.as_str());
-            Piece {
-                lead: Span::styled("  ", dim()),
-                spans: vec![match (teaching == Some(trick), known) {
-                    (true, _) => Span::styled(
-                        format!("›{word}"),
-                        Style::default()
-                            .fg(theme::AMBER_GLOW())
-                            .add_modifier(Modifier::BOLD),
-                    ),
-                    (false, true) => text(&word),
-                    (false, false) => faint(&word),
-                }],
-            }
-        })
-        .collect();
-    rows.extend(flow("tricks", tricks, width));
-    rows.extend(flow(
-        "",
-        vec![
-            part(vec![key("t"), text(" next")]),
-            part(vec![key("p"), text(" practise")]),
-            part(vec![key("r"), text(" perform")]),
-        ],
-        width,
-    ));
 
     let came_by = match state.care.came_by.as_slice() {
         [] => words(dot(), "nobody since you last looked"),
@@ -327,7 +313,7 @@ fn care_lines(state: &PetState, width: usize) -> Vec<Line<'static>> {
     };
     rows.extend(flow("came by", came_by, width));
 
-    // Who is staying, all of them: the pen draws the newest two.
+    // Who is staying, all of them: the pen draws the newest three.
     match state.guests() {
         [] => {}
         guests => {
@@ -346,8 +332,13 @@ fn care_lines(state: &PetState, width: usize) -> Vec<Line<'static>> {
                 ));
             }
             pieces.extend(words(dot(), "each stays an hour"));
+            pieces.push(part(vec![key("g"), text(" pat guest")]));
             rows.extend(flow("here now", pieces, width));
         }
+    }
+
+    if hatched && let Some(sheet) = spar_sheet {
+        rows.extend(spar_lines(state, sheet, width));
     }
 
     // The commands that change what it is, for a pet that is something.
@@ -367,6 +358,148 @@ fn care_lines(state: &PetState, width: usize) -> Vec<Line<'static>> {
         ));
     }
 
+    rows
+}
+
+/// Its rug bouts, once the sheet is read: the style today's treat gave it
+/// and its record (and the rug while it holds it), every stance with the
+/// treats that fight in it and the stance it beats (its own row marked),
+/// what gives a pet a boost with how each is come by, and the commands: a
+/// shot at the rug with what it costs, or for the holder, how the rug is
+/// put up.
+fn spar_lines(state: &PetState, sheet: SparSheet, width: usize) -> Vec<Line<'static>> {
+    let own = state.fed_today().map(style_of);
+    let mut standing = vec![
+        part(vec![match state.fed_today() {
+            Some(kind) => glow(&format!(
+                "{}: likes to {}",
+                kind.title(),
+                style_of(kind).label()
+            )),
+            None => text("no style: not fed today"),
+        }]),
+        part(vec![text(&format!(
+            "{}W · {}L · {}D",
+            sheet.record.wins, sheet.record.losses, sheet.record.draws
+        ))]),
+    ];
+    if let Some(defenses) = sheet.rug_defenses {
+        standing.push(part(vec![glow(&format!(
+            "holds the rug, {}",
+            defenses_label(defenses)
+        ))]));
+    }
+    let mut rows = flow("spar", standing, width);
+    for stance in Stance::ALL {
+        let (mark, name): (&str, fn(&str) -> Span<'static>) = match Some(stance) == own {
+            true => ("▸ ", glow),
+            false => ("  ", text),
+        };
+        // The treats that fight this way, each by the title it gives.
+        let treats: Vec<String> = TreatKind::ALL
+            .into_iter()
+            .filter(|kind| style_of(*kind) == stance)
+            .map(|kind| {
+                format!(
+                    "{} ({})",
+                    kind.title().trim_start_matches("the "),
+                    kind.as_str()
+                )
+            })
+            .collect();
+        rows.extend(flow(
+            "",
+            vec![part(vec![
+                name(&format!("{mark}{:<10}", stance.label())),
+                text(&format!("{:<33}", treats.join(", "))),
+                text(&format!("beats {}", stance.beats().label())),
+            ])],
+            width,
+        ));
+    }
+    rows.extend(flow(
+        "",
+        vec![
+            part(vec![text("today's treat is its style")]),
+            part(vec![text("it beats the one it reads 63 bouts in 100")]),
+        ],
+        width,
+    ));
+
+    let (fed, treat) = match state.fed_today() {
+        Some(_) => (
+            "fed today: +1 on the first tied beat",
+            "a win in any game gives a treat",
+        ),
+        None => (
+            "a treat today: +1 on the first tied beat",
+            "a win in any game gives one",
+        ),
+    };
+    let bond = state.growth().bond_days;
+    rows.extend(flow(
+        "boost",
+        vec![part(vec![text(fed)]), part(vec![text(treat)])],
+        width,
+    ));
+    let play = match state.growth().unplayed_days() {
+        Some(_) => vec![
+            part(vec![glow("restless: -1 on the first tied beat")]),
+            part(vec![text(&format!(
+                "{FETCHES_A_PLAY} fetches or a spar settles it"
+            ))]),
+        ],
+        None => vec![part(vec![text(&format!(
+            "{RESTLESS_DAYS} days together without play: -1 on the first tied beat"
+        ))])],
+    };
+    rows.extend(flow("", play, width));
+    rows.extend(flow(
+        "",
+        vec![
+            part(vec![text(&format!(
+                "bond {bond}: {} in 100 to hold on once at the edge",
+                save_percent(bond)
+            ))]),
+            part(vec![text("feed, play or spar daily")]),
+        ],
+        width,
+    ));
+    rows.extend(flow(
+        "",
+        vec![
+            part(vec![text(&format!(
+                "each backer: +{CHEER_PERCENT}% on tied beats, up to +{CHEER_PERCENT_CAP}%"
+            ))]),
+            part(vec![text(&format!(
+                "bet {} chips, win {}",
+                thousands(STAKE_CHIPS),
+                thousands(STAKE_CHIPS * PAYOUT_TIMES)
+            ))]),
+        ],
+        width,
+    ));
+    let start = match sheet.rug_defenses {
+        // The holder has nobody to challenge: it puts the rug up.
+        Some(_) => vec![
+            part(vec![faint("/spar @user"), text(": puts the rug up")]),
+            part(vec![text(&format!(
+                "a challenger seen off pays {DEFENSE_CHIPS} chips"
+            ))]),
+        ],
+        None => vec![
+            part(vec![
+                faint("/spar"),
+                text(&format!(
+                    ": the rug's holder (starts ahead), {} chips to win {}",
+                    thousands(STAKE_CHIPS),
+                    thousands(STAKE_CHIPS * PAYOUT_TIMES)
+                )),
+            ]),
+            part(vec![faint("/spar @user")]),
+        ],
+    };
+    rows.extend(flow("start", start, width));
     rows
 }
 
@@ -410,17 +543,20 @@ fn grow_lines(species: PetSpecies, offers: [Form; 2]) -> Vec<Line<'static>> {
         .collect()
 }
 
-fn footer_line() -> Line<'static> {
-    Line::from(vec![
-        key("space"),
-        text(" pet it"),
+fn footer_line(has_guests: bool) -> Line<'static> {
+    let mut spans = vec![key("w"), text(" pet it")];
+    if has_guests {
+        spans.extend([dot(), key("g"), text(" pat guest")]);
+    }
+    spans.extend([
         dot(),
         key("?"),
         text(" guide"),
         dot(),
         key("q"),
         text(" close"),
-    ])
+    ]);
+    Line::from(spans)
 }
 
 fn label(name: &str) -> Span<'static> {

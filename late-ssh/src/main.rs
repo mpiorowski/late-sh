@@ -17,7 +17,7 @@ use late_ssh::{
     app::audio::now_playing::svc::NowPlayingService,
     app::audio::svc::AudioService,
     app::chat::feeds::svc::FeedService,
-    app::chat::news::svc::ArticleService,
+    app::chat::news::svc::{ArticleService, ThumbnailSource},
     app::chat::notifications::svc::NotificationService,
     app::chat::showcase::svc::ShowcaseService,
     app::chat::svc::ChatService,
@@ -207,7 +207,12 @@ async fn main() -> anyhow::Result<()> {
         .with_username_directory(username_directory.clone())
         .with_session_registry(session_registry.clone())
         .with_irc_registry(irc_registry.clone());
-    let article_service = ArticleService::new(db.clone(), ai_service.clone(), chat_service.clone());
+    let article_service = ArticleService::new(
+        db.clone(),
+        ai_service.clone(),
+        chat_service.clone(),
+        ThumbnailSource::Youtube,
+    );
     let calendar_service = late_ssh::app::calendar::svc::CalendarService::new(db.clone())
         .with_activity(activity_publisher.clone());
     let _calendar_worker = calendar_service.start_notify_worker(
@@ -397,6 +402,11 @@ async fn main() -> anyhow::Result<()> {
     let _gallery_notify_task = gallery_service.start_notify_worker(
         pg_listener.subscribe(late_ssh::app::artboard::gallery::svc::GalleryService::CHANNELS),
     );
+    let spar_service =
+        late_ssh::app::pet::spar::svc::SparService::new(db.clone(), chat_service.clone());
+    let _spar_notify_task = spar_service.start_notify_worker(
+        pg_listener.subscribe(late_ssh::app::pet::spar::svc::SparService::CHANNELS),
+    );
     // Runner looks (the #deadchannel portraits) cross replicas the same
     // way; the listener seeds this replica on every (re)connect. See
     // `app/deadchannel/runner/svc.rs`.
@@ -454,6 +464,21 @@ async fn main() -> anyhow::Result<()> {
         pg_listener.subscribe(late_ssh::app::deadchannel::ring::svc::RingService::CHANNELS),
     );
     let _ring_sweeper_task = ring_service.start_sweeper_task();
+    // The house field: every open is one transaction under the standing
+    // board's row lock, and the board crosses replicas over Postgres. The
+    // resync raises the first board. See `app/field/svc.rs`.
+    let field_service = late_ssh::app::field::svc::FieldService::new(
+        db.clone(),
+        late_ssh::app::field::board::FieldRules::HOUSE,
+    )
+    .with_activity(activity_publisher.clone());
+    let _field_notify_task = field_service.start_notify_worker(
+        pg_listener.subscribe(late_ssh::app::field::svc::FieldService::CHANNELS),
+    );
+    // The vote after a clear closes at the house hour the next day; this
+    // raises the board it picked and tells #lounge once it has opened, the
+    // lock making one replica raise it and the claim one post it.
+    let _field_opening_task = field_service.start_opening_task();
     // The pot's panel and its winner banner cross replicas over Postgres,
     // and the draw is settled by a status transition so exactly one replica
     // pays however many are sweeping. See `app/pot/svc.rs`.
@@ -566,6 +591,7 @@ async fn main() -> anyhow::Result<()> {
         games_hub_service,
         daily_service,
         realm_service,
+        field_service,
         bonsai_service,
         pet_service,
         aquarium_service,
@@ -574,6 +600,7 @@ async fn main() -> anyhow::Result<()> {
         house_registry,
         dartboard_server,
         gallery_service,
+        spar_service,
         dartboard_provenance,
         leaderboard_service: leaderboard_service.clone(),
         quest_service,

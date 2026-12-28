@@ -1267,7 +1267,7 @@ async fn fill_room_task_rejects_private_room() {
 #[tokio::test]
 async fn editing_a_news_card_is_refused() {
     use crate::app::ai::svc::AiService;
-    use crate::app::chat::news::svc::ArticleService;
+    use crate::app::chat::news::svc::{ArticleService, ThumbnailSource};
     use late_core::models::article::{Article, ArticleParams};
 
     let test_db = new_test_db().await;
@@ -1282,6 +1282,7 @@ async fn editing_a_news_card_is_refused() {
         test_db.db.clone(),
         AiService::new(false, None),
         service.clone(),
+        ThumbnailSource::Off,
     );
     let article = Article::create_by_user_id(
         &client,
@@ -4265,9 +4266,9 @@ async fn current_topic(db: &late_core::db::Db, room_id: Uuid) -> Option<String> 
 }
 
 /// Opening a brand-new public room tells two audiences: the creator, in the
-/// room they just opened, and the mods, in #moderators. Neither line carries
-/// the system-feed prefix, so both render as messages instead of being
-/// diverted into the activity ticker.
+/// room they just opened, and the mods, in #moderators. Neither is an
+/// activity line, so both render as messages instead of being diverted into
+/// the activity ticker.
 #[tokio::test]
 async fn opening_a_new_public_room_asks_the_creator_and_reports_to_moderators() {
     let test_db = new_test_db().await;
@@ -4298,14 +4299,23 @@ async fn opening_a_new_public_room_asks_the_creator_and_reports_to_moderators() 
     let room_id = wait_for_public_room(&test_db.db, "greenhouse").await;
     let welcome = wait_for_message_containing(&test_db.db, room_id, "greenhouse").await;
     assert!(
-        !welcome.starts_with('\u{b7}'),
-        "a room notice must not look like a feed line: {welcome}"
+        !welcome.is_activity,
+        "a room notice is a message, not an activity line: {}",
+        welcome.body
     );
-    assert!(welcome.contains("rules"), "the creator is asked for rules");
+    assert!(
+        welcome.body.contains("rules"),
+        "the creator is asked for rules"
+    );
 
     let report = wait_for_message_containing(&test_db.db, moderators.id, "greenhouse").await;
     assert!(
-        report.contains("announce_creator"),
+        !report.is_activity,
+        "the mods' report is a message, not an activity line: {}",
+        report.body
+    );
+    assert!(
+        report.body.contains("announce_creator"),
         "mods learn who opened it"
     );
 }
@@ -4329,15 +4339,15 @@ async fn wait_for_message_containing(
     db: &late_core::db::Db,
     room_id: Uuid,
     needle: &str,
-) -> String {
+) -> ChatMessage {
     for _ in 0..50 {
         let client = db.get().await.expect("db client");
         let messages = ChatMessage::list_recent(&client, room_id, 20)
             .await
             .expect("list messages");
         drop(client);
-        if let Some(found) = messages.iter().find(|m| m.body.contains(needle)) {
-            return found.body.clone();
+        if let Some(found) = messages.into_iter().find(|m| m.body.contains(needle)) {
+            return found;
         }
         sleep(Duration::from_millis(20)).await;
     }
@@ -5458,7 +5468,9 @@ async fn deadchannel_join_requires_the_invitation() {
     // The voice welcomes the new runner on the wire by name, not by
     // mention (they just joined and are looking at the room), and tells
     // them the way down and the way out.
-    let welcome = wait_for_message_containing(&test_db.db, room_id, "welcome to the wire").await;
+    let welcome = wait_for_message_containing(&test_db.db, room_id, "welcome to the wire")
+        .await
+        .body;
     assert!(welcome.starts_with("dc-hopeful."), "{welcome}");
     assert!(!welcome.contains('@'), "{welcome}");
     assert!(
@@ -5757,4 +5769,109 @@ mod grant {
             "a refused grant must not even create the row"
         );
     }
+}
+
+/// A headline is a message with a pin on it: stored unmarked with two hours
+/// to run, announced live with its pin, notifying the people it names, and
+/// handed back by a room load as the room's pin, apart from the messages.
+#[tokio::test]
+async fn a_headline_is_pinned_notifies_who_it_names_and_rides_the_room_load() {
+    use crate::app::chat::headline::Headline;
+    use late_core::models::notification::Notification;
+
+    let test_db = new_test_db().await;
+    let service = ChatService::new(
+        test_db.db.clone(),
+        NotificationService::new(test_db.db.clone()),
+    );
+    let mut live = service.subscribe_events();
+    let client = test_db.db.get().await.expect("db client");
+    let house = create_test_user(&test_db.db, "pin_house").await;
+    let winner = create_test_user(&test_db.db, "pin_winner").await;
+    let lounge = ChatRoom::ensure_lounge(&client).await.expect("lounge");
+    ChatRoomMember::join(&client, lounge.id, winner.id)
+        .await
+        .expect("join lounge");
+    ChatMessage::create(
+        &client,
+        ChatMessageParams {
+            room_id: lounge.id,
+            user_id: winner.id,
+            body: "an ordinary line".to_string(),
+        },
+    )
+    .await
+    .expect("plain message");
+
+    let before = chrono::Utc::now();
+    let posted = service
+        .send_lounge_headline(
+            house.id,
+            Headline::AwardRoll,
+            "The November awards are in!\nChips: @pin_winner".to_string(),
+        )
+        .await
+        .expect("send headline")
+        .expect("a row for a body that is not empty");
+    let after = chrono::Utc::now();
+
+    let until = posted.pinned_until.expect("a headline is pinned");
+    assert!(
+        until >= before + chrono::Duration::hours(2) && until <= after + chrono::Duration::hours(2),
+        "pinned for two hours from the post: {until}"
+    );
+    assert!(!posted.is_activity, "a headline is a message");
+
+    let announced = loop {
+        let event = timeout(Duration::from_secs(2), live.recv())
+            .await
+            .expect("live event timeout")
+            .expect("live event");
+        if let ChatEvent::MessageCreated { message, .. } = event {
+            break message;
+        }
+    };
+    assert_eq!(announced.id, posted.id);
+    assert_eq!(announced.pinned_until, Some(until));
+
+    crate::test_helpers::wait_until(
+        || async {
+            Notification::unread_count(&client, winner.id)
+                .await
+                .expect("unread notifications")
+                > 0
+        },
+        "the winner the headline names is told",
+    )
+    .await;
+    assert_eq!(
+        Notification::unread_count(&client, winner.id)
+            .await
+            .expect("unread notifications"),
+        1
+    );
+
+    let (_room_tx, room_rx) = tokio::sync::watch::channel(None);
+    let (_snapshot_rx, mut events, _refresh_tx, refresh_task) =
+        service.start_user_refresh_task(winner.id, room_rx);
+    service.load_room_tail_task(winner.id, lounge.id);
+    let pinned = loop {
+        let event = timeout(Duration::from_secs(2), events.recv())
+            .await
+            .expect("tail event timeout")
+            .expect("tail event");
+        if let ChatEvent::RoomTailLoaded {
+            messages, pinned, ..
+        } = event
+        {
+            assert_eq!(messages.len(), 2, "the load still carries every message");
+            break pinned;
+        }
+    };
+    assert_eq!(
+        pinned.iter().map(|m| m.id).collect::<Vec<_>>(),
+        [posted.id],
+        "the room's pins are its headlines, not its messages"
+    );
+    refresh_task.abort();
 }

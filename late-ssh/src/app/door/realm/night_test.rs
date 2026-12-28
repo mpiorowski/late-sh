@@ -289,28 +289,29 @@ fn a_landing_is_weaker_than_a_march_and_encirclement_is_stronger() {
 
 /// Sailing is capped by `sea_reach_km`, but a sea lane is not: the far end
 /// of one is always a landing, which is what keeps a landmass with no other
-/// shore in reach from being a dead end. Antarctica is Earth's: its lane
-/// runs past the campaign's reach, and any other shore that far is not.
+/// shore in reach from being a dead end. Earth's longest lane (Saint Helena's)
+/// is inside the campaign's reach shore to shore, so the reach is cut below
+/// it: the lane still lands, and any other shore that far does not.
 #[test]
 fn a_sea_lane_lands_past_sailing_reach() {
     let map = map_by_id("earth").unwrap();
-    let antarctica = map
-        .territories
-        .iter()
-        .find(|t| t.name == "Antarctica")
-        .unwrap();
+    let mut longest: Option<(&Territory, TerritoryId, f64)> = None;
+    for t in &map.territories {
+        for other in &t.sea_lanes {
+            let km = map.distance_km(t.id, *other);
+            if longest.is_none_or(|(_, _, best)| km > best) {
+                longest = Some((t, *other, km));
+            }
+        }
+    }
+    let (target, lane, km) = longest.expect("earth has sea lanes");
     let mut state = campaign(&[(1, "a"), (2, "b")]);
+    state.ruleset.sea_reach_km = km / 2.0;
     let reach = state.ruleset.sea_reach_km;
-    let lane = antarctica
-        .sea_lanes
-        .iter()
-        .copied()
-        .find(|from| map.distance_km(*from, antarctica.id) > reach)
-        .expect("a lane past sailing reach");
     hold(&mut state, 1, &[lane]);
-    assert_eq!(check_take(&state, &map, uid(1), antarctica.id, DAY), Ok(()));
+    assert_eq!(check_take(&state, &map, uid(1), target.id, DAY), Ok(()));
     assert!(
-        projection(&state, &map, uid(1), antarctica.id, 1, DAY)
+        projection(&state, &map, uid(1), target.id, 1, DAY)
             .unwrap()
             .landing
     );
@@ -321,14 +322,15 @@ fn a_sea_lane_lands_past_sailing_reach() {
         .find(|t| {
             t.coastal
                 && t.id != lane
-                && !antarctica.sea_lanes.contains(&t.id)
-                && map.distance_km(t.id, antarctica.id) > reach
+                && !target.sea_lanes.contains(&t.id)
+                && map.distance_km(t.id, target.id) > reach
         })
         .unwrap();
     let mut far = campaign(&[(1, "a"), (2, "b")]);
+    far.ruleset.sea_reach_km = reach;
     hold(&mut far, 1, &[elsewhere.id]);
     assert_eq!(
-        check_take(&far, &map, uid(1), antarctica.id, DAY),
+        check_take(&far, &map, uid(1), target.id, DAY),
         Err(OrderRejected::NoFront)
     );
 }

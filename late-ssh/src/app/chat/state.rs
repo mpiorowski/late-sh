@@ -61,6 +61,7 @@ use super::{
     commands::{RoomScopedCommand, rank_command_matches, room_owns_command},
     cyberspace, discover, feeds,
     gild::state::GildTarget,
+    headline::{Pin, Pins},
     history_modal, news, notifications,
     notifications::svc::NotificationService,
     showcase,
@@ -68,7 +69,7 @@ use super::{
         ChatEvent, ChatService, ChatSnapshot, GIFT_MAX_AMOUNT, GRANT_MAX_AMOUNT, GildRefusal,
         ProfileSection, ReportKind, RoomMemberListItem,
     },
-    ui_text::parse_report_payload,
+    ui_text::{activity_line_text, parse_report_payload},
     work,
 };
 
@@ -871,6 +872,9 @@ pub struct ChatState {
     /// the UI packs these left-to-right into the one-row activity ticker
     /// above the composer. IRC and persistence are unaffected.
     activity_ticker: Vec<ActivityTickerEntry>,
+    /// The headlines pinned to this session's rooms (`headline.rs`). Each
+    /// room's title draws its newest, and `o` goes to the message.
+    pins: Pins,
     pub(crate) usernames: HashMap<Uuid, String>,
     pub(crate) countries: HashMap<Uuid, String>,
     ignored_user_ids: HashSet<Uuid>,
@@ -890,6 +894,10 @@ pub struct ChatState {
     /// takes the surface in `drain_summary_events` as soon as it frees,
     /// instead of clobbering what the user is reading.
     pending_summary_overlay: Option<Overlay>,
+    /// The last summary this session got per room, so a `/summary` refused
+    /// by the cooldown reopens it instead of leaving an accidental close
+    /// with nothing to read. Session-local, like the cooldown it covers.
+    last_summaries: HashMap<Uuid, Overlay>,
     image_modal: Option<ImageModalState>,
     /// Cells the open image modal can devote to an image, reported back from
     /// the previous frame's draw. Sixel fetches encode to fit this.
@@ -956,16 +964,14 @@ pub struct ChatState {
     /// different ASCII cups within a session. Session-local; never
     /// persisted.
     next_cup_variant: u8,
+    /// Index into `SLAP_TOOLS`, advanced by each `/slap` that names no
+    /// tool, so a run of slaps goes through the shed. Session-local.
+    next_slap_tool: usize,
     /// Last-rendered chat composer area, set by `chat::ui` during draw and
     /// consumed by mouse hit-testing in `app::input`. `Cell` keeps the
     /// interior mutable through the immutable view references used in
     /// rendering. Reset to `None` at the start of every frame.
     pub(crate) last_composer_rect: Cell<Option<Rect>>,
-    /// The room whose live stream row the latest render drew, for the
-    /// stream that starts playing by itself (`video::svc::auto_watch`);
-    /// same frame reset as `last_composer_rect`. `None` when no live
-    /// stream row was drawn.
-    pub(crate) last_stream_room_drawn: Cell<Option<Uuid>>,
     /// Top visible wrapped composer row, updated on every render that draws
     /// the composer. Mouse clicks use this to map visible rows back to the
     /// underlying multiline composer when `ratatui_textarea` has scrolled.
@@ -1379,6 +1385,7 @@ impl ChatState {
             active_polls: HashMap::new(),
             lounge_room_id: None,
             activity_ticker: Vec::new(),
+            pins: Pins::default(),
             // Seeded with the session's own name so self-referential features
             // (the mention highlight, rendered-mention read stamps) work
             // before the user has authored anything a payload would carry.
@@ -1391,6 +1398,7 @@ impl ChatState {
             username_rx,
             overlay: None,
             pending_summary_overlay: None,
+            last_summaries: HashMap::new(),
             image_modal: None,
             image_modal_capacity: None,
             pending_reaction_owners_message_id: None,
@@ -1414,8 +1422,8 @@ impl ChatState {
             composing: false,
             composer_room_id: None,
             next_cup_variant: 0,
+            next_slap_tool: 0,
             last_composer_rect: Cell::new(None),
-            last_stream_room_drawn: Cell::new(None),
             last_composer_viewport_top: Cell::new(None),
             last_composer_click: None,
             last_chat_hit_layout: Cell::new(None),
@@ -2078,6 +2086,7 @@ impl ChatState {
                     let mut lines = vec![head, String::new()];
                     lines.extend(text.lines().map(str::to_string));
                     let overlay = Overlay::new(format!("{} catch-up", event.room_label), lines);
+                    self.last_summaries.insert(event.room_id, overlay.clone());
                     match self.overlay {
                         // An overlay the user is reading is not clobbered
                         // by an async result; the summary waits its turn.
@@ -2101,9 +2110,19 @@ impl ChatState {
                 }
                 SummaryOutcome::Cooldown { remaining } => {
                     let minutes = remaining.as_secs().div_ceil(60).max(1);
-                    banner = Some(Banner::info(&format!(
-                        "Summary cooling down, try again in {minutes}m"
-                    )));
+                    let last = self.last_summaries.get(&event.room_id).cloned();
+                    banner = Some(Banner::info(&match last {
+                        Some(overlay) => {
+                            match self.overlay {
+                                Some(_) => self.pending_summary_overlay = Some(overlay),
+                                None => self.overlay = Some(overlay),
+                            }
+                            format!(
+                                "Summary cooling down, showing the last one (new in {minutes}m)"
+                            )
+                        }
+                        None => format!("Summary cooling down, try again in {minutes}m"),
+                    }));
                 }
                 SummaryOutcome::CapExhausted => {
                     banner = Some(Banner::error("Summaries hit today's cap, back tomorrow"));
@@ -2758,6 +2777,7 @@ impl ChatState {
         &mut self,
         room_id: Uuid,
         gallery_cards: &LoungeCardState,
+        spar_cards: &crate::app::pet::spar::card::SparCardState,
     ) -> Option<Banner> {
         self.reaction_leader_active = false;
         let selected_id = self.selected_message_id?;
@@ -2771,6 +2791,9 @@ impl ChatState {
         // from its story (`begin_edit_message`).
         if gallery_cards.card(selected_id).is_some() {
             return Some(Banner::error("A piece's card can't be edited."));
+        }
+        if spar_cards.card(selected_id).is_some() {
+            return Some(Banner::error("A pet spar card can't be edited."));
         }
         self.begin_edit_message(selected_id, message_user_id, room_id, &body)
     }
@@ -3151,6 +3174,18 @@ impl ChatState {
     /// piece in place of the message's line, so the rows are stale.
     pub(crate) fn gallery_cards_changed(&mut self) {
         self.context_epoch += 1;
+    }
+
+    pub(crate) fn spar_cards_changed(&mut self) {
+        self.context_epoch += 1;
+    }
+
+    /// Post a `/me`-style action line into `room_id` (used for `/pet @user`
+    /// and `/visit @user` social echoes).
+    pub(crate) fn send_room_action(&mut self, room_id: Uuid, action: &str) {
+        if let Some(body) = super::action::encode_action_body(action) {
+            self.send_command_message(room_id, body);
+        }
     }
 
     /// The selected message in `room_id` when its preview is a YouTube
@@ -4387,13 +4422,37 @@ impl ChatState {
         }
 
         if let Some(words) = pet_command_words(&body, "/pet") {
+            let room_id = self.composer_room_id;
             self.clear_composer_after_submit();
-            match crate::app::pet::input::parse_order(words) {
+            match crate::app::pet::input::parse_order_in_room(words, room_id) {
                 Some(order) => {
                     self.requested_pet_order = Some(order);
                     return None;
                 }
                 None => return Some(Banner::error(crate::app::pet::input::ORDER_USAGE)),
+            }
+        }
+
+        if let Some(words) = pet_command_words(&body, "/visit") {
+            let room_id = self.composer_room_id;
+            self.clear_composer_after_submit();
+            match crate::app::pet::input::parse_visit_order(words, room_id) {
+                Some(order) => {
+                    self.requested_pet_order = Some(order);
+                    return None;
+                }
+                None => return Some(Banner::error(crate::app::pet::input::VISIT_USAGE)),
+            }
+        }
+
+        if let Some(words) = pet_command_words(&body, "/spar") {
+            self.clear_composer_after_submit();
+            match crate::app::pet::input::parse_spar_order(words) {
+                Some(order) => {
+                    self.requested_pet_order = Some(order);
+                    return None;
+                }
+                None => return Some(Banner::error(crate::app::pet::input::SPAR_USAGE)),
             }
         }
 
@@ -4795,9 +4854,7 @@ impl ChatState {
                 return Some(user_created_channel_name_length_error());
             }
             self.clear_composer_after_submit();
-            self.service
-                .open_public_room_task(self.user_id, room.to_string());
-            return Some(Banner::success(&format!("Opening public #{room}...")));
+            return Some(self.open_public_room(room));
         }
 
         // A private room is owned by whoever opens it, so it gets the form up
@@ -4862,11 +4919,12 @@ impl ChatState {
         // `/active` uses (scrollable, wraps long lines) rather than a banner,
         // which is one line and would eat the line breaks.
         if body.trim() == "/rules" {
+            // The composer's room, resolved before the clear wipes it: a
+            // game's chat is not the room the rail is on.
+            let target = self.room_membership_command_target();
             self.clear_composer_after_submit();
             let overlay = {
-                let room = self
-                    .selected_room_id
-                    .and_then(|room_id| self.room_by_id(room_id));
+                let room = target.and_then(|room_id| self.room_by_id(room_id));
                 let rules = room
                     .and_then(|room| room.rules.as_deref())
                     .map(str::trim)
@@ -4884,6 +4942,35 @@ impl ChatState {
             };
             let Some((title, lines)) = overlay else {
                 return Some(Banner::info("No rules set for this room"));
+            };
+            self.open_overlay(&title, lines);
+            return None;
+        }
+
+        // The header cuts a long topic to one row; `/topic` shows all of it
+        // in the same overlay `/rules` uses, wrapped (user feedback).
+        if body.trim() == "/topic" {
+            let target = self.room_membership_command_target();
+            self.clear_composer_after_submit();
+            let overlay = {
+                let room = target.and_then(|room_id| self.room_by_id(room_id));
+                let topic = room
+                    .and_then(|room| room.topic.as_deref())
+                    .map(str::trim)
+                    .filter(|topic| !topic.is_empty());
+                match topic {
+                    Some(topic) => {
+                        let title = match room.and_then(|room| room.slug.as_deref()) {
+                            Some(slug) => format!("#{slug} topic"),
+                            None => "Topic".to_string(),
+                        };
+                        Some((title, topic.lines().map(str::to_string).collect::<Vec<_>>()))
+                    }
+                    None => None,
+                }
+            };
+            let Some((title, lines)) = overlay else {
+                return Some(Banner::info("No topic set for this room"));
             };
             self.open_overlay(&title, lines);
             return None;
@@ -5077,6 +5164,23 @@ impl ChatState {
                 return Some(Banner::error("Send /shrug from inside a room"));
             };
             self.send_command_message(room_id, SHRUG.to_string());
+            return None;
+        }
+
+        if let Some(parsed) = parse_slap_command(&body, self.next_slap_tool) {
+            // The room is read before `clear_composer_after_submit` wipes it.
+            let room_id = self.composer_room_id;
+            self.clear_composer_after_submit();
+            let Some(action) = parsed else {
+                return Some(Banner::error("Usage: /slap @user [with something]"));
+            };
+            let Some(room_id) = room_id else {
+                return Some(Banner::error("Send /slap from inside a room"));
+            };
+            self.next_slap_tool = (self.next_slap_tool + 1) % SLAP_TOOLS.len();
+            let action_body =
+                super::action::encode_action_body(&action).expect("a slap always has words");
+            self.send_command_message(room_id, action_body);
             return None;
         }
 
@@ -5514,6 +5618,11 @@ impl ChatState {
             self.clear_inline_image_previews();
             self.inline_image_render_settings = settings;
         }
+        // A video story's thumbnail is painted for this terminal too, and a
+        // #lounge card draws it: a new picture is new rows.
+        if self.news.refresh_pictures(settings) {
+            self.context_epoch += 1;
+        }
 
         let Some(rx) = self.inline_image_rx.as_mut() else {
             return;
@@ -5752,12 +5861,17 @@ impl ChatState {
         self.drain_username_directory();
         let changed = self.drain_snapshot() || changed;
         let banner = self.drain_events();
+        // A pin runs out on the clock with no event behind it, so the tick
+        // is what takes it off the title. One that arrives is covered by
+        // the event peek above.
+        let changed = self.pins.expire(Utc::now()) || changed;
         let translation_banner = self.drain_translation_events();
         let (summary_banner, summary_overlay_promoted) = self.drain_summary_events();
         let moderation_banner = self.drain_moderation_events();
         let feeds_tick = self.feeds.tick();
-        let news_tick = self.news.tick();
-        // A #lounge card is drawn from its story, so new cards are new rows.
+        let news_tick = self.news.tick(Utc::now());
+        // A #lounge card is drawn from its story, so new cards are new rows,
+        // and so is one that folded.
         if news_tick.cards_changed {
             self.context_epoch += 1;
         }
@@ -6031,13 +6145,46 @@ impl ChatState {
 
     pub(crate) fn username_mention_matches(&self, query_lower: &str) -> Vec<MentionMatch> {
         let active_users = self.active_users.as_ref();
-        rank_mention_matches(self.all_usernames.as_ref(), query_lower, || {
+        let recent = self.recent_speakers();
+        rank_mention_matches(self.all_usernames.as_ref(), query_lower, &recent, || {
             username_presence(active_users)
         })
     }
 
+    /// Who spoke last in the room the composer writes to, lowercased, most
+    /// recent first, each once and never this user: the order `@` offers
+    /// names in among people equally present.
+    fn recent_speakers(&self) -> Vec<String> {
+        let Some(room_id) = self.composer_room_id else {
+            return Vec::new();
+        };
+        let mut speakers: Vec<String> = Vec::new();
+        for message in self.messages_for_room(room_id) {
+            if message.is_activity || message.user_id == self.user_id {
+                continue;
+            }
+            let Some(name) = self.usernames.get(&message.user_id) else {
+                continue;
+            };
+            let lower = name.to_ascii_lowercase();
+            if !speakers.contains(&lower) {
+                speakers.push(lower);
+            }
+        }
+        speakers
+    }
+
     pub(crate) fn room_name_matches(&self, query_lower: &str) -> Vec<MentionMatch> {
         rank_room_name_matches(self.rooms.iter().map(|(room, _)| room), query_lower)
+    }
+
+    /// Open (joining if need be) the public room `slug`: `/public`, `/join`
+    /// and a click on the rail's bumped strip. The banner says it is on its
+    /// way; the room list brings it.
+    pub(crate) fn open_public_room(&mut self, slug: &str) -> Banner {
+        self.service
+            .open_public_room_task(self.user_id, slug.to_string());
+        Banner::success(&format!("Opening public #{slug}..."))
     }
 
     pub fn update_autocomplete(&mut self) {
@@ -6143,6 +6290,28 @@ impl ChatState {
     /// newest first.
     pub fn activity_ticker(&self) -> &[ActivityTickerEntry] {
         &self.activity_ticker
+    }
+
+    /// The headline pinned to `room_id`, the one its title shows.
+    pub(crate) fn pin_in_room(&self, room_id: Uuid) -> Option<&Pin> {
+        self.pins.current(room_id)
+    }
+
+    /// Go to the headline pinned to `room_id`, as a search hit is gone to:
+    /// the cursor lands on the message when the loaded tail holds it, and
+    /// the history modal opens on it when it sits further back. False when
+    /// nothing is pinned there.
+    pub(crate) fn open_pin_in_room(&mut self, room_id: Uuid) -> bool {
+        let Some(message_id) = self.pins.current(room_id).map(|pin| pin.message_id) else {
+            return false;
+        };
+        match self.message_is_loaded_in_room(room_id, message_id) {
+            true => {
+                self.select_message_by_id_in_room(room_id, message_id);
+            }
+            false => self.open_history_at_message(room_id, message_id),
+        }
+        true
     }
 
     pub fn usernames(&self) -> &HashMap<Uuid, String> {
@@ -6583,6 +6752,9 @@ impl ChatState {
                         && !self.translations.contains_key(&message.id)
                         && needs_translation(&message.body, self.translate_to))
                     .then(|| (message.id, message.room_id, message.body.clone()));
+                    if !ignored_author {
+                        self.pins.note(&message);
+                    }
                     self.push_message(message);
                     if let Some((message_id, room_id, body)) = translate_candidate
                         && self.rooms.iter().any(|(room, messages)| {
@@ -6630,6 +6802,7 @@ impl ChatState {
                     user_id,
                     room_id,
                     messages,
+                    pinned,
                     message_reactions,
                     message_gilds,
                     usernames,
@@ -6666,6 +6839,11 @@ impl ChatState {
                         self.context_epoch += 1;
                     }
                     self.merge_room_tail(room_id, messages);
+                    let pinned: Vec<ChatMessage> = pinned
+                        .into_iter()
+                        .filter(|message| !self.message_is_ignored(message))
+                        .collect();
+                    self.pins.merge_load(&pinned);
                     let mut reactions_changed = false;
                     for (message_id, reactions) in message_reactions {
                         match self.message_reactions.get(&message_id) {
@@ -6846,6 +7024,7 @@ impl ChatState {
                     message_id,
                 } => {
                     self.remove_message(room_id, message_id);
+                    self.pins.remove(message_id);
                     if self.user_id == user_id {
                         banner = Some(Banner::success("Message deleted"));
                     }
@@ -6874,6 +7053,9 @@ impl ChatState {
                         message.user_id,
                         author_profile_award_badges.as_deref(),
                     );
+                    if !self.message_is_ignored(&message) {
+                        self.pins.note(&message);
+                    }
                     self.replace_message(message);
                 }
                 ChatEvent::DiscoverRoomsLoaded { user_id, rooms } if self.user_id == user_id => {
@@ -7346,13 +7528,13 @@ impl ChatState {
             return;
         }
 
-        // System-feed lines never become chat rows: they feed the activity
-        // ticker instead. Unread counts already exclude the system author at
-        // the SQL layer, so there is no cursor to keep aligned here.
-        if let Some(text) = system_line_text_in(&self.usernames, &message) {
+        // Activity lines never become chat rows: they feed the activity
+        // ticker instead. Unread counts already leave them out at the SQL
+        // layer, so there is no cursor to keep aligned here.
+        if let Some(text) = activity_line_text(&message) {
             self.note_activity_ticker(ActivityTickerEntry {
                 id: message.id,
-                text,
+                text: text.to_string(),
                 at: created,
             });
             return;
@@ -7543,13 +7725,11 @@ impl ChatState {
         merged.truncate(500);
 
         let ignored = &self.ignored_user_ids;
-        let usernames = &self.usernames;
         let before: Vec<(Uuid, DateTime<Utc>)> = stored.iter().map(|m| (m.id, m.updated)).collect();
         *stored = merged
             .into_iter()
             .filter(|message| {
-                !message_is_ignored_in(ignored, message)
-                    && system_line_text_in(usernames, message).is_none()
+                !message_is_ignored_in(ignored, message) && activity_line_text(message).is_none()
             })
             .collect();
         let changed = stored.len() != before.len()
@@ -7676,8 +7856,7 @@ impl ChatState {
         messages
             .into_iter()
             .filter(|message| {
-                !self.message_is_ignored(message)
-                    && system_line_text_in(&self.usernames, message).is_none()
+                !self.message_is_ignored(message) && activity_line_text(message).is_none()
             })
             .collect()
     }
@@ -7689,10 +7868,10 @@ impl ChatState {
     fn note_activity_ticker_from(&mut self, messages: &[ChatMessage]) -> bool {
         let mut changed = false;
         for message in messages {
-            if let Some(text) = system_line_text_in(&self.usernames, message) {
+            if let Some(text) = activity_line_text(message) {
                 changed |= self.note_activity_ticker(ActivityTickerEntry {
                     id: message.id,
-                    text,
+                    text: text.to_string(),
                     at: message.created,
                 });
             }
@@ -7711,6 +7890,7 @@ impl ChatState {
         for (_, messages) in &mut self.rooms {
             messages.retain(|m| !message_is_ignored_in(ignored, m));
         }
+        self.pins.drop_authors(ignored);
         // Every room may have lost rows; the epoch invalidates all row caches.
         self.context_epoch += 1;
         self.sync_selection();
@@ -7755,17 +7935,6 @@ fn note_ticker_entry(entries: &mut Vec<ActivityTickerEntry>, entry: ActivityTick
     entries.insert(pos, entry);
     entries.truncate(ACTIVITY_TICKER_CAP);
     true
-}
-
-/// The #lounge system-feed check (author is the `system` bot AND the body
-/// carries the `· ` prefix — same spoof guard as `ui.rs::is_system_author`).
-/// Returns the display text when the message is a system line.
-fn system_line_text_in(usernames: &HashMap<Uuid, String>, message: &ChatMessage) -> Option<String> {
-    usernames
-        .get(&message.user_id)
-        .filter(|name| crate::app::activity::lounge::is_system_username(name))
-        .and_then(|_| super::ui_text::parse_system_line(&message.body))
-        .map(str::to_string)
 }
 
 /// A message is ignored if its author is ignored, or if it is a bot/automated
@@ -8542,6 +8711,42 @@ fn parse_pair_command(input: &str) -> Option<Option<PairRequest>> {
     Some(Some(PairRequest::Directed(username.to_string())))
 }
 
+/// What `/slap` hits with when the slapper names nothing, in turn.
+const SLAP_TOOLS: [&str; 5] = [
+    "a large trout",
+    "a pillow",
+    "a wet noodle",
+    "a rubber chicken",
+    "the manual",
+];
+
+/// Parse `/slap @user [with] [something]` into the action's words:
+/// `None` when the body is not the command, `Some(None)` when it names
+/// nobody (the usage). With no tool named, `tool` picks from `SLAP_TOOLS`.
+fn parse_slap_command(input: &str, tool: usize) -> Option<Option<String>> {
+    let rest = input.trim().strip_prefix("/slap")?;
+    if !rest.is_empty() && !rest.starts_with(char::is_whitespace) {
+        return None;
+    }
+    let rest = rest.trim();
+    let (target, named) = match rest.split_once(char::is_whitespace) {
+        Some((target, named)) => (target, named.trim()),
+        None => (rest, ""),
+    };
+    let name = target.trim_start_matches('@');
+    if name.is_empty() {
+        return Some(None);
+    }
+    let named = named.strip_prefix("with ").unwrap_or(named).trim();
+    Some(Some(match named {
+        "" => format!(
+            "slaps @{name} around a bit with {}",
+            SLAP_TOOLS[tool % SLAP_TOOLS.len()]
+        ),
+        named => format!("slaps @{name} with {named}"),
+    }))
+}
+
 fn parse_me_command(input: &str) -> Option<Option<String>> {
     let trimmed = input.trim();
     if trimmed == "/me" {
@@ -8946,6 +9151,7 @@ fn username_presence(active_users: Option<&ActiveUsers>) -> HashMap<String, Matc
 pub(crate) fn rank_mention_matches(
     all_usernames: &[String],
     query_lower: &str,
+    recent_speakers: &[String],
     presence_by_name: impl FnOnce() -> HashMap<String, MatchPresence>,
 ) -> Vec<MentionMatch> {
     // Lowercase each candidate once and keep it paired with the original
@@ -8983,9 +9189,18 @@ pub(crate) fn rank_mention_matches(
             )
         })
         .collect();
+    // Presence first, then whoever spoke in the room most recently, then
+    // the alphabet; a name that has not spoken sorts after every one that has.
+    let recency = |lower: &str| {
+        recent_speakers
+            .iter()
+            .position(|speaker| speaker == lower)
+            .unwrap_or(usize::MAX)
+    };
     matches.sort_by(|(a_lower, a), (b_lower, b)| {
         a.presence
             .cmp(&b.presence)
+            .then_with(|| recency(a_lower).cmp(&recency(b_lower)))
             .then_with(|| a_lower.cmp(b_lower))
     });
     matches.into_iter().map(|(_, m)| m).collect()

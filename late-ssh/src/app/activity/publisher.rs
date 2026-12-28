@@ -5,7 +5,7 @@ use crate::usernames::UsernameDirectory;
 
 use super::{
     channel::ActivitySender,
-    event::{ActivityEvent, ActivityGame},
+    event::{ActivityEvent, ActivityGame, FieldClearedStory, FieldOpenedStory},
 };
 
 #[derive(Clone)]
@@ -284,6 +284,24 @@ impl ActivityPublisher {
                 invitee_chips,
             ));
         });
+    }
+
+    /// The house field was cleared. The last hand is resolved to a username
+    /// here like every other line.
+    pub fn field_cleared_task(&self, last_hand_id: Uuid, story: FieldClearedStory) {
+        let publisher = self.clone();
+        tokio::spawn(async move {
+            let username = publisher.username_for(last_hand_id).await;
+            let _ = publisher
+                .tx
+                .send(ActivityEvent::field_cleared(last_hand_id, username, story));
+        });
+    }
+
+    /// A house field board opened. Nobody to resolve: the line is the
+    /// house's.
+    pub fn field_opened(&self, story: FieldOpenedStory) {
+        let _ = self.tx.send(ActivityEvent::field_opened(story));
     }
 
     /// No username to resolve: the reminder is the pot's own line.

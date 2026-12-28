@@ -46,7 +46,6 @@ pub(crate) fn candidates(live: &[LiveRow]) -> Vec<LiveCandidate> {
             Some(LiveCandidate {
                 source: LiveSource::DoorGame(row.key),
                 updated: started_at(&row.entry)?,
-                aimed_at: None,
             })
         })
         .collect()

@@ -47,3 +47,6 @@ getrandom = { workspace = true }
 # the scripts/brogue_hangup_save.patch applied in the Dockerfile build stage).
 # Linux-only host, so nix is an unconditional dep.
 nix = { workspace = true, features = ["term", "process", "signal"] }
+
+[lints]
+workspace = true

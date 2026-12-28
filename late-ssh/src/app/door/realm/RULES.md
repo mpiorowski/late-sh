@@ -89,7 +89,8 @@ trade by design; here they are the strength, and size is the score.
     0.5 (walls 3 hold twice a bare territory, walls 5 three times).
   - Front: the `walls_eff` of the taker's land bordering `T`, plus
     `sea_front` (0.5) × the `walls_eff` of their coastal holdings within
-    `sea_reach_km` (3000) of a coastal `T`, or at the far end of one of
+    `sea_reach_km` (3000, shore to shore: `MAPS.md`, Distance) of a
+    coastal `T`, or at the far end of one of
     `T`'s sea lanes whatever the distance (`Territory::sea_lanes`, `MAPS.md`:
     the fewest crossings that join every landmass, so no island or continent
     is ever out of everyone's reach). Each holding counts once, by land
@@ -227,7 +228,8 @@ trade by design; here they are the strength, and size is the score.
   the budget tiers (season 2's
   left nothing over for a war),
   `garrison_per_wall` and `front_factor` (a border dug to 3 then won by
-  never being attacked), `sea_reach_km` 3000 (1500 left whole continents
+  never being attacked), `sea_reach_km` 3000 (picked on centre to centre
+  distances, which shore to shore reach further; 1500 left whole continents
   nobody could reach, and a settler alone on one held a quarter of the
   world), `join_max_claimed`, the protection days and `min_active_days_to_win`
   (above). Rerun it after moving anything:

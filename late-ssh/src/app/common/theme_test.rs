@@ -149,10 +149,12 @@ fn attention_washes_drop_out_when_the_canvas_has_no_rgb() {
     set_current_by_id("terminal");
     let mention = CHAT_MENTION_BG();
     let reply = CHAT_REPLY_BG();
+    let headline = CHAT_HEADLINE_BG();
     set_current_by_id("contrast");
 
     assert_eq!(mention, Color::Reset);
     assert_eq!(reply, Color::Reset);
+    assert_eq!(headline, Color::Reset);
 }
 
 #[test]

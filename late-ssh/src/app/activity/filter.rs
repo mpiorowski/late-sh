@@ -1,25 +1,6 @@
-use super::event::{ActivityCategory, ActivityEvent, ActivityGame, ActivityKind};
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ActivityFilter {
-    categories: &'static [ActivityCategory],
-}
-
-impl ActivityFilter {
-    pub const fn dashboard() -> Self {
-        Self {
-            categories: &[
-                ActivityCategory::Session,
-                ActivityCategory::Game,
-                ActivityCategory::Bonsai,
-            ],
-        }
-    }
-
-    pub fn includes(&self, event: &ActivityEvent) -> bool {
-        self.categories.contains(&event.category())
-    }
-}
+use super::event::{ActivityEvent, ActivityGame, ActivityKind, ClearedField};
+use crate::app::chat::headline::Headline;
+use late_core::models::field::FieldGame;
 
 /// THE routing decision for #lounge system lines: invitations and stories in,
 /// grind out. Every kind and every game is matched explicitly — when a new
@@ -154,6 +135,13 @@ pub fn lounge_includes(event: &ActivityEvent) -> bool {
         // The other pot line: an hour before the draw, once per pot,
         // so anyone who meant to buy in still can.
         ActivityKind::PotClosing { .. } => true,
+        // A board the whole house cleared: once per board, days apart, and
+        // with its opening below the only field lines the room gets. Opens
+        // and craters stay on the board and its own log.
+        ActivityKind::FieldCleared(_) => true,
+        // A board opening: the invitation to the whole house, once per
+        // board, at the house hour the day after the last one fell.
+        ActivityKind::FieldOpened(_) => true,
         // A friend who stuck around: once per invitee forever, and the line
         // is the feature's whole advertisement.
         ActivityKind::ReferralRewarded { .. } => true,
@@ -198,14 +186,19 @@ pub fn lounge_includes(event: &ActivityEvent) -> bool {
 /// one-row ticker line every `lounge_includes` survivor gets. The ticker is
 /// glanceable and gone; a headline is a message from `system` that sits in
 /// #lounge history like anything a person said, so it is reserved for the
-/// rare, public, everyone-cares moments. The body carries no
-/// `SYSTEM_LINE_PREFIX`, which is exactly what keeps it out of the ticker
-/// diversion and in the message list. Every name in a headline is written as
+/// rare, public, everyone-cares moments. It is posted unmarked
+/// (`Wording::Headline`, never `Wording::Activity`), which is exactly what
+/// keeps it out of the ticker diversion and in the message list, history and
+/// search, and it is pinned to the room's title for a couple of hours
+/// (`chat/headline.rs`, where every headline the house posts is one
+/// variant). Every name in a headline is written as
 /// an `@mention` so the people it is about get a notification: the winner is
 /// exactly the one most likely to have been offline for it. The ticker line
 /// keeps its bare names. Same shape as `lounge_includes`: every kind is
-/// matched, so a new event has to decide here whether it headlines.
-pub fn lounge_headline(event: &ActivityEvent) -> Option<String> {
+/// matched, so a new event has to decide here whether it headlines. The
+/// body's first line is what the pin shows, so it has to say what happened
+/// on its own.
+pub fn lounge_headline(event: &ActivityEvent) -> Option<(Headline, String)> {
     use crate::app::common::primitives::thousands;
     match &event.kind {
         // Once a day, and the one person it matters most to is the one most
@@ -219,11 +212,14 @@ pub fn lounge_headline(event: &ActivityEvent) -> Option<String> {
             ..
         } => {
             let winner = &event.username;
-            Some(format!(
-                "\u{1F3B0} @{winner} won the pot: {} chips on {} of {} tickets.",
-                thousands(*payout),
-                thousands(*winner_tickets),
-                thousands(*total_tickets)
+            Some((
+                Headline::PotDrawn,
+                format!(
+                    "\u{1F3B0} @{winner} won the pot: {} chips on {} of {} tickets.",
+                    thousands(*payout),
+                    thousands(*winner_tickets),
+                    thousands(*total_tickets)
+                ),
             ))
         }
         // Both people are named so both get a notification: the inviter for
@@ -232,11 +228,14 @@ pub fn lounge_headline(event: &ActivityEvent) -> Option<String> {
             invitee,
             inviter_chips,
             invitee_chips,
-        } => Some(format!(
-            "\u{1F91D} @{} earned {} chips for inviting @{invitee}, who is a regular now. @{invitee} gets a {} chip welcome bonus.",
-            event.username,
-            thousands(*inviter_chips),
-            thousands(*invitee_chips)
+        } => Some((
+            Headline::ReferralRewarded,
+            format!(
+                "\u{1F91D} @{} earned {} chips for inviting @{invitee}, who is a regular now. @{invitee} gets a {} chip welcome bonus.",
+                event.username,
+                thousands(*inviter_chips),
+                thousands(*invitee_chips)
+            ),
         )),
         // The last call, worded like `/pot` itself so the command to buy in
         // is right there. No `@`: nobody is being told anything personally.
@@ -246,30 +245,39 @@ pub fn lounge_headline(event: &ActivityEvent) -> Option<String> {
             ticket_price,
             draws_in_secs,
             ..
-        } => Some(format!(
-            "\u{1F3B0} Pot {} on {} tickets, draws in {}. /pot buy N at {} each.",
-            thousands(*size),
-            thousands(*total_tickets),
-            crate::app::pot::state::lead_time(*draws_in_secs),
-            thousands(*ticket_price)
+        } => Some((
+            Headline::PotClosing,
+            format!(
+                "\u{1F3B0} Pot {} on {} tickets, draws in {}. /pot buy N at {} each.",
+                thousands(*size),
+                thousands(*total_tickets),
+                crate::app::pot::state::lead_time(*draws_in_secs),
+                thousands(*ticket_price)
+            ),
         )),
         // A stream on air is an invitation that outlives the ticker: who,
         // what they called it (`action` already carries the mention-safe
         // title), and where to watch, on its own row so the URL is easy to
         // pick out and copy. The streamer is the one @mention.
-        ActivityKind::WentLive { watch_url, .. } => Some(format!(
-            "\u{1F4FA} @{} {}.\n{watch_url}",
-            event.username, event.action
+        ActivityKind::WentLive { watch_url, .. } => Some((
+            Headline::WentLive,
+            format!(
+                "\u{1F4FA} @{} {}.\n{watch_url}",
+                event.username, event.action
+            ),
         )),
         // The start is the one board line that outlives the ticker: whoever
         // meant to come and was away reads it in #lounge history. The
         // ticker already said who posted it; the headline is about now. No
         // `@`: nobody is being told anything personally.
-        ActivityKind::EventStarting { title, going, .. } => Some(match going {
-            0 => format!("\u{1F4C5} {title} is on now. Press 7 for the board."),
-            1 => format!("\u{1F4C5} {title} is on now, 1 in. Press 7 for the board."),
-            n => format!("\u{1F4C5} {title} is on now, {n} in. Press 7 for the board."),
-        }),
+        ActivityKind::EventStarting { title, going, .. } => Some((
+            Headline::EventStarting,
+            match going {
+                0 => format!("\u{1F4C5} {title} is on now. Press 7 for the board."),
+                1 => format!("\u{1F4C5} {title} is on now, 1 in. Press 7 for the board."),
+                n => format!("\u{1F4C5} {title} is on now, {n} in. Press 7 for the board."),
+            },
+        )),
         // A post is the ticker's: a headline for every post would be five
         // a day from one account, and the start will headline anyway.
         ActivityKind::EventPosted { .. } => None,
@@ -278,10 +286,137 @@ pub fn lounge_headline(event: &ActivityEvent) -> Option<String> {
         // when it rises. No `@`: nobody is being told anything personally.
         ActivityKind::RealmSeasonOpened {
             season, opens_in, ..
-        } => Some(format!(
-            "\u{2694}  A new realm rises: season {season}. The gates are open and the first \
-             point is spent in {opens_in}. Press 3, then Realm, to take your spot."
+        } => Some((
+            Headline::RealmSeasonOpened,
+            format!(
+                "\u{2694}  A new realm rises: season {season}. The gates are open and the \
+                 first point is spent in {opens_in}. Press 3, then Realm, to take your spot."
+            ),
         )),
+        // A cleared board took a week and dozens of hands, most of them
+        // offline when it fell: the row is where they read how it went and
+        // that they were paid. The hands with the most good moves and the
+        // last one are named, so they get the notification.
+        ActivityKind::FieldCleared(story) => {
+            let count = |n: u32, one: &str, many: &str| match n {
+                1 => format!("1 {one}"),
+                n => format!("{} {many}", thousands(i64::from(n))),
+            };
+            let top: Vec<String> = story
+                .top
+                .iter()
+                .map(|(name, good)| format!("@{name} {}", thousands(i64::from(*good))))
+                .collect();
+            let chips = thousands(story.reward_chips);
+            let moves = story.reward_opens;
+            let paid = match story.paid {
+                0 => format!("Nobody made {moves} moves on it, so no chips this time."),
+                1 => format!("1 player made {moves} or more moves and gets {chips} chips."),
+                paid => {
+                    format!("{paid} players made {moves} or more moves and get {chips} chips each.")
+                }
+            };
+            let players = count(story.hands, "player", "players");
+            let cells = count(story.cells, "cell", "cells");
+            // The third is the word the top hands are counted in: a good
+            // move is one cell on a mural or a quilt, and on a minefield an
+            // open, however many cells it uncovered.
+            let (how, last, unit) = match &story.field {
+                ClearedField::Minefield => (
+                    format!(
+                        "\u{1F6A9} Minefield cleared in {}! {players} opened {cells} and hit {}.",
+                        story.took,
+                        count(story.craters, "mine", "mines"),
+                    ),
+                    "opened the last cell",
+                    "opens",
+                ),
+                // The first line is the one #lounge's title keeps, so it
+                // is the one that says what the picture was.
+                ClearedField::Mural { title } => (
+                    format!(
+                        "\u{1F9E9} The mural is done, and it's: {title}! {players} filled \
+                         {cells} in {} with {}.",
+                        story.took,
+                        count(story.craters, "mistake", "mistakes"),
+                    ),
+                    "filled the last cell",
+                    "cells",
+                ),
+                ClearedField::Quilt => (
+                    format!(
+                        "\u{1F9F5} The quilt is done in {}! {players} placed {} with {}.",
+                        story.took,
+                        count(story.cells, "digit", "digits"),
+                        count(story.craters, "mistake", "mistakes"),
+                    ),
+                    "placed the last digit",
+                    "digits",
+                ),
+            };
+            let most = match top.is_empty() {
+                true => String::new(),
+                false => format!("Most {unit}: {}. ", top.join(", ")),
+            };
+            let day = story.vote_closes_at.format("%A");
+            let hour = story.vote_closes_at.format("%H:%M");
+            let next = match story.next.as_slice() {
+                // One game is no vote.
+                [only] => format!(
+                    "Next up is the {}, it opens {day} at {hour} UTC.",
+                    only.title()
+                ),
+                games => {
+                    let games: Vec<String> = games
+                        .iter()
+                        .map(|game| format!("the {}", game.title()))
+                        .collect();
+                    format!(
+                        "What's next: {}? Press 2 for the Arcade and vote, it closes {day} at \
+                         {hour} UTC.",
+                        games.join(" or ")
+                    )
+                }
+            };
+            Some((
+                Headline::FieldCleared,
+                format!(
+                    "{how}\n{most}@{} {last}.\n{paid} {next}",
+                    event.username,
+                ),
+            ))
+        }
+        // A board opening is a week-long invitation, and the people it is
+        // for are the ones not on the board yet: the row says it is open,
+        // what it takes to join and what it pays, and where it is. No `@`:
+        // nobody is being told anything personally.
+        ActivityKind::FieldOpened(story) => {
+            let what = match story.game {
+                FieldGame::Minefield => {
+                    "\u{1F6A9} A new minefield is open.\n\
+                     Minesweeper on a huge board, and we all clear it together."
+                }
+                FieldGame::Mural => {
+                    "\u{1F9E9} A new mural is open, and nobody knows what it is.\n\
+                     It's a hidden picture in nonograms, and we all fill it in together."
+                }
+                FieldGame::Quilt => {
+                    "\u{1F9F5} A new quilt is open.\n\
+                     It's a pile of sudokus sewn together at the corners, and we all solve it \
+                     together."
+                }
+            };
+            Some((
+                Headline::FieldOpened,
+                format!(
+                    "{what} You get {} moves a day. Make {} or more before it's done and you get \
+                     {} chips. Press 2 for the Arcade to play.",
+                    story.daily_opens,
+                    story.reward_opens,
+                    thousands(story.reward_chips),
+                ),
+            ))
+        }
         // The fall of a world outlives the ticker like a pot draw does: the
         // conqueror is named so they get the notification, and the house
         // learns the next world is on its way.
@@ -291,24 +426,27 @@ pub fn lounge_headline(event: &ActivityEvent) -> Option<String> {
             pot,
             players,
             ..
-        } => Some(match (winner, *pot) {
-            (Some(winner), 0) => format!(
-                "\u{2694} @{} {}: season {season} is over after {players} players, too soon \
-                 to pay. The next world rises within the day.",
-                winner.username, winner.took_it
-            ),
-            (Some(winner), pot) => format!(
-                "\u{2694} @{} {}: season {season} is over after {players} players and {} chips \
-                 paid. The next world rises within the day.",
-                winner.username,
-                winner.took_it,
-                thousands(pot)
-            ),
-            (None, _) => format!(
-                "\u{2694} Season {season} of the realm fell silent: nobody held it. The next \
-                 world rises within the day."
-            ),
-        }),
+        } => Some((
+            Headline::RealmSeasonEnded,
+            match (winner, *pot) {
+                (Some(winner), 0) => format!(
+                    "\u{2694} @{} {}: season {season} is over after {players} players, too \
+                     soon to pay. The next world rises within the day.",
+                    winner.username, winner.took_it
+                ),
+                (Some(winner), pot) => format!(
+                    "\u{2694} @{} {}: season {season} is over after {players} players and {} \
+                     chips paid. The next world rises within the day.",
+                    winner.username,
+                    winner.took_it,
+                    thousands(pot)
+                ),
+                (None, _) => format!(
+                    "\u{2694} Season {season} of the realm fell silent: nobody held it. The \
+                     next world rises within the day."
+                ),
+            },
+        )),
         // No headline: @bartender already says it out loud in the room where
         // it was bought, and everyone it reached is online by definition, so a
         // #lounge row would be the third telling of one drink.

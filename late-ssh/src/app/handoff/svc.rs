@@ -1,5 +1,6 @@
 use std::sync::atomic::Ordering;
 
+use crate::app::audio::client_state::Capability;
 use crate::app::common::primitives::Banner;
 use crate::app::state::App;
 use crate::metrics::{self, HandoffStage};
@@ -44,7 +45,7 @@ pub(crate) fn tick(app: &mut App) {
 pub(crate) fn can_request_move(app: &App) -> bool {
     app.paired_client_registry
         .as_ref()
-        .is_some_and(|registry| registry.has_reconnect_cli(&app.session_token))
+        .is_some_and(|registry| registry.has_cli_with(&app.session_token, Capability::Reconnect))
 }
 
 /// The quit modal's `r restart`: ask this session's CLI to move now, on a

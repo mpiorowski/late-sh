@@ -54,7 +54,7 @@ selection.
 | `i` | I'm in / I'm out on a board post |
 | `[` / `]`, `t` | Month back / forward, today |
 | `v`, `b` | Month or List; board shown or hidden |
-| `j` / `k`, arrows | Events in the day; days (List: events) |
+| `j` / `k`, arrows, `h` / `l` | Events in the day; days, `h`/`l` the side arrows (List: events) |
 | `Enter` | Open the marked event, or start one on an empty day |
 | PageUp / PageDown | Scroll |
 | mouse | Click selects, double click opens, right-click offers Open, Duplicate, I'm in/out, Edit, Delete as the rules allow |

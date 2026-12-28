@@ -331,12 +331,6 @@ impl HouseState {
         self.client.as_mut()
     }
 
-    /// Drop the client outright (used when the game backend asks to leave
-    /// AND wants its per-session state gone).
-    pub fn drop_client(&mut self) {
-        self.client = None;
-    }
-
     /// The open table's permanent chat room, for the embedded chat pane and
     /// the visible-room sync. None while no table is open.
     pub fn chat_room_id(&self) -> Option<Uuid> {

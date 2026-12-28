@@ -23,6 +23,7 @@ fn view(attention: Vec<Item>) -> NowView<'static> {
             glyph: "▶",
             label: "chess vs eggy".to_string(),
         }],
+        shared_board: None,
         attention,
         strip: None,
         fresh: false,
@@ -76,7 +77,7 @@ fn every_row_wears_its_key_and_opens_what_it_names() {
         peer: "ana".to_string(),
         unread: 3,
     };
-    let mut view = view(vec![dm.clone(), Item::FeedTank, Item::PetPet]);
+    let mut view = view(vec![dm.clone(), Item::PetPet, Item::FeedTank]);
     view.strip = Some(stream_strip());
 
     let rows = now_lines(22, 13, &view);
@@ -101,10 +102,10 @@ fn every_row_wears_its_key_and_opens_what_it_names() {
                 row(Some(1), NowTarget::Attention(dm)),
             ),
             (
-                "∘ tank a  pet p".to_string(),
+                "∘ pet p  tank a".to_string(),
                 NowClick::Chores(vec![
-                    (2..8, NowTarget::Attention(Item::FeedTank)),
-                    (10..15, NowTarget::Attention(Item::PetPet)),
+                    (2..7, NowTarget::Attention(Item::PetPet)),
+                    (9..15, NowTarget::Attention(Item::FeedTank)),
                 ]),
             ),
             (
@@ -140,23 +141,23 @@ fn every_row_wears_its_key_and_opens_what_it_names() {
 #[test]
 fn the_care_row_narrows_to_its_keys() {
     let chores = [
-        (Item::FeedTank, HouseKey::Reef),
         (Item::WaterTree, HouseKey::Tend),
         (Item::PetPet, HouseKey::Care),
+        (Item::FeedTank, HouseKey::Reef),
     ];
     let drawn = |width: usize| text(&care_line(width, &chores).0);
 
-    assert_eq!(drawn(23), "∘ tank a  tree w  pet p");
-    assert_eq!(drawn(21), "∘ tank a tree w pet p");
-    assert_eq!(drawn(12), "∘ a w p");
+    assert_eq!(drawn(23), "∘ tree w  pet p  tank a");
+    assert_eq!(drawn(21), "∘ tree w pet p tank a");
+    assert_eq!(drawn(12), "∘ w p a");
 
     let (_, hits) = care_line(21, &chores);
     assert_eq!(
         hits,
         vec![
-            (2..8, NowTarget::Attention(Item::FeedTank)),
-            (9..15, NowTarget::Attention(Item::WaterTree)),
-            (16..21, NowTarget::Attention(Item::PetPet)),
+            (2..8, NowTarget::Attention(Item::WaterTree)),
+            (9..14, NowTarget::Attention(Item::PetPet)),
+            (15..21, NowTarget::Attention(Item::FeedTank)),
         ]
     );
 }
@@ -166,17 +167,17 @@ fn the_care_row_narrows_to_its_keys() {
 #[test]
 fn a_chore_cut_off_by_the_tiles_edge_answers_no_click() {
     let chores = [
-        (Item::FeedTank, HouseKey::Reef),
         (Item::WaterTree, HouseKey::Tend),
         (Item::PetPet, HouseKey::Care),
+        (Item::FeedTank, HouseKey::Reef),
     ];
 
     let (_, hits) = care_line(5, &chores);
     assert_eq!(
         hits,
         vec![
-            (2..3, NowTarget::Attention(Item::FeedTank)),
-            (4..5, NowTarget::Attention(Item::WaterTree)),
+            (2..3, NowTarget::Attention(Item::WaterTree)),
+            (4..5, NowTarget::Attention(Item::PetPet)),
         ]
     );
 }
@@ -224,4 +225,56 @@ fn rows_past_s9_wear_no_key() {
         "{:?}",
         text(&rows[10].line)
     );
+}
+
+/// A player with moves left sees the board in small where its stop's row
+/// would be, the key on its last row, every row opening the board; a tile
+/// without the rows keeps the plain stop.
+#[test]
+fn the_shared_board_draws_its_board_in_place_of_its_stop_while_the_tile_has_the_rows() {
+    let mut view = view(Vec::new());
+    view.stops.push(StopRow {
+        stop: GameWorkspace::Field,
+        glyph: "*",
+        label: "mines 5 moves".to_string(),
+    });
+    view.shared_board = Some(crate::app::field::ui::NowCard {
+        game: late_core::models::field::FieldGame::Minefield,
+        picture: ["████████", "██▓░  *█", "█▒      ", "        "]
+            .into_iter()
+            .map(Line::from)
+            .collect(),
+        board: 3,
+        left: 138,
+        moves: 5,
+    });
+
+    // The stock right column's width.
+    let lines = now_lines(21, 12, &view);
+    let texts: Vec<String> = lines.iter().map(|row| text(&row.line)).collect();
+    assert_eq!(
+        texts[1..5],
+        [
+            "████████ minefield   ",
+            "██▓░  *█ board 3     ",
+            "█▒       138 left    ",
+            "         5 moves    `",
+        ]
+    );
+    for row in &lines[1..5] {
+        assert_eq!(
+            row.click,
+            NowClick::Row {
+                number: None,
+                target: NowTarget::Stop(GameWorkspace::Field),
+            }
+        );
+    }
+
+    // Five rows: both stops, the live row, the tables and the counts.
+    let short: Vec<String> = now_lines(21, 5, &view)
+        .iter()
+        .map(|row| text(&row.line))
+        .collect();
+    assert_eq!(short[1], "* mines 5 moves     `");
 }

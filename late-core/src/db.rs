@@ -100,6 +100,8 @@ pub(crate) fn create_pool_with_max_age(
 /// A connection checked out of the pool, as `Db::get` hands it out:
 /// the type a caller names when it passes one on.
 pub type PooledClient = deadpool_postgres::Client;
+/// A transaction on a pooled client, for a helper that is handed one.
+pub type PooledTransaction<'a> = deadpool_postgres::Transaction<'a>;
 
 /// Wrapper around the connection pool with helper methods.
 #[derive(Clone)]

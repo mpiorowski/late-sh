@@ -147,6 +147,9 @@ pub struct State {
     /// disconnects has to notice midnight itself; see `ensure_current_daily`.
     daily_date: NaiveDate,
     personal_snapshots: HashMap<String, PuzzleSnapshot>,
+    /// The board drawn plain (`g`): filled tiles solid and joined, no thin
+    /// lines between cells. A view of this session only, never saved.
+    plain_grid: bool,
     pub svc: NonogramService,
 }
 
@@ -202,10 +205,19 @@ impl State {
             daily_snapshots,
             daily_date: today,
             personal_snapshots,
+            plain_grid: false,
             svc,
         };
         state.load_mode_snapshot_for_selected_pack();
         state
+    }
+
+    pub fn plain_grid(&self) -> bool {
+        self.plain_grid
+    }
+
+    pub fn toggle_plain_grid(&mut self) {
+        self.plain_grid = !self.plain_grid;
     }
 
     /// Roll the daily puzzles forward when the UTC date changes under a live
@@ -239,10 +251,6 @@ impl State {
         DIFFICULTIES
             .iter()
             .any(|difficulty| self.library.pack_by_size_key(difficulty.size_key).is_some())
-    }
-
-    pub fn pack_count(&self) -> usize {
-        DIFFICULTIES.len()
     }
 
     pub fn daily_date(&self) -> NaiveDate {
@@ -296,11 +304,6 @@ impl State {
                     .count()
             })
             .unwrap_or(0)
-    }
-
-    pub fn satisfied_rows_and_cols(&self) -> Option<(Vec<bool>, Vec<bool>)> {
-        let puzzle = self.puzzle()?;
-        Some(row_col_satisfaction(puzzle, &self.player_grid))
     }
 
     pub fn row_col_statuses(&self) -> Option<(Vec<LineStatus>, Vec<LineStatus>)> {

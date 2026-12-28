@@ -510,6 +510,7 @@ fn kitty_family_identities_use_kitty_protocol() {
         "rio",
         "WarpTerminal",
         "konsole",
+        "rex",
     ] {
         assert_eq!(
             protocol_from_identity(value),

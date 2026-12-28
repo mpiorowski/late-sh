@@ -648,7 +648,7 @@ pub(crate) fn full_view_water(area: Rect) -> Rect {
     }
 }
 
-/// `fed today · next fry in 9 fed days · f feed · s more fish · q close`.
+/// `fed today · next fry in 9 fed days · w feed · s more fish · q close`.
 fn full_view_footer(care: &AquariumCare, today: NaiveDate) -> Line<'static> {
     let said = match (care.fed_on_day(today), care.minded_on(today)) {
         (true, _) => match care.fed_days_to_next_fry_on(today) {
@@ -666,7 +666,7 @@ fn full_view_footer(care: &AquariumCare, today: NaiveDate) -> Line<'static> {
     Line::from(vec![
         Span::styled(said, dim),
         sep.clone(),
-        Span::styled("f", key),
+        Span::styled("w", key),
         Span::styled(" feed", dim),
         sep.clone(),
         Span::styled("s", key),

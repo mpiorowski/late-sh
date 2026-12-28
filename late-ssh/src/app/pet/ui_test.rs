@@ -2,15 +2,15 @@ use std::cell::Cell;
 use std::time::Instant;
 
 use late_core::models::pet::{
-    Form, PetCompanion, PetMood, PetSpecies, Pick, TreatKind, Trick, VisitKind,
+    Form, PetCompanion, PetMood, PetSpecies, Pick, Stage, TreatKind, VisitKind,
 };
 use late_core::test_utils::create_test_user;
 use ratatui::{Terminal, backend::TestBackend, layout::Rect};
 
 use super::{
-    LEG_TICKS, Neighbours, PET_BOX_MIN_ROWS, PetPose, PetView, Portrait, STROLL_TICKS, WATCH_TICKS,
-    WatchSide, WatchTarget, draw_pet_box, frame_changed, guest_label, pick_name, portrait_lines,
-    portrait_with_guests, status_line, still_rows,
+    LEG_TICKS, Neighbours, PET_BOX_MIN_ROWS, PetArt, PetPose, PetView, Portrait, STROLL_TICKS,
+    WATCH_TICKS, WatchSide, WatchTarget, draw_pet_box, frame_changed, guest_label, mini_line,
+    pick_name, portrait_lines, portrait_with_guests, status_line, still_rows,
 };
 use crate::app::common::text_layout;
 use crate::app::pet::session::{
@@ -477,7 +477,6 @@ fn portrait_in(
             form,
             mood,
             carries,
-            tricks: &[],
         },
         10,
     );
@@ -491,6 +490,66 @@ fn portrait_in(
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// The one row a pet walks the Compose rule in, idle and looking ahead.
+fn mini(species: PetSpecies, form: Form, carries: Option<TreatKind>) -> String {
+    let body = Body {
+        species,
+        form,
+        mood: PetMood::Idle,
+        ready: false,
+        carries,
+        moment: None,
+    };
+    let pose = PetPose::At(Perch {
+        x: 0,
+        y: 0,
+        look: Look::Ahead,
+    });
+    let art = PetArt::at(body, pose, 10, PetTravel { x: 0, y: 0 });
+    let (line, width) = mini_line(body, art);
+    let text: String = line
+        .spans
+        .iter()
+        .map(|span| span.content.as_ref())
+        .collect();
+    assert_eq!(usize::from(width), text.chars().count());
+    text
+}
+
+/// On the Compose rule a hatched pet is the row of its own drawing that
+/// holds its eyes, tail and all: the face its owner picked, not a stand-in
+/// for its animal. A space either side parts the rule around it.
+#[test]
+fn the_mini_pet_is_the_eye_row_of_its_drawing_with_its_tail() {
+    let young_dog = Form::Young { top: Pick::Two };
+    assert_eq!(mini(PetSpecies::Dog, young_dog, None), " (o.o) ~ ");
+    assert_eq!(
+        mini(PetSpecies::Dog, young_dog, Some(TreatKind::Match)),
+        " (o.o) ~ ",
+        "what it carries is by its feet, a row below"
+    );
+    assert_eq!(mini(PetSpecies::Cat, ADULT, None), " ( o.o )~ ");
+    assert_eq!(mini(PetSpecies::Cat, Form::Egg, None), " (,) ");
+
+    for species in PetSpecies::ALL {
+        for form in all_forms() {
+            let drawn = portrait(species, form, None);
+            let rows: Vec<&str> = drawn.split('\n').collect();
+            let eye_row = match form.stage() {
+                Stage::Egg => continue,
+                // A baby is a head on the floor.
+                Stage::Baby => rows[2],
+                Stage::Young | Stage::Adult | Stage::Elder => rows[1],
+            };
+            assert_eq!(
+                mini(species, form, None),
+                format!(" {} ", eye_row.trim_start()),
+                "{species:?} {form:?}"
+            );
+        }
+    }
 }
 
 /// The bodies, whole, idle, between blinks: the egg, the three babies,
@@ -970,31 +1029,10 @@ async fn a_guest_stands_in_its_hosts_box_over_its_name() {
     assert_eq!(beside(17), beside(8), "no room, no guest");
     assert_eq!(beside(8).len(), 3);
     assert!(
-        beside(40)[2].ends_with("(ovo) ~"),
-        "two at most: {:?}",
+        beside(40)[2].ends_with("(o.o) ~"),
+        "three at most: {:?}",
         beside(40)
     );
-}
-
-#[test]
-fn a_profile_portrait_runs_through_the_tricks_it_knows() {
-    let tricks = [Trick::Hop, Trick::Bow];
-    let face = |tick| {
-        let lines = portrait_lines(
-            Portrait {
-                species: PetSpecies::Cat,
-                form: ADULT,
-                mood: PetMood::Idle,
-                carries: None,
-                tricks: &tricks,
-            },
-            tick,
-        );
-        lines[1].spans[0].content.to_string()
-    };
-    assert!(face(5).contains("^.^"), "the first round hops");
-    assert!(face(200).contains("o.o"), "then it stands a while");
-    assert!(face(305).contains("u.u"), "the next round bows");
 }
 
 /// An egg sits where it is, and only moves once it has its days or while a

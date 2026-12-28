@@ -62,9 +62,16 @@ jobs:
       source_ref: ${{ inputs.release_tag }}
 
   build_cli:
-    name: build_late_cli_${{ matrix.target }}
+    name: build_late_cli_${{ matrix.dist_name || matrix.target }}
     needs: ci
     runs-on: ${{ matrix.runner }}
+    # Linux glibc builds run in a Debian container; everything else on the
+    # bare runner (an empty container runs the job on the runner itself).
+    container: ${{ matrix.container }}
+    env:
+      # Where the build is staged and what it is published as: the target
+      # triple, plus `-compat` for the old-glibc Linux build.
+      DIST_NAME: ${{ matrix.dist_name || matrix.target }}
     permissions:
       contents: read
       id-token: write
@@ -74,20 +81,52 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Linux desktop targets also ship the standalone late-webview
-          # helper: late itself must not link WebKitGTK, so a host without
-          # the webview libraries can still run the CLI. Both glibc targets
-          # stay on a pinned 24.04 image: the binaries need the runner's
-          # glibc, and `ubuntu-latest` moving on locks out every older distro
-          # (check_glibc_floor below fails the build if one slips through).
+          # Linux glibc ships two builds per architecture, each with the
+          # late-webview helper (late itself must not link WebKitGTK, so a
+          # host without the webview libraries can still run the CLI). A
+          # binary needs the glibc and libstdc++ it was linked against, so
+          # the build image decides the oldest distro that can run it.
+          #
+          # Default: the newest Debian. check_glibc_floor only warns here:
+          # past its floor Ubuntu 24.04 stops running the default build, and
+          # install.sh moves those users to compat.
           - runner: ubuntu-24.04
+            container: rust:1-trixie
             target: x86_64-unknown-linux-gnu
             binary_name: late
             webview_helper: true
+            glibc_floor: "2.39"
+            glibcxx_floor: "3.4.30"
           - runner: ubuntu-24.04-arm
+            container: rust:1-trixie
             target: aarch64-unknown-linux-gnu
             binary_name: late
             webview_helper: true
+            glibc_floor: "2.39"
+            glibcxx_floor: "3.4.30"
+          # Compat: the Debian before that, published as <triple>-compat.
+          # install.sh falls back to it when the default build cannot start,
+          # or takes it on --compat. Its floor is strict, and one below
+          # Debian 12's own glibc (2.36): the build has to keep starting on
+          # Ubuntu 22.04 as well.
+          - runner: ubuntu-24.04
+            container: rust:1-bookworm
+            target: x86_64-unknown-linux-gnu
+            dist_name: x86_64-unknown-linux-gnu-compat
+            binary_name: late
+            webview_helper: true
+            compat: true
+            glibc_floor: "2.35"
+            glibcxx_floor: "3.4.30"
+          - runner: ubuntu-24.04-arm
+            container: rust:1-bookworm
+            target: aarch64-unknown-linux-gnu
+            dist_name: aarch64-unknown-linux-gnu-compat
+            binary_name: late
+            webview_helper: true
+            compat: true
+            glibc_floor: "2.35"
+            glibcxx_floor: "3.4.30"
           - runner: ubuntu-latest
             target: x86_64-linux-android
             binary_name: late
@@ -128,14 +167,24 @@ jobs:
       - name: restore_rust_cache
         uses: Swatinem/rust-cache@v2
         with:
-          shared-key: cli-release-${{ matrix.target }}
+          shared-key: cli-release-${{ matrix.dist_name || matrix.target }}
           cache-targets: false
 
+      # Runs as root in the Debian container, so no sudo.
       - name: install_linux_build_dependencies
-        if: runner.os == 'Linux' && matrix.android != true
+        if: matrix.container
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libasound2-dev libwebkit2gtk-4.1-dev pkg-config mold
+          apt-get update
+          apt-get install -y --no-install-recommends libasound2-dev libglib2.0-dev libwebkit2gtk-4.1-dev pkg-config binutils mold
+
+      # The rust:1-* images carry the toolchain of their last rebuild, and
+      # an older Debian's image stops being rebuilt at some point, so every
+      # container build uses current stable, like the runners do.
+      - name: install_rust_toolchain
+        if: matrix.container
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
 
       - name: set_up_android_sdk
         if: matrix.android == true
@@ -211,33 +260,47 @@ jobs:
         if: matrix.webview_helper == true
         run: cargo build --locked --release -p late-webview --bin late-webview --target ${{ matrix.target }}
 
-      # Ubuntu 24.04's glibc is the floor the Linux release supports. A
-      # binary that asks for a newer symbol version would refuse to start
-      # there ("GLIBC_2.xx not found"), so it never ships.
+      # The oldest glibc/libstdc++ each Linux build must start on (see the
+      # matrix). A binary asking for a newer symbol version refuses to start
+      # there ("GLIBC_2.xx not found", "GLIBCXX_3.4.xx not found"). Compat
+      # fails the build; default only warns, since install.sh moves anyone
+      # it no longer runs for to compat.
       - name: check_glibc_floor
-        if: matrix.webview_helper == true
+        if: matrix.glibc_floor
         shell: bash
         env:
-          GLIBC_FLOOR: "2.39"
+          GLIBC_FLOOR: ${{ matrix.glibc_floor }}
+          GLIBCXX_FLOOR: ${{ matrix.glibcxx_floor }}
+          STRICT: ${{ matrix.compat == true }}
         run: |
-          for bin in late late-webview; do
-            path="target/${{ matrix.target }}/release/${bin}"
-            needed="$(objdump -T "$path" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -1)"
-            highest="$(printf '%s\n%s\n' "$needed" "$GLIBC_FLOOR" | sort -V | tail -1)"
-            echo "${bin} needs glibc ${needed} (floor ${GLIBC_FLOOR})"
-            if [[ "$highest" != "$GLIBC_FLOOR" ]]; then
-              echo "${bin} needs glibc ${needed}, newer than the ${GLIBC_FLOOR} floor; pin the runner image back" >&2
-              exit 1
+          status=0
+          check() {
+            local bin="$1" prefix="$2" floor="$3" needed highest
+            needed="$(objdump -T "target/${{ matrix.target }}/release/${bin}" | grep -o "${prefix}_[0-9.]*" | sed "s/${prefix}_//" | sort -uV | tail -1 || true)"
+            [[ -n "$needed" ]] || return 0
+            highest="$(printf '%s\n%s\n' "$needed" "$floor" | sort -V | tail -1)"
+            echo "${bin} needs ${prefix} ${needed} (floor ${floor})"
+            [[ "$highest" == "$floor" ]] && return 0
+            if [[ "$STRICT" == "true" ]]; then
+              echo "::error::${DIST_NAME}/${bin} needs ${prefix} ${needed}, newer than the ${floor} floor; build compat on an older image"
+              status=1
+            else
+              echo "::warning::${DIST_NAME}/${bin} needs ${prefix} ${needed}, past the ${floor} floor; systems older than that now get the compat build"
             fi
+          }
+          for bin in late late-webview; do
+            check "$bin" GLIBC "$GLIBC_FLOOR"
+            check "$bin" GLIBCXX "$GLIBCXX_FLOOR"
           done
+          exit "$status"
 
       - name: stage_cli_artifact
         shell: bash
         run: |
-          mkdir -p dist/${{ matrix.target }}
-          cp "target/${{ matrix.target }}/release/${{ matrix.binary_name }}" "dist/${{ matrix.target }}/${{ matrix.binary_name }}"
+          mkdir -p "dist/${DIST_NAME}"
+          cp "target/${{ matrix.target }}/release/${{ matrix.binary_name }}" "dist/${DIST_NAME}/${{ matrix.binary_name }}"
           if [[ "${{ matrix.webview_helper }}" == "true" ]]; then
-            cp "target/${{ matrix.target }}/release/late-webview" "dist/${{ matrix.target }}/late-webview"
+            cp "target/${{ matrix.target }}/release/late-webview" "dist/${DIST_NAME}/late-webview"
           fi
 
       # Keyless Sigstore provenance for each staged binary. One attestation
@@ -247,14 +310,14 @@ jobs:
         id: attest_cli
         uses: actions/attest@v4
         with:
-          subject-path: dist/${{ matrix.target }}/${{ matrix.binary_name }}
+          subject-path: dist/${{ env.DIST_NAME }}/${{ matrix.binary_name }}
 
       - name: attest_webview_helper_provenance
         if: matrix.webview_helper == true
         id: attest_webview
         uses: actions/attest@v4
         with:
-          subject-path: dist/${{ matrix.target }}/late-webview
+          subject-path: dist/${{ env.DIST_NAME }}/late-webview
 
       - name: stage_provenance_bundles
         shell: bash
@@ -263,17 +326,17 @@ jobs:
           WEBVIEW_BUNDLE: ${{ steps.attest_webview.outputs.bundle-path }}
         run: |
           test -n "$CLI_BUNDLE"
-          cp "$CLI_BUNDLE" "dist/${{ matrix.target }}/${{ matrix.binary_name }}.sigstore.json"
+          cp "$CLI_BUNDLE" "dist/${DIST_NAME}/${{ matrix.binary_name }}.sigstore.json"
           if [[ "${{ matrix.webview_helper }}" == "true" ]]; then
             test -n "$WEBVIEW_BUNDLE"
-            cp "$WEBVIEW_BUNDLE" "dist/${{ matrix.target }}/late-webview.sigstore.json"
+            cp "$WEBVIEW_BUNDLE" "dist/${DIST_NAME}/late-webview.sigstore.json"
           fi
 
       - name: upload_cli_artifact
         uses: actions/upload-artifact@v6
         with:
-          name: late-${{ matrix.target }}
-          path: dist/${{ matrix.target }}/
+          name: late-${{ env.DIST_NAME }}
+          path: dist/${{ env.DIST_NAME }}/
           if-no-files-found: error
 
   publish_cli:

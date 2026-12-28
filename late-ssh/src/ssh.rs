@@ -547,7 +547,6 @@ impl Drop for ClientHandler {
         {
             metrics::add_ssh_session(-1);
             let user_id = user.id;
-            let mut became_offline = false;
             let mut active_users = self.state.active_users.lock_recover();
 
             if let Some(active) = active_users.get_mut(&user_id) {
@@ -556,15 +555,9 @@ impl Drop for ClientHandler {
                 }
                 if active.connection_count <= 1 {
                     active_users.remove(&user_id);
-                    became_offline = true;
                 } else {
                     active.connection_count -= 1;
                 }
-            }
-            if became_offline {
-                self.state
-                    .leaderboard_service
-                    .online_user_disconnected(user_id);
             }
             drop(active_users);
         }
@@ -724,13 +717,12 @@ impl russh::server::Handler for ClientHandler {
         if !self.active_user_incremented {
             let mut active_users = self.state.active_users.lock_recover();
 
-            let became_online = if let Some(active) = active_users.get_mut(&user.id) {
+            if let Some(active) = active_users.get_mut(&user.id) {
                 active.connection_count += 1;
                 active.username = user.username.clone();
                 active.fingerprint = Some(fingerprint.clone());
                 active.audio_source = late_core::models::user::extract_audio_source(&user.settings);
                 active.last_login_at = std::time::Instant::now();
-                false
             } else {
                 active_users.insert(
                     user.id,
@@ -743,12 +735,6 @@ impl russh::server::Handler for ClientHandler {
                         last_login_at: std::time::Instant::now(),
                     },
                 );
-                true
-            };
-            if became_online {
-                self.state
-                    .leaderboard_service
-                    .online_user_connected(user.id);
             }
             drop(active_users);
             self.active_user_incremented = true;
@@ -1070,6 +1056,7 @@ impl russh::server::Handler for ClientHandler {
             initial_door_rcs,
             daily_service: self.state.daily_service.clone(),
             realm_service: self.state.realm_service.clone(),
+            field_service: self.state.field_service.clone(),
             house_registry: self.state.house_registry.clone(),
             dartboard_server: self.state.dartboard_server.clone(),
             dartboard_provenance: self.state.dartboard_provenance.clone(),
@@ -1077,6 +1064,7 @@ impl russh::server::Handler for ClientHandler {
                 self.state.db.clone(),
             ),
             gallery_service: self.state.gallery_service.clone(),
+            spar_service: self.state.spar_service.clone(),
             splash_piece,
             username: user.username.clone(),
             bonsai_service: self.state.bonsai_service.clone(),
@@ -1194,6 +1182,7 @@ impl russh::server::Handler for ClientHandler {
             flair_directory: Some(self.state.flair_directory.clone()),
             pot_service: Some(self.state.pot_service.clone()),
             referral_service: self.state.referral_service.clone(),
+            leaderboard_service: self.state.leaderboard_service.clone(),
             newcomer_clock: crate::app::referral::state::NewcomerClock::new(
                 user.created,
                 chrono::Utc::now(),

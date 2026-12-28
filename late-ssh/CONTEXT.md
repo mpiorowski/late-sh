@@ -120,8 +120,7 @@ Each session spawns one render task (`ssh.rs`) with two triggers:
   sleeps that long unless input or a `RenderSignal` wake lands first. Tiers
   (`app/tick.rs`): `HOT_TICK` 66 ms (splash, 2 s after any input, an active
   ultimate, house tables, an open arcade game); `ANIM_HALF_TICK` 132 ms (the
-  Clubhouse, Home with a bonsai or eq tile, the live
-  strip while it draws, the bonsai modal and a profile showing a tree, the pet
+  Clubhouse, Home with a bonsai or eq tile, the bonsai modal and a profile showing a tree, the pet
   box, ascii pieces in dots); `ANIM_QUARTER_TICK` 264 ms (aquarium surfaces,
   ascii pieces in pixels); `IDLE_TICK` 500 ms otherwise. A session with no
   input for `ATTENTION_ACTIVE_WINDOW` (5 min, `attention_presence`) takes
@@ -369,14 +368,19 @@ removes a required secret follows the deploy skew rule in `infra/RUNBOOK.md`.
 ## 10. Shared shell pieces
 
 - **Activity** (`app/activity`). `ActivityEvent` (dedupe id, user, action,
-  `ActivityKind`, category, time) on one broadcast. `activity/lounge.rs` is one
+  `ActivityKind`, time) on one broadcast. `activity/lounge.rs` is one
   process task that filters through `filter::lounge_includes` (the one
   exhaustive kind+game match deciding what reaches #lounge), throttles repeats
   per user and event shape for 30 minutes, and posts survivors as `system` user
-  messages with the `· ` prefix. Its twin `lounge_headline` builds the
-  un-prefixed headlines. The TUI diverts system lines into the composer-gap
-  ticker (`app/chat/CONTEXT.md`), unread counts skip them, IRC sees plain
-  PRIVMSGs. `ActivityCategory::Quest` events (scores, settled hands) feed
+  messages marked `chat_messages.is_activity` (bodies start `· ` for IRC).
+  Its twin `lounge_headline` builds the headlines, unmarked `system`
+  messages that read, page, search and count like any message, and are
+  pinned to the room's title for two hours; every headline the house
+  posts, the feed's and the others, is a variant of `Headline`
+  (`app/chat/CONTEXT.md`, Headlines And Their Pins). The TUI
+  diverts activity lines into the composer-gap ticker
+  (`app/chat/CONTEXT.md`); history, search, unread counts, `/summary` and
+  the paper skip them by the mark; IRC sees plain PRIVMSGs. `ActivityKind::GameScored` events (scores, settled hands) feed
   `QuestService` and no public surface. Sessions keep a subscription only to
   edge-detect friend joins.
 - **Notify** (`app/notify`). `Kind` (`Friends`, `Dms`, `Mentions`,
@@ -442,7 +446,7 @@ removes a required secret follows the deploy skew rule in `infra/RUNBOOK.md`.
   the people, the booth, the Artboard and Nightcap among them) added for
   any account past its first session. The first return days hand a
   newcomer more than a line: one box per day, three in all, each on
-  something the tour never reaches, `app/comeback`.
+  something the tour never walks through, `app/comeback`.
 
 ## 11. Global keys
 
@@ -462,6 +466,8 @@ interaction mode ignores mouse reports.
 | `Ctrl+R` | Full repaint (redo inside the chat composer) |
 | `m`, `+`/`=`, `-`/`_` | Paired client mute and volume |
 | `` ` `` | Workspace cycle (`app/workspace/CONTEXT.md`) |
+| `F4` | A stream's picture, the same in every chat pane that seats it: small, mid, full, off; in a live stream's room with nothing playing it starts that stream. Games and Realm keep their own `F4` (`app/video/CONTEXT.md`, "Live streams") |
+| `F5` | While a stream plays here, seen or only heard: its own sound or the house music; in a live stream's room with nothing playing it starts that stream. The house music over a picture that is off stops it (`app/video/CONTEXT.md`, "Live streams") |
 | `/settings` `/lobby` `/edit` `/redraw` `/guide` `/picker` `/shop` | Composer fallbacks for chords a terminal swallows; each runs the key's function |
 | `/layout` | Home's layouts from any composer, Home first: `/layout` lists them, `/layout <name or 1-9>` loads one, `/layout save <name>` saves the page as one |
 | `Esc` | Close the top modal |
@@ -519,6 +525,9 @@ a no-op twin when built without `otel`.
   the board costs. A tour left
   midway starts over at the welcome box next session, a new attempt;
   `/onboard` reruns are not counted),
+  `late_ssh_tour_whats_next_total{choice}` (what the box the tour ends on
+  was answered with: `house_board`, `puzzle`, `dungeon`, `say_hi` or
+  `look_around`; the `done` stop is how many saw it),
   `late_ssh_comeback_moments_total{moment,beat}` (a return day's box,
   `app/comeback/CONTEXT.md`: shown, taken or skipped; `/comeback` reruns
   are not counted) and

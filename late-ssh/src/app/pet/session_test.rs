@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use late_core::models::pet::{
-    Fed, Form, PetCompanion, PetMood, PetSpecies, Pick, Stage, TreatKind, Trick, VisitKind,
+    Fed, Form, PetCompanion, PetMood, PetSpecies, Pick, Stage, TreatKind, VisitKind,
 };
 use late_core::test_utils::{TestDb, create_test_user};
 use ratatui::layout::Rect;
@@ -585,7 +585,7 @@ async fn a_ready_egg_asks_for_the_care_box_then_a_click_pats_and_gives_what_it_e
     .expect("a treat says how far it took the pet");
     assert_eq!(
         banner.message,
-        "dog ate the puzzle treat: young after 4 more treats"
+        "dog ate the puzzle treat (likes to brace today): young after 4 more treats"
     );
     assert_eq!(state.growth().treats_eaten, 1);
     assert!(matches!(
@@ -944,7 +944,7 @@ async fn an_older_reload_never_overwrites_a_newer_answer() {
 
 /// The portrait other surfaces draw (the Arcade's corner, the tavern's
 /// heel) is the mirror's pet: its species and stage, its mood, what it ate
-/// today carried, its tricks.
+/// today carried.
 #[tokio::test]
 async fn the_portrait_is_the_pet_as_the_mirror_holds_it() {
     let test_db = new_test_db().await;
@@ -963,10 +963,6 @@ async fn the_portrait_is_the_pet_as_the_mirror_holds_it() {
         kind: TreatKind::Door,
         on: today,
     });
-    pet.row.tricks = vec![
-        Trick::Bow.as_str().to_string(),
-        Trick::Hop.as_str().to_string(),
-    ];
     let mut state = PetState::new(user.id, svc, Some(pet));
     assert_eq!(
         state.portrait().carries,
@@ -983,15 +979,13 @@ async fn the_portrait_is_the_pet_as_the_mirror_holds_it() {
             portrait.species,
             portrait.form,
             portrait.mood,
-            portrait.carries,
-            portrait.tricks
+            portrait.carries
         ),
         (
             PetSpecies::Bird,
             ADULT,
             PetMood::Proud,
-            Some(TreatKind::Door),
-            &[Trick::Bow, Trick::Hop][..]
+            Some(TreatKind::Door)
         )
     );
 }

@@ -26,7 +26,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::app::common::worldmap::data::{
     Territory, TerritoryGrid, TerritoryId, WATER, WorldMap, build_mips, compute_bboxes,
-    compute_coastal, compute_landmasses, compute_sea_lanes, compute_weights, great_circle_km,
+    compute_coastal, compute_landmasses, compute_sea_lanes, compute_shores, compute_weights,
+    great_circle_km,
 };
 
 /// Grid resolution of a generated world. A quarter of Earth's linear
@@ -271,7 +272,8 @@ pub fn generate(spec: &GeneratedMapSpec) -> WorldMap {
     compute_landmasses(&mut territories, &grid);
     compute_bboxes(&mut territories, &grid);
     compute_coastal(&mut territories, &grid);
-    compute_sea_lanes(&mut territories, &grid);
+    let shores = compute_shores(&territories, &grid);
+    compute_sea_lanes(&mut territories, &shores);
     compute_weights(&mut territories);
     let mips = build_mips(&grid);
 
@@ -281,6 +283,7 @@ pub fn generate(spec: &GeneratedMapSpec) -> WorldMap {
         territories,
         grid,
         mips,
+        shores,
     }
 }
 

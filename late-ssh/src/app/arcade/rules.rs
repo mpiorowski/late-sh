@@ -12,8 +12,12 @@
 //! game's own constants.
 
 use late_core::models::chips::Difficulty;
+use late_core::models::field::FieldGame;
 use late_core::models::leaderboard::{ArcadeGame, DailyPuzzle, ScoreGame, Tiers};
 use ratatui::text::Line;
+
+use super::state::LobbyCard;
+use crate::app::field::board::FieldRules;
 
 /// A game's rules page: the card's title and its body. The frame, the close
 /// line and the sizing are `ui.rs::draw_rules_card`'s.
@@ -22,11 +26,19 @@ pub(super) struct Rules {
     pub(super) body: Vec<Line<'static>>,
 }
 
-/// The rules card for `game`.
-pub(super) fn rules_for(game: ArcadeGame) -> Rules {
-    match game {
-        ArcadeGame::Puzzle(puzzle) => daily_rules(puzzle),
-        ArcadeGame::Score(score) => score_rules(score),
+/// The rules card for `card`. The shared board's numbers are the rules its
+/// service plays by, handed in as `field`, and `game` is which of its
+/// games the card is about; `None` is what they all share, with no board on
+/// show.
+pub(super) fn rules_for(card: LobbyCard, field: FieldRules, game: Option<FieldGame>) -> Rules {
+    match card {
+        // The shared board keeps its own copy, as the word games do.
+        LobbyCard::Field => Rules {
+            title: format!("{} Rules", game.map_or("Shared Board", FieldGame::title)),
+            body: crate::app::field::ui::rules_lines(field, game),
+        },
+        LobbyCard::Game(ArcadeGame::Puzzle(puzzle)) => daily_rules(puzzle),
+        LobbyCard::Game(ArcadeGame::Score(score)) => score_rules(score),
     }
 }
 
@@ -62,6 +74,8 @@ fn daily_rules(puzzle: DailyPuzzle) -> Rules {
         ]),
         DailyPuzzle::RubiksCube => lines(&[
             "Turn the faces until every side is one colour. Everyone gets the same scramble for the day, and there is no personal cube.",
+            "",
+            "Slices turn a middle layer and count as one move: M turns like L, E like D, S like F.",
             "",
             "The view rotates without touching the cube. Reset returns the day's scramble, and is refused once the cube is solved.",
         ]),
@@ -107,6 +121,8 @@ fn score_rules(game: ScoreGame) -> Rules {
         ]),
         ScoreGame::Lateris => lines(&[
             "Fit the falling pieces into full rows. A full row clears and scores; the pieces fall faster as you go.",
+            "",
+            "A piece that lands rests half a second before it locks, time to slide or turn it; a hard drop locks at once.",
             "",
             "A piece can be held back for later, one at a time. The run ends when a new piece has no room.",
         ]),

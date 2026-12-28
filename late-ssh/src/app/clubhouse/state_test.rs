@@ -433,6 +433,8 @@ fn lounge_msg(n: u128, author: u128, created: chrono::DateTime<chrono::Utc>) -> 
         updated: created,
         reply_to_message_id: None,
         reply_to_user_id: None,
+        is_activity: false,
+        pinned_until: None,
         room_id: Uuid::from_u128(99),
         user_id: Uuid::from_u128(author),
         body: format!("line {n}"),
@@ -592,7 +594,7 @@ fn a_hatched_pet_rides_the_stand_and_an_egg_or_no_pet_does_not() {
     use late_core::models::pet::{Form, PetMood, PetSpecies, Pick};
 
     let mut state = session(Vec::new(), false);
-    let pet = |form| Portrait::new(PetSpecies::Dog, form, PetMood::Idle, None, &[]);
+    let pet = |form| Portrait::new(PetSpecies::Dog, form, PetMood::Idle, None);
     assert_eq!(state.stand().pet_at_heel, None);
 
     state.set_pet(Some(pet(Form::Egg)));

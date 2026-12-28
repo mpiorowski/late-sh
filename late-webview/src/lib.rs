@@ -74,7 +74,6 @@ pub const fn client_platform_label() -> &'static str {
 }
 
 const PAGE_HTML: &str = include_str!("page.html");
-const WEBVIEW_USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36";
 const WEBVIEW_WINDOW_WIDTH: f64 = 200.0;
 const WEBVIEW_WINDOW_HEIGHT: f64 = 200.0;
 
@@ -152,7 +151,6 @@ where
     // they click back. The window above is created unfocused; so is this.
     let webview = WebViewBuilder::new()
         .with_focused(false)
-        .with_user_agent(WEBVIEW_USER_AGENT)
         .with_url(page_server.url.clone())
         .with_ipc_handler(move |req| {
             let body = req.body();

@@ -161,11 +161,14 @@ pub struct State {
     pub games_hub_service: crate::app::door::hub::svc::GamesHubService,
     pub daily_service: crate::app::lobby::daily::svc::DailyService,
     pub realm_service: crate::app::door::realm::svc::RealmService,
+    pub field_service: crate::app::field::svc::FieldService,
     pub house_registry: crate::app::lobby::house::registry::HouseTableRegistry,
     pub dartboard_server: dartboard_local::ServerHandle,
     pub dartboard_provenance: SharedArtboardProvenance,
     /// The Artboard gallery: listings, hanging, applause, the splash piece.
     pub gallery_service: crate::app::artboard::gallery::svc::GalleryService,
+    /// Pet rug bouts, posted as `#lounge` cards.
+    pub spar_service: crate::app::pet::spar::svc::SparService,
     pub leaderboard_service: LeaderboardService,
     pub quest_service: QuestService,
     pub shop_service: ShopService,

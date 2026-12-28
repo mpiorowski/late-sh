@@ -64,36 +64,71 @@ left it, and glad they are back.
   treat today (`devdocs/PET-GROWTH.md`). At most one waits in the pouch, and while one waits no other is
   earned; an egg can earn but not eat. Lateania's mob kills are not wins:
   its minutes earn a door treat.
-- **The treat shows today.** The last treat eaten (`Fed`), if eaten this
-  UTC day, is a title after the name (the bookish, the quick, the
+- **The treat shows today.** The first treat eaten in a UTC day (`Fed`)
+  names the day: a title after the name (the bookish, the quick, the
   cunning, the lucky, the brave) and a glyph carried beside the feet
-  (`# * & $ !`), and it picks the line a call brings back. Both are gone
-  at the day's end. A baby shows the title only (its tail has that cell);
-  an egg shows neither. It is looks, never power.
-- **The bond.** The first treat given or toy play (five fetches) of a
-  UTC day is a bond day; a practice is a play but bonds nothing. A
-  count, shown in the care box; nothing reads it yet.
+  (`# * & $ !`), and it picks the line a call brings back. A second
+  treat eaten that day, one that waited from the day before, changes
+  none of it. Both are gone at the day's end. A baby shows the title
+  only (its tail has that cell); an egg shows neither. On the rug it is
+  the pet's style, and a pet fed today takes the first tied beat from
+  one that was not, unless restlessness evens it (`spar/CONTEXT.md`).
+- **The bond.** The first treat given, toy play (five fetches) or spar
+  started of a UTC day is a bond day. Shown in the care box, and it is a
+  pet's chance to hold on at the edge of a rug (`spar/CONTEXT.md`).
 - **Restless.** A hatched pet `RESTLESS_DAYS` (3) days together past its
   last play reads `restless` (`Growth::unplayed_days`): it paces with
   `o.O` eyes, never sleeps, and its owner's profile shows it to everyone
   with the reason (`no play in 3 days`). A play settles it: the
   `FETCHES_A_PLAY`th (5) toy fetched in a UTC day in one session
-  (`PetCommand::Play`), or a day's practice of a trick it does not know
-  yet. The clock is `played_day`, the count of days together its last
+  (`PetCommand::Play`), or a spar its owner starts. The clock is `played_day`, the count of days together its last
   play was on, which the hatch starts and the reset zeroes. A play that
   reaches the row before the day's first key is counted takes the count
   that day will have (`Growth::play`), so the order of the two commands
   never costs a day. Days together, not calendar days: staying away never
   makes it restless, and an owner who does comes back to a pet that
-  missed them. It is a mood; nothing goes down. The service says when a
+  missed them. Nothing goes down, but it fights worse: a restless pet
+  is one down on the first tied beat of a rug bout, as a treat today is
+  one up (`spar/CONTEXT.md`), read when the bout is posted with the
+  starter's today counted, so the spar that settles it is fought
+  restless. The service says when a
   play settled it (`Did::Played { settled }`), and the session's banner
   follows that.
-- **Tricks**: `spin`, `bow`, `hop`, `dance`. Three separate UTC days of
-  practice each, one practice a day, and switching trick starts over.
-- **Visits.** Anyone can pet someone else's pet from its owner's profile
-  once per UTC day, and send their own hatched pet to call once per UTC
-  day (one call a day, whoever it is on). A call brings back one line
-  from a closed set picked by what the two pets ate today.
+- **Visits.** Anyone can pet someone else's pet from chat (`/pet @user` or
+  `Shift+P` on a selected message) or from its owner's profile, and send their
+  own hatched pet to call (`/visit @user` or `v` on profile) to several
+  different friends per UTC day. Repeat pats/calls on the same host on the
+  same day return friendly answers without duplicating visit rows. House pets
+  live with `@bartender` (`Stout`), `@bot` (`Byte`) and `@graybeard` (`Ink`).
+- **Rug bouts** (`spar/`, with a map of its own in `spar/CONTEXT.md`):
+  pet sumo for the house's one rug, played on a card in `#lounge` the
+  room picks sides on. A spar counts as play for the pet of whoever
+  started it: it settles restlessness and bonds once a day. It costs its
+  owners no chips; a pick of a side is a 1,000 chip stake.
+- **Free-roaming across the app** (`roam.rs`): stock Home drops the dedicated
+  `TileKind::Pet` box (giving `Aquarium` the full top band in `#lounge`), and
+  a compact 1-row mini pet strolls smoothly along the bare `─────` dashes of
+  the `── Compose ──` rule in chat (zero messages or events text eaten):
+  the row of its own drawing that holds its eyes, with its tail
+  (`ui::mini_line`), and a small shell for an egg. A
+  pet that came calling walks the rule a step behind it for as long as it
+  stays (the latest, when several are staying), and one badge at the rule's
+  right end says what is waiting: `egg! [p]`, else `treat! [p]`, else
+  `N came by [p]`, the pats and calls not looked at yet
+  (`PetState::visitors`), which stays until the care box opens and marks
+  them seen, else a quiet `[p]` alone, so the pet always says which key
+  opens its care box. Meanwhile
+  the full 3-row evolved pet appears in spars, the `p` care box, profiles,
+  Arcade, and the top-right spare corner of the Arcade menu, `Games`,
+  `Profiles`, `Leaderboard` and `Calendars`, never over a drawn cell. `TileKind::Pet` stays available in `Ctrl+E`.
+- **Bigger interactive Care Modal** (`modal_ui.rs`): 88 cols wide with a
+  10-row pen supporting up to 3 visiting guests (`GUESTS_SHOWN = 3`) that hop
+  excitedly when toys are thrown, `g` to pat guests right inside your pen, and
+  the `spar` rows: the style today's treat gave it and its lifetime
+  record, every stance with the treats that fight in it and the stance
+  it beats (its own marked),
+  a `boost` list of what helps a pet on the rug and how each is come by
+  (today's treat, the bond, backers), and the commands.
 - **A call is a stay.** The caller's pet is its host's guest for
   `STAY_MINUTES` (60) from the call: drawn in the host's box, care box
   and profile as it looks now, named `owner's Name`. It never leaves its
@@ -110,13 +145,15 @@ left it, and glad they are back.
   as that animal's drawings); `/pet away` and
   `/pet out`; `/pet reset` says what a reset takes and `/pet reset yes`
   does it (back to an egg on its first day: days, treats eaten, stage,
-  picks, bond, tricks go;
+  picks, bond go;
   the name, the day's pat and a waiting treat stay). `/petname` shows
   its name, `/petname <name>` sets it and `/petname clear` removes it
   (`Order::Name`), for a pet put away too.
 - **Put away** (`/pet away`): the row keeps everything and takes
   nothing. No day is counted, no treat earned, no pat paid, no visitor
-  let in, and every order but `/pet out` and `/petname` is refused.
+  let in. `/pet out` and `/petname` still work, and so do the orders
+  that are not about the pet itself: a pat of someone else's pet
+  (`/pet @user`). Every other order is refused.
 
 ---
 
@@ -124,18 +161,21 @@ left it, and glad they are back.
 
 ```text
 state.rs     the rules, pure: days, stages and their picks, the bond,
-             restless and the mood laid over it, tricks, the reset,
+             restless and the mood laid over it, the reset,
              GameFamily -> TreatKind, today's title, which screens are
              doors, call lines, the hour of a stay
 svc.rs       the one writer: lock the row, apply one rule, store, notify;
              the read a profile makes
 session.rs   the session's mirror, the mood reading, moments, the toy,
              the walk after the toy or the cursor
-input.rs     clicks on the tile, the care box's keys, the `/pet` and
-             `/petname` orders
+input.rs     clicks on the tile, the care box's keys, the `/pet`,
+             `/petname`, `/visit` and `/spar` orders
 ui.rs        the bodies drawn from picked parts, the tile's rows, the
-             profile portrait
+             profile portrait, the one-row mini pet
 modal_ui.rs  the care box, its rows flowed to the box's width
+roam.rs      the pet off its tile: on chat's Compose rule with its badge,
+             and in the spare top-right corner of other pages
+spar/        rug bouts, a slice of their own: `spar/CONTEXT.md`
 ```
 
 Rows: `pet_companions` (one per user, the growth columns, `looks` (the
@@ -144,8 +184,8 @@ picks, in order, checked against `stage`) and `revision`; the
 not read it),
 `pet_treats` (the primary key `(user_id, earned_on)` is the day's claim,
 a partial unique index keeps one waiting), `pet_visits`
-(the primary key `(owner_id, visitor_id, day, kind)` is the claim, a
-partial unique index keeps one call a day per visitor). Every data
+(the primary key `(owner_id, visitor_id, day, kind)` is the claim: one
+pat and one call a day per visitor and host). Every data
 operation is in `late-core/src/models/pet.rs`.
 
 ---
@@ -161,7 +201,7 @@ mirror that never decides.
   and locks the row (`SELECT ... FOR UPDATE`), refuses a pet put away,
   runs one `Growth` rule or one claim, stores, `pg_notify`s `pet_changed`
   in the same transaction, and returns the whole `PetSnapshot` (row,
-  pouch, the last treat eaten, unseen visitors, the guests staying and
+  pouch, the treat that names the day, unseen visitors, the guests staying and
   where this pet is staying itself).
 - **The row decides, never the session.** Every claim (the day, a treat,
   a bond day, the pat's chips, a visit) is a write on the locked row or an
@@ -193,7 +233,9 @@ mirror that never decides.
   transaction that marks it given.
   `PetCommand::Reset` stores `Growth::reset()`.
 - `PetService::visit_task(visitor, owner, kind, reply)` is the surface
-  other domains call (the profile modal, through `PetState::visit`).
+  other domains call (the profile modal, through `PetState::visit`);
+  `visit_by_username_task` is the same visit from chat, the member looked
+  up by name first (`PetState::visit_by_username`).
   Both pets are read without a row lock (`PetCompanion::find_out`); the
   `pet_visits` claim is what makes a visit happen once. A pat touches
   the host's row; a call touches the host's and the caller's, in the
@@ -222,8 +264,12 @@ on a screen (`note_active_seconds`); `app/input.rs` routes clicks to
 `input::handle_modal_input`; `app/render.rs` draws `modal_ui::draw` from the pet's
 `PetView` and hands the Arcade `portrait()` while the pet is out;
 `App::sync_presence` hands the same to the Clubhouse's `set_pet` for the
-record it publishes; `chat` parses `/pet` with `input::parse_order` and
-hands the order to `input::handle_order`.
+record it publishes; `chat` parses `/pet` with
+`input::parse_order_in_room`, `/visit` with `input::parse_visit_order` and
+`/spar` with `input::parse_spar_order`, and hands the order to
+`input::handle_order`; `zen/ui.rs` draws `roam::draw_chat_roamer` on a
+Home with no pet tile and `app/render.rs` draws `roam::draw_page_roamer`
+on the pages with a spare corner.
 
 ---
 
@@ -234,9 +280,9 @@ hands the order to `input::handle_order`.
   tall enough (five rows for the first, six for both). The status row
   ends in `p care`, Home's key for the care box: a narrow tile drops the
   segments before it first, and only one without room for the name and
-  the key drops the key. The stock Home
-  gives it a third of the band over the chat beside the reef, kept to
-  #lounge with it (`zen/CONTEXT.md`, Home).
+  the key drops the key. The stock Home has no pet tile: the pet strolls
+  the chat's Compose rule instead (`roam.rs`), and `Ctrl+E` places the
+  tile (`zen/CONTEXT.md`, Home).
 - **An egg short of its days says when** (`Growth::days_to_hatch`,
   `state::hatch_wait`, the one wording): `hatches tomorrow` on the pouch
   row, `it hatches tomorrow` in the care box, and the day's paid pat reads
@@ -245,41 +291,45 @@ hands the order to `input::handle_order`.
   A patted egg rocks while the pat keeps it purring, as a ready one does
   until it is hatched.
 - **Guests in the box** (`ui::draw_pet_box`, so the tile and the care
-  box's pen alike): the newest two stand in a strip on the right,
+  box's pen alike): the newest three stand in a strip on the right,
   fourteen cells each, never more than half the box's width. The pet's
   zone is the rest, so its walk, its toys and its clicks never reach
   them. A box with a row to spare names each guest on its bottom row and
   everyone stands on the row over it; a box of three rows draws the
   bodies only. The status row counts them when there is more than one.
   A guest stands still, idle, and blinks: the tick reports those edges
-  (`ui::guest_moved`) while a box is on screen.
+  (`ui::guest_moved`) while a box is on screen. While a toy is in play the
+  guests purr and hop, each on its own beat.
 - **Clicks**, in order, on the pet: one with what its next stage asks
   for (a ready egg, or a hatched pet with its treats) opens the care box for the pick; the
-  day's pat; give the waiting treat; otherwise purr
-  and perform the next known trick. On the pouch's
+  day's pat; give the waiting treat; otherwise purr. On the pouch's
   treat: give it. On a row: the care box. On the floor: throw a
   ball. A right click anywhere on the tile: the care box.
 - **The care box** (`show_pet_modal`): a pen with the same box, then
   rows for the treat, growing (a picker while a pick waits: the three
   babies for a ready egg, the pet drawn two ways for one ready to grow),
-  where it is staying while it is out calling (`visiting`), play, tricks
-  and their keys, who came by and who is staying now (`here now`), three
+  where it is staying while it is out calling (`visiting`), play, its
+  spar style and record (and `holds the rug, N defenses` with a crown by
+  its name in the title, while it holds the rug), who came by and who is
+  staying now (`here now`), three
   by name and the rest counted, and for a hatched pet the slash
-  commands that change it. A restless pet's play row says why and how
+  commands that change it. The `start` row says what a shot at the rug
+  costs, or for the holder how the rug is put up and what a defense
+  pays. A restless pet's play row says why and how
   many fetches are left. A row too long for the box flows on under
   its own value column (`modal_ui::flow`), so nothing is cut at the
-  border, and the box is as tall as its rows. Keys: `space` or Enter
-  pet it (what a click on it does), `f` give, `1` `2` `3` hatch a ready egg as a cat,
+  border, and the box is as tall as its rows. Keys: `w` pet it
+  (what a click on it does, and the care key every companion's box
+  shares: the bonsai's water, the reef's meal), `f` give, `1` `2` `3` hatch a ready egg as a cat,
   a dog or a bird, `1` `2` grow into the first or second drawing, `b`
-  ball, `m` toy mouse, `t` next trick, `p` practise,
-  `r` perform, `?` guide, `q`/Esc close.
+  ball, `m` toy mouse, `g` pat the newest guest, `?` guide, `q`/Esc close.
   Opening it marks the visitors seen. Also opened by `p` on Home, tile
   or no tile (`input::open_care_from_key`, which `app/input.rs` calls;
   a pet put away gets a banner saying `/pet out` instead).
 - **The profile** (`profile_modal`, through `ui::Portrait` and
   `portrait_lines`): the body in its form, the title, `stage · day N`,
-  the mood (a restless one with `ProfilePet::restless_why`), and a known
-  trick every twenty seconds. A visitor gets `p`
+  the mood (a restless one with `ProfilePet::restless_why`), and a crown
+  with its defenses while it holds the rug. A visitor gets `p`
   (pet it) and `v` (send yours). Today's treat rides `ProfilePet.fed_today`.
   The pets staying with it (`ProfilePet.guests`, as of the load) stand
   beside it (`ui::portrait_with_guests`) over a `with owner's Name` row.
@@ -300,7 +350,7 @@ hands the order to `input::handle_order`.
   glue builds the portrait only while `App::pet_out`; each surface
   leaves an egg out.
 - **Moments** are session-only and last seconds: eating, the welcome
-  back (longer the more days away), a trick, the hatch.
+  back (longer the more days away), the hatch.
 
 ---
 
@@ -309,7 +359,13 @@ hands the order to `input::handle_order`.
 - A new stage adds a variant to `Form` and an arm to `form_rows` and
   `need_for`; a new animal adds an arm to each part (`top_row`,
   `feet_row`, `elder_face`, `pick_name`, `mouth`): all exhaustive, no
-  catch-all.
+  catch-all. The rows themselves (`form_rows` and its parts), the treat
+  titles (`TreatKind::title`) and the stay window (`stays_since`) live
+  in `late-core/src/models/pet.rs`, because the web profile draws the
+  same pet (`still_rows`): there is one copy of each.
+- A spar its owner starts is a play, and the one writer stores it:
+  `PetService::act_in` is `act` inside the caller's transaction, so the
+  play lands with the bout or not at all.
 - The bird's beak is the middle cell of its eyes (`face_cells`), so every
   eye string is three cells with the nose in the middle.
 - Every body is seven cells plus one column (the tail, and on the floor
@@ -336,7 +392,8 @@ hands the order to `input::handle_order`.
 `late_ssh_pet_stage_ups_total{stage}`,
 `late_ssh_pet_treats_total{kind,beat}`,
 `late_ssh_pet_visits_total{beat}`. Failures are logged once, in
-`act_task` and `visit_task`.
+`act_task`, `visit_task` and `visit_by_username_task`. The counters of
+rug bouts are in `spar/CONTEXT.md`.
 
 ---
 
@@ -355,13 +412,18 @@ hands the order to `input::handle_order`.
   the door clock, five fetches settling a restless pet, snapshot ordering, the portrait, a stay from the call
   to the end of its hour.
 - `modal_ui_test.rs`: long care rows wrap under their label inside the
-  care box, a restless pet's play row with and without a trick left to
-  practise.
+  care box, a restless pet's play and boost rows, the spar rows naming which stance
+  beats which and what gives a pet a boost, a fed pet's own style marked,
+  the holder's crown.
 - `ui_test.rs`: both drawings of every part of every species, whole;
   the eight elders a species; the eight columns; what the care box
   offers; guests in the box and beside a portrait; poses and the frame
-  gate.
-- `input_test.rs`: the care box through a rendered app, space as a pat, the hatch pick,
+  gate; the mini pet as the eye row of its drawing.
+- `input_test.rs`: the care box through a rendered app, `w` as a pat, the hatch pick,
   the grow pick, a guest in the care box and on the tile, the `/pet`
   and `/petname` words and what each order does.
+- `roam_test.rs`: the mini pet on the Compose rule clear of the messages
+  and events rows, the egg's badge beside it, a guest a step behind, the
+  `came by` count.
 - `late-core/src/models/pet_test.rs`: the rows and their claims.
+- Rug bouts: listed in `spar/CONTEXT.md`.

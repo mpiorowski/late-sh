@@ -1,5 +1,4 @@
 use std::cell::Cell;
-use std::time::Instant;
 
 use ratatui::{
     layout::Rect,
@@ -11,9 +10,6 @@ use crate::app::common::scroll_view::{ScrollView, ScrollViewport};
 
 use super::data::{HelpTopic, lines_for};
 
-/// Max gap between two left-clicks (on the same topic) to count as a double-click.
-pub(crate) const HELP_DOUBLE_CLICK_WINDOW_MS: u128 = 400;
-
 pub(crate) struct HelpModalState {
     selected_topic: HelpTopic,
     /// One scrolled body per topic, so each keeps its place. `views[i]`
@@ -23,7 +19,6 @@ pub(crate) struct HelpModalState {
     /// Per-topic on-screen rectangles for the tab strip, populated by the
     /// renderer each frame. `tab_rects[i]` corresponds to `HelpTopic::ALL[i]`.
     tab_rects: Cell<[Rect; HelpTopic::ALL.len()]>,
-    last_click: Option<(Instant, HelpTopic)>,
     /// Mirrors the `keep_composer_focused` profile tweak. Drives the Chat
     /// topic's Compose section. Set by callers before opening / on each
     /// frame; the modal itself doesn't own this preference.
@@ -55,7 +50,6 @@ impl HelpModalState {
             selected_topic: HelpTopic::Pair,
             views: std::array::from_fn(|_| ScrollView::default()),
             tab_rects: Cell::new([Rect::new(0, 0, 0, 0); HelpTopic::ALL.len()]),
-            last_click: None,
             keep_composer_focused: false,
             query: None,
             last_query: None,
@@ -237,22 +231,6 @@ impl HelpModalState {
 
     pub(crate) fn body_contains(&self, x: u16, y: u16) -> bool {
         rect_contains(self.view().viewport().body, x, y)
-    }
-
-    /// Switch to the clicked topic. Returns `true` if it chained with the
-    /// previous click on the same topic within the double-click window.
-    pub(crate) fn click_topic(&mut self, topic: HelpTopic) -> bool {
-        let now = Instant::now();
-        let is_double = match self.last_click {
-            Some((prev_time, prev_topic)) => {
-                prev_topic == topic
-                    && now.duration_since(prev_time).as_millis() <= HELP_DOUBLE_CLICK_WINDOW_MS
-            }
-            None => false,
-        };
-        self.selected_topic = topic;
-        self.last_click = if is_double { None } else { Some((now, topic)) };
-        is_double
     }
 }
 

@@ -12,7 +12,10 @@
 //! result, the pool's split and what this runner was paid. Every phase
 //! but that one closes with how the game goes: the round while a bout is
 //! set or on, the whole bout at an empty ring, where a call's minutes
-//! are the time to read it. Pure: a function of the session's
+//! are the time to read it. A bout nobody took the call for says so
+//! wherever the called corner is named: it is `their name's deck` in
+//! every row, `not here` beside its signal, and a row of its own says the
+//! clock plays it. Pure: a function of the session's
 //! copy and the clock. The city's `draw_panel` frames the panel and puts
 //! the ring's last word at its foot; its `draw_ring_notice` frames the
 //! notice.
@@ -22,6 +25,8 @@
 //! that are columns (the hand's cards, the slots, the other hand, the
 //! tape) and how the game goes fit 74 cells, the inside of the panel on
 //! an 80 column terminal.
+
+use std::collections::HashSet;
 
 use chrono::{DateTime, Utc};
 use late_core::models::deadchannel_bout::{Bout, Side};
@@ -34,7 +39,8 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use super::data::{
-    self, BELL_SECS, MAX_PRESSES, PURSE_PERCENT, RAKE_PERCENT, ROUND_SECS, ROUNDS, SIGNAL, SLOTS,
+    self, BELL_SECS, CALL_SECS, MAX_PRESSES, PURSE_PERCENT, RAKE_PERCENT, ROUND_SECS, ROUNDS,
+    SIGNAL, SLOTS,
 };
 use super::session::{Contender, Phase, RingSession, bet_of, call_from, call_to, phase, roster};
 use super::state::{self, Ending, Half, Move, Picks, Pool, SIDES, Settlement};
@@ -81,7 +87,8 @@ pub(crate) struct RingView<'a> {
     pub cursor: usize,
     /// The corner a bet goes on.
     pub corner: Side,
-    /// The marked runners on the wire, as the cursor walks them.
+    /// The marked runners on the wire and not away, as the cursor walks
+    /// them.
     pub roster: Vec<Contender>,
     pub me: Uuid,
     /// The runner's sheet mirror: the mark, the level a stake is cut to,
@@ -96,6 +103,7 @@ impl<'a> RingView<'a> {
         session: &'a RingSession,
         records: &[PresenceRecord],
         looks: &RunnerLooks,
+        away: &HashSet<Uuid>,
         me: Uuid,
         sheet: Option<&'a Sheet>,
     ) -> Self {
@@ -104,7 +112,7 @@ impl<'a> RingView<'a> {
             picks: session.picks,
             cursor: session.cursor,
             corner: session.corner,
-            roster: roster(records, looks, me),
+            roster: roster(records, looks, away, me),
             me,
             sheet,
             now: Utc::now(),
@@ -205,9 +213,24 @@ fn fit(text: &str, width: usize) -> String {
     format!("{:<width$}", cut(text, width))
 }
 
+/// A corner's name in at most `width` cells: the runner, or their deck
+/// when nobody stands there (`data::fighter`). A long name is what gives
+/// way: the deck's mark is never the part that is cut.
+fn named(bout: &Bout, side: Side, width: usize) -> String {
+    let name = bout.username(side);
+    match bout.absent(side) {
+        true => format!(
+            "{}{}",
+            cut(name, width - data::DECK_MARK.len()),
+            data::DECK_MARK
+        ),
+        false => cut(name, width),
+    }
+}
+
 /// A corner's name inside a sentence.
 fn said(bout: &Bout, side: Side) -> String {
-    cut(bout.username(side), NAME)
+    named(bout, side, NAME)
 }
 
 /// `text` as a row of the panel, two cells in, its `‹card›` marks drawn
@@ -253,8 +276,12 @@ fn rules_lines(whole_bout: bool) -> Vec<Line<'static>> {
     let head = match whole_bout {
         true => {
             rules.push(format!(
-                "taking a call sets the bell {} minutes out. the street bets until then.",
-                BELL_SECS / 60
+                "taking a call sets the bell {} out. the street bets until then.",
+                data::minutes(BELL_SECS)
+            ));
+            rules.push(format!(
+                "untaken after {}, you fight their deck: the clock plays it.",
+                data::minutes(CALL_SECS)
             ));
             rules.push(format!(
                 "{ROUNDS} rounds at most, {ROUND_SECS} seconds each. every round is a fresh hand of {HAND}."
@@ -354,7 +381,7 @@ fn empty_lines(view: &RingView<'_>, folded: bool) -> Vec<Line<'static>> {
         lines.push(Line::from(Span::styled("marked, on the wire", p.head)));
         if view.roster.is_empty() {
             lines.push(Line::from(Span::styled(
-                "  nobody else with a mark is on the wire. the ring waits.",
+                "  nobody else with a mark is on the wire and awake. the ring waits.",
                 p.dim,
             )));
         }
@@ -414,11 +441,17 @@ fn call_line(view: &RingView<'_>, call: &Bout) -> Line<'static> {
         call.called_user_id == view.me,
     ) {
         (_, true) => (
-            format!("  {} calls you. {left} to answer.", call.caller_username),
+            format!(
+                "  {} calls you. {left} to step in, or your deck fights.",
+                call.caller_username
+            ),
             lit(Neon::Magenta),
         ),
         (true, false) => (
-            format!("  you called {}. {left} left.", call.called_username),
+            format!(
+                "  you called {}. {left} left, then you fight their deck.",
+                call.called_username
+            ),
             p.text,
         ),
         (false, false) => (
@@ -432,12 +465,30 @@ fn call_line(view: &RingView<'_>, call: &Bout) -> Line<'static> {
     Line::from(Span::styled(text, style))
 }
 
-/// A corner's name as the panel heads it: yours says so.
-fn corner_name(view: &RingView<'_>, bout: &Bout, side: Side) -> String {
-    match bout.user(side) == view.me {
-        true => format!("{} (you)", bout.username(side)),
-        false => bout.username(side).to_string(),
-    }
+/// A corner's name as the panel heads it, in exactly `width` cells: yours
+/// says so, and a corner nobody stands in is the deck's.
+fn corner_name(view: &RingView<'_>, bout: &Bout, side: Side, width: usize) -> String {
+    let name = match (bout.user(side) == view.me, bout.absent(side)) {
+        (true, false) => format!("{} (you)", bout.username(side)),
+        (true, true) => "your deck".to_string(),
+        (false, true | false) => named(bout, side, width),
+    };
+    fit(&name, width)
+}
+
+/// The row that says a corner has nobody in it, under the corners: who
+/// did not step in and what plays their cards. `None` for a bout both
+/// runners stand in.
+fn absent_line(view: &RingView<'_>, bout: &Bout) -> Option<Line<'static>> {
+    let side = SIDES.into_iter().find(|side| bout.absent(*side))?;
+    let text = match bout.user(side) == view.me {
+        true => "  you did not step in. the clock plays your deck: the obvious round.".to_string(),
+        false => format!(
+            "  {} did not step in. the clock plays their deck: the obvious round.",
+            cut(bout.username(side), NAME)
+        ),
+    };
+    Some(Line::from(Span::styled(text, lit(Neon::Magenta))))
 }
 
 /// The deck a corner brought, the base ten left unsaid: what it drafted
@@ -472,10 +523,13 @@ fn corner_lines(view: &RingView<'_>, live: &LiveBout) -> Vec<Line<'static>> {
     for side in SIDES {
         lines.push(Line::from(vec![
             Span::styled(
-                format!("  {} ", fit(&corner_name(view, &live.bout, side), NAME)),
+                format!("  {} ", corner_name(view, &live.bout, side, NAME)),
                 p.head,
             ),
-            Span::styled(record(view, live.bout.user(side)), p.dim),
+            match live.bout.absent(side) {
+                true => Span::styled("not here", lit(Neon::Magenta)),
+                false => Span::styled(record(view, live.bout.user(side)), p.dim),
+            },
         ]));
         let mut deck = vec![Span::styled("    drafted  ", p.muted)];
         deck.extend(deck_spans(&live.bout, side));
@@ -556,11 +610,12 @@ fn set_lines(view: &RingView<'_>, live: &LiveBout, bell_in: i64) -> Vec<Line<'st
     ])];
     lines.push(Line::default());
     lines.extend(corner_lines(view, live));
+    lines.extend(absent_line(view, &live.bout));
     lines.push(Line::default());
     // A fighter's round sits over the book: a screen too short for the
     // panel cuts it at its foot, and the keys of a round on the clock are
     // the last thing to lose.
-    if let Some(side) = live.bout.side_of(view.me) {
+    if let Some(side) = live.bout.standing_side(view.me) {
         lines.extend(round_lines(
             live,
             side,
@@ -589,7 +644,7 @@ fn signal_spans(signal: i32, block: i32) -> Vec<Span<'static>> {
 }
 
 /// Both corners as the fight stands: signal, block, and whether the
-/// round is locked.
+/// round is locked, or that nobody is there to lock it.
 fn standing_lines(view: &RingView<'_>, live: &LiveBout) -> Vec<Line<'static>> {
     let p = palette();
     SIDES
@@ -597,14 +652,15 @@ fn standing_lines(view: &RingView<'_>, live: &LiveBout) -> Vec<Line<'static>> {
         .map(|side| {
             let corner = live.duel.corner(*side);
             let mut spans = vec![Span::styled(
-                format!("  {} ", fit(&corner_name(view, &live.bout, *side), NAME)),
+                format!("  {} ", corner_name(view, &live.bout, *side, NAME)),
                 p.head,
             )];
             spans.extend(signal_spans(corner.signal, corner.block));
             if live.duel.ending.is_none() {
-                spans.push(match corner.locked {
-                    true => Span::styled("locked", lit(Neon::Green)),
-                    false => Span::styled("laying...", p.dim),
+                spans.push(match (live.bout.absent(*side), corner.locked) {
+                    (true, _) => Span::styled("not here", lit(Neon::Magenta)),
+                    (false, true) => Span::styled("locked", lit(Neon::Green)),
+                    (false, false) => Span::styled("laying...", p.dim),
                 });
             }
             Line::from(spans)
@@ -815,12 +871,16 @@ fn round_lines(live: &LiveBout, side: Side, head: &str) -> Vec<Line<'static>> {
     }
     lines.push(Line::from(slots));
     lines.push(hand_chips(live, side.other(), "their hand"));
-    lines.push(match corner.locked {
-        true => Line::from(Span::styled(
+    lines.push(match (corner.locked, live.bout.absent(side.other())) {
+        (true, false) => Line::from(Span::styled(
             "  locked. it comes out when both corners are, or when the clock runs out.",
             lit(Neon::Green),
         )),
-        false => key_row(
+        (true, true) => Line::from(Span::styled(
+            "  locked. it comes out at the bell: their deck waits on nobody.",
+            lit(Neon::Green),
+        )),
+        (false, true | false) => key_row(
             "  ",
             &[
                 ("1-5", "lay a card, or take it back"),
@@ -925,10 +985,7 @@ fn tape_lines(view: &RingView<'_>, live: &LiveBout) -> Vec<Line<'static>> {
             Span::styled(
                 SIDES
                     .map(|side| {
-                        format!(
-                            "{}  ",
-                            fit(&corner_name(view, &live.bout, side), TAPE_COLUMN - 2)
-                        )
+                        format!("{}  ", corner_name(view, &live.bout, side, TAPE_COLUMN - 2))
                     })
                     .concat(),
                 p.dim,
@@ -974,12 +1031,13 @@ fn on_lines(view: &RingView<'_>, live: &LiveBout, left: Option<i64>) -> Vec<Line
     ])];
     lines.push(Line::default());
     lines.extend(standing_lines(view, live));
+    lines.extend(absent_line(view, &live.bout));
     lines.push(Line::default());
 
     // A fighter's hand and its keys sit over the tape and the pool: a
     // screen too short for the panel cuts it at its foot, and a round on
     // the clock can lose the tape but never its keys.
-    match live.bout.side_of(view.me) {
+    match live.bout.standing_side(view.me) {
         Some(side) => lines.extend(round_lines(live, side, "your round")),
         None => {
             lines.push(Line::from(Span::styled(
@@ -987,7 +1045,7 @@ fn on_lines(view: &RingView<'_>, live: &LiveBout, left: Option<i64>) -> Vec<Line
                 p.head,
             )));
             for side in SIDES {
-                lines.push(hand_chips(live, side, live.bout.username(side)));
+                lines.push(hand_chips(live, side, &named(&live.bout, side, LABEL)));
             }
         }
     }
@@ -1082,11 +1140,25 @@ fn over_lines(view: &RingView<'_>, live: &LiveBout, clears_in: i64) -> Vec<Line<
             },
         ]));
     }
-    if live.bout.side_of(view.me).is_some() {
+    if live.bout.called_absent {
         lines.push(Line::from(Span::styled(
+            format!(
+                "  {} was not here: the clock played their deck. off both records.",
+                cut(&live.bout.called_username, NAME)
+            ),
+            p.dim,
+        )));
+    }
+    match (live.bout.standing_side(view.me), live.bout.side_of(view.me)) {
+        (Some(_), _) => lines.push(Line::from(Span::styled(
             "  you fought. the ring is done with you: the road is open.",
             lit(Neon::Green),
-        )));
+        ))),
+        (None, Some(_)) => lines.push(Line::from(Span::styled(
+            "  your deck fought without you. the ring is done with you: the road is open.",
+            lit(Neon::Green),
+        ))),
+        (None, None) => {}
     }
     lines.push(Line::default());
     lines.push(Line::from(Span::styled(
@@ -1104,9 +1176,10 @@ pub(crate) struct Notice {
 }
 
 /// The ring's news for the street: a call to this runner or their own
-/// call out, a bout set or on (theirs said as theirs), the result while
-/// it is still on the board. `None` when the ring holds nothing to tell
-/// them. Other runners' calls are not news: nothing is happening yet.
+/// call out, a bout set or on (theirs said as theirs, and one their deck
+/// fights without them as that), the result while it is still on the
+/// board. `None` when the ring holds nothing to tell them. Other runners'
+/// calls are not news: nothing is happening yet.
 pub(crate) fn notice(view: &RingView<'_>) -> Option<Notice> {
     let p = palette();
     let urgent = lit(Neon::Magenta);
@@ -1122,7 +1195,7 @@ pub(crate) fn notice(view: &RingView<'_>) -> Option<Notice> {
         Phase::Empty => match (call_to(board, view.me), call_from(board, view.me)) {
             (Some(call), _) => (
                 format!(
-                    "{} calls you to the ring. {} to answer.",
+                    "{} calls you to the ring. {} to step in.",
                     call.caller_username,
                     clock((call.expires_at - view.now).num_seconds())
                 ),
@@ -1140,40 +1213,63 @@ pub(crate) fn notice(view: &RingView<'_>) -> Option<Notice> {
             ),
             (None, None) => return None,
         },
-        Phase::Set { live, bell_in } => match live.bout.side_of(view.me) {
-            Some(side) => (
-                format!(
-                    "your bout with {}. the bell in {}.",
-                    said(&live.bout, side.other()),
-                    clock(bell_in)
+        Phase::Set { live, bell_in } => {
+            match (live.bout.standing_side(view.me), live.bout.side_of(view.me)) {
+                (Some(side), _) => (
+                    format!(
+                        "your bout with {}. the bell in {}.",
+                        said(&live.bout, side.other()),
+                        clock(bell_in)
+                    ),
+                    urgent,
+                    "step in",
                 ),
-                urgent,
-                "step in",
-            ),
-            None => (
-                format!(
-                    "{}. the bell in {}, the book is open.",
-                    names(live),
-                    clock(bell_in)
+                (None, Some(side)) => (
+                    format!(
+                        "{} fights your deck. the bell in {}.",
+                        said(&live.bout, side.other()),
+                        clock(bell_in)
+                    ),
+                    p.text,
+                    "watch, and bet",
                 ),
-                p.text,
-                "watch, and bet",
-            ),
-        },
+                (None, None) => (
+                    format!(
+                        "{}. the bell in {}, the book is open.",
+                        names(live),
+                        clock(bell_in)
+                    ),
+                    p.text,
+                    "watch, and bet",
+                ),
+            }
+        }
         Phase::On { live, clock: left } => {
             let round = format!("round {} of {ROUNDS}", live.duel.round);
-            match (live.bout.side_of(view.me), left) {
-                (Some(_), Some(left)) => (
+            match (
+                live.bout.standing_side(view.me),
+                live.bout.side_of(view.me),
+                left,
+            ) {
+                (Some(_), _, Some(left)) => (
                     format!("your bout is on. {round}, {} on the clock.", clock(left)),
                     urgent,
                     "step in",
                 ),
-                (Some(_), None) => (
+                (Some(_), _, None) => (
                     format!("your bout is on. {round}, the clock is up."),
                     urgent,
                     "step in",
                 ),
-                (None, _) => (format!("{}, {round}.", names(live)), p.text, "watch"),
+                (None, Some(side), _) => (
+                    format!(
+                        "{} fights your deck, {round}.",
+                        said(&live.bout, side.other())
+                    ),
+                    p.text,
+                    "watch",
+                ),
+                (None, None, _) => (format!("{}, {round}.", names(live)), p.text, "watch"),
             }
         }
         Phase::Over { live, .. } => (ending_text(live, live.duel.ending?), p.text, "see it"),

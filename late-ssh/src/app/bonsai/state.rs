@@ -225,6 +225,15 @@ pub enum BranchAction {
     Pinch,
 }
 
+/// Where a session's cursor stands. A tip that grows stops being a tip, so
+/// what a newer copy of the tree may keep depends on which one was picked.
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub(crate) enum CursorSpot {
+    Tip,
+    /// Behind the tips: a click's pick, held for a cut.
+    MidBranch,
+}
+
 /// One care action, as a session asks the service for it. A branch action
 /// names its branch: selection is per session, so the service works on the
 /// branch this session was looking at, never on whatever cursor another
@@ -444,29 +453,75 @@ impl BonsaiState {
         self.message = Some("New bonsai planted".to_string());
     }
 
-    /// Move the cursor to `id` when it names a live tip; otherwise leave it
-    /// where `ensure_selection` put it.
-    pub(crate) fn select_or_keep(&mut self, id: Option<i32>) {
-        if let Some(id) = id
-            && self.branch_is_alive_tip(id)
-        {
+    /// Carry a cursor that stood on `spot` over to this copy of the tree, or
+    /// leave it where `ensure_selection` put it. A cursor on a tip only
+    /// lands on a tip: staying behind on one that grew would turn the next
+    /// cut into a bigger one than the player picked.
+    pub(crate) fn select_or_keep(&mut self, id: Option<i32>, spot: CursorSpot) {
+        let Some(id) = id else {
+            return;
+        };
+        let holds = match spot {
+            CursorSpot::Tip => self.branch_is_alive_tip(id),
+            CursorSpot::MidBranch => self.is_pickable(id),
+        };
+        if holds {
             self.selected_branch_id = Some(id);
         }
     }
 
-    pub(crate) fn cycle_selection(&mut self, delta: isize) {
-        self.ensure_selection();
-        let ids = self.selectable_branch_ids();
-        if ids.is_empty() {
-            self.selected_branch_id = None;
-            return;
+    pub(crate) fn cursor_spot(&self) -> CursorSpot {
+        match self.selected_branch_id {
+            Some(id) if !self.graph.is_tip(id) => CursorSpot::MidBranch,
+            Some(_) | None => CursorSpot::Tip,
         }
+    }
+
+    /// Whether a click may put the cursor on `id`: any live branch but the
+    /// trunk's root segment, which no action works on.
+    pub(crate) fn is_pickable(&self, id: i32) -> bool {
+        id != ROOT_BRANCH_ID && self.graph.branch(id).is_some_and(Branch::is_alive)
+    }
+
+    /// A click's pick, mid-branch included.
+    pub(crate) fn pick_branch(&mut self, id: i32) {
+        if self.is_pickable(id) {
+            self.selected_branch_id = Some(id);
+            self.message = None;
+        }
+    }
+
+    /// Everything a cut at the cursor removes: the branch and all that
+    /// grows out of it.
+    pub(crate) fn selected_cut(&self) -> BTreeSet<i32> {
+        match self.selected_branch_id {
+            Some(id) => std::iter::once(id)
+                .chain(descendant_ids(&self.graph, id))
+                .collect(),
+            None => BTreeSet::new(),
+        }
+    }
+
+    /// Step the cursor through the live tips. From mid-branch the first step
+    /// lands on a tip that branch leads to.
+    pub(crate) fn cycle_selection(&mut self, delta: isize) {
+        let ids = self.selectable_branch_ids();
         let current = self
             .selected_branch_id
-            .and_then(|id| ids.iter().position(|candidate| *candidate == id))
-            .unwrap_or(0);
-        let next = (current as isize + delta).rem_euclid(ids.len() as isize) as usize;
-        self.selected_branch_id = Some(ids[next]);
+            .and_then(|id| ids.iter().position(|candidate| *candidate == id));
+        self.selected_branch_id = match current {
+            Some(current) => {
+                let next = (current as isize + delta).rem_euclid(ids.len() as isize) as usize;
+                Some(ids[next])
+            }
+            None => {
+                let cut = self.selected_cut();
+                ids.iter()
+                    .find(|id| cut.contains(id))
+                    .or(ids.first())
+                    .copied()
+            }
+        };
         self.message = None;
     }
 

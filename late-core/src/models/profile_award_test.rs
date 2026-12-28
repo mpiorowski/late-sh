@@ -25,7 +25,7 @@ use crate::test_utils::{
     roll_high_scores_back_a_month, test_db,
 };
 
-/// Online time for a fixture: `milliseconds` of unbroken presence from
+/// Active time for a fixture: `milliseconds` of unbroken activity from
 /// `start`. The month is the board's, whatever `start` says.
 fn online(
     user_id: uuid::Uuid,
@@ -240,7 +240,7 @@ fn the_late_time_badge_carries_no_rank_digit_and_is_not_a_milestone() {
     // 37h 12m 59s: minutes are floored, never rounded up.
     assert_eq!(
         format_score_value(LATE_TIME_AWARD_CATEGORY, 133_979_000),
-        "37h 12m online"
+        "37h 12m active"
     );
     assert!(is_rankless_award(LATE_TIME_AWARD_CATEGORY));
     assert!(!is_milestone_award(LATE_TIME_AWARD_CATEGORY));

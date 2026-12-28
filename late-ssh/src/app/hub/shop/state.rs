@@ -223,14 +223,14 @@ impl ShopState {
         items
     }
 
-    /// How many of one kind the user owns, in the water and parked: what
-    /// the kind's cap counts (`TankStockKind::cap`).
-    pub(crate) fn owned_tank_stock(&self, kind: TankStockKind) -> i32 {
+    /// How many of one kind are in the water, over every species: what
+    /// `TankStockKind::water_cap` counts.
+    pub(crate) fn tank_stock_in_water(&self, kind: TankStockKind) -> i32 {
         self.snapshot
             .items
             .iter()
             .filter(|item| item.tank_stock_kind() == Some(kind))
-            .map(|item| item.quantity.max(0))
+            .map(|item| item.active_quantity.max(0))
             .sum()
     }
 

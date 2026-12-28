@@ -1400,8 +1400,8 @@ fn a_peak_score_moves_its_own_axis_and_nothing_else() {
 const REGEN_TICKS: u32 = 100;
 
 /// Crits are dice: this many swings put an 8% crit chance's gain within a
-/// few points of its expectation, and make a zero-crit window impossible.
-const CRIT_TICKS: u32 = 150;
+/// point or two of its expectation, well inside the band the contract asks.
+const CRIT_TICKS: u32 = 600;
 
 #[test]
 fn a_crit_build_lands_its_share_over_a_long_window() {
@@ -1427,9 +1427,10 @@ fn a_crit_build_lands_its_share_over_a_long_window() {
 }
 
 /// What the whole roll may be worth, every score going one way: less than a
-/// kit tier, more than a rounding error. Blessed reads +17..+24% on the
-/// 200-tick yardstick and Cursed -13..-17%; the bands leave room for the
-/// crit and glance dice of a short window.
+/// kit tier, more than a rounding error. Both builds roll dice on every swing
+/// (a crit, a glance), so they are read over `BUILD_TICKS`, where Blessed is
+/// +17..+24% and Cursed -13..-17%: over a `DPS_TICKS` window a lucky streak
+/// alone can leave the band.
 const BLESSED_GAIN: std::ops::RangeInclusive<i32> = 5..=40;
 const CURSED_LOSS: std::ops::RangeInclusive<i32> = -30..=-3;
 
@@ -1439,15 +1440,15 @@ fn the_whole_roll_is_a_share_of_the_fight_not_the_fight() {
     let mut wrong: Vec<String> = Vec::new();
     for (class, level, gear) in BUILD_STEPS {
         let n = built(class, level, gear, Build::Neutral);
-        let n_dps = arena.measure_dps(n, DPS_TICKS);
+        let n_dps = arena.measure_dps(n, BUILD_TICKS);
         let n_hp = arena.sheet(n).3;
         let blessed = built(class, level, gear, Build::Blessed);
-        let b_gain = pct_vs(arena.measure_dps(blessed, DPS_TICKS), n_dps);
+        let b_gain = pct_vs(arena.measure_dps(blessed, BUILD_TICKS), n_dps);
         if !BLESSED_GAIN.contains(&b_gain) || arena.sheet(blessed).3 <= n_hp {
             wrong.push(format!("{class:?} blessed: {b_gain:+}%"));
         }
         let cursed = built(class, level, gear, Build::Cursed);
-        let c_gain = pct_vs(arena.measure_dps(cursed, DPS_TICKS), n_dps);
+        let c_gain = pct_vs(arena.measure_dps(cursed, BUILD_TICKS), n_dps);
         if !CURSED_LOSS.contains(&c_gain) || arena.sheet(cursed).3 >= n_hp {
             wrong.push(format!("{class:?} cursed: {c_gain:+}%"));
         }

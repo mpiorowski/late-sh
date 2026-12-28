@@ -11,6 +11,8 @@ use ratatui::{
 };
 
 use late_core::models::leaderboard::{ArcadeGame, LeaderboardData, ScoreGame};
+
+use crate::app::arcade::state::LobbyCard;
 use late_core::models::statusline::StatusComponentSetting;
 
 use super::{
@@ -272,7 +274,7 @@ struct DrawContext<'a> {
     radio_nudge: Option<&'a str>,
     eq_state: crate::app::audio::viz::EqState,
     clock: &'a str,
-    bonsai: &'a crate::app::bonsai::state::BonsaiState,
+    bonsai: &'a crate::app::bonsai::session::BonsaiSession,
     banner: Option<&'a Banner>,
     is_admin: bool,
     is_moderator: bool,
@@ -285,6 +287,8 @@ struct DrawContext<'a> {
     show_hub_modal: bool,
     aquarium_state: &'a crate::app::hub::aquarium::state::AquariumState,
     aquarium_care: &'a crate::app::hub::aquarium::state::AquariumCare,
+    /// The shared board: the Arcade's lobby card and its page read it.
+    field: &'a crate::app::field::state::FieldState,
     leaderboard_page: &'a crate::app::leaderboard::state::LeaderboardPageState,
     quest_state: &'a crate::app::hub::dailies::state::QuestState,
     shop_state: &'a crate::app::hub::shop::state::ShopState,
@@ -306,6 +310,8 @@ struct DrawContext<'a> {
     show_bonsai_modal: bool,
     /// The care box's pen, `Some` while the box is up.
     pet_care: Option<crate::app::pet::ui::PetView<'a>>,
+    pet_spar_sheet: Option<crate::app::pet::spar::svc::SparSheet>,
+    roam_pet: Option<crate::app::pet::ui::PetView<'a>>,
     /// The reef full screen, `Some` while it is up.
     reef_view: Option<crate::app::hub::aquarium::ui::TankView<'a>>,
     show_lobby_modal: bool,
@@ -382,6 +388,8 @@ struct DrawContext<'a> {
     news_reader: Option<&'a chat::news::reader::state::ReaderModal>,
     piece_modal: Option<&'a crate::app::artboard::gallery::card::state::PieceModal>,
     video_modal: Option<&'a crate::app::video::state::WatchModal>,
+    /// What a stream playing here sounds like, when F5 can switch it.
+    video_sound: Option<crate::paired_clients::StreamSound>,
     is_draining: bool,
     icon_picker_open: bool,
     icon_picker_state: &'a icon_picker::IconPickerState,
@@ -407,7 +415,7 @@ struct DrawContext<'a> {
     home_pet_strip: Option<crate::app::pet::ui::PetView<'a>>,
     /// This session's pet while it is out, for the corner beside an open
     /// Arcade game.
-    arcade_pet: Option<crate::app::pet::ui::Portrait<'a>>,
+    arcade_pet: Option<crate::app::pet::ui::Portrait>,
     home_active_friends: &'a [crate::app::chat::state::ActiveFriend],
     /// Today's board posts for the banner over Home's tiles; empty on a day
     /// the board has nothing.
@@ -461,7 +469,8 @@ impl App {
             crate::app::door::spectate::state::SpectateGame::of_screen(self.screen);
         let own_chat_open = crate::app::door::spectate::input::open_own_chat_game(self);
         let foreground_overlay_open = self.foreground_overlay_open();
-        let stream_switch = crate::app::video::svc::switch_hint(self);
+        let stream_keys = crate::app::video::svc::stream_keys(self);
+        let video_sound = crate::app::video::svc::sound_switch(self);
         // Read before the views borrow `self` mutably below.
         let hears_music = self.paired_client_state().is_some();
         let crate::app::door::spectate::chat::WatcherCounts {
@@ -479,9 +488,9 @@ impl App {
         self.last_pet_frame.set(None);
         self.home.now_hits.borrow_mut().clear();
         self.own_chat_hit.set(None);
+        self.bonsai.canvas_hit.set(None);
         self.own_chat_undrawn.set(false);
         self.chat.last_composer_rect.set(None);
-        self.chat.last_stream_room_drawn.set(None);
         self.video.begin_frame();
         // `last_composer_viewport_top` is intentionally NOT reset here: it
         // replays ratatui-textarea's minimal-scroll rule, which needs the
@@ -492,12 +501,15 @@ impl App {
         self.chat.last_chat_hit_layout.set(None);
         self.leaderboard_page.clear_hit_regions();
         // A modal over the page would sit under the picture the CLI draws,
-        // so the pane gives the stream no seat while one is up: its picture
-        // hides and it plays on (`video::state::Seat`).
+        // so no pane gives the stream a seat while one is up: its picture
+        // hides and it plays on (`video::state::Seat`). Home's two popups
+        // (the layouts list, the tile picker) are drawn over the tiles
+        // without being app-wide modals, and hide it the same way.
+        let home_popup_open = self.layout_list.is_some() || self.home.kind_picker.is_some();
         let stream_video = self
             .video
             .inline_slot()
-            .filter(|_| !foreground_overlay_open);
+            .filter(|_| !foreground_overlay_open && !home_popup_open);
 
         // Init theme and layout sync — preview settings-modal draft live while open.
         let artboard_disclaimer_visible = self.artboard_disclaimer_visible();
@@ -760,6 +772,7 @@ impl App {
                 let live_now = chrono::Utc::now();
                 Some(crate::app::zen::now_ui::NowView {
                     stops: now_stops,
+                    shared_board: crate::app::field::ui::now_card(&field_view(&self.field)),
                     attention: now_attention,
                     strip: self.live.view(
                         &self.daily,
@@ -936,12 +949,14 @@ impl App {
             translation_hidden: &self.chat.translation_hidden,
             spoilers_revealed: &self.chat.spoilers_revealed,
             active_poll: dashboard_active_poll,
-            stream_room_drawn: Some(&self.chat.last_stream_room_drawn),
+            stream_room_drawn: Some(self.video.stream_row_drawn()),
             stream_video,
-            stream_switch,
+            stream_keys,
             inline_images: &self.chat.inline_image_cache,
             news_cards: self.chat.news.lounge_cards(),
+            news_pictures: self.chat.news.pictures(),
             gallery_cards: self.gallery_cards.cards(),
+            spar_cards: self.spar_cards.cards(),
             artboard_gated,
             keep_composer_focused: self.profile_state.profile().keep_composer_focused,
             composer_rect_slot: Some(&self.chat.last_composer_rect),
@@ -958,6 +973,7 @@ impl App {
             selected_index: self.chat.news.selected_index(),
             marker: self.chat.news.marker(),
             watch_positions: self.chat.news.watch_positions(),
+            pictures: self.chat.news.pictures(),
             mine_only: self.chat.news.mine_only(),
             scroll: Some(self.chat.news.list_scroll()),
         };
@@ -1061,7 +1077,9 @@ impl App {
             message_gilds,
             inline_images: &self.chat.inline_image_cache,
             news_cards: self.chat.news.lounge_cards(),
+            news_pictures: self.chat.news.pictures(),
             gallery_cards: self.gallery_cards.cards(),
+            spar_cards: self.spar_cards.cards(),
             artboard_gated,
             afk_lines: &self.chat.afk_lines,
             device_left_at: self.chat.device_left_at(),
@@ -1118,9 +1136,9 @@ impl App {
             work_unread_count,
             work_view,
             work_state: Some(&self.chat.work),
-            stream_room_drawn: Some(&self.chat.last_stream_room_drawn),
+            stream_room_drawn: Some(self.video.stream_row_drawn()),
             stream_video,
-            stream_switch,
+            stream_keys,
             keep_composer_focused: self.profile_state.profile().keep_composer_focused,
             composer_rect_slot: Some(&self.chat.last_composer_rect),
             composer_viewport_top_slot: Some(&self.chat.last_composer_viewport_top),
@@ -1153,7 +1171,9 @@ impl App {
                     message_gilds,
                     inline_images: &self.chat.inline_image_cache,
                     news_cards: self.chat.news.lounge_cards(),
+                    news_pictures: self.chat.news.pictures(),
                     gallery_cards: self.gallery_cards.cards(),
+                    spar_cards: self.spar_cards.cards(),
                     artboard_gated,
                     dividers: crate::app::chat::ui::ChatDividers {
                         afk_line: self.chat.afk_lines.get(&chat_room_id).copied(),
@@ -1223,7 +1243,9 @@ impl App {
                     message_gilds,
                     inline_images: &self.chat.inline_image_cache,
                     news_cards: self.chat.news.lounge_cards(),
+                    news_pictures: self.chat.news.pictures(),
                     gallery_cards: self.gallery_cards.cards(),
+                    spar_cards: self.spar_cards.cards(),
                     artboard_gated,
                     dividers: crate::app::chat::ui::ChatDividers {
                         afk_line: self.chat.afk_lines.get(&chat_room_id).copied(),
@@ -1296,7 +1318,9 @@ impl App {
                     message_gilds,
                     inline_images: &self.chat.inline_image_cache,
                     news_cards: self.chat.news.lounge_cards(),
+                    news_pictures: self.chat.news.pictures(),
                     gallery_cards: self.gallery_cards.cards(),
+                    spar_cards: self.spar_cards.cards(),
                     artboard_gated,
                     dividers: crate::app::chat::ui::ChatDividers {
                         afk_line: self.chat.afk_lines.get(&chat_room_id).copied(),
@@ -1368,7 +1392,9 @@ impl App {
                 message_gilds,
                 inline_images: &self.chat.inline_image_cache,
                 news_cards: self.chat.news.lounge_cards(),
+                news_pictures: self.chat.news.pictures(),
                 gallery_cards: self.gallery_cards.cards(),
+                spar_cards: self.spar_cards.cards(),
                 artboard_gated,
                 dividers: crate::app::chat::ui::ChatDividers {
                     afk_line: self.chat.afk_lines.get(&chat_room_id).copied(),
@@ -1460,7 +1486,9 @@ impl App {
                             message_gilds,
                             inline_images: &self.chat.inline_image_cache,
                             news_cards: self.chat.news.lounge_cards(),
+                            news_pictures: self.chat.news.pictures(),
                             gallery_cards: self.gallery_cards.cards(),
+                            spar_cards: self.spar_cards.cards(),
                             artboard_gated,
                             dividers: crate::app::chat::ui::ChatDividers {
                                 afk_line: self.chat.afk_lines.get(&chat_room_id).copied(),
@@ -1532,8 +1560,24 @@ impl App {
                         }))
                     }
                 };
+                // The headline pinned to the room the tile shows. The
+                // active tile shows the rail's selection (as its label
+                // does), and it is the one tile `o` works on.
+                let pin_room = match active {
+                    true => match self.chat.synthetic_entry_selected() {
+                        true => None,
+                        false => self.chat.selected_room_id,
+                    },
+                    false => source.and_then(ChatTileSource::room_id),
+                };
                 crate::app::zen::ui::ZenChatTile {
                     label: label.clone(),
+                    pin: pin_room
+                        .and_then(|room_id| self.chat.pin_in_room(room_id))
+                        .map(|pin| chat::ui::PinTitle {
+                            line: pin.line.as_str(),
+                            keyed: active,
+                        }),
                     stream_badge: source
                         .and_then(ChatTileSource::room_id)
                         .and_then(|room_id| {
@@ -1629,6 +1673,7 @@ impl App {
             || self.show_lobby_modal
             || self.paper.modal_visible()
             || self.comeback.is_open()
+            || self.clubhouse.whats_next.is_some()
             || self.show_help
             || self.show_ultimate_modal
             || self.show_splash
@@ -1656,6 +1701,7 @@ impl App {
             || self.show_lobby_modal
             || self.paper.modal_visible()
             || self.comeback.is_open()
+            || self.clubhouse.whats_next.is_some()
             || self.show_help
             || self.show_ultimate_modal
             || self.show_splash
@@ -1836,6 +1882,7 @@ impl App {
                             &self.ring,
                             &self.presence.records,
                             &self.runner_looks,
+                            &self.away_user_ids,
                             self.user_id,
                             self.fight.sheet.as_ref(),
                         ),
@@ -1853,7 +1900,7 @@ impl App {
                         radio_nudge: radio_nudge.as_deref(),
                         eq_state,
                         clock: &clock,
-                        bonsai: &self.bonsai.tree,
+                        bonsai: &self.bonsai,
                         banner: banner.as_ref(),
                         is_admin: self.is_admin,
                         is_moderator: self.is_moderator,
@@ -1865,6 +1912,7 @@ impl App {
                         show_hub_modal: self.show_hub_modal,
                         aquarium_state: &self.aquarium_state,
                         aquarium_care: &self.aquarium_care,
+                        field: &self.field,
                         leaderboard_page: &self.leaderboard_page,
                         quest_state: &self.quest_state,
                         shop_state: &self.shop_state,
@@ -1889,6 +1937,14 @@ impl App {
                             pet_rect_slot: Some(&self.last_pet_rect),
                             frame_slot: Some(&self.last_pet_frame),
                         }),
+                        pet_spar_sheet: self.spar_cards.sheet(),
+                        roam_pet: (pet_out && !self.show_pet_modal).then_some(
+                            crate::app::pet::ui::PetView {
+                                state: &self.pet_state,
+                                pet_rect_slot: Some(&self.last_pet_rect),
+                                frame_slot: Some(&self.last_pet_frame),
+                            },
+                        ),
                         reef_view: self.show_aquarium_modal.then_some(
                             crate::app::hub::aquarium::ui::TankView {
                                 state: &self.aquarium_state,
@@ -1954,6 +2010,7 @@ impl App {
                         news_reader,
                         piece_modal,
                         video_modal,
+                        video_sound,
                         is_draining: self.is_draining.load(std::sync::atomic::Ordering::Relaxed),
                         icon_picker_open: self.icon_picker_open,
                         icon_picker_state: &self.icon_picker_state,
@@ -2306,7 +2363,7 @@ impl App {
                     },
                     now: ctx.home_now.take(),
                     only_labels: &ctx.home_only_labels,
-                    bonsai: ctx.bonsai,
+                    bonsai: &ctx.bonsai.tree,
                     tank: crate::app::hub::aquarium::ui::TankView {
                         state: ctx.aquarium_state,
                         care: ctx.aquarium_care,
@@ -2643,6 +2700,7 @@ impl App {
                     board_area,
                     &crate::app::arcade::ui::ArcadeHubView {
                         arcade: ctx.arcade,
+                        field: field_view(ctx.field),
                         twenty_forty_eight_state: ctx.twenty_forty_eight_state,
                         tetris_state: ctx.tetris_state,
                         snake_state: ctx.snake_state,
@@ -2767,6 +2825,17 @@ impl App {
             terminal_images.clear();
         }
 
+        // Free-roaming pet on non-Home pages (Arcade menu, Games, People,
+        // Leaderboards, Calendars) in the top-right spare corner when no modal
+        // covers it. (While playing an Arcade game, Arcade draws `draw_beside_pet`.)
+        let roam_page = matches!(
+            screen,
+            Screen::Games | Screen::Profiles | Screen::Leaderboard | Screen::Calendars
+        ) || (screen == Screen::Arcade && !ctx.arcade.is_playing_game);
+        if roam_page && let Some(roam_pet) = &ctx.roam_pet {
+            crate::app::pet::roam::draw_page_roamer(frame, inner, roam_pet);
+        }
+
         // The first-visit tour's page-stop box (top-right). The clubhouse
         // draws its own tutorial overlays; toasts draw after, so they win
         // the corner while they last.
@@ -2885,7 +2954,7 @@ impl App {
         }
 
         if let Some(pet_care) = &ctx.pet_care {
-            crate::app::pet::modal_ui::draw(frame, inner, pet_care);
+            crate::app::pet::modal_ui::draw(frame, inner, pet_care, ctx.pet_spar_sheet);
         }
 
         if let Some(reef_view) = &ctx.reef_view {
@@ -2981,6 +3050,11 @@ impl App {
             help_modal::ui::draw(frame, inner, ctx.help_modal_state, ctx.listen_url);
         }
 
+        // The box the tour ends on, over the chat it landed in.
+        if let Some(menu) = &ctx.clubhouse_state.whats_next {
+            crate::app::clubhouse::whats_next::ui::draw(frame, inner, menu);
+        }
+
         // A comeback moment's box, over the page the login landed on and
         // under the guide its Enter opens.
         if let Some(moment) = ctx.comeback {
@@ -3019,7 +3093,7 @@ impl App {
 
         // Over the whole terminal, not the app frame: Full is every cell.
         if let Some(modal) = ctx.video_modal {
-            crate::app::video::ui::draw(frame, area, modal);
+            crate::app::video::ui::draw(frame, area, modal, ctx.video_sound);
         }
 
         if ctx.room_search_modal_open {
@@ -3605,10 +3679,15 @@ fn append_arcade_title_extras(spans: &mut Vec<Span<'static>>, ctx: &DrawContext<
 
     spans.push(Span::styled("· ", Style::default().fg(theme::TEXT_DIM())));
     spans.push(Span::styled(
-        format!("{} ", ctx.arcade.game_selection.title()),
+        format!(
+            "{} ",
+            ctx.arcade
+                .game_selection
+                .title(ctx.arcade.shared_screen(ctx.field))
+        ),
         Style::default().fg(theme::TEXT_BRIGHT()),
     ));
-    if ctx.arcade.game_selection == ArcadeGame::Score(ScoreGame::Snake) {
+    if ctx.arcade.game_selection == LobbyCard::Game(ArcadeGame::Score(ScoreGame::Snake)) {
         spans.push(Span::styled("by github.com/AndreLobato ", dim));
     }
 }
@@ -3694,3 +3773,16 @@ fn sponsor_line(include_thanks: bool) -> Line<'static> {
 #[cfg(test)]
 #[path = "render_test.rs"]
 mod render_test;
+
+/// The shared board as the frame reads it: the session's state and the clock
+/// its ration and ages are told against.
+fn field_view(
+    field: &crate::app::field::state::FieldState,
+) -> crate::app::field::ui::FieldView<'_> {
+    let now = chrono::Utc::now();
+    crate::app::field::ui::FieldView {
+        state: field,
+        today: now.date_naive(),
+        now,
+    }
+}

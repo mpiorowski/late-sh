@@ -21,8 +21,10 @@ actions, and "day 40 is day 4". So nothing here is upkeep.
   left it, and glad.
 - **Play, never upkeep.** Everything the owner can do gives something;
   skipping all of it costs nothing but a mood: three days together with
-  no play and the pet reads restless, on its owner's profile too, until
-  one play settles it. Nothing is lost by it.
+  no play and the pet reads restless, on its owner's profile too, and
+  is one down on the first tied beat on the rug, until one play settles
+  it.
+  Nothing kept is lost by it.
 - **Play is clicks and keys on the tile and in the care box.** What an
   owner rarely changes (the name, the animal, away and out, the reset)
   is a slash command, so no key in the care box can undo a pet.
@@ -60,11 +62,33 @@ play grows nothing but by door minutes. What counts as a win at each
 table is undecided (a paid
 Blackjack hand, a Poker pot, a round of Tron or Ssnake).
 
-### The bond has no reader
+### Backing a corner with chips
 
-`bond_days` is counted (the first treat given or toy play, five fetches,
-of a UTC day) and shown in the care box. Nothing is unlocked by it. A candidate:
-more call lines, or a trick only a bonded pet learns.
+A pick of a side is a stake against the house: 1,000 chips, paid back
+double when the pet wins and as it was on a draw
+(`late-ssh/src/app/pet/spar/CONTEXT.md`, a pick is a stake). The odds are
+fixed, so they are a faucet for anyone who backs the stronger style, by
+decision. What would make it a sink instead (`AUDIENCE.md`, the deflated
+economy): odds read off the pure bout (`spar::state::simulate` run a
+thousand times for the two pets as they stand at the weigh-in) less a
+house cut, or a cap on a day's winnings.
+
+### The rug outside its card
+
+Who holds the rug is told by a crown on the spar cards its holder is in,
+by the holder's profile and by `/spar`. The lounge's header and Home's
+`now` tile do not show it, and a holder who was beaten while away is
+told nothing on their next key. Each is another domain's surface
+(`chat`, `zen`, `comeback`) and reads the rug through
+`PetRug::standing_at`, so it is never ahead of a bout still playing.
+
+### What moves a bout
+
+A treat today and play both move a bout, by the same edge (the first
+tied beat, about 61 in 100 against 33): a fed pet takes it from a hungry
+one, a settled pet from a restless one. A treat is a game won that day:
+a daily ask. The open design is to move the whole edge to play, so a
+treat does nothing on the rug. Not built.
 
 ### Small debts
 
@@ -76,8 +100,6 @@ more call lines, or a trick only a bonded pet learns.
   unlock: the model no longer reads it. Dropping it is a migration for
   a later release, since a build still running during the deploy selects
   it.
-- One call a UTC day and an hour's stay: a call just before midnight and
-  one just after put the same pet in two boxes for up to an hour.
 
 ## Decisions taken while building
 
@@ -107,9 +129,9 @@ more call lines, or a trick only a bonded pet learns.
   small at every stage.
 - **A call is a stay.** A pet sent calling shows in its host's box, care
   box and profile for an hour, under its owner's name, and stays in its
-  own box too: sending it never empties the sender's tile. Still one
-  call a UTC day, whoever it is on. At most two guests are drawn; the
-  care box names them all.
+  own box too: sending it never empties the sender's tile. Calls are capped
+  at one per host per UTC day (so a pet can visit multiple friends a day).
+  At most three guests are drawn; the care box names them all.
 - **Pets that existed before.** Reset: every pet starts as an egg, picks
   its animal again, and keeps its name and its last pat.
 - **One treat a day**, from the first win in any game or ten minutes in
@@ -117,7 +139,9 @@ more call lines, or a trick only a bonded pet learns.
   next day's until it is given.
 - **The treat is today's title.** Puzzle "the bookish", Arcade "the
   quick", Match "the cunning", Table "the lucky", Door "the brave", with
-  its glyph carried, until the UTC day ends. Nothing is kept from it.
+  its glyph carried, until the UTC day ends. The day goes by the first
+  treat eaten in it, and on a rug that treat is the pet's style
+  (`late-ssh/src/app/pet/spar/CONTEXT.md`). Nothing is kept from it.
 - **No hats, no collars.** Nothing is worn.
 - **The reset is two steps**: `/pet reset` says what goes, `/pet reset
   yes` does it. It keeps the name, the day's pat and a waiting treat.
@@ -149,6 +173,11 @@ more call lines, or a trick only a bonded pet learns.
 
 ## Tensions
 
+- **The rug changes hands.** Nothing about the pet goes down, and a rug
+  bout keeps to that: no stage or bond is lost in one. The rug is the
+  one thing in the pet's world somebody else can take, a title of the
+  house's and not a part of the pet. Whether it ever sits on the chat
+  name line is undecided, by the line below.
 - **The deadchannel runner** is the prestige character with its own
   look. The pet is everyone's creature and stays off the chat name line.
 - **Reach.** Every account has one, so the read is who touches it:

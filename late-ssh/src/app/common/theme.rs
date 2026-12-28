@@ -4417,6 +4417,15 @@ pub fn CHAT_REPLY_BG() -> Color {
     attention_bg(CHAT_AUTHOR())
 }
 
+/// Background wash for a headline the house posted (`chat/headline.rs`).
+/// Anchored on the success green, the one accent nothing else on a chat row
+/// takes: a mention is the mention color, a reply the author's, a gild its
+/// metal.
+#[allow(non_snake_case)]
+pub fn CHAT_HEADLINE_BG() -> Color {
+    attention_bg(SUCCESS())
+}
+
 /// An accent color blended most of the way to the active canvas, so it reads
 /// as a quiet wash behind body text on dark and light themes alike. Derived,
 /// so no per-palette field is needed. When the accent or the canvas has no

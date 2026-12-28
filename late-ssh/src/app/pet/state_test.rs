@@ -1,10 +1,11 @@
 use chrono::NaiveDate;
-use late_core::models::pet::{Fed, Form, PetMood, Pick, Stage, TreatKind, Trick};
+use late_core::models::pet::{
+    Fed, Form, PetMood, Pick, STAY_MINUTES, Stage, TreatKind, stays_since,
+};
 
 use super::{
-    DayCounted, Growth, HATCH_DAYS, Need, Practiced, RESTLESS_DAYS, STAY_MINUTES, TRICK_DAYS,
-    call_line, fed_today, hatch_wait, need_for, stay_left, stays_since, treat_for_win, treat_title,
-    treat_wait, unsettled,
+    DayCounted, Growth, HATCH_DAYS, Need, RESTLESS_DAYS, call_line, fed_today, hatch_wait,
+    need_for, stay_left, treat_for_win, treat_wait, unsettled,
 };
 use crate::app::activity::event::GameFamily;
 
@@ -19,10 +20,6 @@ fn egg() -> Growth {
         form: Form::Egg,
         bond_days: 0,
         last_bond_day: None,
-        tricks: Vec::new(),
-        learning: None,
-        learning_days: 0,
-        last_practice: None,
         treats_eaten: 0,
         played_day: 0,
     }
@@ -149,10 +146,6 @@ fn an_egg_hatches_by_its_days_and_grows_by_its_treats_into_its_owners_picks() {
             },
             bond_days: 0,
             last_bond_day: None,
-            tricks: Vec::new(),
-            learning: None,
-            learning_days: 0,
-            last_practice: None,
             treats_eaten: 60,
             played_day: 5,
         }
@@ -184,11 +177,8 @@ fn a_reset_starts_over_as_an_egg_on_its_first_day() {
     feed(&mut growth, 5);
     growth.bond(day(9));
     assert_eq!(growth.grow(Pick::Two), Some(Stage::Young));
-    for n in 0..TRICK_DAYS as i64 {
-        growth.practice(Trick::Spin, day(10 + n));
-    }
-    growth.practice(Trick::Bow, day(20));
-    assert_eq!(growth.tricks, vec![Trick::Spin]);
+    live(&mut growth, 10..21);
+    growth.play(day(20));
 
     growth.reset();
     assert_eq!(growth, egg());
@@ -218,15 +208,8 @@ fn days_together_without_play_make_it_restless_and_a_play_settles_it() {
 
     live(&mut growth, 41..44);
     assert_eq!(growth.unplayed_days(), Some(3));
-    assert_eq!(
-        growth.practice(Trick::Hop, day(43)),
-        Practiced::Progress { days: 1 }
-    );
-    assert_eq!(growth.unplayed_days(), None, "a practice is play");
-    assert_eq!(
-        growth.practice(Trick::Hop, day(43)),
-        Practiced::AlreadyToday
-    );
+    growth.play(day(43));
+    assert_eq!(growth.unplayed_days(), None);
     assert_eq!(
         (growth.days_together, growth.played_day),
         (15, 15),
@@ -248,11 +231,8 @@ fn a_play_ahead_of_the_days_count_is_still_that_days_play() {
 
     live(&mut growth, 10..13);
     assert_eq!(growth.unplayed_days(), Some(3));
-    // The practice lands before day 13 is counted.
-    assert_eq!(
-        growth.practice(Trick::Hop, day(13)),
-        Practiced::Progress { days: 1 }
-    );
+    // The play lands before day 13 is counted.
+    growth.play(day(13));
     assert_eq!(growth.unplayed_days(), None);
     live(&mut growth, 13..14);
     assert_eq!((growth.days_together, growth.played_day), (14, 14));
@@ -312,7 +292,7 @@ fn a_treat_names_the_pet_for_the_day_it_ate_it() {
     assert_eq!(fed_today(fed, day(4)), None, "gone at the day's end");
     assert_eq!(fed_today(None, day(3)), None);
     assert_eq!(
-        TreatKind::ALL.map(treat_title),
+        TreatKind::ALL.map(TreatKind::title),
         [
             "the bookish",
             "the quick",
@@ -330,45 +310,6 @@ fn a_bond_day_is_stamped_once_a_day() {
     assert!(!growth.bond(day(0)));
     assert!(growth.bond(day(1)));
     assert_eq!((growth.bond_days, growth.last_bond_day), (2, Some(day(1))));
-}
-
-#[test]
-fn a_trick_takes_separate_days_and_switching_starts_over() {
-    let mut growth = egg();
-    assert_eq!(growth.practice(Trick::Spin, day(0)), Practiced::Egg);
-    growth.form = Form::Baby;
-
-    assert_eq!(
-        growth.practice(Trick::Spin, day(0)),
-        Practiced::Progress { days: 1 }
-    );
-    assert_eq!(
-        growth.practice(Trick::Spin, day(0)),
-        Practiced::AlreadyToday
-    );
-    assert_eq!(
-        growth.practice(Trick::Bow, day(1)),
-        Practiced::Progress { days: 1 },
-        "another trick starts over"
-    );
-    for n in 2..TRICK_DAYS as i64 {
-        assert_eq!(
-            growth.practice(Trick::Bow, day(n)),
-            Practiced::Progress { days: n as i32 }
-        );
-    }
-    assert_eq!(
-        growth.practice(Trick::Bow, day(TRICK_DAYS as i64)),
-        Practiced::Learned
-    );
-    assert_eq!(
-        growth.practice(Trick::Bow, day(TRICK_DAYS as i64 + 1)),
-        Practiced::Known
-    );
-    assert_eq!(
-        (growth.tricks.clone(), growth.learning, growth.learning_days),
-        (vec![Trick::Bow], None, 0)
-    );
 }
 
 #[test]

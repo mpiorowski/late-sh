@@ -14,14 +14,6 @@ fn table_ids_are_distinct() {
 }
 
 #[test]
-fn chat_slugs_round_trip() {
-    for table in HouseTable::ALL {
-        assert_eq!(HouseTable::from_chat_slug(table.chat_slug()), Some(table));
-    }
-    assert_eq!(HouseTable::from_chat_slug("chess"), None);
-}
-
-#[test]
 fn fixed_settings_match_the_locked_decisions() {
     let poker = HouseTable::poker_settings();
     assert_eq!(poker.starting_stack(), 1_000);

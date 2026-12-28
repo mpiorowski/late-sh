@@ -24,6 +24,11 @@ pub fn handle_key(state: &mut State, byte: u8) -> bool {
             state.next_difficulty();
             return true;
         }
+        // A view, so a finished board takes it too.
+        b'g' | b'G' => {
+            state.toggle_plain_grid();
+            return true;
+        }
         _ => {}
     }
 

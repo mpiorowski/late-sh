@@ -29,12 +29,16 @@ pub const AQUARIUM_FISH_ITEM_KIND: &str = "aquarium_fish";
 /// from them, and what a sprout roots as. They never starve and never
 /// parent a fry; only the fish kind is in the care rolls.
 pub const AQUARIUM_PLANT_ITEM_KIND: &str = "aquarium_plant";
-/// The most fish a user can own, in the water or parked, and the most in
-/// the water at once: one number, so the inventory never holds more than
-/// a tank's worth. Buying, a hatch, and a rooting all stop at it.
+/// The most fish in the water at once, over every species.
 pub const AQUARIUM_MAX_FISH: i32 = 20;
-/// The plants' cap, the same shape as the fish's.
+/// The most plants in the water at once, over every species. Sprouts root
+/// on their own and only in the water, so this is where an abandoned tank
+/// stops.
 pub const AQUARIUM_MAX_PLANTS: i32 = 20;
+/// The most of one species, fish or plant, a user can own, in the water and
+/// parked together. Per species, so a full collection of one never blocks
+/// buying another: nothing owned can be given up.
+pub const AQUARIUM_MAX_OWNED_PER_SPECIES: i32 = 20;
 /// The fish every tank comes with (migration 182): the fry, its own
 /// catalog row so the shop shows the hatchling sprite that swims; listed,
 /// never sold; `is_welcome_fish` reads the same fact off the payload.
@@ -71,9 +75,8 @@ impl TankStockKind {
         }
     }
 
-    /// How many of this kind a user can own, and how many can be in the
-    /// water at once: the same number.
-    pub fn cap(self) -> i32 {
+    /// How many of this kind can be in the water at once.
+    pub fn water_cap(self) -> i32 {
         match self {
             Self::Fish => AQUARIUM_MAX_FISH,
             Self::Plant => AQUARIUM_MAX_PLANTS,
@@ -227,8 +230,8 @@ pub enum PurchaseStatus {
     QuantityAdded,
     AlreadyOwned,
     InsufficientFunds,
-    /// A fish or plant the user already owns the cap of
-    /// (`TankStockKind::cap`), in the water and parked together.
+    /// The user already owns `AQUARIUM_MAX_OWNED_PER_SPECIES` of this fish
+    /// or plant, in the water and parked together.
     OwnedCapReached,
 }
 
@@ -376,16 +379,14 @@ async fn purchase_item_by_sku_inner(
         )
         .await?;
 
-    if let Some(kind) = TankStockKind::of(&item.item_kind)
-        && aquarium_owned_quantity_in_tx(&tx, user_id, kind).await? >= kind.cap()
-    {
-        let (quantity, active_quantity) = match &existing {
-            Some(row) => (
-                row.get::<_, i32>("quantity"),
-                row.get::<_, i32>("active_quantity"),
-            ),
-            None => (0, 0),
-        };
+    let (quantity, active_quantity) = match &existing {
+        Some(row) => (
+            row.get::<_, i32>("quantity"),
+            row.get::<_, i32>("active_quantity"),
+        ),
+        None => (0, 0),
+    };
+    if TankStockKind::of(&item.item_kind).is_some() && quantity >= AQUARIUM_MAX_OWNED_PER_SPECIES {
         tx.commit().await?;
         return Ok(PurchaseWithEffectResult {
             purchase: Some(PurchaseResult {
@@ -404,9 +405,7 @@ async fn purchase_item_by_sku_inner(
         });
     }
 
-    if let Some(existing) = existing {
-        let quantity = existing.get::<_, i32>("quantity");
-        let active_quantity = existing.get::<_, i32>("active_quantity");
+    if existing.is_some() {
         if !is_repeatable {
             tx.commit().await?;
             return Ok(PurchaseWithEffectResult {
@@ -596,7 +595,7 @@ async fn purchase_item_by_sku_inner(
 
 /// Move one of the user's fish or plants between the water and the
 /// inventory: `delta` is +1 or -1 on the sku's active count, bounded by
-/// the owned count and the kind's cap (`TankStockKind::cap`).
+/// the owned count and the water's cap (`TankStockKind::water_cap`).
 pub async fn adjust_aquarium_active_by_sku(
     client: &mut Client,
     user_id: Uuid,
@@ -673,7 +672,7 @@ pub async fn adjust_aquarium_active_by_sku(
         let projected_total = current_total
             .saturating_sub(active_quantity)
             .saturating_add(next_active);
-        if projected_total > kind.cap() {
+        if projected_total > kind.water_cap() {
             tx.commit().await?;
             return Ok(Some(TankActiveResult {
                 status: TankActiveStatus::TankFull,
@@ -744,26 +743,7 @@ pub async fn active_aquarium_creatures_for_user(
         .collect())
 }
 
-/// How many of one kind the user owns, in the water or parked, for the
-/// kind's cap.
-async fn aquarium_owned_quantity_in_tx(
-    tx: &tokio_postgres::Transaction<'_>,
-    user_id: Uuid,
-    kind: TankStockKind,
-) -> Result<i32> {
-    let row = tx
-        .query_one(
-            "SELECT COALESCE(SUM(p.quantity), 0)::INT AS total
-             FROM user_purchases p
-             JOIN marketplace_items i ON i.id = p.item_id
-             WHERE p.user_id = $1 AND i.item_kind = $2",
-            &[&user_id, &kind.item_kind()],
-        )
-        .await?;
-    Ok(row.get("total"))
-}
-
-/// How many of one kind are in the user's water, for the kind's cap.
+/// How many of one kind are in the user's water, for the water's cap.
 async fn aquarium_active_quantity_in_tx(
     tx: &tokio_postgres::Transaction<'_>,
     user_id: Uuid,
@@ -1096,25 +1076,28 @@ pub async fn swimming_fish_in_tx(
 }
 
 /// Where something the tank grew on its own (a fry, a rooting sprout)
-/// ended up. The owned cap and the water's cap are one number
-/// (`TankStockKind::cap`), so whatever is born has room in the water.
+/// ended up. Nothing is born parked: it has a place in the water or it is
+/// not born.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TankSpawn {
     /// Owned and in the water.
     Swimming,
-    /// Not born at all: the user already owns the cap of its kind, in the
-    /// water and parked together. Nothing was written.
+    /// Not born at all, nothing written: the water is full of its kind, or
+    /// its species is at the owned cap.
     NoRoom,
 }
 
-/// A fry of `item_id` hatched: one more owned and swimming; nothing at all
-/// when the owned fish are at `AQUARIUM_MAX_FISH` already.
+/// A fry of `parent` (one of `swimming_fish_in_tx`, so its row is locked)
+/// hatched: one more owned and swimming; nothing at all when the water
+/// holds `AQUARIUM_MAX_FISH` already or the user owns
+/// `AQUARIUM_MAX_OWNED_PER_SPECIES` of the parent.
 pub async fn hatch_aquarium_fry_in_tx(
     tx: &tokio_postgres::Transaction<'_>,
     user_id: Uuid,
-    item_id: Uuid,
+    parent: &FishStock,
 ) -> Result<TankSpawn> {
-    if aquarium_owned_quantity_in_tx(tx, user_id, TankStockKind::Fish).await? >= AQUARIUM_MAX_FISH {
+    let swimming = aquarium_active_quantity_in_tx(tx, user_id, TankStockKind::Fish).await?;
+    if swimming >= AQUARIUM_MAX_FISH || parent.quantity >= AQUARIUM_MAX_OWNED_PER_SPECIES {
         return Ok(TankSpawn::NoRoom);
     }
     let updated = tx
@@ -1124,7 +1107,7 @@ pub async fn hatch_aquarium_fry_in_tx(
                  active_quantity = active_quantity + 1,
                  updated = current_timestamp
              WHERE user_id = $1 AND item_id = $2",
-            &[&user_id, &item_id],
+            &[&user_id, &parent.item_id],
         )
         .await?;
     if updated != 1 {
@@ -1215,17 +1198,30 @@ async fn welcome_aquarium_fry_in_tx(
 
 /// A sprout the owner left alone rooted as the plant `item_id` (one of
 /// `catalog_plants_in_tx`): one more owned and in the water; nothing at all
-/// when the owned plants are at `AQUARIUM_MAX_PLANTS` already (the sprout
-/// withers). A free plant, so the row's purchase price is zero when this
-/// is the first of its kind.
+/// (the sprout withers) when the water holds `AQUARIUM_MAX_PLANTS` already
+/// or the user owns `AQUARIUM_MAX_OWNED_PER_SPECIES` of this one. A free
+/// plant, so the row's purchase price is zero when this is the first of its
+/// kind.
 pub async fn root_aquarium_sprout_in_tx(
     tx: &tokio_postgres::Transaction<'_>,
     user_id: Uuid,
     item_id: Uuid,
 ) -> Result<TankSpawn> {
-    if aquarium_owned_quantity_in_tx(tx, user_id, TankStockKind::Plant).await?
-        >= AQUARIUM_MAX_PLANTS
+    let owned = match tx
+        .query_opt(
+            "SELECT quantity
+             FROM user_purchases
+             WHERE user_id = $1 AND item_id = $2
+             FOR UPDATE",
+            &[&user_id, &item_id],
+        )
+        .await?
     {
+        Some(row) => row.get::<_, i32>("quantity"),
+        None => 0,
+    };
+    let planted = aquarium_active_quantity_in_tx(tx, user_id, TankStockKind::Plant).await?;
+    if planted >= AQUARIUM_MAX_PLANTS || owned >= AQUARIUM_MAX_OWNED_PER_SPECIES {
         return Ok(TankSpawn::NoRoom);
     }
     let updated = tx

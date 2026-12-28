@@ -41,7 +41,6 @@ pub(crate) fn candidates(streams: &[LiveStreamView]) -> Vec<LiveCandidate> {
             stream.went_live_at.map(|went_live_at| LiveCandidate {
                 source: LiveSource::Stream(stream.user_id),
                 updated: went_live_at,
-                aimed_at: None,
             })
         })
         .collect()

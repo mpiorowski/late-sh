@@ -443,6 +443,7 @@ pub fn selected_chat_key(app: &App, chat_room_id: Uuid, byte: u8) -> bool {
                 | b'e'
                 | b'E'
                 | b'p'
+                | b'P'
                 | b'c'
                 | b't'
                 | b'T'
@@ -513,9 +514,9 @@ pub fn handle_message_action_in_room(app: &mut App, room_id: Uuid, byte: u8) -> 
             return true;
         }
         b'e' | b'E' => {
-            if let Some(b) = app
-                .chat
-                .begin_edit_selected_in_room(room_id, &app.gallery_cards)
+            if let Some(b) =
+                app.chat
+                    .begin_edit_selected_in_room(room_id, &app.gallery_cards, &app.spar_cards)
             {
                 app.banner = Some(b);
             } else {
@@ -529,6 +530,19 @@ pub fn handle_message_action_in_room(app: &mut App, room_id: Uuid, byte: u8) -> 
                 app.sheet_modal_state.close();
                 app.profile_modal_state.open(user_id, username);
                 app.show_profile_modal = true;
+                return true;
+            }
+        }
+        // `P` (Shift+P) on a selected message pats that author's pet right
+        // from chat, no profile scrolling required.
+        b'P' => {
+            if let Some((_, username)) = app.chat.selected_message_author_in_room(room_id) {
+                app.pet_state.visit_by_username(
+                    username,
+                    late_core::models::pet::VisitKind::Pat,
+                    Some(room_id),
+                );
+                app.chat.clear_message_selection();
                 return true;
             }
         }
@@ -564,6 +578,13 @@ pub fn handle_message_action_in_room(app: &mut App, room_id: Uuid, byte: u8) -> 
             }
             return true;
         }
+        // `o` opens the headline pinned to the room, the one its title
+        // shows: the cursor goes to the message, or the history modal opens
+        // on it when it is further back than the loaded tail. A room with
+        // nothing pinned leaves the key alone.
+        b'o' | b'O' if app.chat.open_pin_in_room(room_id) => {
+            return true;
+        }
         // `G` always jumps to a reply's referenced message. Enter is overloaded
         // (a News card, an image, then a YouTube link, take precedence), so a
         // reply that contains any of them can't be followed with Enter alone;
@@ -585,6 +606,12 @@ pub fn handle_message_action_in_room(app: &mut App, room_id: Uuid, byte: u8) -> 
         }
         // A hung piece's card opens the piece over the chat.
         b'\r' | b'\n' if gallery::card::input::open_selected_card(app, room_id) => {
+            return true;
+        }
+        // A pet spar card plays a settled bout again where it hangs.
+        b'\r' | b'\n'
+            if crate::app::pet::spar::input::handle_selected_card_key(app, room_id, byte) =>
+        {
             return true;
         }
         b'\r' | b'\n' if app.chat.open_selected_image_modal_in_room(room_id) => {

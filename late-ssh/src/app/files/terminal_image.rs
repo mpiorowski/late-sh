@@ -29,7 +29,7 @@ const TERMINAL_COMMAND_CHUNK_BYTES: usize = 16 * 1024;
 const SIXEL_ALPHA_THRESHOLD: u8 = 16;
 const SIXEL_MAX_BYTES: usize = 2 * 1024 * 1024;
 const SIXEL_PALETTE_LEVELS: &[u8] = &[6, 4, 3, 2];
-const KITTY_PROTOCOL_IDENTITIES: &[&str] = &["kitty", "ghostty", "rio", "warp", "konsole"];
+const KITTY_PROTOCOL_IDENTITIES: &[&str] = &["kitty", "ghostty", "rio", "warp", "konsole", "rex"];
 const ITERM2_PROTOCOL_IDENTITIES: &[&str] = &["iterm", "mintty", "hterm", "wezterm"];
 const SIXEL_PROTOCOL_IDENTITIES: &[&str] =
     &["windows terminal", "foot", "contour", "mlterm", "sixel"];

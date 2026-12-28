@@ -62,6 +62,7 @@ use super::writeup::{self, Writeup};
 use super::{bluesky, brief, look, mastodon};
 use crate::app::activity::lounge::SYSTEM_FINGERPRINT;
 use crate::app::ai::svc::AiService;
+use crate::app::chat::headline::Headline;
 use crate::app::chat::svc::ChatService;
 use crate::app::common::primitives::Banner;
 use crate::app::state::App;
@@ -696,8 +697,9 @@ impl HeraldService {
     }
 
     /// Post a project's line (`state::lounge_text`) to #lounge as the `system`
-    /// user, the author the lounge feed ensures at startup. Logs nothing: the
-    /// one caller, `work_day`, does.
+    /// user, the author the lounge feed ensures at startup: a headline, so
+    /// the room's title pins it (`chat/headline.rs`). Logs nothing: the one
+    /// caller, `work_day`, does.
     async fn tell_lounge(&self, project: &ProjectCandidate) -> anyhow::Result<()> {
         let system_user_id = {
             let client = self.db.get().await?;
@@ -707,9 +709,14 @@ impl HeraldService {
             }
         };
         self.chat
-            .send_lounge_message(system_user_id, state::lounge_text(project), true)
+            .send_lounge_headline(
+                system_user_id,
+                Headline::FeaturedProject,
+                state::lounge_text(project),
+            )
             .await
-            .context("posting the project's lounge line")
+            .context("posting the project's lounge line")?;
+        Ok(())
     }
 
     /// Record a network's answer: the delivery row and the counter on

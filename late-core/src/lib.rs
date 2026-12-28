@@ -19,6 +19,7 @@ pub mod model;
 #[cfg(test)]
 pub mod model_test;
 pub mod models;
+pub mod mural;
 pub mod nonogram;
 pub mod radio;
 pub mod rate_limit;

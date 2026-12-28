@@ -302,7 +302,8 @@ fn streaming_guide_covers_golive_and_obs_setup() {
         "Same as stream",
         "Restart OBS",
         "minted per stream and die with it",
-        "born silent",
+        "start with sound on",
+        "F5                 while a stream plays",
         "ON AIR",
     ] {
         assert!(
@@ -348,4 +349,15 @@ fn global_guide_points_to_hub_for_game_details() {
     // details still live in the hub, not here.
     assert!(!lobby.contains("Sudoku"));
     assert!(!lateania.contains("Clock presets"));
+}
+
+/// The Lateania topic is Lateania's alone: Rebels in the Sky is told with
+/// the other door games in the overview (user feedback: its keys sat in the
+/// middle of the Lateania panel).
+#[test]
+fn rebels_is_in_the_overview_not_the_lateania_topic() {
+    let lateania = lateania_help_lines().join("\n");
+    let overview = overview_lines().join("\n");
+    assert!(!lateania.contains("Rebels"), "{lateania}");
+    assert!(overview.contains("Rebels in the Sky"), "{overview}");
 }

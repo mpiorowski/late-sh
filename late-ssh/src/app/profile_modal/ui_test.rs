@@ -439,11 +439,10 @@ async fn a_runners_profile_hangs_the_face_and_the_poster() {
     );
 }
 
-/// A profile with a tank and a pet draws them as one row at any width:
-/// the reef under its heading, the pet under its own beside it, name and
-/// mood on a row each.
+/// The pet is a section of its own right under the bio, the whole width,
+/// and the reef a section of its own further down: at any width.
 #[tokio::test]
-async fn a_pet_sits_beside_its_owners_reef() {
+async fn the_pet_has_the_whole_width_under_the_bio_and_the_reef_its_own_section() {
     use late_core::models::marketplace::welcome_aquarium_tank_in_tx;
     use late_core::models::pet::PetCompanion;
 
@@ -477,67 +476,36 @@ async fn a_pet_sits_beside_its_owners_reef() {
     .await
     .expect("pet snapshot");
     assert!(state.tick());
-    let (species, mood) = {
+    let mood = {
         let snapshot = snapshot_rx.borrow();
         let pet = snapshot.pet.as_ref().expect("pet");
         assert!(!snapshot.aquarium_fish.is_empty(), "the welcome fry swims");
-        assert_eq!(pet.fed_today, None, "an egg has no title row");
-        // An unnamed egg is no animal yet.
-        ("egg", pet.mood.as_str())
-    };
-    let stage = "egg · day 0";
-    // Columns, not bytes: the rules are multi-byte.
-    let col_of = |line: &str, needle: &str| -> Option<usize> {
-        line.find(needle).map(|at| line[..at].chars().count())
-    };
-    let cells = |line: &str, from: usize, len: usize| -> String {
-        line.chars().skip(from).take(len).collect()
+        assert_eq!(pet.rug_defenses, None, "an egg holds no rug");
+        pet.mood.as_str()
     };
 
-    // Wide or a phone, one layout: one heading row for both, the pet's
-    // rows inside the band's eleven, and the reef stopping short of the
-    // pet's column.
     for width in [130, 52] {
-        let lines = render(&state, true, width, 70);
+        let lines = render(&state, true, width, 90);
         let text = lines.join("\n");
-        let heading = row_of(&lines, "aquarium ─").expect("aquarium heading");
-        let pet_col = col_of(&lines[heading], "pet ─").expect("pet heading on the reef's row");
-        assert_eq!(
-            lines.iter().filter(|line| line.contains("pet ─")).count(),
-            1,
-            "{text}"
-        );
-        let band = &lines[heading + 1..heading + 12];
-        let name = band
-            .iter()
-            .position(|line| cells(line, pet_col, species.len() + 1).trim_end() == species)
-            .unwrap_or_else(|| panic!("the pet's name under its heading:\n{text}"));
-        assert_eq!(
-            cells(&band[name + 1], pet_col, stage.len() + 1).trim_end(),
-            stage,
-            "the stage and its day under the name:\n{text}"
-        );
-        assert_eq!(
-            cells(&band[name + 2], pet_col, mood.len() + 1).trim_end(),
-            mood,
-            "the mood under the stage:\n{text}"
-        );
-        assert_eq!(
-            cells(&band[name + 3], pet_col, 23),
-            "p pet it · v send yours",
-            "a visitor's two keys under the mood:\n{text}"
-        );
-        assert!(name >= 3, "three art rows above the name:\n{text}");
-        for row in band {
-            assert_eq!(
-                cells(row, pet_col - 3, 3),
-                "   ",
-                "the reef keeps out of the gap:\n{text}"
-            );
-        }
+        let bio = row_of(&lines, "bio ─").expect("bio heading");
+        let pet = row_of(&lines, "pet ─").expect("pet heading");
+        let reef = row_of(&lines, "aquarium ─").expect("aquarium heading");
+        assert!(bio < pet && pet < reef, "bio, pet, then the reef:\n{text}");
         assert!(
-            !cells(&band[0], pet_col - 10, 7).trim().is_empty(),
-            "the reef's surface runs up to the gap:\n{text}"
+            lines[bio + 1..pet].iter().all(|line| !line.contains(" ─")),
+            "nothing between the bio and the pet:\n{text}"
+        );
+        // An unnamed egg is no animal yet, and no title follows its name.
+        let caption = row_of(&lines, &format!("egg · egg · day 0 · {mood}"))
+            .unwrap_or_else(|| panic!("the pet's caption on one row:\n{text}"));
+        assert!(pet < caption && caption < reef, "{text}");
+        assert!(
+            lines[caption + 1].contains("p pet it · v send yours"),
+            "a visitor's two keys under the caption:\n{text}"
+        );
+        assert!(
+            !lines[reef].contains("pet ─"),
+            "the reef's heading is its own:\n{text}"
         );
     }
 }
@@ -571,10 +539,6 @@ async fn a_guest_stands_beside_the_pet_on_its_hosts_profile() {
                     form,
                     bond_days: 0,
                     last_bond_day: None,
-                    tricks: Vec::new(),
-                    learning: None,
-                    learning_days: 0,
-                    last_practice: None,
                     treats_eaten: 5,
                     played_day: 7,
                 },

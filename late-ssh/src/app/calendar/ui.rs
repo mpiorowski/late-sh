@@ -356,8 +356,8 @@ pub fn draw(frame: &mut Frame, area: Rect, s: &CalendarState) {
 /// event the actions the three rules give the viewer.
 fn footer_hints(s: &CalendarState) -> Vec<(&'static str, &'static str)> {
     let moving: (&str, &str) = match s.view {
-        CalendarView::Month => ("arrows", "days"),
-        CalendarView::List => ("arrows", "events"),
+        CalendarView::Month => ("arrows h/l", "days"),
+        CalendarView::List => ("arrows h/l", "events"),
     };
     match s.selected_target_event() {
         None => vec![moving, ("Enter", "new event here")],

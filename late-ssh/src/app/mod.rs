@@ -17,6 +17,7 @@ mod dashboard_flow_test;
 pub mod deadchannel;
 pub(crate) mod directory;
 pub mod door;
+pub mod field;
 pub mod files;
 pub mod games;
 pub mod handoff;

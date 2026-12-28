@@ -1,6 +1,7 @@
 use crate::app::common::text_layout;
 
 use crate::app::artboard::gallery::svc::GalleryPiece;
+use crate::app::pet::spar::svc::SparCard;
 use chrono::{DateTime, Utc};
 use late_core::models::article::{ArticleFeedItem, NEWS_SHARE_REWARD_CHIPS};
 use late_core::models::chat_message_gild::ChatMessageGildSummary;
@@ -30,7 +31,7 @@ use crate::app::common::{
     composer::composer_line_count,
     mentions::mentions_user,
     overlay::{Overlay, draw_overlay},
-    primitives::{draw_centered_note, format_relative_time_short, row_with_hint},
+    primitives::{draw_centered_note, format_relative_time_short, hint_line, row_with_hint},
     theme,
     username_effect::ResolvedName,
 };
@@ -48,7 +49,7 @@ use super::state::{
     InlinePreview, MatchPresence, MentionMatch, ROOM_JUMP_KEYS, RoomSection, RoomSlot,
     RoomVisualOrderInput, SelectedRoomSlotState, SelectionScroll, TranslationDisplay,
     compare_dm_rooms_for_nav, dm_is_promoted_unread, dm_peer_is_ignored, is_chat_list_room,
-    is_deadchannel_room, is_rail_room, is_selected_slot, synthetic_favorite_id,
+    is_deadchannel_room, is_rail_room, is_selected_slot, room_activity_at, synthetic_favorite_id,
     synthetic_slot_for_favorite_id, visual_order_for_rooms,
 };
 use super::ui_text::{
@@ -88,13 +89,6 @@ fn is_bot_author(username: &str) -> bool {
         username.trim().to_ascii_lowercase().as_str(),
         "bot" | "graybeard" | "bartender"
     )
-}
-
-/// The #lounge system-feed author (`activity/lounge.rs`, nick `system`).
-/// Checked together with the body prefix before a message renders as an
-/// authorless system row.
-fn is_system_author(username: &str) -> bool {
-    crate::app::activity::lounge::is_system_username(username)
 }
 
 /// The two marks a room's rows draw against, resolved for one room by the
@@ -179,18 +173,23 @@ pub struct DashboardChatView<'a> {
     /// Receives the room whose live stream row this frame drew: where a
     /// stream may start playing by itself (`video::svc::auto_watch`).
     pub stream_room_drawn: Option<&'a std::cell::Cell<Option<Uuid>>>,
-    /// The stream playing inline, when one is: its room's pane reserves
-    /// the picture's rows under the stream header.
+    /// The stream playing inline, when one is: the pane reserves the
+    /// picture's rows under its header, whatever room it shows.
     pub stream_video: Option<crate::app::video::state::InlineSlot<'a>>,
-    /// What a bare `/watch` would do for this session, for the stream row.
-    pub stream_switch: crate::app::video::state::SwitchHint,
+    /// What F4 and F5 do for this session, for the stream row.
+    pub stream_keys: crate::app::video::state::StreamKeys,
     pub inline_images: &'a HashMap<Uuid, InlinePreview>,
     /// News shares' #lounge cards by message id: those messages draw as
     /// the card.
     pub news_cards: &'a HashMap<Uuid, ArticleFeedItem>,
+    /// The cards' video thumbnails as this terminal paints them, by
+    /// article id (`news::State::pictures`).
+    pub news_pictures: &'a HashMap<Uuid, Vec<Line<'static>>>,
     /// Hung Artboard pieces' #lounge cards by message id: those messages
     /// draw as the piece.
     pub gallery_cards: &'a HashMap<Uuid, GalleryPiece>,
+    /// Pet spar `#lounge` cards by message id.
+    pub spar_cards: &'a HashMap<Uuid, SparCard>,
     /// The viewer still has the Artboard content disclaimer on: a card
     /// names its piece without showing it.
     pub artboard_gated: bool,
@@ -715,6 +714,49 @@ fn draw_lounge_scene(
     frame.render_widget(Paragraph::new(scene.rows.to_vec()), area);
 }
 
+/// A room's pinned headline (`headline.rs`) as the room's tile title draws
+/// it: the headline's first line, then its key on the tile where the key
+/// works. The tile tree places it on the title row (`zen/ui.rs`); how it
+/// reads is decided here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PinTitle<'a> {
+    pub line: &'a str,
+    /// Whether `o` goes to the message from here: on the page's chat only,
+    /// the one tile whose keys are live. A tile that only watches a room
+    /// shows the line without naming a key nothing answers.
+    pub keyed: bool,
+}
+
+/// The fewest cells of a pinned line worth drawing: under it the cut says
+/// nothing and the title is better left a plain rule.
+const PIN_TITLE_MIN_COLS: usize = 12;
+
+impl PinTitle<'_> {
+    /// The pin fitted to `width` cells, a space of air on each side, the
+    /// line cut with an ellipsis and the key never cut. `None` when the
+    /// title has no room for a readable piece of it.
+    pub(crate) fn fitted(&self, width: usize) -> Option<Line<'static>> {
+        let key = match self.keyed {
+            true => hint_line(&[("o", "open")]),
+            false => Line::default(),
+        };
+        let room = width.checked_sub(2 + key.width())?;
+        if room < PIN_TITLE_MIN_COLS {
+            return None;
+        }
+        let mut spans = vec![
+            Span::raw(" "),
+            Span::styled(
+                text_layout::ellipsize(self.line, room),
+                Style::default().fg(theme::TEXT()),
+            ),
+        ];
+        spans.extend(key.spans);
+        spans.push(Span::raw(" "));
+        Some(Line::from(spans))
+    }
+}
+
 /// The one-row #lounge activity ticker rendered in the composer gap. The
 /// queue packs left to right, newest first — each event as `text (5m)` with
 /// faint `·` separators — until the row is full; whatever doesn't fit is
@@ -1131,12 +1173,12 @@ pub fn draw_dashboard_chat_card(
             drawn: view.stream_room_drawn,
             video: view
                 .room
-                .and_then(|room| view.stream_video.filter(|slot| slot.room_id() == room.id)),
+                .and_then(|room| view.stream_video?.in_room(room.id)),
             messages_in_use: view.overlay.is_some()
                 || view.image_modal.is_some()
                 || view.mention_active
                 || view.selected_message_id.is_some(),
-            switch: view.stream_switch,
+            keys: view.stream_keys,
             voice,
             row: view.room.and_then(room_topic).map(|text| TopicRow {
                 text,
@@ -1178,7 +1220,9 @@ pub fn draw_dashboard_chat_card(
                 message_gilds: view.message_gilds,
                 inline_images: view.inline_images,
                 news_cards: view.news_cards,
+                news_pictures: view.news_pictures,
                 gallery_cards: view.gallery_cards,
+                spar_cards: view.spar_cards,
                 artboard_gated: view.artboard_gated,
                 dividers: view.dividers,
                 drunk_levels: view.drunk_levels,
@@ -1279,9 +1323,13 @@ struct ChatRowsContext<'a> {
     /// News shares' #lounge cards by message id (`news::State::lounge_cards`):
     /// those messages draw as the card.
     news_cards: &'a HashMap<Uuid, ArticleFeedItem>,
+    /// The cards' video thumbnails as this terminal paints them, by
+    /// article id (`news::State::pictures`).
+    news_pictures: &'a HashMap<Uuid, Vec<Line<'static>>>,
     /// Hung Artboard pieces' #lounge cards by message id: those messages
     /// draw as the piece.
     gallery_cards: &'a HashMap<Uuid, GalleryPiece>,
+    spar_cards: &'a HashMap<Uuid, SparCard>,
     /// The viewer still has the Artboard content disclaimer on: a card
     /// names its piece without showing it.
     artboard_gated: bool,
@@ -1392,13 +1440,15 @@ enum RowKindLite {
     Image,
 }
 
-/// Why a chat message is painted with a background wash: it mentions you, or
-/// it is a reply to a message you wrote. Messages you wrote yourself never
-/// qualify, so talking about yourself does not light up the room.
+/// Why a chat message is painted with a background wash: it mentions you,
+/// it is a reply to a message you wrote, or it is a headline the house
+/// posted (`headline.rs`). Messages you wrote yourself never qualify, so
+/// talking about yourself does not light up the room.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ChatAttention {
     Mention,
     Reply,
+    Headline,
 }
 
 /// Counter inputs that decide chat row cache validity. `room_version` bumps
@@ -1850,6 +1900,11 @@ fn ensure_chat_rows_cache(
             Some(ChatAttention::Reply)
         } else if mentions_user(&msg.body, our_username_lower.as_deref()) {
             Some(ChatAttention::Mention)
+        // A headline keeps its color for good, long after its pin ran
+        // out, so the house's news is findable scrolling back. One that
+        // names you reads as your mention first.
+        } else if msg.pinned_until.is_some() {
+            Some(ChatAttention::Headline)
         } else {
             None
         };
@@ -1858,12 +1913,10 @@ fn ensure_chat_rows_cache(
         }
         let mentions_us = attention.is_some();
 
-        // System-feed lines (authored by the system bot, prefix-marked)
-        // render as one authorless row; consecutive ones stack with no
-        // blank row between them, however far apart in time.
-        let system_text = is_system_author(raw_author)
-            .then(|| super::ui_text::parse_system_line(&body))
-            .flatten();
+        // Activity lines (`ChatMessage::is_activity`) render as one
+        // authorless row; consecutive ones stack with no blank row between
+        // them, however far apart in time.
+        let system_text = super::ui_text::activity_line_text(msg);
         let is_system = system_text.is_some();
 
         let needs_separator = !(first || is_continuation || is_system && prev_was_system);
@@ -1956,13 +2009,25 @@ fn ensure_chat_rows_cache(
             is_continuation,
             system_text,
             image_lines,
-            match (ctx.news_cards.get(&msg.id), ctx.gallery_cards.get(&msg.id)) {
-                (Some(item), _) => Some(LoungeCard::News(item)),
-                (None, Some(piece)) => Some(LoungeCard::Piece {
+            match (
+                ctx.news_cards.get(&msg.id),
+                ctx.gallery_cards.get(&msg.id),
+                ctx.spar_cards.get(&msg.id),
+            ) {
+                (Some(item), _, _) => Some(LoungeCard::News {
+                    item,
+                    picture: ctx.news_pictures.get(&item.article.id).map(Vec::as_slice),
+                    now_utc: Utc::now(),
+                }),
+                (None, Some(piece), _) => Some(LoungeCard::Piece {
                     piece,
                     gated: ctx.artboard_gated,
                 }),
-                (None, None) => None,
+                (None, None, Some(card)) => Some(LoungeCard::Spar {
+                    card,
+                    now_utc: Utc::now(),
+                }),
+                (None, None, None) => None,
             },
             reactions,
             gild,
@@ -2146,8 +2211,8 @@ fn visible_chat_rows(
         })
         .collect();
 
-    // Messages that mention you or reply to you get a background wash across
-    // the full row width. Painted before the jump-highlight and the selection
+    // Messages that mention you or reply to you, and the house's headlines,
+    // get a background wash across the full row width. Painted before the jump-highlight and the selection
     // marker so both of those still win on the rows they cover. The rows were
     // laid out at the key's width, so the wash fills out to that same width
     // instead of stopping where the text ends; no key means no cached rows,
@@ -2160,13 +2225,15 @@ fn visible_chat_rows(
         let (background, accent) = match attention {
             ChatAttention::Mention => (theme::CHAT_MENTION_BG(), theme::MENTION()),
             ChatAttention::Reply => (theme::CHAT_REPLY_BG(), theme::CHAT_AUTHOR()),
+            ChatAttention::Headline => (theme::CHAT_HEADLINE_BG(), theme::SUCCESS()),
         };
         let row = &mut lines[offset];
         for span in &mut row.spans {
             span.style = span.style.bg(background);
         }
         // The left margin bar is drawn in the mention color by `ui_text`;
-        // recolor it here so a reply reads as a reply.
+        // recolor it here so a reply reads as a reply and a headline as a
+        // headline.
         if let Some(first_span) = row.spans.first_mut()
             && first_span.content == "│"
         {
@@ -3075,9 +3142,14 @@ pub struct ChatRenderInput<'a> {
     /// News shares' #lounge cards by message id: those messages draw as
     /// the card.
     pub news_cards: &'a HashMap<Uuid, ArticleFeedItem>,
+    /// The cards' video thumbnails as this terminal paints them, by
+    /// article id (`news::State::pictures`).
+    pub news_pictures: &'a HashMap<Uuid, Vec<Line<'static>>>,
     /// Hung Artboard pieces' #lounge cards by message id: those messages
     /// draw as the piece.
     pub gallery_cards: &'a HashMap<Uuid, GalleryPiece>,
+    /// Pet spar `#lounge` cards by message id.
+    pub spar_cards: &'a HashMap<Uuid, SparCard>,
     /// The viewer still has the Artboard content disclaimer on: a card
     /// names its piece without showing it.
     pub artboard_gated: bool,
@@ -3166,11 +3238,11 @@ pub struct ChatRenderInput<'a> {
     /// Receives the room whose live stream row this frame drew: where a
     /// stream may start playing by itself (`video::svc::auto_watch`).
     pub stream_room_drawn: Option<&'a std::cell::Cell<Option<Uuid>>>,
-    /// The stream playing inline, when one is: its room's pane reserves
-    /// the picture's rows under the stream header.
+    /// The stream playing inline, when one is: the pane reserves the
+    /// picture's rows under its header, whatever room it shows.
     pub stream_video: Option<crate::app::video::state::InlineSlot<'a>>,
-    /// What a bare `/watch` would do for this session, for the stream row.
-    pub stream_switch: crate::app::video::state::SwitchHint,
+    /// What F4 and F5 do for this session, for the stream row.
+    pub stream_keys: crate::app::video::state::StreamKeys,
     /// The room whose stream this session is playing, seen or only heard:
     /// its rail row says so, since the sound may come from another room.
     pub stream_playing: Option<Uuid>,
@@ -3221,6 +3293,9 @@ pub(crate) struct ChatRoomListView<'a> {
     pub usernames: &'a UsernameLookup<'a>,
     pub unread_counts: &'a HashMap<Uuid, i64>,
     pub room_last_message_at: &'a HashMap<Uuid, Option<DateTime<Utc>>>,
+    /// The moment the rail is drawn for: a room's unread goes stale against
+    /// it (`rail_unread`).
+    pub now: DateTime<Utc>,
     pub favorite_room_ids: &'a [Uuid],
     pub active_room_effects: &'a HashMap<Uuid, Vec<ActiveChatRoomEffect>>,
     pub collapsed_sections: &'a HashSet<RoomSection>,
@@ -3290,9 +3365,14 @@ pub struct EmbeddedRoomChatView<'a> {
     /// News shares' #lounge cards by message id: those messages draw as
     /// the card.
     pub news_cards: &'a HashMap<Uuid, ArticleFeedItem>,
+    /// The cards' video thumbnails as this terminal paints them, by
+    /// article id (`news::State::pictures`).
+    pub news_pictures: &'a HashMap<Uuid, Vec<Line<'static>>>,
     /// Hung Artboard pieces' #lounge cards by message id: those messages
     /// draw as the piece.
     pub gallery_cards: &'a HashMap<Uuid, GalleryPiece>,
+    /// Pet spar `#lounge` cards by message id.
+    pub spar_cards: &'a HashMap<Uuid, SparCard>,
     /// The viewer still has the Artboard content disclaimer on: a card
     /// names its piece without showing it.
     pub artboard_gated: bool,
@@ -3505,7 +3585,9 @@ fn draw_embedded_messages(
             message_gilds: view.message_gilds,
             inline_images: view.inline_images,
             news_cards: view.news_cards,
+            news_pictures: view.news_pictures,
             gallery_cards: view.gallery_cards,
+            spar_cards: view.spar_cards,
             artboard_gated: view.artboard_gated,
             dividers: view.dividers,
             drunk_levels: view.drunk_levels,
@@ -3679,6 +3761,7 @@ fn room_list_view_from_render_input<'a>(view: &'a ChatRenderInput<'a>) -> ChatRo
         usernames: view.usernames,
         unread_counts: view.unread_counts,
         room_last_message_at: view.room_last_message_at,
+        now: Utc::now(),
         favorite_room_ids: view.favorite_room_ids,
         active_room_effects: view.active_room_effects,
         collapsed_sections: view.collapsed_sections,
@@ -3822,6 +3905,47 @@ pub(crate) fn room_list_hit_test(
         .skip(search_start)
         .take_while(|(line, _)| !line_text(line).trim().is_empty())
         .find_map(|(_, slot)| *slot)
+}
+
+/// If the click at `(x, y)` landed on a room in the rail's `bumped` strip,
+/// return its slug: the row has no slot (the room is not yet one of the
+/// user's), so the click opens it by name, the way `/join #slug` does.
+pub(crate) fn room_list_bumped_hit_test(
+    rooms_area: Rect,
+    view: &ChatRoomListView<'_>,
+    x: u16,
+    y: u16,
+) -> Option<String> {
+    if view.chat_rooms.is_empty() {
+        return None;
+    }
+
+    let (list_area, _) = room_rail_split(rooms_area);
+    if x < list_area.x || x >= list_area.right() || y < list_area.y || y >= list_area.bottom() {
+        return None;
+    }
+
+    let room_rows = build_cozy_room_rail_rows(view, rooms_area.width.saturating_sub(2));
+    let scroll = room_rail_scroll(
+        &room_rows,
+        list_area.height as usize,
+        view.rail_scroll_nudge,
+    );
+    let row_index = scroll + (y - list_area.y) as usize;
+    if room_rows
+        .hit_slots
+        .get(row_index)
+        .copied()
+        .flatten()
+        .is_some()
+    {
+        return None;
+    }
+    let text = room_rows.lines.get(row_index).map(line_text)?;
+    let slug = text.trim().strip_prefix('#')?;
+    bumped_join_room_slugs(view.active_room_effects)
+        .into_iter()
+        .find(|bumped| bumped == slug)
 }
 
 /// If the click at `(x, y)` landed on a collapsible section header in the
@@ -4053,9 +4177,9 @@ fn build_cozy_room_rail_rows(view: &ChatRoomListView<'_>, width: u16) -> RoomLis
         sticky_unread_dm: view.sticky_unread_dm,
         live_streams: view.live_streams,
     });
-    // Bumped rooms are advertised as read-only text at the top of the rail;
-    // they are not part of `order`, so they take no jump key and never
-    // participate in selection or navigation.
+    // Bumped rooms are advertised at the top of the rail; they are not part
+    // of `order`, so they take no jump key and never participate in
+    // selection or navigation. A click opens one (`room_list_bumped_hit_test`).
     let bumped_slugs = bumped_join_room_slugs(view.active_room_effects);
     let jump_targets: HashMap<RoomSlot, u8> = order
         .iter()
@@ -4108,7 +4232,7 @@ fn build_cozy_room_rail_rows(view: &ChatRoomListView<'_>, width: u16) -> RoomLis
     };
 
     let item_row = |label: String,
-                    unread: i64,
+                    unread: RailUnread,
                     badge: String,
                     active: bool,
                     jump_key: Option<u8>|
@@ -4123,18 +4247,21 @@ fn build_cozy_room_rail_rows(view: &ChatRoomListView<'_>, width: u16) -> RoomLis
         let display_label = text_layout::ellipsize(&label, label_max);
         let display = format!("{key_prefix}{display_label}");
         let used = text_layout::width(display.as_str());
-        let unread_str = if unread > 0 { badge } else { String::new() };
-        let pad = inner_width.saturating_sub(used + text_layout::width(unread_str.as_str()));
+        // A stale row keeps its count and gives up its light: the name
+        // reads like a read room and the badge fades.
+        let (unread_name_color, badge) = match unread {
+            RailUnread::Read => (theme::TEXT_DIM(), None),
+            RailUnread::Fresh => (theme::TEXT(), Some((badge, theme::AMBER_DIM()))),
+            RailUnread::Stale => (theme::TEXT_DIM(), Some((badge, theme::TEXT_FAINT()))),
+        };
         let mut spans = Vec::new();
         if active {
             spans.push(Span::raw("▌"));
         }
         let name_color = if active {
             theme::AMBER()
-        } else if unread > 0 {
-            theme::TEXT()
         } else {
-            theme::TEXT_DIM()
+            unread_name_color
         };
         let name_modifier = if active {
             Modifier::BOLD
@@ -4145,12 +4272,10 @@ fn build_cozy_room_rail_rows(view: &ChatRoomListView<'_>, width: u16) -> RoomLis
             display,
             Style::default().fg(name_color).add_modifier(name_modifier),
         ));
-        if !unread_str.is_empty() {
+        if let Some((badge, badge_color)) = badge {
+            let pad = inner_width.saturating_sub(used + text_layout::width(badge.as_str()));
             spans.push(Span::raw(" ".repeat(pad)));
-            spans.push(Span::styled(
-                unread_str,
-                Style::default().fg(theme::AMBER_DIM()),
-            ));
+            spans.push(Span::styled(badge, Style::default().fg(badge_color)));
         }
         Line::from(spans)
     };
@@ -4170,7 +4295,7 @@ fn build_cozy_room_rail_rows(view: &ChatRoomListView<'_>, width: u16) -> RoomLis
             push_row(
                 item_row(
                     label,
-                    unread,
+                    rail_unread(view, slot, unread),
                     badge,
                     active,
                     jump_targets.get(&slot).copied(),
@@ -4415,6 +4540,60 @@ fn build_cozy_room_rail_rows(view: &ChatRoomListView<'_>, width: u16) -> RoomLis
     }
 }
 
+/// How long after a room's newest message its unread still counts as news.
+/// A week, because the house moves slowly: a channel can go days between
+/// messages and still be alive.
+const STALE_UNREAD_AFTER: chrono::Duration = chrono::Duration::days(7);
+
+/// What a rail row says about unread messages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RailUnread {
+    Read,
+    /// Bright name, amber badge: something is waiting.
+    Fresh,
+    /// Unread, but the room has been silent for `STALE_UNREAD_AFTER`: the
+    /// badge stays and the row draws like a read one, so a bright row always
+    /// means something happened lately.
+    Stale,
+}
+
+/// Only a room nobody wrote to you in can go stale. A DM is addressed to
+/// you however old it is, and the synthetic rows count things that carry
+/// no room activity time.
+fn rail_unread(view: &ChatRoomListView<'_>, slot: RoomSlot, unread: i64) -> RailUnread {
+    if unread <= 0 {
+        return RailUnread::Read;
+    }
+    let room_id = match slot {
+        RoomSlot::Room(room_id) => room_id,
+        RoomSlot::Feeds
+        | RoomSlot::News
+        | RoomSlot::Cyberspace
+        | RoomSlot::CyberspaceNotifications
+        | RoomSlot::CyberspaceRoom(_)
+        | RoomSlot::CyberspaceMail(_)
+        | RoomSlot::Notifications
+        | RoomSlot::Discover
+        | RoomSlot::Showcase
+        | RoomSlot::Work => return RailUnread::Fresh,
+    };
+    let Some((room, _)) = view.chat_rooms.iter().find(|(room, _)| room.id == room_id) else {
+        return RailUnread::Fresh;
+    };
+    match room.kind {
+        RoomKind::Dm => RailUnread::Fresh,
+        RoomKind::Lounge
+        | RoomKind::Language
+        | RoomKind::Topic(_)
+        | RoomKind::Game(_)
+        | RoomKind::Deadchannel
+        | RoomKind::Nightcap => match room_activity_at(room_id, view.room_last_message_at) {
+            Some(last) if view.now - last >= STALE_UNREAD_AFTER => RailUnread::Stale,
+            Some(_) | None => RailUnread::Fresh,
+        },
+    }
+}
+
 /// Unread badge text. Counts are capped in SQL at
 /// `ChatRoomMember::UNREAD_COUNT_CAP`, so anything at the cap means "at least
 /// this many" and renders as `99+` rather than a misleading exact number.
@@ -4572,7 +4751,7 @@ fn stream_rail_label(
 }
 
 /// Slugs of public topic rooms currently carrying a `room_bump` effect,
-/// sorted alphabetically. These are advertised as read-only text at the top
+/// sorted alphabetically. These are advertised as text rows at the top
 /// of the rail (no slot, no selection, no jump key).
 pub(crate) fn bumped_join_room_slugs(
     active_room_effects: &HashMap<Uuid, Vec<ActiveChatRoomEffect>>,
@@ -4718,16 +4897,17 @@ struct RoomHeader<'a> {
     /// Told the room whose live stream row is drawn this frame: a stream
     /// starts playing by itself only where its room is on screen.
     drawn: Option<&'a std::cell::Cell<Option<Uuid>>>,
-    /// This room's stream playing inline: the picture's rows go under the
-    /// header block, above the messages.
-    video: Option<crate::app::video::state::InlineSlot<'a>>,
+    /// The stream playing inline, this room's or one that followed the
+    /// user here: the picture's rows go under the header block, above the
+    /// messages.
+    video: Option<crate::app::video::state::StreamSeat<'a>>,
     /// Whether this frame needs the messages' rows: something is drawn
     /// over them (an overlay, an image, the composer's suggestions) or a
-    /// message is selected. A stream that has the pane alone (F4) shares it
-    /// for as long as that lasts.
+    /// message is selected. A stream that has the whole pane (F4's `full`)
+    /// shares it for as long as that lasts.
     messages_in_use: bool,
-    /// What `/watch` would do, for the stream row's hint.
-    switch: crate::app::video::state::SwitchHint,
+    /// What F4 and F5 do, for the stream's hints.
+    keys: crate::app::video::state::StreamKeys,
     voice: Option<crate::app::voice::ui::VoiceRoomView<'a>>,
     row: Option<TopicRow<'a>>,
 }
@@ -4748,14 +4928,18 @@ impl RoomHeader<'_> {
 }
 
 /// The stream row of the header: `● LIVE title · 3 watching` on the left,
-/// and flushed right what to do about it: the `/watch` switch for a
-/// session that can play the stream in its terminal (`/watch to stop`
-/// while one plays, `/watch to play` otherwise; a pending stream has
-/// nothing to switch), then the watch URL. `pane` is this room's stream
-/// playing inline here: its switch opens with what F4 does to the chat
-/// under it (`F4 hide chat`, `F4 show chat`). When both do not fit, such a
-/// session keeps the switch and loses the URL: the stream is already in
-/// front of it.
+/// and flushed right what to do about it: the two keys for a session that
+/// can play the stream in its terminal, then the watch URL. While one
+/// plays here the keys read as the state they hold, `F4 picture: mid` and
+/// `F5 sound: stream`: `picture` is this room's stream seated in this
+/// pane (F4 walks small, mid, full, off), and the sound shows when the
+/// paired CLI can switch it. A CLI that cannot gets `/watch to stop` in
+/// F5's place, since the two keys together are what stop a stream. With
+/// nothing playing they read `F4 watch · F5 listen`; a pending stream has
+/// nothing to play. A row too tight for both keeps F4's part (the
+/// command's, for a playing CLI with no F5). When the keys and the URL do not both
+/// fit, such a session keeps the keys and loses the URL: the stream is
+/// already in front of it.
 ///
 /// The link is the point of the row, so it is measured first and everything
 /// else is fitted around it: the title clips to what is left, and the watcher
@@ -4767,19 +4951,53 @@ impl RoomHeader<'_> {
 /// the link to show at all.
 fn stream_header_line(
     stream: &crate::app::stream::registry::LiveStreamView,
-    switch: crate::app::video::state::SwitchHint,
-    pane: Option<crate::app::video::state::StreamPane>,
+    keys: crate::app::video::state::StreamKeys,
+    picture: Option<crate::app::video::state::StreamPicture>,
     width: usize,
 ) -> Line<'static> {
-    use crate::app::video::state::{StreamPane, SwitchHint};
-    let switch = match (switch, stream.live, pane) {
-        (SwitchHint::Stop, true, Some(StreamPane::WithChat)) => {
-            Some("F4 hide chat · /watch to stop")
+    use crate::app::video::state::{StreamKeys, sound_label};
+    let status = if stream.live {
+        Span::styled(
+            "● LIVE ",
+            Style::default()
+                .fg(theme::ERROR())
+                .add_modifier(Modifier::BOLD),
+        )
+    } else {
+        Span::styled("○ starting… ", Style::default().fg(theme::TEXT_DIM()))
+    };
+    let status_width = status.width();
+    let switch = match (keys, stream.live) {
+        (StreamKeys::Playing(sound), true) => {
+            let last = match sound {
+                Some(sound) => format!("F5 {}", sound_label(sound)),
+                None => "/watch to stop".to_string(),
+            };
+            let (both, tight) = match (picture.map(picture_key), sound) {
+                (Some(picture), Some(_)) => (format!("{picture} · {last}"), picture),
+                (Some(picture), None) => (format!("{picture} · {last}"), last),
+                (None, _) => (last.clone(), last),
+            };
+            Some(
+                match status_width + text_layout::width(&both) + 2 <= width {
+                    true => both,
+                    false => tight,
+                },
+            )
         }
-        (SwitchHint::Stop, true, Some(StreamPane::Alone)) => Some("F4 show chat · /watch to stop"),
-        (SwitchHint::Stop, true, None) => Some("/watch to stop"),
-        (SwitchHint::Play, true, _) => Some("/watch to play"),
-        (SwitchHint::Unavailable, _, _) | (SwitchHint::Stop | SwitchHint::Play, false, _) => None,
+        (StreamKeys::Stopped, true) => {
+            let both = "F4 watch · F5 listen";
+            Some(
+                match status_width + text_layout::width(both) + 2 <= width {
+                    true => both,
+                    false => "F4 watch",
+                }
+                .to_string(),
+            )
+        }
+        (StreamKeys::Unavailable, _) | (StreamKeys::Playing(_) | StreamKeys::Stopped, false) => {
+            None
+        }
     }
     .map(|text| Span::styled(text, Style::default().fg(theme::TEXT_DIM())));
     let link = if stream.watch_url.is_empty() {
@@ -4800,16 +5018,6 @@ fn stream_header_line(
         ]
     };
 
-    let status = if stream.live {
-        Span::styled(
-            "● LIVE ",
-            Style::default()
-                .fg(theme::ERROR())
-                .add_modifier(Modifier::BOLD),
-        )
-    } else {
-        Span::styled("○ starting… ", Style::default().fg(theme::TEXT_DIM()))
-    };
     let watching = stream.live.then(|| {
         Span::styled(
             format!(" · {} watching", stream.watching),
@@ -4817,7 +5025,6 @@ fn stream_header_line(
         )
     });
 
-    let status_width = status.width();
     let width_of = |spans: &[Span<'static>]| spans.iter().map(Span::width).sum::<usize>();
     let hint = match (switch, link.is_empty()) {
         (None, _) => link,
@@ -4860,6 +5067,7 @@ fn stream_header_line(
 /// voice nor a topic (most of them) is left untouched, and the header yields
 /// entirely rather than squeeze the message area below one row.
 fn draw_room_header(frame: &mut Frame, area: Rect, header: RoomHeader<'_>) -> Rect {
+    use crate::app::video::state::StreamPlace;
     let rule_width = area.width.max(1) as usize;
     let rule = || {
         Line::from(Span::styled(
@@ -4872,7 +5080,14 @@ fn draw_room_header(frame: &mut Frame, area: Rect, header: RoomHeader<'_>) -> Re
         // No header rows (or no room for them): the stream still gets its
         // seat, straight under the pane's top.
         return match header.video {
-            Some(slot) => draw_inline_stream(frame, area, slot, header.messages_in_use, rule()),
+            Some(seat) => draw_inline_stream(
+                frame,
+                area,
+                seat,
+                header.keys,
+                header.messages_in_use,
+                rule(),
+            ),
             None => area,
         };
     }
@@ -4891,10 +5106,16 @@ fn draw_room_header(frame: &mut Frame, area: Rect, header: RoomHeader<'_>) -> Re
         if let (Some(drawn), true) = (header.drawn, stream.live) {
             drawn.set(Some(stream.room_id));
         }
+        // The picture's size reads on this row only for this room's own
+        // stream; one that followed the user here has its line under it.
+        let picture = header.video.and_then(|seat| match seat.place() {
+            StreamPlace::OwnRoom => Some(seat.picture()),
+            StreamPlace::Elsewhere => None,
+        });
         lines.push(padded(stream_header_line(
             stream,
-            header.switch,
-            header.video.map(|slot| slot.pane()),
+            header.keys,
+            picture,
             width,
         )));
     }
@@ -4940,7 +5161,14 @@ fn draw_room_header(frame: &mut Frame, area: Rect, header: RoomHeader<'_>) -> Re
         ..area
     };
     match header.video {
-        Some(slot) => draw_inline_stream(frame, below, slot, header.messages_in_use, rule()),
+        Some(seat) => draw_inline_stream(
+            frame,
+            below,
+            seat,
+            header.keys,
+            header.messages_in_use,
+            rule(),
+        ),
         None => below,
     }
 }
@@ -4949,6 +5177,9 @@ fn draw_room_header(frame: &mut Frame, area: Rect, header: RoomHeader<'_>) -> Re
 const INLINE_STREAM_MIN_ROWS: u16 = 6;
 /// The fewest message rows the picture leaves under it.
 const INLINE_STREAM_MIN_CHAT_ROWS: u16 = 6;
+/// The rows of a small picture (F4), where the pane has them: about twice
+/// the height of the YouTube helper's window.
+const INLINE_STREAM_SMALL_ROWS: u16 = 10;
 
 /// Rows for a stream's picture in a pane of `width` by `height` cells: a
 /// 16:9 picture as wide as the pane (a cell is about twice as tall as it
@@ -4966,67 +5197,147 @@ fn inline_stream_rows(width: u16, height: u16) -> u16 {
     }
 }
 
+/// Rows for a picture at F4's `picture` in `area`, `under` of whose rows
+/// the line under the picture keeps. `mid` is `inline_stream_rows`, and
+/// `small` never more than that. `full` is every row left, so it fits
+/// where a shared pane has no room for a picture (under
+/// `INLINE_STREAM_MIN_ROWS` neither does); it falls back to `mid` in a
+/// frame that needs the messages' rows (`messages_in_use`).
+fn stream_picture_rows(
+    picture: crate::app::video::state::StreamPicture,
+    area: Rect,
+    under: u16,
+    messages_in_use: bool,
+) -> u16 {
+    use crate::app::video::state::StreamPicture;
+    let mid = inline_stream_rows(area.width, area.height);
+    let full = area.height.saturating_sub(under);
+    match (picture, messages_in_use) {
+        (StreamPicture::Off, _) => 0,
+        (StreamPicture::Small, _) => mid.min(INLINE_STREAM_SMALL_ROWS),
+        (StreamPicture::Full, false) if full >= INLINE_STREAM_MIN_ROWS => full,
+        (StreamPicture::Mid | StreamPicture::Full, _) => mid,
+    }
+}
+
+/// `F4 picture: mid`, the state F4 holds for a stream seated in a pane.
+fn picture_key(picture: crate::app::video::state::StreamPicture) -> String {
+    format!("F4 picture: {}", picture.label())
+}
+
+/// The line under a stream that followed the user into another room,
+/// where no header row speaks for it: a rule carrying whose stream it is
+/// and the state of the two keys, `── ● @neb live · F4 picture: small · F5
+/// sound: stream ──`. F5's part shows when the paired CLI can switch the
+/// sound, and is the first to go in a narrow pane, then F4's; a pane too
+/// narrow for the name gets a plain rule.
+fn followed_stream_line(
+    seat: crate::app::video::state::StreamSeat<'_>,
+    keys: crate::app::video::state::StreamKeys,
+    width: usize,
+) -> Line<'static> {
+    use crate::app::video::state::{StreamKeys, sound_label};
+    const LEAD: &str = "\u{2500}\u{2500} ";
+    const MARK: &str = "● ";
+    let name = format!("@{} live", seat.streamer());
+    let with_picture = format!("{name} · {}", picture_key(seat.picture()));
+    let with_sound = match keys {
+        StreamKeys::Playing(Some(sound)) => {
+            Some(format!("{with_picture} · F5 {}", sound_label(sound)))
+        }
+        StreamKeys::Playing(None) | StreamKeys::Stopped | StreamKeys::Unavailable => None,
+    };
+    // The lead, the mark, the text, and one cell before the rule resumes.
+    let taken =
+        |text: &str| LEAD.chars().count() + MARK.chars().count() + text_layout::width(text) + 1;
+    let text = with_sound
+        .into_iter()
+        .chain([with_picture, name])
+        .find(|text| taken(text) <= width);
+    let rule = Style::default().fg(theme::BORDER_DIM());
+    match text {
+        Some(text) => {
+            let rest = width - taken(&text);
+            Line::from(vec![
+                Span::styled(LEAD, rule),
+                Span::styled(MARK, Style::default().fg(theme::ERROR())),
+                Span::styled(text, Style::default().fg(theme::TEXT_DIM())),
+                Span::styled(format!(" {}", "\u{2500}".repeat(rest)), rule),
+            ])
+        }
+        None => Line::from(Span::styled("\u{2500}".repeat(width), rule)),
+    }
+}
+
 /// The stream playing inline: its black rectangle at the top of `area`
-/// (the paired CLI draws the picture there), a rule under it, and the rest
-/// handed back for the messages. A stream that has the pane alone (F4)
-/// takes every row of `area`, with no rule and nothing left for them, so
-/// it fits where a shared pane has no room for a picture; under
-/// `INLINE_STREAM_MIN_ROWS` neither does. It shares the pane all the same
-/// in a frame that needs the messages' rows (`messages_in_use`). The slot
-/// hears where the rectangle landed, an empty one included, since being
-/// drawn at all is what keeps the watch alive.
+/// (the paired CLI draws the picture there), one row under it, and the
+/// rest handed back for the messages. The picture is as tall as F4 has it
+/// (`stream_picture_rows`), none at all when off. In the
+/// stream's own room the row under it is a plain `rule`, there only while
+/// both a picture and messages are; in any other it is the stream's own
+/// line (`followed_stream_line`), which stays even with the picture off,
+/// since nothing else in that room says a stream is playing or how to
+/// bring it back; it yields only a pane's single row, with no picture
+/// over it, to the messages. The seat hears where the rectangle landed, an empty one
+/// included, since being seated at all is what keeps the watch alive.
 fn draw_inline_stream(
     frame: &mut Frame,
     area: Rect,
-    slot: crate::app::video::state::InlineSlot<'_>,
+    seat: crate::app::video::state::StreamSeat<'_>,
+    keys: crate::app::video::state::StreamKeys,
     messages_in_use: bool,
     rule: Line<'static>,
 ) -> Rect {
-    use crate::app::video::state::StreamPane;
-    let alone = match (slot.pane(), messages_in_use) {
-        (StreamPane::Alone, false) => area.height >= INLINE_STREAM_MIN_ROWS,
-        (StreamPane::Alone, true) | (StreamPane::WithChat, _) => false,
+    use crate::app::video::state::StreamPlace;
+    let line_rows = match seat.place() {
+        StreamPlace::OwnRoom => 0,
+        StreamPlace::Elsewhere => area.height.min(1),
     };
-    let rows = match alone {
-        true => area.height,
-        false => inline_stream_rows(area.width, area.height),
-    };
+    let rows = stream_picture_rows(seat.picture(), area, line_rows, messages_in_use);
     let picture = Rect {
         height: rows,
         ..area
     };
-    slot.place(picture);
-    if rows == 0 {
-        return area;
-    }
-    frame.render_widget(
-        Block::default().style(Style::default().bg(ratatui::style::Color::Black)),
-        picture,
-    );
-    if let Some(caption) = slot.caption() {
+    seat.drawn_at(picture);
+    if rows > 0 {
         frame.render_widget(
-            Paragraph::new(caption).centered().style(
-                Style::default()
-                    .fg(theme::TEXT_DIM())
-                    .bg(ratatui::style::Color::Black),
-            ),
-            Rect {
-                y: picture.y + rows / 2,
-                height: 1,
-                ..picture
-            },
+            Block::default().style(Style::default().bg(ratatui::style::Color::Black)),
+            picture,
         );
+        if let Some(caption) = seat.caption() {
+            frame.render_widget(
+                Paragraph::new(caption).centered().style(
+                    Style::default()
+                        .fg(theme::TEXT_DIM())
+                        .bg(ratatui::style::Color::Black),
+                ),
+                Rect {
+                    y: picture.y + rows / 2,
+                    height: 1,
+                    ..picture
+                },
+            );
+        }
     }
-    // The rule and the messages, when the picture left them rows.
-    match area.height - rows {
-        0 => Rect {
+    let under = match (seat.place(), rows, area.height) {
+        (StreamPlace::OwnRoom, 0, _) => None,
+        (StreamPlace::OwnRoom, _, _) => Some(rule),
+        // With no picture and a single row, the row is the messages'.
+        (StreamPlace::Elsewhere, 0, 0 | 1) => None,
+        (StreamPlace::Elsewhere, _, _) => {
+            Some(followed_stream_line(seat, keys, area.width as usize))
+        }
+    };
+    // The row under the picture and the messages, when there are rows left.
+    match (under, area.height - rows) {
+        (None, left) | (Some(_), left @ 0) => Rect {
             y: area.y + rows,
-            height: 0,
+            height: left,
             ..area
         },
-        under => {
+        (Some(line), left) => {
             frame.render_widget(
-                Paragraph::new(rule),
+                Paragraph::new(line),
                 Rect {
                     y: area.y + rows,
                     height: 1,
@@ -5035,7 +5346,7 @@ fn draw_inline_stream(
             );
             Rect {
                 y: area.y + rows + 1,
-                height: under - 1,
+                height: left - 1,
                 ..area
             }
         }
@@ -5159,12 +5470,12 @@ fn draw_selected_content(
                         .iter()
                         .find(|stream| stream.room_id == room.id),
                     drawn: view.stream_room_drawn,
-                    video: view.stream_video.filter(|slot| slot.room_id() == room.id),
+                    video: view.stream_video.and_then(|slot| slot.in_room(room.id)),
                     messages_in_use: view.overlay.is_some()
                         || view.image_modal.is_some()
                         || view.mention_active
                         || view.selected_message_id.is_some(),
-                    switch: view.stream_switch,
+                    keys: view.stream_keys,
                     voice,
                     row: room_topic(room).map(|text| TopicRow {
                         text,
@@ -5213,7 +5524,9 @@ fn draw_selected_content(
                     message_gilds: view.message_gilds,
                     inline_images: view.inline_images,
                     news_cards: view.news_cards,
+                    news_pictures: view.news_pictures,
                     gallery_cards: view.gallery_cards,
+                    spar_cards: view.spar_cards,
                     artboard_gated: view.artboard_gated,
                     dividers: ChatDividers {
                         afk_line: view.afk_lines.get(&room.id).copied(),
@@ -5409,8 +5722,11 @@ fn draw_selected_content(
             .block(filter_block);
             frame.render_widget(filter_text, composer_area);
         } else {
+            // The title says how the list is ordered now; the footer's `s`
+            // names the order it switches to, so the key reads as an action.
+            let sort = view.discover_view.sort;
             let hint_block = Block::default()
-                .title(" Discover ")
+                .title(format!(" Discover · by {} ", sort.label()))
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(theme::BORDER()));
             let hint_text = Paragraph::new(Line::from(vec![
@@ -5418,10 +5734,7 @@ fn draw_selected_content(
                     " j/k navigate · Enter join room · / filter · s sort by ",
                     Style::default().fg(theme::TEXT_DIM()),
                 ),
-                Span::styled(
-                    view.discover_view.sort.label(),
-                    Style::default().fg(theme::AMBER()),
-                ),
+                Span::styled(sort.next().label(), Style::default().fg(theme::AMBER())),
             ]))
             .block(hint_block);
             frame.render_widget(hint_text, composer_area);
@@ -5581,6 +5894,16 @@ pub(crate) fn draw_friends_tile(
         })
         .collect();
     frame.render_widget(Paragraph::new(lines), area);
+}
+
+/// The friend `draw_friends_tile` put on row `y` of `area`: one a row from
+/// the top, so a click on a name finds whose it is.
+pub(crate) fn friends_tile_hit_test(
+    area: Rect,
+    friends: &[super::state::ActiveFriend],
+    y: u16,
+) -> Option<&super::state::ActiveFriend> {
+    friends.get(usize::from(y - area.y))
 }
 
 fn audio_source_word(source: late_core::models::user::AudioSource) -> &'static str {

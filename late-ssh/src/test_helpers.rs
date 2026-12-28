@@ -23,7 +23,7 @@ use crate::app::arcade::twenty_forty_eight::svc::TwentyFortyEightService;
 use crate::app::arcade::word_wheel::svc::WordWheelService;
 use crate::app::artboard::provenance::ArtboardProvenance;
 use crate::app::bonsai::svc::BonsaiService;
-use crate::app::chat::news::svc::ArticleService;
+use crate::app::chat::news::svc::{ArticleService, ThumbnailSource};
 use crate::app::chat::notifications::svc::NotificationService;
 use crate::app::chat::svc::ChatService;
 use crate::app::games::chips::svc::ChipService;
@@ -299,7 +299,12 @@ pub fn test_app_state(db: Db, config: Config) -> State {
         config.web_url.clone(),
     );
     let jobs_service = crate::app::jobs::svc::JobsService::new(db.clone(), ai_service.clone());
-    let article_service = ArticleService::new(db.clone(), ai_service.clone(), chat_service.clone());
+    let article_service = ArticleService::new(
+        db.clone(),
+        ai_service.clone(),
+        chat_service.clone(),
+        ThumbnailSource::Off,
+    );
     let feed_service = crate::app::chat::feeds::svc::FeedService::new(db.clone());
     let showcase_service = crate::app::chat::showcase::svc::ShowcaseService::new(db.clone());
     let work_service = crate::app::chat::work::svc::WorkService::new(db.clone());
@@ -455,6 +460,10 @@ pub fn test_app_state(db: Db, config: Config) -> State {
             ActivityPublisher::new(db.clone(), broadcast::channel::<ActivityEvent>(64).0),
             crate::app::ai::svc::AiService::new(false, None),
         ),
+        field_service: crate::app::field::svc::FieldService::new(
+            db.clone(),
+            crate::app::field::board::FieldRules::HOUSE,
+        ),
         house_registry: test_house_registry(db.clone()),
         dartboard_server,
         dartboard_provenance: test_dartboard_provenance(),
@@ -462,6 +471,10 @@ pub fn test_app_state(db: Db, config: Config) -> State {
             db.clone(),
             chat_service.clone(),
             "http://localhost:3000".to_string(),
+        ),
+        spar_service: crate::app::pet::spar::svc::SparService::new(
+            db.clone(),
+            chat_service.clone(),
         ),
         leaderboard_service,
         quest_service,
@@ -548,6 +561,10 @@ pub struct SessionWorld {
     /// `NotificationService`, which this does not share.
     pub chat_service: Option<ChatService>,
     pub gallery_service: Option<crate::app::artboard::gallery::svc::GalleryService>,
+    /// The house field's service, so a test can raise a board and read it
+    /// into the snapshot the session draws from; no listener runs here to
+    /// do it. Unset gives the session its own, with no board standing.
+    pub field_service: Option<crate::app::field::svc::FieldService>,
 }
 
 pub fn make_app_in_world(db: Db, user_id: Uuid, session_token: &str, world: SessionWorld) -> App {
@@ -624,6 +641,7 @@ fn make_app_with_chat_service_and_permissions(
             db.clone(),
             AiService::new(false, None),
             chat_service.clone(),
+            ThumbnailSource::Off,
         ),
         calendar_service: crate::app::calendar::svc::CalendarService::new(db.clone()),
         feed_service: crate::app::chat::feeds::svc::FeedService::new(db.clone()),
@@ -704,6 +722,12 @@ fn make_app_with_chat_service_and_permissions(
             ActivityPublisher::new(db.clone(), broadcast::channel::<ActivityEvent>(64).0),
             crate::app::ai::svc::AiService::new(false, None),
         ),
+        field_service: world.field_service.clone().unwrap_or_else(|| {
+            crate::app::field::svc::FieldService::new(
+                db.clone(),
+                crate::app::field::board::FieldRules::HOUSE,
+            )
+        }),
         house_registry: test_house_registry(db.clone()),
         dartboard_server: test_dartboard_server(),
         dartboard_provenance: test_dartboard_provenance(),
@@ -717,6 +741,10 @@ fn make_app_with_chat_service_and_permissions(
                 "http://localhost:3000".to_string(),
             )
         }),
+        spar_service: crate::app::pet::spar::svc::SparService::new(
+            db.clone(),
+            chat_service.clone(),
+        ),
         username: world.username.unwrap_or_else(|| "test-user".to_string()),
         bonsai_service: BonsaiService::new(db.clone(), broadcast::channel::<ActivityEvent>(64).0),
         fight_service: crate::app::deadchannel::fight::svc::FightService::new(
@@ -833,6 +861,7 @@ fn make_app_with_chat_service_and_permissions(
         flair_directory: None,
         pot_service: None,
         referral_service: crate::app::referral::svc::ReferralService::new(db.clone()),
+        leaderboard_service: LeaderboardService::new(db.clone()),
         newcomer_clock: crate::app::referral::state::NewcomerClock::inert(),
         // A regular, unless the world owes a comeback moment: the newcomer
         // counters are no-ops in tests either way.
@@ -941,6 +970,7 @@ pub fn make_app_with_paired_client(
             db.clone(),
             AiService::new(false, None),
             chat_service.clone(),
+            ThumbnailSource::Off,
         ),
         calendar_service: crate::app::calendar::svc::CalendarService::new(db.clone()),
         feed_service: crate::app::chat::feeds::svc::FeedService::new(db.clone()),
@@ -1021,6 +1051,10 @@ pub fn make_app_with_paired_client(
             ActivityPublisher::new(db.clone(), broadcast::channel::<ActivityEvent>(64).0),
             crate::app::ai::svc::AiService::new(false, None),
         ),
+        field_service: crate::app::field::svc::FieldService::new(
+            db.clone(),
+            crate::app::field::board::FieldRules::HOUSE,
+        ),
         house_registry: test_house_registry(db.clone()),
         dartboard_server: test_dartboard_server(),
         dartboard_provenance: test_dartboard_provenance(),
@@ -1031,6 +1065,10 @@ pub fn make_app_with_paired_client(
             db.clone(),
             chat_service.clone(),
             "http://localhost:3000".to_string(),
+        ),
+        spar_service: crate::app::pet::spar::svc::SparService::new(
+            db.clone(),
+            chat_service.clone(),
         ),
         username: "test-user".to_string(),
         bonsai_service: BonsaiService::new(db.clone(), broadcast::channel::<ActivityEvent>(64).0),
@@ -1156,6 +1194,7 @@ pub fn make_app_with_paired_client(
         flair_directory: None,
         pot_service: None,
         referral_service: crate::app::referral::svc::ReferralService::new(db.clone()),
+        leaderboard_service: LeaderboardService::new(db.clone()),
         newcomer_clock: crate::app::referral::state::NewcomerClock::inert(),
         // A regular: the newcomer counters are no-ops in tests either way.
         account_created: chrono::DateTime::UNIX_EPOCH,

@@ -94,6 +94,9 @@ mod drink_round_test;
 pub mod drinks;
 #[cfg(test)]
 mod drinks_test;
+pub mod field;
+#[cfg(test)]
+mod field_test;
 pub mod game_payout;
 #[cfg(test)]
 mod game_payout_test;
@@ -148,6 +151,9 @@ mod minesweeper_test;
 pub mod moderation_audit_log;
 pub mod mud_character;
 pub mod mud_world_state;
+pub mod mural;
+#[cfg(test)]
+mod mural_test;
 pub mod netwalk;
 #[cfg(test)]
 mod netwalk_test;
@@ -158,6 +164,9 @@ pub mod notification;
 mod notification_test;
 pub mod paper;
 pub mod pet;
+pub mod pet_spar;
+#[cfg(test)]
+mod pet_spar_test;
 #[cfg(test)]
 mod pet_test;
 pub mod pot;

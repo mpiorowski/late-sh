@@ -88,8 +88,8 @@ behind sticky sessions:
   `start_notify_worker` over the queue. The worker gets `Signal::Resync` once
   the LISTEN is live (re-read there: it is the seed and the reconnect
   catch-up) and `Signal::Notify` per notify, and re-reads into a
-  process-shared `watch`. Never open a domain-owned LISTEN connection. Copy news
-  and daily matches (re-read only), the pot (payload applied in order),
+  process-shared `watch`. Never open a domain-owned LISTEN connection. Copy news,
+  daily matches and the field (re-read only), the pot (payload applied in order),
   shop (several channels). Payloads carry ids, never state.
 - **Background work dedupes through the DB**: claim a row first, or be
   idempotent and cheap enough to run on every replica.
@@ -184,12 +184,12 @@ otherwise.
 | `late-webview/CONTEXT.md` | The YouTube helper process: lifecycle, mute/volume, troubleshooting, the Linux spectrum capture |
 | `late-ssh/src/ircd/CONTEXT.md` | Embedded IRC server: token auth, room/DM projection, IRCv3 caps, history, moderation |
 | `DESIGN_GUIDE.md` | TUI conventions: layout, spacing, text roles, palette, modals, forms, hit geometry |
-| `chat` | Rooms, DMs, composer, message actions, Showcase/Work feeds; the composer, every slash command and key in `COMMANDS.md`, rendering in `RENDERING.md`, read marks in `MARKS.md`, room data and the rail in `ROOMS.md` |
+| `chat` | Rooms, DMs, composer, message actions, Showcase/Work feeds, the house's headlines and their two hour pin on the room's title (`headline.rs` lists every one); the composer, every slash command and key in `COMMANDS.md`, rendering in `RENDERING.md`, read marks in `MARKS.md`, room data and the rail in `ROOMS.md` |
 | `ai` | The model calls: ghost bots (@bot, @graybeard, @bartender), the round (`ROUND.md`) and bartender memory (`MEMORY.md`), text screening, translation, `/summary` |
 | `chat/gild` | Gilds: chips paid to mark another user's message |
 | `chat/news` | Shared links, the News room, the reader, where a story's watch position is kept |
 | `chat/cyberspace` | The cyberspace.online client and its rail entry |
-| `video` | The watch player: a News story or a chat YouTube link played in the terminal by the paired CLI's mpv, the setup box, the session's one play on the CLI |
+| `video` | The watch player: a News story, a chat YouTube link or a live stream played in the terminal by the paired CLI's mpv, the setup box, the session's one play on the CLI, a stream's picture and sound (F4, F5) |
 | `audio` | Radio, YouTube queue and booth, source selection, `/listen` snapshot; the queue service in `QUEUE.md`, the equalizer in `VIZ.md`, the music dock in `STAGE.md`, the stations in `STATIONS.md` |
 | `voice` | LiveKit voice rooms, TUI voice controls, pair-WS voice messages |
 | `stream` | `/golive` and `/watch` streams, the stream registry, the late-web live pages (staff and streamer tools in `MODERATION.md`) |
@@ -207,7 +207,7 @@ otherwise.
 | `ascii` | The animated ascii pieces, the Home ascii tile, the away screensaver |
 | `artboard` | The Artboard: the shared canvas, its editor and input model, the board server and persistence (hung pieces, applause, the monthly award, the closing week's vote calls and the splash wall in `gallery/CONTEXT.md`) |
 | `bonsai` | The bonsai: branch graph, care modal, daily chips; the per-user state reference |
-| `pet` | The Pet Companion, an egg for every account: the animal picked at the hatch and a drawing picked at each stage after, hatched by days together and grown by treats, one treat a day from a win in any game shown as that day's title, tricks, restless on the profile after three days together without play, visitors and the pets they send to stay an hour, the care box, the `/pet` commands |
+| `pet` | The Pet Companion, an egg for every account: the animal picked at the hatch and a drawing picked at each stage after, hatched by days together and grown by treats, one treat a day from a win in any game shown as that day's title, restless on the profile after three days together without play, free-roaming across chat and app pages when no `pet` tile is placed, social pats and calls (`/pet @user`, `/visit @user`, `P` on chat messages), rug bouts (`/spar` challenges the holder of the house's one rug for a 1,000 chip stake on the challenger's own pet, `/spar @user`, a style that is the first treat the pet ate that day, a card in `#lounge` that weighs in then plays out live, sides the room picks from the card, each pick a 1,000 chip stake paid double on a win and a small edge for its pet, a three hour rest after a spar; the rules, rows and invariants in `spar/CONTEXT.md`), the care box (`p`), house pets (`@bartender`, `@bot`, `@graybeard`), and public web profile cards |
 | `hub` | The Shop (`Ctrl+S`), quests (the marketplace, rentals and flair in `shop/CONTEXT.md`, the reef in `aquarium/CONTEXT.md`) |
 | `games` | Shared game primitives: cards, the chips service, `chess_core`, `pool_core` (each kernel has its own `CONTEXT.md`) |
 | `arcade` | The Arcade: solo games, daily puzzles, high scores (per-game notes, controls and adding a game in `GAMES.md`) |
@@ -217,6 +217,7 @@ otherwise.
 | `lobby/house` | House tables: poker, blackjack, Asterion, Tron, Super Snake |
 | `workspace` | The backtick cycle across live games |
 | `pot` | The weekly pot |
+| `field` | The shared board: one the whole house clears together, a few moves a day each, a minefield, a mural (a hidden picture in nonogram panels) or a quilt (sudokus joined at the corners), with a vote on the next one in between; the first card of the Arcade, and a backtick stop while it holds moves for a player. The pictures are in the database, never the repo (`scripts/murals.sh`) |
 | `referral` | Invites and their payouts |
 | `calendar` | The events board |
 | `clubhouse` | The tavern: crowd, seating, bubbles, the tour, the floor plan |
@@ -257,8 +258,8 @@ small modals.
   contributors.
 - `devdocs/`: research and design notes (door candidates, the parked feed
   budget, the IRC design, the parked audio leader, the CLI YouTube backend
-  plan, the rest of the Artboard hot-worker plan, the proposed house field
-  and browser terminal, what is left of pet growth).
+  plan, the rest of the Artboard hot-worker plan, the proposed browser
+  terminal, what is left of pet growth).
 
 ## 7. Telemetry
 

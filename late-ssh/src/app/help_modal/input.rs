@@ -50,8 +50,19 @@ pub(crate) fn handle_input(app: &mut App, event: ParsedInput) {
         ParsedInput::Char('/') => app.help_modal_state.begin_search(),
         ParsedInput::Char('n') => repeat_search(app, SearchDirection::Forward),
         ParsedInput::Char('N') => repeat_search(app, SearchDirection::Backward),
+        ParsedInput::Char('c' | 'C') | ParsedInput::Byte(b'c' | b'C') => copy_listen_link(app),
         _ => {}
     }
+}
+
+/// The Pair topic's listen link, onto the clipboard, so it reaches another
+/// device without the QR. Other topics have nothing to copy.
+fn copy_listen_link(app: &mut App) {
+    if app.help_modal_state.selected_topic() != super::data::HelpTopic::Pair {
+        return;
+    }
+    app.pending_clipboard = Some(crate::app::state::listen_url(&app.web_url));
+    app.banner = Some(Banner::success("Listen link copied!"));
 }
 
 fn handle_query_input(app: &mut App, event: ParsedInput) {
@@ -87,10 +98,7 @@ fn handle_mouse(app: &mut App, mouse: MouseEvent) {
     match mouse.kind {
         MouseEventKind::Down if mouse.button == Some(MouseButton::Left) => {
             if let Some(topic) = app.help_modal_state.topic_at_point(x, y) {
-                // Double-click on a tab is treated as a plain switch: there's
-                // no deeper verb here, and the scroll behavior already lives
-                // on the wheel.
-                let _ = app.help_modal_state.click_topic(topic);
+                app.help_modal_state.open(topic);
             }
         }
         MouseEventKind::ScrollUp if app.help_modal_state.body_contains(x, y) => {

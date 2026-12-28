@@ -3,7 +3,9 @@ use serde_json::json;
 use tokio_postgres::{Client, GenericClient};
 use uuid::Uuid;
 
-use super::{AcceptResult, Bout, BoutBet, BoutOutcome, CallResult, NewCall, Side, StakeResult};
+use super::{
+    AcceptResult, Bout, BoutBet, BoutOutcome, CallResult, NewCall, Side, StakeResult, Start,
+};
 use crate::models::user::User;
 use crate::test_utils::{create_test_user, test_db};
 
@@ -33,12 +35,24 @@ async fn called(client: &Client, new: &NewCall) -> Bout {
     }
 }
 
-/// Accept `id` at `at` with the same decks and duel every test uses: the
-/// bell thirty seconds later, round 1 due a minute after that.
+/// The runner called takes `id` at `at`.
 async fn accept(client: &mut impl GenericClient, id: Uuid, at: DateTime<Utc>) -> AcceptResult {
+    begin(client, id, Start::Taken, at).await
+}
+
+/// Turn the call `id` into a bout at `at` with the same decks and duel
+/// every test uses: the bell thirty seconds later, round 1 due a minute
+/// after that.
+async fn begin(
+    client: &mut impl GenericClient,
+    id: Uuid,
+    start: Start,
+    at: DateTime<Utc>,
+) -> AcceptResult {
     Bout::accept(
         client,
         id,
+        start,
         &json!(["caller deck"]),
         &json!(["called deck"]),
         &json!({"duel": 1}),
@@ -211,13 +225,13 @@ async fn a_pair_fights_once_a_day_whoever_calls() {
 }
 
 #[tokio::test]
-async fn expire_calls_ends_only_the_lapsed_unanswered_ones() {
+async fn a_call_past_its_time_starts_only_as_a_bout_against_the_deck_and_stays_off_the_record() {
     let test_db = test_db().await;
     let mut pooled = test_db.db.get().await.expect("db client");
     let client: &mut Client = &mut pooled;
-    let tom = create_test_user(&test_db.db, "expire-tom").await;
-    let mira = create_test_user(&test_db.db, "expire-mira").await;
-    let dax = create_test_user(&test_db.db, "expire-dax").await;
+    let tom = create_test_user(&test_db.db, "lapse-tom").await;
+    let mira = create_test_user(&test_db.db, "lapse-mira").await;
+    let dax = create_test_user(&test_db.db, "lapse-dax").await;
     let at = now();
     let day = at.date_naive();
 
@@ -230,8 +244,6 @@ async fn expire_calls_ends_only_the_lapsed_unanswered_ones() {
         },
     )
     .await;
-    // Past its time too, but accepted: a bout, not a call to expire.
-    let fought = called(client, &call(&mira, &tom, day, at)).await;
     // One open call per caller.
     assert_eq!(
         Bout::call(&*client, &call(&tom, &dax, day, at))
@@ -239,39 +251,83 @@ async fn expire_calls_ends_only_the_lapsed_unanswered_ones() {
             .expect("call"),
         CallResult::AlreadyCalling
     );
-    accepted(&mut *client, fought.id, at).await;
 
-    let lapsed_at = at + Duration::minutes(2);
-    let expired = Bout::expire_calls(&*client, lapsed_at)
-        .await
-        .expect("expire");
-    assert_eq!(expired.len(), 1);
-    assert_eq!(expired[0].id, lapsing.id);
-    assert_eq!(expired[0].outcome, Some(BoutOutcome::Expired));
-    assert_eq!(expired[0].ended_at, Some(lapsed_at));
+    // Inside its time a call is the called runner's to take, and nobody
+    // else's to start.
+    let early = at + Duration::minutes(1);
     assert!(
-        Bout::expire_calls(&*client, lapsed_at)
+        Bout::lapsed_calls(&*client, early)
             .await
-            .expect("expire again")
+            .expect("lapsed")
             .is_empty()
     );
-    // Ended once: a late decline finds nothing.
-    assert!(
-        Bout::end_call(&*client, lapsing.id, BoutOutcome::Declined, lapsed_at)
-            .await
-            .expect("decline")
-            .is_none()
+    assert_eq!(
+        begin(&mut *client, lapsing.id, Start::Unanswered, early).await,
+        AcceptResult::Gone
     );
 
-    // The board keeps the bout and the waiting call, oldest call first,
-    // and drops the lapsed one.
+    // At its time it is listed, and the runner called is too late.
+    let lapsed_at = at + Duration::minutes(2);
+    let lapsed: Vec<Uuid> = Bout::lapsed_calls(&*client, lapsed_at)
+        .await
+        .expect("lapsed")
+        .iter()
+        .map(|call| call.id)
+        .collect();
+    assert_eq!(lapsed, vec![lapsing.id]);
+    assert_eq!(
+        begin(&mut *client, lapsing.id, Start::Taken, lapsed_at).await,
+        AcceptResult::Gone
+    );
+
+    // It starts once, as a bout with nobody in the called corner.
+    let AcceptResult::Accepted(bout) =
+        begin(&mut *client, lapsing.id, Start::Unanswered, lapsed_at).await
+    else {
+        panic!("the unanswered call becomes a bout");
+    };
+    assert!(bout.called_absent);
+    assert_eq!(
+        [bout.absent(Side::Caller), bout.absent(Side::Called)],
+        [false, true]
+    );
+    assert_eq!(bout.standing_side(tom.id), Some(Side::Caller));
+    assert_eq!(bout.standing_side(mira.id), None);
+    assert_eq!(bout.side_of(mira.id), Some(Side::Called));
+    assert_eq!(
+        begin(&mut *client, lapsing.id, Start::Unanswered, lapsed_at).await,
+        AcceptResult::Gone
+    );
+    assert!(
+        Bout::lapsed_calls(&*client, lapsed_at)
+            .await
+            .expect("lapsed")
+            .is_empty()
+    );
+
+    // The caller beats the deck: a bout that ended, on nobody's record.
+    Bout::end(
+        &*client,
+        lapsing.id,
+        BoutOutcome::Caller,
+        &json!({"over": true}),
+        lapsed_at + Duration::minutes(3),
+    )
+    .await
+    .expect("end")
+    .expect("the bout ends");
+    let records = Bout::records(&*client).await.expect("records");
+    assert_eq!(records.get(&tom.id), None);
+    assert_eq!(records.get(&mira.id), None);
+
+    // The board keeps the bout and the call still waiting, oldest first.
     let board: Vec<Uuid> = Bout::board(&*client, at)
         .await
         .expect("board")
         .iter()
         .map(|bout| bout.id)
         .collect();
-    assert_eq!(board, vec![fought.id, waiting.id]);
+    assert_eq!(board, vec![lapsing.id, waiting.id]);
 }
 
 #[tokio::test]

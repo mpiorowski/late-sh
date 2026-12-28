@@ -157,8 +157,12 @@ pub enum ParsedInput {
     /// F4 (SS3 `ESC O S`, CSI `ESC [ 14 ~`): show or hide the chat beside a
     /// game, Realm's board and an open watch here, and the watchable doors'
     /// own pane (which read it off raw input, `door::spectate::input::is_f4`);
-    /// and the messages under a stream playing inline in its room.
+    /// and the size of a stream's picture in the chat pane that seats it
+    /// (`video::svc::cycle_picture`).
     F4,
+    /// F5 (CSI `ESC [ 15 ~`): a stream playing here sounds like itself, or
+    /// the house music plays instead (`video::svc::toggle_sound`).
+    F5,
     PageUp,
     PageDown,
     End,
@@ -438,6 +442,7 @@ impl Perform for VtCollector {
             // console encode End as 4~; xterm uses 8~. Home is parsed below
             // for text inputs and surfaces that opt into it.
             '~' if p0 == Some(14) => self.events.push(ParsedInput::F4),
+            '~' if p0 == Some(15) => self.events.push(ParsedInput::F5),
             '~' if p0 == Some(5) => self.events.push(ParsedInput::PageUp),
             '~' if p0 == Some(6) => self.events.push(ParsedInput::PageDown),
             '~' if p0 == Some(4) || p0 == Some(8) => self.events.push(ParsedInput::End),
@@ -790,7 +795,8 @@ fn handle_parsed_input_inner(app: &mut App, event: ParsedInput) {
         return;
     }
     // The Late Edition sits above everything else: it is the first thing
-    // a session sees after the splash and the tour.
+    // a session sees after the splash and the tour, unless the tour's own
+    // closing box took its place.
     if app.paper.modal_visible() {
         crate::app::paper::input::handle_input(app, &event);
         return;
@@ -816,6 +822,12 @@ fn handle_parsed_input_inner(app: &mut App, event: ParsedInput) {
     }
 
     if crate::app::clubhouse::input::handle_tour_gate(app, &event) {
+        return;
+    }
+
+    // The box the tour ends on holds every key but its own, the same way.
+    if app.clubhouse.whats_next.is_some() {
+        crate::app::clubhouse::whats_next::input::handle_input(app, &event);
         return;
     }
 
@@ -1132,15 +1144,18 @@ fn handle_parsed_input_inner(app: &mut App, event: ParsedInput) {
         | ParsedInput::AltDigit(_) => {}
         // F4 shows or hides the chat beside a game. Realm's own handler
         // takes it (above); an open watch's chat column takes it here, past
-        // the composer gate, so F4 closes it from the composer too. In a
-        // room whose stream plays inline it hides the messages under the
-        // picture, which then takes the whole pane.
+        // the composer gate, so F4 closes it from the composer too. Anywhere
+        // else it is the stream's picture: its size in the chat pane that
+        // seats it, or the way to start one in a live stream's room.
         ParsedInput::F4 if ctx.screen == Screen::Games => {
             crate::app::door::spectate::input::toggle_watch_chat(app);
         }
-        ParsedInput::F4 => {
-            app.video.toggle_stream_pane();
-        }
+        ParsedInput::F4 => crate::app::video::svc::cycle_picture(app),
+        // F5 switches a stream playing here, seen or only heard, between
+        // its own audio and the house music, from any page that lets the key
+        // through, composer included; in a live stream's room with nothing
+        // playing it starts that stream.
+        ParsedInput::F5 => crate::app::video::svc::toggle_sound(app),
         // Mouse events feed global hit tests first, then vertical wheel
         // fallback for screens that scroll outside richer local handlers.
         ParsedInput::Mouse(mouse) => {
@@ -1897,6 +1912,9 @@ fn dispatch_escape(app: &mut App) {
     if crate::app::clubhouse::input::handle_tour_escape(app) {
         return;
     }
+    if crate::app::clubhouse::whats_next::input::handle_escape(app) {
+        return;
+    }
     if crate::app::comeback::input::handle_escape(app) {
         return;
     }
@@ -2132,25 +2150,9 @@ fn dispatch_escape(app: &mut App) {
     // nothing to confirm on the way out: closing the board is not leaving
     // the game, because a running realm cannot be left at all.
     if ctx.screen == Screen::Realm {
-        // The colour picker peels first, then the results card, the order
-        // prompt, a replaying night, then a picked chat message: Esc puts
-        // away what is on top before it puts the whole board away. The
-        // selection has to go here, since a lone Esc never reaches the
-        // board's own keys, and one left standing would take `j`/`k` the
-        // moment the board is reopened.
-        if app.realm.peel_overlay() {
-            return;
-        }
-        if let Some(chat_room_id) = app.realm.shown_chat_room_id()
-            && app
-                .chat
-                .selected_message_body_in_room(chat_room_id)
-                .is_some()
-        {
-            app.chat.clear_message_selection();
-            return;
-        }
-        crate::app::door::realm::input::close_board(app);
+        // Esc puts away what is on top before it puts the whole board away;
+        // the realm owns the order (`door::realm::input::handle_escape`).
+        crate::app::door::realm::input::handle_escape(app);
         return;
     }
     // Esc from a house table mirrors the daily board: peel chat selection
@@ -2530,6 +2532,7 @@ fn chat_room_list_view<'a>(
         usernames,
         unread_counts: &app.chat.unread_counts,
         room_last_message_at: &app.chat.room_last_message_at,
+        now: chrono::Utc::now(),
         favorite_room_ids: &app.profile_state.profile().favorite_room_ids,
         active_room_effects: app.shop_state.active_room_effects(),
         collapsed_sections: &app.chat.collapsed_sections,
@@ -2688,6 +2691,47 @@ fn handle_tank_click(app: &mut App, x: u16, y: u16) -> bool {
     true
 }
 
+/// A left-click on Home's bonsai tile is `w` then `w`: the care box opens
+/// and a living tree is watered, the box's status row saying how it went
+/// (another session may have watered already). A dead tree only opens the
+/// box, so replanting stays a deliberate key
+/// (`bonsai::modal_input::water_from_tile_click`).
+fn handle_bonsai_click(app: &mut App, x: u16, y: u16) -> bool {
+    if !app.on_home() || chat_scroll_clicks_blocked(app) {
+        return false;
+    }
+    let on_tree = app.home_tile_rects().iter().any(|(kind, rect, _)| {
+        *kind == crate::app::zen::state::TileKind::Bonsai && rect_contains(*rect, x, y)
+    });
+    if !on_tree {
+        return false;
+    }
+    open_bonsai_modal_globally(app);
+    crate::app::bonsai::modal_input::water_from_tile_click(app);
+    true
+}
+
+/// A left-click on a name in Home's friends tile opens that friend's
+/// profile. Which friend a row holds is the tile's to say
+/// (`chat::ui::friends_tile_hit_test`).
+fn handle_friends_click(app: &mut App, x: u16, y: u16) -> bool {
+    if !app.on_home() || chat_scroll_clicks_blocked(app) {
+        return false;
+    }
+    let Some((_, _, inner)) = app.home_tile_rects().into_iter().find(|(kind, _, inner)| {
+        *kind == crate::app::zen::state::TileKind::Friends && rect_contains(*inner, x, y)
+    }) else {
+        return false;
+    };
+    let Some(friend) = crate::app::chat::ui::friends_tile_hit_test(inner, &app.active_friends, y)
+    else {
+        return false;
+    };
+    let (user_id, username) = (friend.user_id, friend.username.clone());
+    app.open_profile_modal(user_id, username);
+    true
+}
+
 fn handle_mouse_click(app: &mut App, screen: Screen, mouse: MouseEvent) -> bool {
     if mouse.kind != MouseEventKind::Down {
         return false;
@@ -2722,6 +2766,12 @@ fn handle_mouse_click(app: &mut App, screen: Screen, mouse: MouseEvent) -> bool 
     if handle_tank_click(app, x, y) {
         return true;
     }
+    if handle_bonsai_click(app, x, y) {
+        return true;
+    }
+    if handle_friends_click(app, x, y) {
+        return true;
+    }
     // A click on a chat tile on Home focuses it (every tile in arrange
     // mode), then falls through so the composer and the messages of that
     // tile still take the click. A modal over the page takes the click
@@ -2745,7 +2795,7 @@ fn handle_mouse_click(app: &mut App, screen: Screen, mouse: MouseEvent) -> bool 
             let Some(rooms_area) = dashboard_room_rail_area(app) else {
                 return false;
             };
-            // Resolve both hits before any mutation so the `app` borrow held
+            // Resolve every hit before any mutation so the `app` borrow held
             // by `room_list_view` is released first.
             let username_directory_snapshot = app
                 .username_directory
@@ -2757,6 +2807,13 @@ fn handle_mouse_click(app: &mut App, screen: Screen, mouse: MouseEvent) -> bool 
             let section =
                 crate::app::chat::ui::room_list_section_hit_test(rooms_area, &room_list_view, x, y);
             let slot = crate::app::chat::ui::room_list_hit_test(rooms_area, &room_list_view, x, y);
+            let bumped =
+                crate::app::chat::ui::room_list_bumped_hit_test(rooms_area, &room_list_view, x, y);
+            if let Some(slug) = bumped {
+                app.pending_chat_profile_open = None;
+                app.banner = Some(app.chat.open_public_room(&slug));
+                return true;
+            }
             if let Some(section) = section {
                 app.pending_chat_profile_open = None;
                 app.chat.toggle_section(section);
@@ -3053,6 +3110,7 @@ fn handle_chat_scroll_click(app: &mut App, screen: Screen, x: u16, y: u16) -> bo
             app.chat.select_message_by_id_in_room(room_id, message_id);
             if !app.chat.open_selected_card_in_room(room_id)
                 && !crate::app::artboard::gallery::card::input::open_selected_card(app, room_id)
+                && !crate::app::pet::spar::input::handle_selected_card_key(app, room_id, b'\r')
                 && !app.chat.open_selected_image_modal_in_room(room_id)
             {
                 crate::app::chat::input::watch_selected_video(app, room_id);
@@ -3417,7 +3475,7 @@ pub(crate) fn open_shop_modal_globally(app: &mut App) {
 }
 
 /// The tank's free daily meal, from any surface that shows it (a click on
-/// its tile, `f` or a click in the reef full screen, `/aquarium feed`): the
+/// its tile, `w` or a click in the reef full screen, `/aquarium feed`): the
 /// flakes are the immediate feedback, the chips banner follows when the
 /// service's event comes back.
 pub(crate) fn feed_aquarium_globally(app: &mut App) {
@@ -3922,6 +3980,16 @@ fn handle_global_key(app: &mut App, ctx: InputContext, byte: u8) -> bool {
             && !app.chat.cyberspace_notifications_selected =>
         {
             crate::app::zen::input::open_mentions(app)
+        }
+        // `1` and `2` on a selected pet spar card back the pet on its left
+        // or its right, ahead of the pages those keys go to.
+        b'1' | b'2'
+            if home_letter_keys
+                && app.chat.selected_room_id.is_some_and(|room_id| {
+                    crate::app::pet::spar::input::handle_selected_card_key(app, room_id, byte)
+                }) =>
+        {
+            true
         }
         b'1'..=b'7' if !artboard_blocks_page_switch => handle_numbered_page_switch(app, byte),
         // `0` is the clubhouse. Pressed again on the clubhouse it goes

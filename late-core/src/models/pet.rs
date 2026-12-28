@@ -1,5 +1,6 @@
 use anyhow::{Context, Result};
 use chrono::{DateTime, NaiveDate, Utc};
+use serde::{Deserialize, Serialize};
 use tokio_postgres::{Client, GenericClient};
 use uuid::Uuid;
 
@@ -25,7 +26,7 @@ crate::user_scoped_model! {
         pub enabled: bool,
         // The growth, written only by `PetCompanion::store` under
         // `PetCompanion::lock`. Read the closed sets through the typed
-        // accessors (`form`, `stage`, `tricks`, `learning`).
+        // accessors (`form`, `stage`).
         pub days_together: i32,
         pub last_day: Option<NaiveDate>,
         pub stage: String,
@@ -34,10 +35,6 @@ crate::user_scoped_model! {
         pub looks: Vec<String>,
         pub bond_days: i32,
         pub last_bond_day: Option<NaiveDate>,
-        pub tricks: Vec<String>,
-        pub learning: Option<String>,
-        pub learning_days: i32,
-        pub last_practice: Option<NaiveDate>,
         // Treats given to it, ever: what grows a hatched pet.
         pub treats_eaten: i32,
         // The count of days together its last play was on: the restless clock.
@@ -66,7 +63,7 @@ pub enum PetDay {
 }
 
 /// What the pet is. Closed: the database checks the column against this list.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PetSpecies {
     Cat,
     Dog,
@@ -209,7 +206,7 @@ impl Stage {
 
 /// One of the two drawings offered for a part when a pet grows. What each
 /// draws depends on the animal and the part: `late-ssh/src/app/pet/ui.rs`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Pick {
     One,
     Two,
@@ -234,7 +231,7 @@ impl Pick {
 /// top (ears or crest) on becoming young, the feet on becoming adult, the
 /// face on becoming elder. A stage cannot be held without its picks, and
 /// the database checks the two columns agree.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Form {
     Egg,
     Baby,
@@ -292,10 +289,144 @@ impl Form {
     }
 }
 
+/// The three rows before the tail column, seven cells each so the face
+/// aligns across species and forms.
+///
+/// The egg is a shell, and rocks (`rock`) once it has its days or while a
+/// pat keeps it warm. A baby is
+/// a head with the start of ears. A young one grows the ears (or the
+/// crest) its owner picked, full size on a small head, over small feet. An
+/// adult's head widens and it stands on the feet picked for it. An elder
+/// wears `{ }` and the face picked for it; the bird's head stays small and
+/// its elder pick is which way its wings point.
+pub fn form_rows(
+    species: PetSpecies,
+    form: Form,
+    eyes: &str,
+    mouth: char,
+    rock: bool,
+) -> (String, String, String) {
+    match form {
+        Form::Egg => (
+            "  ,-,  ".to_string(),
+            match rock {
+                true => " / ' \\ ".to_string(),
+                false => " /   \\ ".to_string(),
+            },
+            " \\___/ ".to_string(),
+        ),
+        Form::Baby => (
+            "       ".to_string(),
+            match species {
+                PetSpecies::Cat => "  ^ ^  ",
+                PetSpecies::Dog => "  u u  ",
+                PetSpecies::Bird => "   ,   ",
+            }
+            .to_string(),
+            small_face(species, eyes, mouth),
+        ),
+        Form::Young { top } => (
+            top_row(species, top).to_string(),
+            small_face(species, eyes, mouth),
+            match species {
+                PetSpecies::Cat => format!("  >{mouth}<  "),
+                PetSpecies::Dog => format!("  \\{mouth}/  "),
+                PetSpecies::Bird => "  ^ ^  ".to_string(),
+            },
+        ),
+        Form::Adult { top, feet } => (
+            top_row(species, top).to_string(),
+            match species {
+                PetSpecies::Cat | PetSpecies::Dog => format!("( {eyes} )"),
+                PetSpecies::Bird => small_face(species, eyes, mouth),
+            },
+            feet_row(species, feet, mouth),
+        ),
+        Form::Elder { top, feet, face } => (
+            top_row(species, top).to_string(),
+            elder_face(species, face, eyes, mouth),
+            feet_row(species, feet, mouth),
+        ),
+    }
+}
+
+/// What sits between the brackets of a face. The bird's beak is between
+/// its eyes; the cat's and the dog's mouths are on the row below.
+fn face_cells(species: PetSpecies, eyes: &str, mouth: char) -> String {
+    match species {
+        PetSpecies::Cat | PetSpecies::Dog => eyes.to_string(),
+        PetSpecies::Bird => format!("{}{mouth}{}", &eyes[..1], &eyes[2..]),
+    }
+}
+
+/// The small head of a baby and a young one, and of a bird until it is an
+/// elder.
+fn small_face(species: PetSpecies, eyes: &str, mouth: char) -> String {
+    format!(" ({}) ", face_cells(species, eyes, mouth))
+}
+
+/// The pick made on becoming young: the cat's ears pointed or straight,
+/// the dog's floppy or upright, the bird's crest a tuft or horns.
+fn top_row(species: PetSpecies, top: Pick) -> &'static str {
+    match (species, top) {
+        (PetSpecies::Cat, Pick::One) => " /\\_/\\ ",
+        (PetSpecies::Cat, Pick::Two) => " |\\_/| ",
+        (PetSpecies::Dog, Pick::One) => " \\,_,/ ",
+        (PetSpecies::Dog, Pick::Two) => " /|_|\\ ",
+        (PetSpecies::Bird, Pick::One) => "  \\|/  ",
+        (PetSpecies::Bird, Pick::Two) => " ^   ^ ",
+    }
+}
+
+/// The pick made on becoming adult: the cat's paws neat or big, the dog's
+/// tucked or out, the bird's feet small or on long legs.
+fn feet_row(species: PetSpecies, feet: Pick, mouth: char) -> String {
+    match (species, feet) {
+        (PetSpecies::Cat, Pick::One) => format!(" > {mouth} < "),
+        (PetSpecies::Cat, Pick::Two) => format!(" d {mouth} b "),
+        (PetSpecies::Dog, Pick::One) => format!(" \\_{mouth}_/ "),
+        (PetSpecies::Dog, Pick::Two) => format!(" w_{mouth}_w "),
+        (PetSpecies::Bird, Pick::One) => "  \" \"  ".to_string(),
+        (PetSpecies::Bird, Pick::Two) => "  J L  ".to_string(),
+    }
+}
+
+/// The pick made on becoming elder: the cat's face plain or whiskered,
+/// the dog's plain or freckled, the bird's wings down or up.
+fn elder_face(species: PetSpecies, face: Pick, eyes: &str, mouth: char) -> String {
+    let cells = face_cells(species, eyes, mouth);
+    match (species, face) {
+        (PetSpecies::Cat | PetSpecies::Dog, Pick::One) => format!("{{ {cells} }}"),
+        (PetSpecies::Cat, Pick::Two) => format!("{{={cells}=}}"),
+        (PetSpecies::Dog, Pick::Two) => format!("{{:{cells}:}}"),
+        (PetSpecies::Bird, Pick::One) => format!("/{{{cells}}}\\"),
+        (PetSpecies::Bird, Pick::Two) => format!("\\{{{cells}}}/"),
+    }
+}
+
+/// A pet standing still with its eyes open, as three rows: what a page that
+/// does not animate draws (the web profile). The terminal draws the same
+/// rows with the eyes and mouth of the moment.
+pub fn still_rows(species: PetSpecies, form: Form) -> (String, String, String) {
+    let mouth = match species {
+        PetSpecies::Cat | PetSpecies::Dog => '.',
+        PetSpecies::Bird => 'v',
+    };
+    form_rows(species, form, "o.o", mouth, false)
+}
+
+/// Minutes a pet that went calling stays with its host.
+pub const STAY_MINUTES: i64 = 60;
+
+/// When a stay that is still running at `now` began, at the earliest.
+pub fn stays_since(now: DateTime<Utc>) -> DateTime<Utc> {
+    now - chrono::Duration::minutes(STAY_MINUTES)
+}
+
 /// What a treat was earned by: one kind per family of the house's games.
 /// Closed: the database checks `pet_treats.kind` against this list. The
 /// mapping from a game lives in `late-ssh/src/app/pet/state.rs`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum TreatKind {
     /// A won Arcade board, daily or personal.
     Puzzle,
@@ -333,32 +464,17 @@ impl TreatKind {
             .into_iter()
             .find(|kind| kind.as_str() == value)
     }
-}
 
-/// A trick a pet can be taught. Closed: the database checks
-/// `pet_companions.tricks` and `learning` against this list.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Trick {
-    Spin,
-    Bow,
-    Hop,
-    Dance,
-}
-
-impl Trick {
-    pub const ALL: [Trick; 4] = [Trick::Spin, Trick::Bow, Trick::Hop, Trick::Dance];
-
-    pub fn as_str(self) -> &'static str {
+    /// The title a pet goes by, after its name, on the day it ate this
+    /// treat.
+    pub fn title(self) -> &'static str {
         match self {
-            Trick::Spin => "spin",
-            Trick::Bow => "bow",
-            Trick::Hop => "hop",
-            Trick::Dance => "dance",
+            TreatKind::Puzzle => "the bookish",
+            TreatKind::Arcade => "the quick",
+            TreatKind::Match => "the cunning",
+            TreatKind::Table => "the lucky",
+            TreatKind::Door => "the brave",
         }
-    }
-
-    pub fn parse(value: &str) -> Option<Self> {
-        Trick::ALL.into_iter().find(|trick| trick.as_str() == value)
     }
 }
 
@@ -401,16 +517,13 @@ pub struct PetGrowthWrite {
     pub form: Form,
     pub bond_days: i32,
     pub last_bond_day: Option<NaiveDate>,
-    pub tricks: Vec<Trick>,
-    pub learning: Option<Trick>,
-    pub learning_days: i32,
-    pub last_practice: Option<NaiveDate>,
     pub treats_eaten: i32,
     pub played_day: i32,
 }
 
-/// The last treat the pet was given, and the UTC day it ate it. The day it
-/// names is the day the pet goes by the treat's title.
+/// The treat that names the last UTC day the pet was fed, the first it ate
+/// that day, and the day. On that day the pet goes by the treat's title
+/// and, on a rug, fights in its style.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Fed {
     pub kind: TreatKind,
@@ -607,21 +720,6 @@ impl PetCompanion {
         form_of(&self.stage, &self.looks)
     }
 
-    /// The tricks it knows, in the order it learned them.
-    pub fn tricks(&self) -> Vec<Trick> {
-        self.tricks
-            .iter()
-            .map(|trick| Trick::parse(trick).expect("pet tricks are checked by the database"))
-            .collect()
-    }
-
-    /// The trick being taught, if any.
-    pub fn learning(&self) -> Option<Trick> {
-        self.learning
-            .as_deref()
-            .map(|trick| Trick::parse(trick).expect("pet learning is checked by the database"))
-    }
-
     /// Take the owner's row lock for the rest of the transaction. Every
     /// growth write happens behind this lock: the caller reads the row,
     /// applies one rule to it, and stores the result, so two sessions (or
@@ -641,7 +739,6 @@ impl PetCompanion {
     /// Write the growth back. Call it only while holding `lock`. Bumps
     /// `revision`, like every stored write.
     pub async fn store(client: &impl GenericClient, write: PetGrowthWrite) -> Result<Self> {
-        let tricks: Vec<&str> = write.tricks.iter().map(|trick| trick.as_str()).collect();
         let looks: Vec<&str> = write.form.picks().into_iter().map(Pick::as_str).collect();
         let row = client
             .query_one(
@@ -651,13 +748,9 @@ impl PetCompanion {
                      stage = $4,
                      bond_days = $5,
                      last_bond_day = $6,
-                     tricks = $7,
-                     learning = $8,
-                     learning_days = $9,
-                     last_practice = $10,
-                     looks = $11,
-                     treats_eaten = $12,
-                     played_day = $13,
+                     looks = $7,
+                     treats_eaten = $8,
+                     played_day = $9,
                      revision = revision + 1,
                      updated = current_timestamp
                  WHERE user_id = $1
@@ -669,10 +762,6 @@ impl PetCompanion {
                     &write.form.stage().as_str(),
                     &write.bond_days,
                     &write.last_bond_day,
-                    &tricks,
-                    &write.learning.map(Trick::as_str),
-                    &write.learning_days,
-                    &write.last_practice,
                     &looks,
                     &write.treats_eaten,
                     &write.played_day,
@@ -828,18 +917,21 @@ impl PetCompanion {
         Ok(waiting.map(|row| treat_kind(&row)))
     }
 
-    /// The last treat the owner gave, and the day it was eaten.
+    /// The treat that names the last day the owner fed it: the first eaten
+    /// that day. A treat that waited from the day before is eaten before
+    /// the day's own can be earned, so of two it is the one earned earlier,
+    /// and a second feeding changes nothing the day goes by.
     pub async fn last_fed(client: &impl GenericClient, user_id: Uuid) -> Result<Option<Fed>> {
         let fed = client
             .query_opt(
                 "SELECT kind, given_on FROM pet_treats
                  WHERE user_id = $1 AND given_on IS NOT NULL
-                 ORDER BY given_on DESC, earned_on DESC
+                 ORDER BY given_on DESC, earned_on ASC
                  LIMIT 1",
                 &[&user_id],
             )
             .await
-            .context("reading the last pet treat given")?;
+            .context("reading the pet treat of the last day fed")?;
         Ok(fed.map(|row| Fed {
             kind: treat_kind(&row),
             on: row.get("given_on"),
@@ -847,8 +939,8 @@ impl PetCompanion {
     }
 
     /// Claim a visit of `kind` by `visitor_id` to `owner_id`'s pet on
-    /// `day`. The insert is the claim: once per visitor, pet, kind and day,
-    /// and a pet goes calling once a day. False when it was already made.
+    /// `day`. The insert is the claim: once per visitor, pet, kind and day.
+    /// False when it was already made.
     pub async fn claim_visit(
         client: &impl GenericClient,
         owner_id: Uuid,

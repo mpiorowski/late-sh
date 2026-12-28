@@ -29,8 +29,10 @@ use late_core::models::{
     deadchannel_name_hit::DEADCHANNEL_NAME_HIT_CHANNEL,
     deadchannel_runner::DEADCHANNEL_RUNNER_CHANGED_CHANNEL,
     deadchannel_spawn::DEADCHANNEL_SPAWN_CHANNEL,
+    field::FIELD_CHANGED_CHANNEL,
     marketplace::{SHOP_CATALOG_CHANGED_CHANNEL, SHOP_USER_CHANGED_CHANNEL},
     pet::PET_CHANGED_CHANNEL,
+    pet_spar::PET_SPARS_CHANGED_CHANNEL,
     pot::POT_CHANGED_CHANNEL,
     presence::PRESENCE_CHANNEL,
     quest::{QUEST_ASSIGNMENTS_CHANGED_CHANNEL, QUEST_USER_CHANGED_CHANNEL},
@@ -61,6 +63,8 @@ pub enum Refresh {
     CalendarNotices,
     RealmGames,
     GalleryCards,
+    PetSpars,
+    Field,
 }
 
 impl Refresh {
@@ -78,6 +82,8 @@ impl Refresh {
             Refresh::CalendarNotices => "calendar server notices",
             Refresh::RealmGames => "realm games",
             Refresh::GalleryCards => "gallery cards",
+            Refresh::PetSpars => "pet spars",
+            Refresh::Field => "field",
         }
     }
 }
@@ -127,7 +133,9 @@ pub enum Channel {
     DeadchannelRunnerChanged,
     DeadchannelSpawn,
     DeadchannelBout,
+    FieldChanged,
     PetChanged,
+    PetSparsChanged,
     PotChanged,
     Presence,
     QuestAssignmentsChanged,
@@ -139,7 +147,7 @@ pub enum Channel {
 }
 
 impl Channel {
-    pub const ALL: [Channel; 19] = [
+    pub const ALL: [Channel; 21] = [
         Channel::CalendarChanged,
         Channel::ArticlesChanged,
         Channel::BonsaiChanged,
@@ -150,7 +158,9 @@ impl Channel {
         Channel::DeadchannelRunnerChanged,
         Channel::DeadchannelSpawn,
         Channel::DeadchannelBout,
+        Channel::FieldChanged,
         Channel::PetChanged,
+        Channel::PetSparsChanged,
         Channel::PotChanged,
         Channel::Presence,
         Channel::QuestAssignmentsChanged,
@@ -173,7 +183,9 @@ impl Channel {
             Channel::DeadchannelRunnerChanged => DEADCHANNEL_RUNNER_CHANGED_CHANNEL,
             Channel::DeadchannelSpawn => DEADCHANNEL_SPAWN_CHANNEL,
             Channel::DeadchannelBout => DEADCHANNEL_BOUT_CHANNEL,
+            Channel::FieldChanged => FIELD_CHANGED_CHANNEL,
             Channel::PetChanged => PET_CHANGED_CHANNEL,
+            Channel::PetSparsChanged => PET_SPARS_CHANGED_CHANNEL,
             Channel::PotChanged => POT_CHANGED_CHANNEL,
             Channel::Presence => PRESENCE_CHANNEL,
             Channel::QuestAssignmentsChanged => QUEST_ASSIGNMENTS_CHANGED_CHANNEL,

@@ -764,7 +764,7 @@ async fn slash_paper_reopens_the_edition_and_a_non_admin_cannot_run_the_press() 
 }
 
 #[tokio::test]
-async fn a_newcomers_paper_waits_until_the_tour_is_walked() {
+async fn a_newcomers_tour_ends_on_the_box_and_the_paper_does_not_pop() {
     use crate::app::arcade::netwalk::state::{self as netwalk, LENT_DIFFICULTY};
     use crate::app::clubhouse::state::Tutorial;
     use crate::app::common::primitives::Screen;
@@ -812,7 +812,7 @@ async fn a_newcomers_paper_waits_until_the_tour_is_walked() {
 
     // Solved (the board set to its own network), Enter reaches the week
     // stop, still inside the opening; the Enter after it is the last step,
-    // and the paper is next.
+    // and the box that asks what next takes the paper's place that day.
     let solution = netwalk::generate(
         LENT_DIFFICULTY,
         netwalk::daily_seed(chrono::Utc::now().date_naive(), LENT_DIFFICULTY),
@@ -826,12 +826,10 @@ async fn a_newcomers_paper_waits_until_the_tour_is_walked() {
     assert!(!frame.contains("The Late Edition"), "{frame}");
     app.handle_input(b"\r");
     assert_eq!(app.clubhouse.tutorial, Tutorial::Done);
-    wait_for_render_contains(&mut app, "The Late Edition").await;
-    let frame = render_plain(&mut app);
-    assert!(
-        frame.contains("- the regulars argued about editors"),
-        "{frame}"
-    );
+    wait_for_render_contains(&mut app, "what next?").await;
+    app.handle_input(b"\r");
+    assert!(app.clubhouse.whats_next.is_none());
+    assert_render_not_contains_for(&mut app, "The Late Edition", Duration::from_millis(300)).await;
 }
 
 #[test]

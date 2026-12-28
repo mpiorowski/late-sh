@@ -36,6 +36,11 @@ use crate::state::{ActiveUser, ActiveUsers};
 /// How long a TUI session's keyboard stays quiet before it reads as away.
 pub const AWAY_AFTER: Duration = Duration::from_secs(30 * 60);
 
+/// Input this recent still counts as a person at the keys; past it the
+/// session is only left open. Attention time, output bytes, the wake tiers
+/// and Late Time all split on it.
+pub const ATTENTION_ACTIVE_WINDOW: Duration = Duration::from_secs(5 * 60);
+
 /// The one away badge, painted with no word beside it. Checked against the
 /// shop catalog in `away_test.rs`: nobody may be able to buy it, or a buyer
 /// would look away while they are here.

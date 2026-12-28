@@ -1,6 +1,9 @@
 use crate::app::{
-    bonsai::state::{BonsaiAction, BranchAction},
-    input::{MouseEventKind, ParsedInput},
+    bonsai::{
+        render::branch_at,
+        state::{BonsaiAction, BranchAction},
+    },
+    input::{MouseButton, MouseEvent, MouseEventKind, ParsedInput},
     state::App,
 };
 
@@ -51,9 +54,37 @@ pub(crate) fn handle_input(app: &mut App, event: ParsedInput) {
         ParsedInput::Mouse(mouse) => match mouse.kind {
             MouseEventKind::ScrollUp => app.bonsai.tree.cycle_selection(-1),
             MouseEventKind::ScrollDown => app.bonsai.tree.cycle_selection(1),
-            _ => {}
+            MouseEventKind::Down => match mouse.button {
+                Some(MouseButton::Left) => pick_at(app, mouse),
+                Some(MouseButton::Middle | MouseButton::Right) | None => {}
+            },
+            MouseEventKind::Up
+            | MouseEventKind::Drag
+            | MouseEventKind::Moved
+            | MouseEventKind::ScrollLeft
+            | MouseEventKind::ScrollRight => {}
         },
         _ => {}
+    }
+}
+
+/// A left click puts the cursor on the branch under it and does nothing
+/// else: a cut cannot be undone, so it stays a key. The terminal reports
+/// cells from 1, the frame counts from 0.
+fn pick_at(app: &mut App, mouse: MouseEvent) {
+    let (Some(column), Some(row)) = (mouse.x.checked_sub(1), mouse.y.checked_sub(1)) else {
+        return;
+    };
+    let Some((x, y)) = app
+        .bonsai
+        .canvas_hit
+        .get()
+        .and_then(|hit| hit.canvas_cell(column, row))
+    else {
+        return;
+    };
+    if let Some(id) = branch_at(&app.bonsai.tree, x, y) {
+        app.bonsai.tree.pick_branch(id);
     }
 }
 
@@ -65,6 +96,15 @@ fn steer(app: &mut App, dx: i8, dy: i8) {
     let _ = app
         .bonsai
         .request(BonsaiAction::Branch(BranchAction::Bend { dx, dy }));
+}
+
+/// A click on Home's bonsai tile, once the care box is open: a living tree
+/// is watered, as `w` would. A dead one is left alone, so a replant stays a
+/// deliberate key.
+pub(crate) fn water_from_tile_click(app: &mut App) {
+    if app.bonsai.tree.is_alive {
+        water(app);
+    }
 }
 
 fn water(app: &mut App) {

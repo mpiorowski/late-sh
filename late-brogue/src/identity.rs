@@ -14,7 +14,7 @@ const KEY_DOMAIN: &[u8] = b"late.sh/brogue/v1\0brogue\0";
 /// playname that keys the per-player save directory). The server accepts
 /// exactly this one derived public key; both ends recompute it from
 /// `LATE_BROGUE_SECRET`.
-pub fn derive_client_key(secret: &str) -> PrivateKey {
+pub(crate) fn derive_client_key(secret: &str) -> PrivateKey {
     let master = blake3::hash(secret.as_bytes());
     let seed = blake3::Hasher::new_keyed(master.as_bytes())
         .update(KEY_DOMAIN)

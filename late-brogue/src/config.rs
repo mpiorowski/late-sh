@@ -5,7 +5,7 @@ use anyhow::Context;
 /// player file (saves, recordings, high scores, run history) relative to its
 /// working directory, so per-player identity is a per-player cwd inside
 /// `data_dir` (the dgamelaunch model; see host.rs `player_dir`).
-pub struct Config {
+pub(crate) struct Config {
     /// Path to the brogue curses binary.
     pub bin: String,
     /// Root of the per-player playground (the PVC in prod). Each child runs
@@ -40,7 +40,7 @@ where
 }
 
 impl Config {
-    pub fn from_env() -> anyhow::Result<Self> {
+    pub(crate) fn from_env() -> anyhow::Result<Self> {
         let secret = optional("LATE_BROGUE_SECRET").context("LATE_BROGUE_SECRET must be set")?;
         Ok(Self {
             bin: optional("LATE_BROGUE_BIN").unwrap_or_else(|| "/usr/games/brogue".to_string()),

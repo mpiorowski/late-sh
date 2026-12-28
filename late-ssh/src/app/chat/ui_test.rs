@@ -117,7 +117,7 @@ fn stream_header_never_lets_the_watch_url_touch_the_right_edge() {
     let width = 80;
     let line = stream_header_line(
         &live_stream_view(url),
-        crate::app::video::state::SwitchHint::Unavailable,
+        crate::app::video::state::StreamKeys::Unavailable,
         None,
         width,
     );
@@ -133,59 +133,83 @@ fn stream_header_never_lets_the_watch_url_touch_the_right_edge() {
     assert!(text.ends_with(&format!("{url} ")), "got {text:?}");
 }
 
-/// A session that can play the stream in its terminal is told what `/watch`
-/// does right now, ahead of the watch URL; in a row too tight for both it
-/// keeps the switch, not the link. A pending stream has nothing to switch.
+/// A session that can play the stream in its terminal is told what F4 and
+/// F5 hold or do, ahead of the watch URL; in a row too tight for both it
+/// keeps the keys, not the link. A pending stream has nothing to play.
 #[test]
-fn stream_header_says_what_watch_does_for_a_session_that_can_play() {
-    use crate::app::video::state::SwitchHint;
+fn stream_header_says_what_the_keys_do_for_a_session_that_can_play() {
+    use crate::app::video::state::{StreamKeys, StreamPicture};
+    use crate::paired_clients::StreamSound;
     let url = "https://late.sh/live/abc123";
-    let text = |stream: &crate::app::stream::registry::LiveStreamView, switch, width| {
-        stream_header_line(stream, switch, None, width).to_string()
+    let text = |stream: &crate::app::stream::registry::LiveStreamView, keys, picture, width| {
+        stream_header_line(stream, keys, picture, width).to_string()
     };
     let stream = live_stream_view(url);
 
-    let playing = text(&stream, SwitchHint::Stop, 120);
+    // Nothing playing: the two keys are how it starts.
+    let stopped = text(&stream, StreamKeys::Stopped, None, 120);
     assert!(
-        playing.ends_with(&format!("/watch to stop · watch: {url} ")),
-        "got {playing:?}"
+        stopped.ends_with(&format!("F4 watch · F5 listen · watch: {url} ")),
+        "got {stopped:?}"
     );
-    let off = text(&stream, SwitchHint::Play, 120);
-    assert!(
-        off.ends_with(&format!("/watch to play · watch: {url} ")),
-        "got {off:?}"
-    );
-
-    let tight = text(&stream, SwitchHint::Stop, 50);
-    assert!(tight.ends_with("/watch to stop"), "got {tight:?}");
+    let tight = text(&stream, StreamKeys::Stopped, None, 50);
+    assert!(tight.ends_with("F4 watch · F5 listen"), "got {tight:?}");
+    // Too tight for both keys: F4's stays.
+    let tighter = text(&stream, StreamKeys::Stopped, None, 26);
+    assert!(tighter.ends_with("F4 watch"), "got {tighter:?}");
     assert!(!tight.contains("watch:"), "got {tight:?}");
 
     let mut pending = live_stream_view(url);
     pending.live = false;
-    let waiting = text(&pending, SwitchHint::Play, 120);
-    assert!(!waiting.contains("/watch"), "got {waiting:?}");
+    let waiting = text(&pending, StreamKeys::Stopped, None, 120);
+    assert!(!waiting.contains("F4"), "got {waiting:?}");
 
-    // In the room whose stream plays inline, the switch opens with what F4
-    // does to the chat under the picture.
-    use crate::app::video::state::StreamPane;
-    let here = |pane| stream_header_line(&stream, SwitchHint::Stop, Some(pane), 50).to_string();
-    let shared = here(StreamPane::WithChat);
+    // Playing and seated in this pane, with a CLI that can switch the
+    // sound: each key reads as the state it holds.
+    let playing = |picture, sound, width| text(&stream, StreamKeys::Playing(sound), picture, width);
+    let both = playing(Some(StreamPicture::Mid), Some(StreamSound::Stream), 60);
     assert!(
-        shared.ends_with("F4 hide chat · /watch to stop"),
-        "got {shared:?}"
+        both.ends_with("F4 picture: mid · F5 sound: stream"),
+        "got {both:?}"
     );
-    let alone = here(StreamPane::Alone);
+    assert!(!both.contains("/watch"), "got {both:?}");
+    let unseen = playing(Some(StreamPicture::Off), Some(StreamSound::Music), 60);
     assert!(
-        alone.ends_with("F4 show chat · /watch to stop"),
-        "got {alone:?}"
+        unseen.ends_with("F4 picture: off · F5 sound: music"),
+        "got {unseen:?}"
     );
+
+    // Not seated here (a modal over the pane): the sound alone.
+    let unseated = playing(None, Some(StreamSound::Music), 60);
+    assert!(unseated.ends_with("F5 sound: music"), "got {unseated:?}");
+    assert!(!unseated.contains("F4"), "got {unseated:?}");
+
+    // A CLI with no F5 cannot stop a stream with the keys: it keeps the
+    // command that does.
+    let no_f5 = playing(Some(StreamPicture::Small), None, 60);
+    assert!(
+        no_f5.ends_with("F4 picture: small · /watch to stop"),
+        "got {no_f5:?}"
+    );
+
+    // Too tight for both: F4's part where F5 goes, the command where
+    // there is no F5.
+    let tight = playing(Some(StreamPicture::Mid), Some(StreamSound::Stream), 40);
+    assert!(tight.ends_with("F4 picture: mid"), "got {tight:?}");
+    assert!(!tight.contains("F5"), "got {tight:?}");
+    let tight_no_f5 = playing(Some(StreamPicture::Mid), None, 40);
+    assert!(
+        tight_no_f5.ends_with("/watch to stop"),
+        "got {tight_no_f5:?}"
+    );
+    assert!(!tight_no_f5.contains("F4"), "got {tight_no_f5:?}");
 }
 
 #[test]
 fn stream_header_drops_the_watch_url_when_the_row_is_too_tight() {
     let line = stream_header_line(
         &live_stream_view("https://late.sh/live/abc123"),
-        crate::app::video::state::SwitchHint::Unavailable,
+        crate::app::video::state::StreamKeys::Unavailable,
         None,
         30,
     );
@@ -271,6 +295,8 @@ fn a_rented_title_renders_after_the_author_name_in_chat() {
         updated: created,
         reply_to_message_id: None,
         reply_to_user_id: None,
+        is_activity: false,
+        pinned_until: None,
         room_id,
         user_id: author_id,
         body: "rain again".to_string(),
@@ -320,7 +346,9 @@ fn a_rented_title_renders_after_the_author_name_in_chat() {
         message_gilds: &message_gilds,
         inline_images: &inline_images,
         news_cards: &HashMap::new(),
+        news_pictures: &HashMap::new(),
         gallery_cards: &HashMap::new(),
+        spar_cards: &HashMap::new(),
         artboard_gated: false,
         dividers: ChatDividers::default(),
         drunk_levels: &drunk_levels,
@@ -373,6 +401,8 @@ fn the_ladder_marks_glue_to_the_name_ahead_of_the_title() {
         updated: created,
         reply_to_message_id: None,
         reply_to_user_id: None,
+        is_activity: false,
+        pinned_until: None,
         room_id,
         user_id: author_id,
         body: "rain again".to_string(),
@@ -422,7 +452,9 @@ fn the_ladder_marks_glue_to_the_name_ahead_of_the_title() {
         message_gilds: &message_gilds,
         inline_images: &inline_images,
         news_cards: &HashMap::new(),
+        news_pictures: &HashMap::new(),
         gallery_cards: &HashMap::new(),
+        spar_cards: &HashMap::new(),
         artboard_gated: false,
         dividers: ChatDividers::default(),
         drunk_levels: &drunk_levels,
@@ -478,6 +510,8 @@ fn plain_glyphs_drops_nerd_font_icons_from_the_body_and_the_reaction_chips() {
             updated: created,
             reply_to_message_id: None,
             reply_to_user_id: None,
+            is_activity: false,
+            pinned_until: None,
             room_id,
             user_id: author_id,
             body: "ship \u{e7a8} now".to_string(),
@@ -531,7 +565,9 @@ fn plain_glyphs_drops_nerd_font_icons_from_the_body_and_the_reaction_chips() {
             message_gilds: &message_gilds,
             inline_images: &inline_images,
             news_cards: &HashMap::new(),
+            news_pictures: &HashMap::new(),
             gallery_cards: &HashMap::new(),
+            spar_cards: &HashMap::new(),
             artboard_gated: false,
             dividers: ChatDividers::default(),
             drunk_levels: &drunk_levels,
@@ -587,6 +623,8 @@ fn spoilers_render_masked_until_revealed() {
             updated: created,
             reply_to_message_id: None,
             reply_to_user_id: None,
+            is_activity: false,
+            pinned_until: None,
             room_id: Uuid::from_u128(1),
             user_id: author_id,
             body: body.to_string(),
@@ -617,7 +655,9 @@ fn spoilers_render_masked_until_revealed() {
             message_gilds: &HashMap::new(),
             inline_images: &HashMap::new(),
             news_cards: &HashMap::new(),
+            news_pictures: &HashMap::new(),
             gallery_cards: &HashMap::new(),
+            spar_cards: &HashMap::new(),
             artboard_gated: false,
             dividers: ChatDividers::default(),
             drunk_levels: &HashMap::new(),
@@ -698,7 +738,9 @@ fn chat_rows_cache_key_changes_when_theme_changes() {
         message_gilds: &message_gilds,
         inline_images: &inline_images,
         news_cards: &HashMap::new(),
+        news_pictures: &HashMap::new(),
         gallery_cards: &HashMap::new(),
+        spar_cards: &HashMap::new(),
         artboard_gated: false,
         dividers: ChatDividers::default(),
         drunk_levels: &drunk_levels,
@@ -743,7 +785,9 @@ fn chat_rows_cache_key_changes_with_any_version_counter() {
     let translation_hidden = HashSet::new();
     let spoilers_revealed = HashSet::new();
     let news_cards = HashMap::new();
+    let news_pictures = HashMap::new();
     let gallery_cards = HashMap::new();
+    let spar_cards = HashMap::new();
     let username_lookup = UsernameLookup::new(&usernames, None);
 
     let base_versions = ChatRowsVersions {
@@ -768,7 +812,9 @@ fn chat_rows_cache_key_changes_with_any_version_counter() {
         message_gilds: &message_gilds,
         inline_images: &inline_images,
         news_cards: &news_cards,
+        news_pictures: &news_pictures,
         gallery_cards: &gallery_cards,
+        spar_cards: &spar_cards,
         artboard_gated: false,
         dividers: ChatDividers::default(),
         drunk_levels: &drunk_levels,
@@ -823,6 +869,8 @@ fn editing_a_grouped_message_gives_it_its_own_header() {
         updated,
         reply_to_message_id: None,
         reply_to_user_id: None,
+        is_activity: false,
+        pinned_until: None,
         room_id,
         user_id: author_id,
         body: body.to_string(),
@@ -868,7 +916,9 @@ fn editing_a_grouped_message_gives_it_its_own_header() {
         message_gilds: &message_gilds,
         inline_images: &inline_images,
         news_cards: &HashMap::new(),
+        news_pictures: &HashMap::new(),
         gallery_cards: &HashMap::new(),
+        spar_cards: &HashMap::new(),
         artboard_gated: false,
         dividers: ChatDividers::default(),
         drunk_levels: &drunk_levels,
@@ -926,6 +976,8 @@ fn unread_boundary_ignores_read_and_own_messages() {
         updated: created,
         reply_to_message_id: None,
         reply_to_user_id: None,
+        is_activity: false,
+        pinned_until: None,
         room_id,
         user_id,
         body: "hello".to_string(),
@@ -982,6 +1034,8 @@ fn replies_to_user_resolves_the_target_author() {
         updated: Utc::now(),
         reply_to_message_id,
         reply_to_user_id,
+        is_activity: false,
+        pinned_until: None,
         room_id,
         user_id: other_user_id,
         body: "sure".to_string(),
@@ -1018,7 +1072,7 @@ fn replies_to_user_resolves_the_target_author() {
 }
 
 #[test]
-fn mentions_and_replies_paint_a_background_wash() {
+fn mentions_replies_and_headlines_paint_a_background_wash() {
     theme::set_current_by_id("late");
 
     let room_id = Uuid::from_u128(1);
@@ -1032,6 +1086,8 @@ fn mentions_and_replies_paint_a_background_wash() {
         updated: created,
         reply_to_message_id,
         reply_to_user_id: None,
+        is_activity: false,
+        pinned_until: None,
         room_id,
         user_id,
         body: body.to_string(),
@@ -1046,8 +1102,25 @@ fn mentions_and_replies_paint_a_background_wash() {
         Some(our_message_id),
     );
     let ours = make_message(our_message_id, current_user_id, "who can help?", None);
+    // The house's headlines, both with their pin run out: one names nobody
+    // here, one names us.
+    let headline = ChatMessage {
+        pinned_until: Some(created),
+        ..make_message(Uuid::from_u128(14), other_user_id, "The pot is won!", None)
+    };
+    let headline_naming_us = ChatMessage {
+        pinned_until: Some(created),
+        ..make_message(Uuid::from_u128(15), other_user_id, "@alice won it", None)
+    };
     // `ensure_chat_rows_cache` walks the slice newest-first.
-    let messages = vec![&reply, &plain, &mention, &ours];
+    let messages = vec![
+        &headline_naming_us,
+        &headline,
+        &reply,
+        &plain,
+        &mention,
+        &ours,
+    ];
 
     let usernames = HashMap::from([
         (current_user_id, "alice".to_string()),
@@ -1086,7 +1159,9 @@ fn mentions_and_replies_paint_a_background_wash() {
         message_gilds: &message_gilds,
         inline_images: &inline_images,
         news_cards: &HashMap::new(),
+        news_pictures: &HashMap::new(),
         gallery_cards: &HashMap::new(),
+        spar_cards: &HashMap::new(),
         artboard_gated: false,
         dividers: ChatDividers::default(),
         drunk_levels: &drunk_levels,
@@ -1103,18 +1178,27 @@ fn mentions_and_replies_paint_a_background_wash() {
     let mut cache = ChatRowsCache::default();
     ensure_chat_rows_cache(&mut cache, messages, width, ctx);
 
-    let background_of = |message_id: Uuid| {
+    let bar_of = |message_id: Uuid| {
         let row = cache
             .row_message
             .iter()
             .position(|owner| *owner == Some(message_id))
             .expect("message should own at least one row");
         let visible = visible_chat_rows(&cache, None, None, cache.all_rows.len(), None);
-        visible.lines[row].spans[0].style.bg
+        visible.lines[row].spans[0].style
     };
+    let background_of = |message_id: Uuid| bar_of(message_id).bg;
 
     assert_eq!(background_of(mention.id), Some(theme::CHAT_MENTION_BG()));
     assert_eq!(background_of(reply.id), Some(theme::CHAT_REPLY_BG()));
+    // A headline has a wash and a bar of its own, and keeps them after its
+    // pin; one that names us is our mention first.
+    assert_eq!(background_of(headline.id), Some(theme::CHAT_HEADLINE_BG()));
+    assert_eq!(bar_of(headline.id).fg, Some(theme::SUCCESS()));
+    assert_eq!(
+        background_of(headline_naming_us.id),
+        Some(theme::CHAT_MENTION_BG())
+    );
     assert_eq!(background_of(plain.id), None);
     // Our own message never washes, even though it is the reply target.
     assert_eq!(background_of(ours.id), None);
@@ -1134,6 +1218,8 @@ fn background_wash_fills_the_whole_row_width() {
         updated: created,
         reply_to_message_id: None,
         reply_to_user_id: None,
+        is_activity: false,
+        pinned_until: None,
         room_id,
         user_id: other_user_id,
         body: "hey @alice".to_string(),
@@ -1176,7 +1262,9 @@ fn background_wash_fills_the_whole_row_width() {
         message_gilds: &message_gilds,
         inline_images: &inline_images,
         news_cards: &HashMap::new(),
+        news_pictures: &HashMap::new(),
         gallery_cards: &HashMap::new(),
+        spar_cards: &HashMap::new(),
         artboard_gated: false,
         dividers: ChatDividers::default(),
         drunk_levels: &drunk_levels,
@@ -1247,11 +1335,14 @@ fn chat_view<'a>(
     news_composer: &'a TextArea<'static>,
 ) -> ChatRenderInput<'a> {
     static INLINE_IMAGES: OnceLock<HashMap<Uuid, InlinePreview>> = OnceLock::new();
+    static NEWS_PICTURES: OnceLock<HashMap<Uuid, Vec<Line<'static>>>> = OnceLock::new();
     static NEWS_CARDS: OnceLock<HashMap<Uuid, late_core::models::article::ArticleFeedItem>> =
         OnceLock::new();
     static GALLERY_CARDS: OnceLock<
         HashMap<Uuid, crate::app::artboard::gallery::svc::GalleryPiece>,
     > = OnceLock::new();
+    static SPAR_CARDS: OnceLock<HashMap<Uuid, crate::app::pet::spar::svc::SparCard>> =
+        OnceLock::new();
     static FRIEND_USER_IDS: OnceLock<HashSet<Uuid>> = OnceLock::new();
     static LIVE_USER_IDS: OnceLock<HashSet<Uuid>> = OnceLock::new();
     static IGNORED_USER_IDS: OnceLock<HashSet<Uuid>> = OnceLock::new();
@@ -1314,6 +1405,7 @@ fn chat_view<'a>(
             selected_index: 0,
             marker: NEWS_MARKER.get_or_init(HashSet::new),
             watch_positions: NEWS_WATCH_POSITIONS.get_or_init(HashMap::new),
+            pictures: NEWS_PICTURES.get_or_init(HashMap::new),
             mine_only: false,
             scroll: None,
         },
@@ -1341,7 +1433,9 @@ fn chat_view<'a>(
         message_gilds: MESSAGE_GILDS.get_or_init(HashMap::new),
         inline_images: INLINE_IMAGES.get_or_init(HashMap::new),
         news_cards: NEWS_CARDS.get_or_init(HashMap::new),
+        news_pictures: NEWS_PICTURES.get_or_init(HashMap::new),
         gallery_cards: GALLERY_CARDS.get_or_init(HashMap::new),
+        spar_cards: SPAR_CARDS.get_or_init(HashMap::new),
         artboard_gated: false,
         afk_lines: AFK_LINES.get_or_init(HashMap::new),
         device_left_at: None,
@@ -1422,7 +1516,7 @@ fn chat_view<'a>(
         work_state: None,
         stream_room_drawn: None,
         stream_video: None,
-        stream_switch: crate::app::video::state::SwitchHint::Unavailable,
+        stream_keys: crate::app::video::state::StreamKeys::Unavailable,
         stream_playing: None,
         keep_composer_focused: false,
         composer_rect_slot: None,
@@ -2411,6 +2505,97 @@ fn cozy_room_rail_lifts_unread_dms_above_channels() {
     assert!(header_of("dms") < row_of(RoomSlot::Room(dm_alice.id)));
 }
 
+/// A bright row means something happened lately. A channel silent for a
+/// week keeps its count and draws like a read room; a DM never fades,
+/// since it was written to you.
+#[test]
+fn cozy_room_rail_fades_unread_in_a_channel_silent_for_a_week() {
+    let bob = Uuid::from_u128(102);
+    let dm_bob = rail_dm(1, bob);
+    let stale = rail_channel(2, "books");
+    let fresh = rail_channel(3, "rust");
+    let read = rail_channel(4, "nix");
+    let rooms = vec![
+        (dm_bob.clone(), Vec::new()),
+        (stale.clone(), Vec::new()),
+        (fresh.clone(), Vec::new()),
+        (read.clone(), Vec::new()),
+    ];
+
+    let mut rows_cache = ChatRowsCache::default();
+    let usernames = HashMap::from([(bob, "bob".to_string())]);
+    let username_lookup = UsernameLookup::new(&usernames, None);
+    let countries = HashMap::new();
+    let message_reactions = HashMap::new();
+    let unread_counts = HashMap::from([(dm_bob.id, 1), (stale.id, 3), (fresh.id, 2)]);
+    let bonsai_glyphs = HashMap::new();
+    let chat_badges = HashMap::new();
+    let composer = TextArea::default();
+    let profile_award_badges = HashMap::new();
+    let news_composer = TextArea::default();
+    let view = chat_view(
+        &mut rows_cache,
+        &rooms,
+        None,
+        &username_lookup,
+        &countries,
+        &message_reactions,
+        &unread_counts,
+        &bonsai_glyphs,
+        &chat_badges,
+        &profile_award_badges,
+        &composer,
+        &news_composer,
+    );
+
+    let now = DateTime::<Utc>::from_timestamp(1_800_000_000, 0).expect("a valid moment");
+    let week = chrono::Duration::days(7);
+    let room_last_message_at = HashMap::from([
+        (dm_bob.id, Some(now - chrono::Duration::days(30))),
+        (stale.id, Some(now - week)),
+        (fresh.id, Some(now - week + chrono::Duration::seconds(1))),
+        (read.id, Some(now - chrono::Duration::days(30))),
+    ]);
+    let room_list_view = ChatRoomListView {
+        now,
+        room_last_message_at: &room_last_message_at,
+        ..room_list_view_from_render_input(&view)
+    };
+    let room_rows = build_cozy_room_rail_rows(&room_list_view, 40);
+    // Per row: the name's colour, then the badge's text and colour.
+    let drawn = |room_id: Uuid| {
+        let row = room_rows
+            .hit_slots
+            .iter()
+            .position(|hit| *hit == Some(RoomSlot::Room(room_id)))
+            .expect("the room has a rail row");
+        let spans = &room_rows.lines[row].spans;
+        let badge = match spans.len() {
+            1 => None,
+            _ => spans
+                .last()
+                .map(|span| (span.content.to_string(), span.style.fg)),
+        };
+        (spans[0].style.fg, badge)
+    };
+    let badge = |text: &str, color| Some((text.to_string(), Some(color)));
+
+    assert_eq!(
+        [
+            drawn(dm_bob.id),
+            drawn(stale.id),
+            drawn(fresh.id),
+            drawn(read.id)
+        ],
+        [
+            (Some(theme::TEXT()), badge("1", theme::AMBER_DIM())),
+            (Some(theme::TEXT_DIM()), badge("3", theme::TEXT_FAINT())),
+            (Some(theme::TEXT()), badge("2", theme::AMBER_DIM())),
+            (Some(theme::TEXT_DIM()), None),
+        ]
+    );
+}
+
 #[test]
 fn cozy_room_rail_hides_dm_with_ignored_peer() {
     let bob = Uuid::from_u128(102);
@@ -2710,6 +2895,89 @@ fn room_list_hit_test_maps_public_room_row_to_room_slot() {
         rooms_area.right(),
         rooms_area.y
     ));
+}
+
+/// A room in the rail's `bumped` section opens on a click, the same as
+/// `/join #slug` (user feedback: the rows only advertised the room). The
+/// rows around it stay what they were.
+#[test]
+fn room_list_bumped_hit_test_names_the_clicked_bumped_room() {
+    let lounge = ChatRoom {
+        id: Uuid::now_v7(),
+        created: Utc::now(),
+        updated: Utc::now(),
+        kind: RoomKind::Lounge,
+        auto_join: true,
+        slug: Some("lounge".to_string()),
+        permanent: true,
+        language_code: None,
+        dm_user_a: None,
+        dm_user_b: None,
+        topic: None,
+        rules: None,
+        created_by: None,
+    };
+    let rooms = vec![(lounge.clone(), Vec::new())];
+    let mut rows_cache = ChatRowsCache::default();
+    let usernames = HashMap::new();
+    let username_lookup = UsernameLookup::new(&usernames, None);
+    let countries = HashMap::new();
+    let message_reactions = HashMap::new();
+    let unread_counts = HashMap::new();
+    let bonsai_glyphs = HashMap::new();
+    let chat_badges = HashMap::new();
+    let composer = TextArea::default();
+    let profile_award_badges = HashMap::new();
+    let news_composer = TextArea::default();
+    let view = chat_view(
+        &mut rows_cache,
+        &rooms,
+        Some(lounge.id),
+        &username_lookup,
+        &countries,
+        &message_reactions,
+        &unread_counts,
+        &bonsai_glyphs,
+        &chat_badges,
+        &profile_award_badges,
+        &composer,
+        &news_composer,
+    );
+    let effects = HashMap::from([(
+        Uuid::now_v7(),
+        vec![ActiveChatRoomEffect {
+            effect_kind: "room_bump".to_string(),
+            source_sku: "chat_room_bump".to_string(),
+            room_kind: RoomKind::Topic(RoomVisibility::Public),
+            room_permanent: false,
+            room_slug: Some("party".to_string()),
+            ends_at: Utc::now() + chrono::Duration::hours(1),
+        }],
+    )]);
+    let room_list_view = ChatRoomListView {
+        active_room_effects: &effects,
+        ..room_list_view_from_render_input(&view)
+    };
+
+    let area = Rect::new(1, 1, 74, 30);
+    let rooms_area = room_list_area(area, chat_selection_mode(&view, area));
+    let (list_area, _) = room_rail_split(rooms_area);
+    let room_rows = build_cozy_room_rail_rows(&room_list_view, rooms_area.width.saturating_sub(2));
+    let row_of = |text: &str| {
+        room_rows
+            .lines
+            .iter()
+            .position(|line| line_text(line).trim() == text)
+            .unwrap_or_else(|| panic!("no rail row {text}")) as u16
+    };
+    let at = |row: u16| {
+        room_list_bumped_hit_test(rooms_area, &room_list_view, list_area.x, list_area.y + row)
+    };
+
+    assert_eq!(
+        (at(row_of("#party")), at(row_of("bumped"))),
+        (Some("party".to_string()), None)
+    );
 }
 
 // ── Mouse hit-test (author header segments) ──────────────────
@@ -3242,7 +3510,7 @@ fn room_header_puts_the_topic_left_and_the_rules_hint_right() {
                     messages_in_use: false,
                     drawn: None,
                     video: None,
-                    switch: crate::app::video::state::SwitchHint::Unavailable,
+                    keys: crate::app::video::state::StreamKeys::Unavailable,
                     stream: None,
                     voice: None,
                     row: super::room_topic(&room).map(|text| super::TopicRow {
@@ -3287,7 +3555,7 @@ fn room_header_is_absent_without_a_topic_or_voice() {
                     messages_in_use: false,
                     drawn: None,
                     video: None,
-                    switch: crate::app::video::state::SwitchHint::Unavailable,
+                    keys: crate::app::video::state::StreamKeys::Unavailable,
                     stream: None,
                     voice: None,
                     row: super::room_topic(&room).map(|text| super::TopicRow {
@@ -3328,8 +3596,8 @@ fn watching_inline() -> crate::app::video::state::State {
 }
 
 /// A stream playing inline takes its rows between the header and the
-/// messages: a black rectangle as wide as the pane and at most three
-/// fifths of it tall, a rule under it, and the chat keeps the rest. The
+/// messages: a black rectangle as wide as the pane, the small strip a
+/// stream opens at, a rule under it, and the chat keeps the rest. The
 /// player hears exactly where the rectangle is (the CLI draws there), and
 /// the frame records the live stream room it drew, which is what lets a
 /// stream start by itself.
@@ -3350,8 +3618,10 @@ fn room_header_seats_an_inline_stream_above_the_messages() {
                 super::RoomHeader {
                     messages_in_use: false,
                     drawn: Some(&drawn),
-                    video: video.inline_slot(),
-                    switch: crate::app::video::state::SwitchHint::Unavailable,
+                    video: video
+                        .inline_slot()
+                        .and_then(|slot| slot.in_room(stream.room_id)),
+                    keys: crate::app::video::state::StreamKeys::Unavailable,
                     stream: Some(&stream),
                     voice: None,
                     row: None,
@@ -3360,10 +3630,10 @@ fn room_header_seats_an_inline_stream_above_the_messages() {
         })
         .unwrap();
 
-    // Stream row, its closing rule, 22 picture rows, the rule under them.
+    // Stream row, its closing rule, 10 picture rows, the rule under them.
     let slot = video.inline_slot().expect("inline");
-    assert_eq!(slot.body(), Rect::new(0, 2, 120, 22));
-    assert_eq!(remaining, Rect::new(0, 25, 120, 15));
+    assert_eq!(slot.body(), Rect::new(0, 2, 120, 10));
+    assert_eq!(remaining, Rect::new(0, 13, 120, 27));
     assert_eq!(
         drawn.get(),
         Some(stream.room_id),
@@ -3371,17 +3641,19 @@ fn room_header_seats_an_inline_stream_above_the_messages() {
     );
 
     let buf = terminal.backend().buffer();
-    assert!(row_text(buf, 13, 120).contains("connecting…"));
-    assert!(row_text(buf, 24, 120).starts_with('\u{2500}'));
+    assert!(row_text(buf, 7, 120).contains("connecting…"));
+    assert!(row_text(buf, 12, 120).starts_with('\u{2500}'));
 }
 
-/// F4 gives the stream the whole pane: the picture takes every row under
-/// the header, with no rule and no rows left for the messages, and F4 again
-/// brings them back. A frame that needs the messages' rows (an overlay, the
-/// composer's suggestions, a selected message) gets them for as long as it
-/// does, while the header goes on saying which way F4 goes.
+/// F4 walks the picture through its four sizes, from small where it
+/// opens: a ten-row strip; mid, 16:9 over the messages; full, every row
+/// under the header, with no rule and no rows left for the messages; off,
+/// none and no rule either. A frame that needs the messages' rows (an
+/// overlay, the composer's suggestions, a selected message) gets them from
+/// a full picture for as long as it does, while the header goes on saying
+/// where F4 stands.
 #[test]
-fn f4_gives_an_inline_stream_the_messages_rows_and_back() {
+fn f4_walks_an_inline_stream_through_its_sizes() {
     use ratatui::{Terminal, backend::TestBackend, layout::Rect};
     let mut video = watching_inline();
     let stream = live_stream_view("https://late.sh/live/abc123");
@@ -3398,9 +3670,11 @@ fn f4_gives_an_inline_stream_the_messages_rows_and_back() {
                     area,
                     super::RoomHeader {
                         drawn: None,
-                        video: video.inline_slot(),
+                        video: video
+                            .inline_slot()
+                            .and_then(|slot| slot.in_room(stream.room_id)),
                         messages_in_use,
-                        switch: crate::app::video::state::SwitchHint::Stop,
+                        keys: crate::app::video::state::StreamKeys::Playing(None),
                         stream: Some(&stream),
                         voice: None,
                         row: None,
@@ -3415,27 +3689,205 @@ fn f4_gives_an_inline_stream_the_messages_rows_and_back() {
         )
     };
 
-    let shared = (Rect::new(0, 2, 120, 22), Rect::new(0, 25, 120, 15));
+    let small = (Rect::new(0, 2, 120, 10), Rect::new(0, 13, 120, 27));
     let (picture, messages, hint) = draw(&video, false);
-    assert_eq!((picture, messages), shared);
-    assert!(hint.contains("F4 hide chat"), "{hint:?}");
+    assert_eq!((picture, messages), small);
+    assert!(hint.contains("F4 picture: small"), "{hint:?}");
 
-    video.toggle_stream_pane();
+    let mid = (Rect::new(0, 2, 120, 22), Rect::new(0, 25, 120, 15));
+    assert!(video.cycle_picture().is_some());
+    let (picture, messages, hint) = draw(&video, false);
+    assert_eq!((picture, messages), mid);
+    assert!(hint.contains("F4 picture: mid"), "{hint:?}");
+
+    assert!(video.cycle_picture().is_some());
     let (picture, messages, hint) = draw(&video, false);
     assert_eq!(
         (picture, messages),
         (Rect::new(0, 2, 120, 38), Rect::new(0, 40, 120, 0)),
         "every row under the header, none for the messages"
     );
-    assert!(hint.contains("F4 show chat"), "{hint:?}");
+    assert!(hint.contains("F4 picture: full"), "{hint:?}");
 
     let (picture, messages, hint) = draw(&video, true);
-    assert_eq!((picture, messages), shared, "the frame needs the rows");
-    assert!(hint.contains("F4 show chat"), "the choice stands: {hint:?}");
+    assert_eq!((picture, messages), mid, "the frame needs the rows");
+    assert!(
+        hint.contains("F4 picture: full"),
+        "the choice stands: {hint:?}"
+    );
 
-    video.toggle_stream_pane();
+    assert!(video.cycle_picture().is_some());
+    let (picture, messages, hint) = draw(&video, false);
+    assert_eq!(
+        (picture, messages),
+        (Rect::new(0, 2, 120, 0), Rect::new(0, 2, 120, 38)),
+        "no picture and no rule: the messages start under the header"
+    );
+    assert!(hint.contains("F4 picture: off"), "{hint:?}");
+
+    assert!(video.cycle_picture().is_some());
     let (picture, messages, _) = draw(&video, false);
-    assert_eq!((picture, messages), shared);
+    assert_eq!((picture, messages), small);
+}
+
+/// A pane with one row and no room for a picture keeps that row for its
+/// messages: the followed stream's line does not take the last of them.
+#[test]
+fn a_followed_stream_leaves_a_one_row_pane_to_its_messages() {
+    use crate::app::video::state::StreamKeys;
+    use crate::paired_clients::StreamSound;
+    use ratatui::{Terminal, backend::TestBackend, layout::Rect};
+    let video = watching_inline();
+    let mut terminal = Terminal::new(TestBackend::new(120, 4)).expect("term");
+    let mut left_for_messages = |area: Rect| {
+        video.begin_frame();
+        let mut remaining = area;
+        terminal
+            .draw(|f| {
+                remaining = super::draw_room_header(
+                    f,
+                    area,
+                    super::RoomHeader {
+                        drawn: None,
+                        video: video
+                            .inline_slot()
+                            .and_then(|slot| slot.in_room(Uuid::from_u128(77))),
+                        messages_in_use: true,
+                        keys: StreamKeys::Playing(Some(StreamSound::Stream)),
+                        stream: None,
+                        voice: None,
+                        row: None,
+                    },
+                )
+            })
+            .unwrap();
+        remaining
+    };
+    let one_row = Rect::new(0, 0, 120, 1);
+    assert_eq!(left_for_messages(one_row), one_row);
+    // Two rows: the line, and a row of messages under it.
+    assert_eq!(
+        left_for_messages(Rect::new(0, 0, 120, 2)),
+        Rect::new(0, 1, 120, 1)
+    );
+}
+
+/// A stream follows the user into any other room's pane, where it opens
+/// small. That room has no stream row, so one line under the picture says
+/// whose stream it is and where the two keys stand, and it keeps its row
+/// through every size, off included: nothing else there says a stream is
+/// playing. A full picture stops one row short for it.
+#[test]
+fn a_stream_followed_into_another_room_sits_over_its_own_line() {
+    use crate::app::video::state::StreamKeys;
+    use crate::paired_clients::StreamSound;
+    use ratatui::{Terminal, backend::TestBackend, layout::Rect};
+    let mut video = watching_inline();
+    let elsewhere = Uuid::from_u128(77);
+    let mut terminal = Terminal::new(TestBackend::new(120, 40)).expect("term");
+    let area = Rect::new(0, 0, 120, 40);
+    // The picture's rectangle, the rows the messages keep, the row under
+    // the picture.
+    let mut draw = |video: &crate::app::video::state::State, keys| {
+        video.begin_frame();
+        let mut remaining = area;
+        terminal
+            .draw(|f| {
+                remaining = super::draw_room_header(
+                    f,
+                    area,
+                    super::RoomHeader {
+                        drawn: None,
+                        video: video.inline_slot().and_then(|slot| slot.in_room(elsewhere)),
+                        messages_in_use: false,
+                        keys,
+                        stream: None,
+                        voice: None,
+                        row: None,
+                    },
+                )
+            })
+            .unwrap();
+        let picture = video.inline_slot().expect("inline").body();
+        let under = row_text(terminal.backend().buffer(), picture.bottom(), 120);
+        (picture, remaining, under)
+    };
+    let keys = StreamKeys::Playing(Some(StreamSound::Stream));
+
+    let (picture, messages, under) = draw(&video, keys);
+    assert_eq!(
+        (picture, messages),
+        (Rect::new(0, 0, 120, 10), Rect::new(0, 11, 120, 29))
+    );
+    assert!(
+        under.starts_with("── ● @mat live · F4 picture: small · F5 sound: stream ─"),
+        "{under:?}"
+    );
+    assert!(under.ends_with('─'), "the rule runs to the edge: {under:?}");
+
+    // A CLI that cannot switch the sound: no F5 to offer.
+    let (_, _, under) = draw(&video, StreamKeys::Playing(None));
+    assert!(
+        under.starts_with("── ● @mat live · F4 picture: small ─"),
+        "{under:?}"
+    );
+
+    assert!(video.cycle_picture().is_some());
+    let (picture, messages, under) = draw(&video, keys);
+    assert_eq!(
+        (picture, messages),
+        (Rect::new(0, 0, 120, 24), Rect::new(0, 25, 120, 15))
+    );
+    assert!(under.contains("F4 picture: mid"), "{under:?}");
+
+    assert!(video.cycle_picture().is_some());
+    let (picture, messages, under) = draw(&video, keys);
+    assert_eq!(
+        (picture, messages),
+        (Rect::new(0, 0, 120, 39), Rect::new(0, 40, 120, 0)),
+        "full leaves the line its row"
+    );
+    assert!(under.contains("F4 picture: full"), "{under:?}");
+
+    assert!(video.cycle_picture().is_some());
+    let (picture, messages, under) = draw(&video, keys);
+    assert_eq!(
+        (picture, messages),
+        (Rect::new(0, 0, 120, 0), Rect::new(0, 1, 120, 39)),
+        "off keeps the line and gives the rest back"
+    );
+    assert!(under.contains("@mat live · F4 picture: off"), "{under:?}");
+}
+
+/// The line under a followed stream gives up F5's part first in a narrow
+/// pane, then F4's, and is a plain rule where not even the name fits.
+#[test]
+fn a_followed_streams_line_sheds_its_keys_before_its_name() {
+    use crate::app::video::state::StreamKeys;
+    use crate::paired_clients::StreamSound;
+    let video = watching_inline();
+    let seat = video
+        .inline_slot()
+        .and_then(|slot| slot.in_room(Uuid::from_u128(77)))
+        .expect("a playing stream is seated anywhere");
+    let line = |width| {
+        super::followed_stream_line(seat, StreamKeys::Playing(Some(StreamSound::Music)), width)
+            .to_string()
+    };
+    let rule = |cells: usize| "─".repeat(cells);
+    assert_eq!(
+        line(56),
+        format!(
+            "── ● @mat live · F4 picture: small · F5 sound: music {}",
+            rule(3)
+        )
+    );
+    assert_eq!(
+        line(40),
+        format!("── ● @mat live · F4 picture: small {}", rule(5))
+    );
+    assert_eq!(line(30), format!("── ● @mat live {}", rule(15)));
+    assert_eq!(line(10), rule(10));
 }
 
 /// A pane too short for a picture worth drawing gives the stream no rows
@@ -3457,8 +3909,10 @@ fn room_header_gives_a_stream_no_rows_in_a_pane_too_short_for_it() {
                 super::RoomHeader {
                     messages_in_use: false,
                     drawn: Some(&drawn),
-                    video: video.inline_slot(),
-                    switch: crate::app::video::state::SwitchHint::Unavailable,
+                    video: video
+                        .inline_slot()
+                        .and_then(|slot| slot.in_room(stream.room_id)),
+                    keys: crate::app::video::state::StreamKeys::Unavailable,
                     stream: Some(&stream),
                     voice: None,
                     row: None,
@@ -3486,7 +3940,7 @@ fn room_header_omits_the_hint_when_there_are_no_rules() {
                     messages_in_use: false,
                     drawn: None,
                     video: None,
-                    switch: crate::app::video::state::SwitchHint::Unavailable,
+                    keys: crate::app::video::state::StreamKeys::Unavailable,
                     stream: None,
                     voice: None,
                     row: super::room_topic(&room).map(|text| super::TopicRow {
@@ -3597,7 +4051,7 @@ fn stream_header_clips_the_title_rather_than_drop_the_watch_url() {
 
     let line = super::stream_header_line(
         &stream,
-        crate::app::video::state::SwitchHint::Unavailable,
+        crate::app::video::state::StreamKeys::Unavailable,
         None,
         WIDTH,
     );
@@ -3626,7 +4080,7 @@ fn stream_header_drops_the_watcher_count_before_the_watch_url() {
 
     let line = super::stream_header_line(
         &stream,
-        crate::app::video::state::SwitchHint::Unavailable,
+        crate::app::video::state::StreamKeys::Unavailable,
         None,
         WIDTH,
     );
@@ -3638,7 +4092,7 @@ fn stream_header_drops_the_watcher_count_before_the_watch_url() {
     // One column higher than the floor the count needs, it comes back.
     let roomy = super::stream_header_line(
         &stream,
-        crate::app::video::state::SwitchHint::Unavailable,
+        crate::app::video::state::StreamKeys::Unavailable,
         None,
         73,
     )
@@ -3652,7 +4106,7 @@ fn stream_header_keeps_a_short_title_whole() {
     let stream = live_stream("bug hunt", "https://late.sh/live/abc");
     let text = super::stream_header_line(
         &stream,
-        crate::app::video::state::SwitchHint::Unavailable,
+        crate::app::video::state::StreamKeys::Unavailable,
         None,
         80,
     )
@@ -3735,6 +4189,8 @@ fn the_you_left_rule_draws_above_the_first_message_past_the_left_app_mark() {
             updated: created,
             reply_to_message_id: None,
             reply_to_user_id: None,
+            is_activity: false,
+            pinned_until: None,
             room_id,
             user_id,
             body: body.to_string(),
@@ -3791,7 +4247,9 @@ fn the_you_left_rule_draws_above_the_first_message_past_the_left_app_mark() {
             message_gilds: &message_gilds,
             inline_images: &inline_images,
             news_cards: &HashMap::new(),
+            news_pictures: &HashMap::new(),
             gallery_cards: &HashMap::new(),
+            spar_cards: &HashMap::new(),
             artboard_gated: false,
             dividers,
             drunk_levels: &drunk_levels,
@@ -3915,6 +4373,8 @@ fn the_wire_seats_a_runners_portrait_beside_their_message() {
         updated: created + chrono::Duration::seconds(id as i64),
         reply_to_message_id: None,
         reply_to_user_id: None,
+        is_activity: false,
+        pinned_until: None,
         room_id,
         user_id,
         body: body.to_string(),
@@ -4000,7 +4460,9 @@ fn the_wire_seats_a_runners_portrait_beside_their_message() {
         message_gilds: &message_gilds,
         inline_images: &inline_images,
         news_cards: &HashMap::new(),
+        news_pictures: &HashMap::new(),
         gallery_cards: &HashMap::new(),
+        spar_cards: &HashMap::new(),
         artboard_gated: false,
         dividers: ChatDividers::default(),
         drunk_levels: &drunk_levels,
@@ -4186,4 +4648,90 @@ fn video_preview_puts_the_title_above_the_picture() {
             "▶ YouTube · Enter to watch".to_string(),
         ]
     );
+}
+
+/// Discover's footer names what `s` does, the order it switches to, and the
+/// frame title says how the list is ordered now (user feedback: the footer
+/// used to show the current order, which read as the key's action).
+#[test]
+fn discover_footer_offers_the_other_sort_and_the_title_names_the_current_one() {
+    use crate::app::chat::discover::state::SortMode;
+    use crate::app::files::terminal_image::TerminalImageFrame;
+    use ratatui::{Terminal, backend::TestBackend};
+
+    theme::set_current_by_id("late");
+    let room = ChatRoom {
+        id: Uuid::now_v7(),
+        created: Utc::now(),
+        updated: Utc::now(),
+        kind: RoomKind::Topic(RoomVisibility::Public),
+        auto_join: false,
+        slug: Some("lounge".to_string()),
+        permanent: false,
+        language_code: None,
+        dm_user_a: None,
+        dm_user_b: None,
+        topic: None,
+        rules: None,
+        created_by: None,
+    };
+    let rooms = vec![(room, Vec::new())];
+    let usernames = HashMap::new();
+    let username_lookup = UsernameLookup::new(&usernames, None);
+    let countries = HashMap::new();
+    let message_reactions = HashMap::new();
+    let unread_counts = HashMap::new();
+    let bonsai_glyphs = HashMap::new();
+    let chat_badges = HashMap::new();
+    let profile_award_badges = HashMap::new();
+    let composer = TextArea::default();
+    let news_composer = TextArea::default();
+
+    for (sort, title, offer) in [
+        (
+            SortMode::Activity,
+            "Discover · by activity",
+            "s sort by members",
+        ),
+        (
+            SortMode::Members,
+            "Discover · by members",
+            "s sort by activity",
+        ),
+    ] {
+        let mut rows_cache = ChatRowsCache::default();
+        let mut view = chat_view(
+            &mut rows_cache,
+            &rooms,
+            None,
+            &username_lookup,
+            &countries,
+            &message_reactions,
+            &unread_counts,
+            &bonsai_glyphs,
+            &chat_badges,
+            &profile_award_badges,
+            &composer,
+            &news_composer,
+        );
+        view.discover_selected = true;
+        view.discover_view.sort = sort;
+
+        let mut terminal = Terminal::new(TestBackend::new(100, 20)).unwrap();
+        terminal
+            .draw(|frame| {
+                let mut images = TerminalImageFrame::default();
+                draw_chat_center(frame, frame.area(), view, &mut images);
+            })
+            .unwrap();
+        let text: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect();
+        assert!(text.contains(title), "no {title:?} in {text}");
+        assert!(text.contains(offer), "no {offer:?} in {text}");
+    }
 }

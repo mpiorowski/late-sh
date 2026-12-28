@@ -70,6 +70,10 @@ pub(super) fn handle_key(s: &mut CalendarState, event: &ParsedInput) -> bool {
             s.move_selected_event(-1);
             return true;
         }
+        // Vim's left and right are the side arrows: a day back or on
+        // (List: the event before or after). `j`/`k` keep the day's events.
+        Some('h') => return handle_key(s, &ParsedInput::Arrow(b'D')),
+        Some('l') => return handle_key(s, &ParsedInput::Arrow(b'C')),
         Some('v' | 'V') => Some(Action::View),
         Some('b' | 'B') => Some(Action::Board),
         Some('[') => Some(Action::Previous),

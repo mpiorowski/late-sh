@@ -193,6 +193,8 @@ fn earning_exclusions_and_reason_uniqueness() {
             "blackjack_payout",
             "poker_bet",
             "poker_payout",
+            "pet_spar_stake",
+            "pet_spar_payout",
             "floor_restore",
             "chip_gift_sent",
             "chip_gift_received",
@@ -442,4 +444,196 @@ async fn ensure_survives_a_concurrent_first_insert() {
         stipend_rows, 1,
         "one stipend row, however many first touches"
     );
+}
+
+/// `/gift` is capped at `GIFT_WEEKLY_LIMIT` per sender over a rolling
+/// 7 days: the gift that would cross it is refused whole (nothing moves),
+/// the refusal says what is left, and gifts older than 7 days stop counting.
+#[tokio::test]
+async fn transfer_gift_enforces_weekly_limit() {
+    let test_db = test_db().await;
+    let sender = create_test_user(&test_db.db, "gift-limit-sender").await;
+    let recipient = create_test_user(&test_db.db, "gift-limit-recipient").await;
+    let mut client = test_db.db.get().await.expect("db client");
+    UserChips::ensure(&client, sender.id)
+        .await
+        .expect("sender chips");
+    UserChips::admin_grant(&**client, sender.id, 3 * GIFT_WEEKLY_LIMIT)
+        .await
+        .expect("fund sender");
+
+    let tx = client.transaction().await.expect("gift transaction");
+    UserChips::transfer_gift(&tx, sender.id, recipient.id, GIFT_WEEKLY_LIMIT - 1_000)
+        .await
+        .expect("gift under the limit")
+        .expect("sender can afford gift");
+    tx.commit().await.expect("gift commit");
+
+    let tx = client.transaction().await.expect("gift transaction");
+    let error = UserChips::transfer_gift(&tx, sender.id, recipient.id, 1_001)
+        .await
+        .expect_err("gift past the limit is refused");
+    assert_eq!(
+        error.downcast_ref::<GiftWeeklyLimitExceeded>(),
+        Some(&GiftWeeklyLimitExceeded { remaining: 1_000 })
+    );
+    drop(tx);
+
+    let tx = client.transaction().await.expect("gift transaction");
+    UserChips::transfer_gift(&tx, sender.id, recipient.id, 1_000)
+        .await
+        .expect("gift up to the limit")
+        .expect("sender can afford gift");
+    tx.commit().await.expect("gift commit");
+
+    let tx = client.transaction().await.expect("gift transaction");
+    let error = UserChips::transfer_gift(&tx, sender.id, recipient.id, 1)
+        .await
+        .expect_err("limit is spent");
+    assert_eq!(
+        error.downcast_ref::<GiftWeeklyLimitExceeded>(),
+        Some(&GiftWeeklyLimitExceeded { remaining: 0 })
+    );
+    drop(tx);
+
+    // Age the sender's gifts past the window: the allowance comes back.
+    client
+        .execute(
+            "UPDATE chip_ledger SET created_at = now() - interval '8 days'
+             WHERE user_id = $1 AND reason = $2",
+            &[&sender.id, &ChipMove::GiftSent.reason()],
+        )
+        .await
+        .expect("age gifts");
+    let tx = client.transaction().await.expect("gift transaction");
+    UserChips::transfer_gift(&tx, sender.id, recipient.id, GIFT_WEEKLY_LIMIT)
+        .await
+        .expect("allowance renews after 7 days")
+        .expect("sender can afford gift");
+    tx.commit().await.expect("gift commit");
+}
+
+/// `credit_daily_capped` banks the whole credit while it fits, clips the one
+/// that crosses the limit to what is left, writes nothing once the day's
+/// allowance is spent, and stops counting rows from before today (UTC).
+#[tokio::test]
+async fn credit_daily_capped_clips_at_the_daily_limit() {
+    let test_db = test_db().await;
+    let user = create_test_user(&test_db.db, "daily-cap-player").await;
+    let mut client = test_db.db.get().await.expect("db client");
+    let start = UserChips::ensure(&client, user.id)
+        .await
+        .expect("player chips")
+        .balance;
+    let mv = ChipMove::SsnakeArenaEarned;
+    let limit = 1_000;
+
+    let tx = client.transaction().await.expect("tx");
+    let full = UserChips::credit_daily_capped(&tx, user.id, mv, 600, "visit-1", limit)
+        .await
+        .expect("credit under the limit");
+    tx.commit().await.expect("commit");
+    assert_eq!(
+        full,
+        DailyCappedCredit::Full {
+            balance: start + 600
+        }
+    );
+
+    let tx = client.transaction().await.expect("tx");
+    let clipped = UserChips::credit_daily_capped(&tx, user.id, mv, 900, "visit-2", limit)
+        .await
+        .expect("credit across the limit");
+    tx.commit().await.expect("commit");
+    assert_eq!(
+        clipped,
+        DailyCappedCredit::Clipped {
+            credited: 400,
+            balance: start + 1_000,
+        }
+    );
+
+    let tx = client.transaction().await.expect("tx");
+    let spent = UserChips::credit_daily_capped(&tx, user.id, mv, 50, "visit-3", limit)
+        .await
+        .expect("credit past the limit");
+    tx.commit().await.expect("commit");
+    assert_eq!(spent, DailyCappedCredit::Spent);
+
+    let rows: Vec<(i64, String)> = client
+        .query(
+            "SELECT delta, source_ref FROM chip_ledger
+             WHERE user_id = $1 AND reason = $2 ORDER BY created_at",
+            &[&user.id, &mv.reason()],
+        )
+        .await
+        .expect("ledger rows")
+        .iter()
+        .map(|row| (row.get(0), row.get(1)))
+        .collect();
+    assert_eq!(
+        rows,
+        vec![(600, "visit-1".to_string()), (400, "visit-2".to_string())],
+        "the clipped visit writes only what fit; the spent one writes nothing"
+    );
+
+    // Yesterday's rows stop counting: the allowance renews at UTC midnight.
+    client
+        .execute(
+            "UPDATE chip_ledger SET created_at = date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' - interval '1 hour'
+             WHERE user_id = $1 AND reason = $2",
+            &[&user.id, &mv.reason()],
+        )
+        .await
+        .expect("age rows");
+    let tx = client.transaction().await.expect("tx");
+    let renewed = UserChips::credit_daily_capped(&tx, user.id, mv, limit, "visit-4", limit)
+        .await
+        .expect("credit on a new day");
+    tx.commit().await.expect("commit");
+    assert_eq!(
+        renewed,
+        DailyCappedCredit::Full {
+            balance: start + 2_000
+        }
+    );
+}
+
+/// `poker_net_today` sets winnings against losses, and leaves out other
+/// reasons, other players and earlier days.
+#[tokio::test]
+async fn poker_net_today_counts_only_the_users_own_poker_rows_from_today() {
+    let test_db = test_db().await;
+    let user = create_test_user(&test_db.db, "poker-net-player").await;
+    let other = create_test_user(&test_db.db, "poker-net-other").await;
+    let client = test_db.db.get().await.expect("db client");
+    UserChips::admin_grant(&**client, user.id, 10_000)
+        .await
+        .expect("grant");
+    for (player, mv, amount, hand) in [
+        (user.id, ChipMove::PokerBet, 5_000, "yesterday"),
+        (user.id, ChipMove::PokerBet, 700, "today-1"),
+        (user.id, ChipMove::PokerPayout, 300, "today-1"),
+        (user.id, ChipMove::PokerBet, 200, "today-2"),
+        (user.id, ChipMove::BlackjackBet, 1_000, "round"),
+        (other.id, ChipMove::PokerPayout, 900, "today-1"),
+    ] {
+        UserChips::apply(&**client, player, mv, amount, hand)
+            .await
+            .expect("chip move")
+            .expect("balance covers it");
+    }
+    client
+        .execute(
+            "UPDATE chip_ledger SET created_at = date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' - interval '1 hour'
+             WHERE user_id = $1 AND source_ref = 'yesterday'",
+            &[&user.id],
+        )
+        .await
+        .expect("age row");
+
+    let net = UserChips::poker_net_today(&**client, user.id)
+        .await
+        .expect("net");
+    assert_eq!(net, -600);
 }

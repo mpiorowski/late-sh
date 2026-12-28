@@ -1,6 +1,7 @@
 //! The keys and clicks of the reef full screen (`a` on Home). The meal is
 //! the house's one feed path (`input::feed_aquarium_globally`), the same a
-//! click on the tile takes. `s` goes to the Shop for more fish.
+//! click on the tile takes, on `w`, the care key every companion's box
+//! shares. `s` goes to the Shop for more fish.
 
 use crate::app::{
     input::{MouseButton, MouseEventKind, ParsedInput},
@@ -11,7 +12,7 @@ pub(crate) fn handle_modal_input(app: &mut App, event: ParsedInput) {
     match event {
         ParsedInput::Byte(0x1B | b'q' | b'Q' | b'a' | b'A')
         | ParsedInput::Char('q' | 'Q' | 'a' | 'A') => close(app),
-        ParsedInput::Byte(b'f' | b'F') | ParsedInput::Char('f' | 'F') => {
+        ParsedInput::Byte(b'w' | b'W') | ParsedInput::Char('w' | 'W') => {
             crate::app::input::feed_aquarium_globally(app);
         }
         // More fish: the Shop on the Companions tab, where the tank's

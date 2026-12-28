@@ -47,6 +47,7 @@ use tokio::sync::{Semaphore, broadcast, mpsc, watch};
 use tracing::{Instrument, info_span};
 
 use crate::app::activity::lounge::SYSTEM_FINGERPRINT;
+use crate::app::chat::headline::{self, Headline};
 use crate::app::chat::slur;
 use crate::app::games::chips::svc::ChipService;
 use crate::authz::{Caps, Permissions, Tier};
@@ -78,6 +79,9 @@ type HistoryPage = (Vec<ChatMessage>, HashMap<Uuid, String>);
 const MODERATORS_SLUG: &str = "moderators";
 
 const HISTORY_LIMIT: i64 = 500;
+/// The most live pins a room load reads. Only the newest shows; the rest
+/// are the ones that come back as it runs out.
+const PINNED_LIMIT: i64 = 8;
 /// Concurrent chat reads (room tails, discover) allowed at once; the rest
 /// queue on `read_permits`.
 const READ_PERMITS: usize = 8;
@@ -340,12 +344,9 @@ pub struct ChatService {
     refresh_signal_rx: Arc<Mutex<Option<mpsc::UnboundedReceiver<Uuid>>>>,
     read_permits: Arc<Semaphore>,
     /// The #lounge feed bot's user id, published once by
-    /// `activity::lounge::start_lounge_feed_task` after it ensures the row.
-    /// Snapshots hand it to `list_for_user_with_state` so activity lines are
-    /// excluded by a UUID compare instead of a per-message join into `users`.
-    /// `None` until that task runs, which only means a brief window at boot
-    /// where a system line could count toward a badge; the next snapshot
-    /// corrects it.
+    /// `activity::lounge::start_lounge_feed_task` after it ensures the row:
+    /// the author of the house lines (`send_house_line_task`). `None` until
+    /// that task runs, and the house says nothing before it.
     system_user_id: Arc<Mutex<Option<Uuid>>>,
 }
 
@@ -387,6 +388,7 @@ pub struct SendLoungeMessageTask {
     pub body: String,
     pub request_id: Option<Uuid>,
     pub join_if_needed: bool,
+    pub wording: Wording,
     pub failure_log: &'static str,
 }
 
@@ -404,16 +406,24 @@ struct SendMessageParams {
 
 /// Whose words a line carries. The bar slurs a patron's own words and
 /// their `@name`s notify; a line the house builds for them out of text
-/// they never wrote (a News card's page title, a hung piece's title)
-/// gets neither.
+/// they never wrote (a News card's page title, a hung piece's title, an
+/// activity line) gets neither.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Wording {
+pub enum Wording {
     /// Typed by the author.
     Typed,
     /// A #lounge card the house writes in the author's name: a News
     /// share's or a hung Artboard piece's. Kept out of chat standings from
     /// the instant it is inserted.
     HouseCard,
+    /// A #lounge activity-feed line (`activity/lounge.rs`): stored marked
+    /// (`ChatMessage::create_activity_line`), drawn only in the ticker, and
+    /// left out of history, search, unread counts, `/summary` and the paper.
+    Activity,
+    /// A headline the house posts in its own name (`headline.rs`): an
+    /// ordinary message whose `@name`s notify, pinned to the room's title
+    /// for `headline::PIN_HOURS`.
+    Headline(Headline),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1042,6 +1052,9 @@ pub enum ChatEvent {
         user_id: Uuid,
         room_id: Uuid,
         messages: Vec<ChatMessage>,
+        /// The room's live pins (`headline.rs`), newest first. Not a slice
+        /// of `messages`: a pin can be older than the whole tail.
+        pinned: Vec<ChatMessage>,
         message_reactions: HashMap<Uuid, Vec<ChatMessageReactionSummary>>,
         /// Gild markers for this page. Absent means ungilded, which is
         /// almost every message.
@@ -1728,7 +1741,7 @@ impl ChatService {
         // server CPU; latency is what bounds `refresh_registered_sessions`,
         // which walks every live session in turn.
         let (room_state, friends_and_ignored) = tokio::join!(
-            ChatRoom::list_for_user_with_state(&client, user_id, self.system_user_id()),
+            ChatRoom::list_for_user_with_state(&client, user_id),
             User::friend_and_ignored_user_ids(&client, user_id),
         );
         let UserRoomState {
@@ -2168,6 +2181,10 @@ impl ChatService {
         // divider is now this session's AFK line and nothing over the wire
         // can move it.
         let messages = ChatMessage::list_recent(&client, room_id, HISTORY_LIMIT).await?;
+        // Read apart from the tail: on a busy night a headline that is
+        // still pinned can be further back than the newest `HISTORY_LIMIT`
+        // messages.
+        let pinned = ChatMessage::list_pinned(&client, room_id, Utc::now(), PINNED_LIMIT).await?;
         let message_ids: Vec<Uuid> = messages.iter().map(|message| message.id).collect();
         let author_ids: Vec<Uuid> = messages.iter().map(|message| message.user_id).collect();
         let message_reactions =
@@ -2182,6 +2199,7 @@ impl ChatService {
                 user_id,
                 room_id,
                 messages,
+                pinned,
                 message_reactions,
                 message_gilds,
                 usernames: author_metadata.usernames,
@@ -2258,7 +2276,7 @@ impl ChatService {
 
     /// Load up to `SEARCH_CONTEXT_EACH_SIDE` messages either side of a search
     /// hit (`MessageContextLoaded`, user-targeted, keyed by request id) for
-    /// the modal's detail-pane context window. Read scoping, system-feed lines
+    /// the modal's detail-pane context window. Read scoping, activity lines
     /// and the caller's ignored users are all handled inside
     /// `list_page_for_viewer`; an unreadable room yields an empty window.
     #[allow(clippy::too_many_arguments)]
@@ -2449,7 +2467,7 @@ impl ChatService {
                     // The anchor is spliced in unconditionally: the viewer
                     // asked for this message by name, so it shows even when
                     // the page filters would have dropped it (an ignored
-                    // author, a system line).
+                    // author, an activity line).
                     let mut messages = before;
                     messages.push(anchor);
                     messages.extend(after);
@@ -2510,7 +2528,7 @@ impl ChatService {
     /// the oldest message past `cutoff` by someone else, then load a page
     /// either side of it and answer with the anchor pipeline
     /// (`HistoryAnchorLoaded`). When nothing past the cutoff survives the
-    /// page filters (deleted since, ignored authors, system lines) the
+    /// page filters (deleted since, ignored authors, activity lines) the
     /// answer degrades to a plain tail page (`HistoryPageLoaded`) under the
     /// same request id, so the modal opens at the newest messages exactly
     /// like a `/history` on a caught-up room.
@@ -3534,16 +3552,17 @@ impl ChatService {
             body,
             request_id,
             join_if_needed,
+            wording,
             failure_log,
         } = task;
         let service = self.clone();
         tokio::spawn(
             async move {
                 match service
-                    .send_lounge_message(user_id, body, join_if_needed)
+                    .send_lounge_message_returning(user_id, body, join_if_needed, wording)
                     .await
                 {
-                    Ok(()) => {
+                    Ok(_) => {
                         if let Some(request_id) = request_id {
                             let _ = service.evt_tx.send(ChatEvent::SendSucceeded {
                                 user_id,
@@ -3569,23 +3588,26 @@ impl ChatService {
         );
     }
 
-    /// Post to #lounge and wait for the result. For callers that already
-    /// run in their own task and own the outcome's telemetry; everyone else
-    /// goes through `send_lounge_message_task`.
-    pub(crate) async fn send_lounge_message(
+    /// Post a headline to #lounge as `system_user_id` and wait for the
+    /// result, handing back the row it wrote, `None` for an empty body. For
+    /// callers that already run in their own task and own the outcome's
+    /// telemetry (the herald's project, the award roll, a vote call); the
+    /// activity feed's headlines go through `send_lounge_message_task`.
+    pub(crate) async fn send_lounge_headline(
         &self,
-        user_id: Uuid,
+        system_user_id: Uuid,
+        headline: Headline,
         body: String,
-        join_if_needed: bool,
-    ) -> Result<(), SendError> {
-        self.send_lounge_message_returning(user_id, body, join_if_needed, Wording::Typed)
+    ) -> Result<Option<ChatMessage>, SendError> {
+        self.send_lounge_message_returning(system_user_id, body, true, Wording::Headline(headline))
             .await
-            .map(|_| ())
     }
 
-    /// `send_lounge_message` handing back the row it wrote, `None` for an
-    /// empty body: for a caller that keeps a pointer to its line (a News
-    /// share's card or a hung piece's, `Wording::HouseCard`).
+    /// Post to #lounge and wait for the result, with the `Wording` chosen
+    /// by the caller, handing back the row it wrote, `None` for an empty
+    /// body: for a caller that keeps a pointer to its line (a News share's
+    /// card, a hung piece's or a pet spar's, `Wording::HouseCard`), and under
+    /// `send_lounge_message_task` and `send_lounge_headline`.
     pub(crate) async fn send_lounge_message_returning(
         &self,
         user_id: Uuid,
@@ -3616,7 +3638,8 @@ impl ChatService {
     }
 
     /// Take a house card out of #lounge with what it stood for: a News
-    /// share's story, a hung piece. The caller already decided who may
+    /// share's story, a hung piece, a pet spar that was never stored. The
+    /// caller already decided who may
     /// delete that and audited it, so the row goes as the house's, and
     /// every session drops it. A card already gone (its author deleted it
     /// first) is nothing to do.
@@ -3775,7 +3798,7 @@ impl ChatService {
         // mention task below sees the same body the room will.
         let body = match wording {
             Wording::Typed => self.slurred_body(&client, user_id, &room, body).await?,
-            Wording::HouseCard => body.to_string(),
+            Wording::HouseCard | Wording::Activity | Wording::Headline(_) => body.to_string(),
         };
 
         let message = ChatMessageParams {
@@ -3794,6 +3817,13 @@ impl ChatService {
                 .await?
             }
             Wording::HouseCard => ChatMessage::create_house_card(&client, message).await?,
+            Wording::Activity => ChatMessage::create_activity_line(&client, message).await?,
+            Wording::Headline(headline) => {
+                let pinned_until = headline::pinned_until(Utc::now());
+                let chat = ChatMessage::create_headline(&client, message, pinned_until).await?;
+                metrics::record_chat_headline(headline);
+                chat
+            }
         };
         ChatRoom::touch_updated(&client, room_id).await?;
         ChatRoomMember::mark_read_now(&client, room_id, user_id).await?;
@@ -3810,13 +3840,15 @@ impl ChatService {
         });
         metrics::record_chat_message_sent();
         match wording {
-            Wording::Typed => {
+            // A headline names the people it is about so that they hear of
+            // it: the winner is the one most likely to have been away.
+            Wording::Typed | Wording::Headline(_) => {
                 self.notification_svc
                     .create_mentions_task(user_id, chat.id, room_id, body);
             }
             // An `@name` the author never wrote notifies nobody in their
             // name.
-            Wording::HouseCard => {}
+            Wording::HouseCard | Wording::Activity => {}
         }
         self.pretranslate_for_author(&client, &chat).await;
         tracing::info!(chat_id = %chat.id, "message sent");
@@ -5446,10 +5478,9 @@ impl ChatService {
 
     /// A fresh public room gets two system lines: one in the room telling the
     /// creator to write down what it is about and its rules, and one in
-    /// #moderators so a mod can come and set them for real. Bodies carry no
-    /// `· ` prefix on purpose: prefixed lines are ambient feed lines that the
-    /// TUI diverts into the activity ticker, and these have to read as
-    /// messages (and light an unread badge for the mods).
+    /// #moderators so a mod can come and set them for real. Written as
+    /// ordinary messages, never activity lines (`Wording::Activity`): these
+    /// have to read as messages and light an unread badge for the mods.
     async fn announce_new_public_room(
         &self,
         user_id: Uuid,
@@ -5496,9 +5527,10 @@ impl ChatService {
     /// every drink the bar pours; nothing waits on it, so a failure is
     /// logged here and nowhere else.
     ///
-    /// No `· ` prefix: a prefixed line is an ambient #lounge feed line the
-    /// TUI diverts into the activity ticker and strips out of every room's
-    /// messages, and this one has to read as a message on the wall out back.
+    /// An ordinary message, never an activity line: a marked line
+    /// (`chat_messages.is_activity`) is diverted into the #lounge activity
+    /// ticker and stripped out of every room's messages, and this one has to
+    /// read as a message on the wall out back.
     /// The system user is ensured at startup by the lounge feed task; before
     /// that lands (or with the feed disabled) the house says nothing.
     pub fn send_house_line_task(&self, room_id: Uuid, body: String) {
@@ -5545,31 +5577,6 @@ impl ChatService {
         })
         .await?;
         Ok(())
-    }
-
-    pub fn create_private_room_task(&self, user_id: Uuid, slug: String) {
-        let service = self.clone();
-        let span = info_span!("chat.create_private_room_task", user_id = %user_id, slug = %slug);
-        tokio::spawn(
-            async move {
-                match service.create_private_room(user_id, &slug).await {
-                    Ok(room_id) => {
-                        let _ = service.evt_tx.send(ChatEvent::RoomCreated {
-                            user_id,
-                            room_id,
-                            slug,
-                        });
-                    }
-                    Err(e) => {
-                        let _ = service.evt_tx.send(ChatEvent::RoomCreateFailed {
-                            user_id,
-                            message: e.to_string(),
-                        });
-                    }
-                }
-            }
-            .instrument(span),
-        );
     }
 
     async fn create_private_room(&self, user_id: Uuid, slug: &str) -> Result<Uuid> {
