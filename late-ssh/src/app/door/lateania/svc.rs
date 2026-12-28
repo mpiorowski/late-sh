@@ -815,8 +815,7 @@ pub enum SlotList {
 #[derive(Clone, Debug)]
 pub struct FeatureView {
     pub name: String,
-    /// Short kind tag ("fountain", "plaque", "vista", or "" for plain scenery).
-    pub kind: String,
+    pub kind: FeatureKind,
 }
 
 /// One known ability as shown on the action bar.
@@ -6342,86 +6341,104 @@ impl WorldState {
         let Some(feat) = features.get(idx) else {
             return;
         };
-        if feat.kind == FeatureKind::Villager {
-            // No "you ask X for a moment" preamble: that phrasing implied an
-            // exchange was starting when the line *is* the whole interaction,
-            // which read as "...and? that's it?" A villager's dialogue is the
-            // payoff, not a placeholder for one - present it directly, same
-            // as the "look at" default below does for its own `desc`.
-            //
-            // `Say`, never `Room`: `Room` means "a line of the room
-            // description", and the field layout's Recent feed drops that kind
-            // because the Now panel already carries the description. Tagging
-            // an answer as description threw it away before it rendered, so
-            // asking a villager did nothing at all on screen.
+        if feat.kind != FeatureKind::Villager {
             self.log_to(
                 user_id,
-                LogKind::Say,
-                format!("{} says: \"{}\"", feat.name, feat.desc),
+                LogKind::Normal,
+                format!("You look at {}.", feat.name),
             );
-            self.dirty = true;
-            return;
+            self.log_to(user_id, LogKind::Normal, feat.desc.to_string());
         }
-        self.log_to(
-            user_id,
-            LogKind::Normal,
-            format!("You look at {}.", feat.name),
-        );
-        self.log_to(user_id, LogKind::Normal, feat.desc.to_string());
-        if feat.kind == FeatureKind::Fountain {
-            let safe = self.world.room(room_id).is_some_and(|r| r.safe);
-            if safe {
-                if let Some(p) = self.players.get_mut(&user_id) {
-                    let max = p.max_hp();
-                    p.hp = max;
-                    p.resource = p.max_resource;
-                    p.resurrections_left = p.resurrection_cap;
-                }
+        match feat.kind {
+            FeatureKind::Villager => {
+                // No "you ask X for a moment" preamble: that phrasing implied an
+                // exchange was starting when the line *is* the whole interaction,
+                // which read as "...and? that's it?" A villager's dialogue is the
+                // payoff, not a placeholder for one - present it directly, same
+                // as the "look at" default above does for its own `desc`.
+                //
+                // `Say`, never `Room`: `Room` means "a line of the room
+                // description", and the field layout's Recent feed drops that kind
+                // because the Now panel already carries the description. Tagging
+                // an answer as description threw it away before it rendered, so
+                // asking a villager did nothing at all on screen.
                 self.log_to(
                     user_id,
-                    LogKind::Loot,
-                    "The fountain's clear waters wash through you. Health and power are restored, and your strength to rise again renews."
+                    LogKind::Say,
+                    format!("{} says: \"{}\"", feat.name, feat.desc),
+                );
+            }
+            FeatureKind::Fountain => {
+                let safe = self.world.room(room_id).is_some_and(|r| r.safe);
+                if safe {
+                    if let Some(p) = self.players.get_mut(&user_id) {
+                        let max = p.max_hp();
+                        p.hp = max;
+                        p.resource = p.max_resource;
+                        p.resurrections_left = p.resurrection_cap;
+                    }
+                    self.log_to(
+                        user_id,
+                        LogKind::Loot,
+                        "The fountain's clear waters wash through you. Health and power are restored, and your strength to rise again renews."
+                            .to_string(),
+                    );
+                }
+            }
+            FeatureKind::Bank => {
+                let safe = self.world.room(room_id).is_some_and(|r| r.safe);
+                if safe {
+                    self.use_bank(user_id);
+                }
+            }
+            FeatureKind::QuestGiver => {
+                self.log_to(
+                    user_id,
+                    LogKind::System,
+                    "Their postings are open: pick one and press Enter to take it, or to claim a finished one."
                         .to_string(),
                 );
             }
-        } else if feat.kind == FeatureKind::Bank {
-            let safe = self.world.room(room_id).is_some_and(|r| r.safe);
-            if safe {
-                self.use_bank(user_id);
+            FeatureKind::Smith => {
+                self.log_to(
+                    user_id,
+                    LogKind::System,
+                    "The smith's ledger is open: pick a slot and press Enter to temper it a rank."
+                        .to_string(),
+                );
             }
-        } else if feat.kind == FeatureKind::QuestGiver {
-            self.log_to(
-                user_id,
-                LogKind::System,
-                "Their postings are open: pick one and press Enter to take it, or to claim a finished one."
-                    .to_string(),
-            );
-        } else if feat.kind == FeatureKind::Smith {
-            self.log_to(
-                user_id,
-                LogKind::System,
-                "The smith's ledger is open: pick a slot and press Enter to temper it a rank."
-                    .to_string(),
-            );
-        } else if feat.kind == FeatureKind::Alms {
-            self.log_to(
-                user_id,
-                LogKind::System,
-                "The patrons' roll is open: press Enter to give toward your next title."
-                    .to_string(),
-            );
-        } else if feat.kind == FeatureKind::Housing {
-            self.log_to(
-                user_id,
-                LogKind::System,
-                "Press n to open the housing ledger: buy a deed here, or furnish a home you own from inside it.".to_string(),
-            );
-        } else if feat.kind == FeatureKind::Portal {
-            self.log_to(
-                user_id,
-                LogKind::System,
-                "Press i to open the ways: step through to any waystone you know of.".to_string(),
-            );
+            FeatureKind::Alms => {
+                self.log_to(
+                    user_id,
+                    LogKind::System,
+                    "The patrons' roll is open: press Enter to give toward your next title."
+                        .to_string(),
+                );
+            }
+            FeatureKind::Housing => {
+                self.log_to(
+                    user_id,
+                    LogKind::System,
+                    "Press n to open the housing ledger: buy a deed here, or furnish a home you own from inside it.".to_string(),
+                );
+            }
+            FeatureKind::Portal => {
+                self.log_to(
+                    user_id,
+                    LogKind::System,
+                    "Press i to open the ways: step through to any waystone you know of."
+                        .to_string(),
+                );
+            }
+            // Looking is all these do here: a board's picker is opened by the
+            // client (`State::activate_selection`), and the stable and the craft
+            // stations have keys of their own.
+            FeatureKind::Scenery
+            | FeatureKind::Plaque
+            | FeatureKind::Vista
+            | FeatureKind::Board
+            | FeatureKind::Stable
+            | FeatureKind::CraftStation(_) => {}
         }
         self.dirty = true;
     }
@@ -11849,7 +11866,7 @@ impl WorldState {
                 .iter()
                 .map(|f| FeatureView {
                     name: f.name.to_string(),
-                    kind: f.kind.tag().to_string(),
+                    kind: f.kind,
                 })
                 .collect();
 

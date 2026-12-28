@@ -2056,6 +2056,7 @@ fn what_this_room_offers_leads_the_panel_and_the_standing_keys_stay_short() {
 #[test]
 fn a_key_promoted_into_you_can_is_not_repeated_in_the_standing_keys() {
     use super::super::svc::FeatureView;
+    use super::super::world::FeatureKind;
     use super::{footer_hints, room_action_entries, room_actions};
 
     // A room with something to look at: `o` is the key for it, and it is loud
@@ -2063,7 +2064,7 @@ fn a_key_promoted_into_you_can_is_not_repeated_in_the_standing_keys() {
     let mut view = empty_player_view();
     view.features = vec![FeatureView {
         name: "a mossy well".to_string(),
-        kind: "well".to_string(),
+        kind: FeatureKind::Scenery,
     }];
     let actions: String = room_actions(&view)
         .iter()

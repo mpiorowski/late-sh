@@ -27,7 +27,7 @@ use super::{
         CraftView, InvView, LeaderboardEntry, LogKind, MobView, PetView, PlayerView, QuestKind,
         QuestView, SectionRow, ShopView,
     },
-    world::{Dir, RoomId},
+    world::{Dir, FeatureKind, RoomId},
 };
 
 const SIDE_WIDE: u16 = 34;
@@ -736,7 +736,6 @@ fn field_ground(biome: super::world::Biome, hx: i32, hy: i32) -> (char, Color) {
 /// crafting station, or an actionable feature (stable, portal, bank, quest
 /// board, housing clerk, fountain). All static, so this costs no snapshot data.
 fn is_service_room(id: u32) -> bool {
-    use super::world::FeatureKind;
     super::items::shop_at(id).is_some()
         || !super::world::craft_stations_at(id).is_empty()
         || super::world::features_at(id).iter().any(|f| {
@@ -4901,16 +4900,12 @@ fn room_panel(
         lines.push(section("Of note"));
         for feat in &view.features {
             // Actionable things get a diamond marker so they pop like loot.
-            let label = if is_actionable_feature(&feat.kind) {
+            let label = if is_actionable_feature(feat.kind) {
                 format!("◆ {}", feat.name)
             } else {
                 format!("· {}", feat.name)
             };
-            lines.extend(side_text_wrap(
-                &label,
-                interactable_color(&feat.kind),
-                width,
-            ));
+            lines.extend(side_text_wrap(&label, interactable_color(feat.kind), width));
         }
     }
     if !view.mobs.is_empty() {
@@ -6067,12 +6062,12 @@ fn examine_panel(view: &PlayerView, cursor: usize) -> (Vec<Line<'static>>, Optio
             sel_line = Some(lines.len());
         }
         let marker = if selected { ">" } else { " " };
-        let tag = if feat.kind.is_empty() {
+        let tag = if feat.kind.tag().is_empty() {
             String::new()
         } else {
-            format!(" [{}]", feat.kind)
+            format!(" [{}]", feat.kind.tag())
         };
-        let actionable = is_actionable_feature(&feat.kind);
+        let actionable = is_actionable_feature(feat.kind);
         let style = if selected {
             Style::default()
                 .fg(theme::TEXT_BRIGHT())
@@ -6080,10 +6075,10 @@ fn examine_panel(view: &PlayerView, cursor: usize) -> (Vec<Line<'static>>, Optio
                 .add_modifier(Modifier::BOLD)
         } else if actionable {
             Style::default()
-                .fg(interactable_color(&feat.kind))
+                .fg(interactable_color(feat.kind))
                 .add_modifier(Modifier::BOLD)
         } else {
-            Style::default().fg(interactable_color(&feat.kind))
+            Style::default().fg(interactable_color(feat.kind))
         };
         let bullet = if actionable { "◆" } else { marker };
         lines.push(Line::from(Span::styled(
@@ -8209,42 +8204,44 @@ fn rarity_color(rarity: &str) -> Color {
 /// from plain room text the way loot does. A fountain you drink from reads
 /// green; vendors and usables you trade/act at read gold; purely lookable
 /// scenery (a plaque, a vista) reads a softer cyan "examine me".
-fn interactable_color(kind: &str) -> ratatui::style::Color {
+fn interactable_color(kind: FeatureKind) -> ratatui::style::Color {
     match kind {
-        "fountain" => theme::SUCCESS(),
-        "bank" | "board" | "stable" | "clerk" | "smith" | "alms" | "quest" => theme::AMBER_GLOW(),
+        FeatureKind::Fountain => theme::SUCCESS(),
+        FeatureKind::Bank
+        | FeatureKind::Board
+        | FeatureKind::Stable
+        | FeatureKind::Housing
+        | FeatureKind::CraftStation(_)
+        | FeatureKind::QuestGiver
+        | FeatureKind::Smith
+        | FeatureKind::Alms => theme::AMBER_GLOW(),
         // Villagers (Genesys) get their own colour so they stand out at a
         // glance from every other lookable thing in the room.
-        "villager" => theme::BOT(),
-        _ if is_craft_station(kind) => theme::AMBER_GLOW(),
-        _ => theme::MENTION(),
+        FeatureKind::Villager => theme::BOT(),
+        FeatureKind::Scenery | FeatureKind::Plaque | FeatureKind::Vista | FeatureKind::Portal => {
+            theme::MENTION()
+        }
     }
-}
-
-/// The craft-station feature tags (see `CraftSkill::station`), which read as
-/// actionable like the other vendors.
-fn is_craft_station(kind: &str) -> bool {
-    matches!(
-        kind,
-        "forge" | "workbench" | "tannery" | "alchemy lab" | "cooking fire"
-    )
 }
 
 /// Whether a feature kind is something you actively use/trade at (vs. just look
 /// at). Drives a brighter, bolder treatment so actionable things pop.
-fn is_actionable_feature(kind: &str) -> bool {
-    matches!(
-        kind,
-        "fountain"
-            | "bank"
-            | "board"
-            | "stable"
-            | "clerk"
-            | "villager"
-            | "smith"
-            | "alms"
-            | "quest"
-    ) || is_craft_station(kind)
+fn is_actionable_feature(kind: FeatureKind) -> bool {
+    match kind {
+        FeatureKind::Fountain
+        | FeatureKind::Bank
+        | FeatureKind::Board
+        | FeatureKind::Stable
+        | FeatureKind::Housing
+        | FeatureKind::CraftStation(_)
+        | FeatureKind::Villager
+        | FeatureKind::QuestGiver
+        | FeatureKind::Smith
+        | FeatureKind::Alms => true,
+        FeatureKind::Scenery | FeatureKind::Plaque | FeatureKind::Vista | FeatureKind::Portal => {
+            false
+        }
+    }
 }
 
 #[cfg(test)]

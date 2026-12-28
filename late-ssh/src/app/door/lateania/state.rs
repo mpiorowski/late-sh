@@ -16,6 +16,7 @@ use uuid::Uuid;
 use super::classes::Class;
 use super::svc::{LateaniaService, MudSnapshot, PlayerView, empty_player_view};
 use super::world::Dir;
+use super::world::FeatureKind;
 use super::world::RoomId;
 use super::worldmap::{Coord, MapCamera, Route, TrackAim};
 
@@ -563,21 +564,23 @@ impl State {
     /// directly; the render pass clamps it to the content, so running past the
     /// end is harmless.
     pub fn scroll_up(&mut self) {
-        if self.list_len() == 0 {
-            let cur = self.list_scroll.get();
-            self.list_scroll.set(cur.saturating_sub(1));
-            return;
+        match self.list_len() {
+            None | Some(0) => {
+                let cur = self.list_scroll.get();
+                self.list_scroll.set(cur.saturating_sub(1));
+            }
+            Some(_) => self.cursor_up(),
         }
-        self.cursor_up();
     }
 
     pub fn scroll_down(&mut self) {
-        if self.list_len() == 0 {
-            let cur = self.list_scroll.get();
-            self.list_scroll.set(cur + 1);
-            return;
+        match self.list_len() {
+            None | Some(0) => {
+                let cur = self.list_scroll.get();
+                self.list_scroll.set(cur + 1);
+            }
+            Some(_) => self.cursor_down(),
         }
-        self.cursor_down();
     }
 
     /// Crafting rows: collapsible skill headers + the recipes of expanded skills.
@@ -643,9 +646,11 @@ impl State {
         }
     }
 
-    /// Current list length for whichever list panel is active (for cursor clamp).
-    fn list_len(&self) -> usize {
-        match self.panel {
+    /// Row count of the active list panel (for cursor clamp), or `None` for a
+    /// panel that is not a list. The one place that says which panels are
+    /// lists: `input` asks it whether the keys move a cursor or the character.
+    pub(super) fn list_len(&self) -> Option<usize> {
+        let len = match self.panel {
             Panel::Abilities => self.view().abilities.len(),
             Panel::Examine => self.view().features.len(),
             Panel::Titles => self.view().titles.len(),
@@ -666,8 +671,11 @@ impl State {
             Panel::Appearance => self.view().appearance.len(),
             // These panels' cursors walk headers + visible items, not the raw list.
             Panel::Inventory | Panel::Shop | Panel::Crafting => self.active_rows().len(),
-            _ => 0,
-        }
+            Panel::Room | Panel::Character | Panel::Map | Panel::Leaderboard | Panel::Rail => {
+                return None;
+            }
+        };
+        Some(len)
     }
 
     pub fn cursor_up(&mut self) {
@@ -675,9 +683,9 @@ impl State {
     }
 
     pub fn cursor_down(&mut self) {
-        let len = self.list_len();
-        if len > 0 && self.cursor + 1 < len {
-            self.cursor += 1;
+        match self.list_len() {
+            Some(len) if self.cursor + 1 < len => self.cursor += 1,
+            Some(_) | None => {}
         }
     }
 
@@ -1116,17 +1124,27 @@ impl State {
                 // also opens its picker on top, because choosing what to accept
                 // or claim must be an explicit decision rather than a blind
                 // draw (the same shape as the Portal's look + fast-travel menu).
-                let kind = self
-                    .view()
-                    .features
-                    .get(self.cursor)
-                    .map(|f| f.kind.clone())
-                    .unwrap_or_default();
+                let kind = self.view().features.get(self.cursor).map(|f| f.kind);
                 self.svc.interact_task(self.user_id, self.cursor);
-                match kind.as_str() {
-                    "board" | "quest" => self.set_panel(Panel::Board),
-                    "smith" | "alms" => self.set_panel(Panel::Services),
-                    _ => {}
+                match kind {
+                    Some(FeatureKind::Board | FeatureKind::QuestGiver) => {
+                        self.set_panel(Panel::Board)
+                    }
+                    Some(FeatureKind::Smith | FeatureKind::Alms) => self.set_panel(Panel::Services),
+                    // Nothing to open; `None` is a cursor past the last feature.
+                    Some(
+                        FeatureKind::Scenery
+                        | FeatureKind::Fountain
+                        | FeatureKind::Bank
+                        | FeatureKind::Plaque
+                        | FeatureKind::Vista
+                        | FeatureKind::Stable
+                        | FeatureKind::Housing
+                        | FeatureKind::CraftStation(_)
+                        | FeatureKind::Portal
+                        | FeatureKind::Villager,
+                    )
+                    | None => {}
                 }
             }
             Panel::Board => {

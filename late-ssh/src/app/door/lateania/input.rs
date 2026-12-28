@@ -196,24 +196,7 @@ pub fn handle_key(state: &mut State, byte: u8) -> InputAction {
     }
 
     let panel = state.panel();
-    let in_list = matches!(
-        panel,
-        Panel::Inventory
-            | Panel::Shop
-            | Panel::Examine
-            | Panel::Titles
-            | Panel::Follow
-            | Panel::Stable
-            | Panel::Taming
-            | Panel::Housing
-            | Panel::Portal
-            | Panel::Board
-            | Panel::Services
-            | Panel::Appearance
-            | Panel::Crafting
-            | Panel::Abilities
-            | Panel::Quests
-    );
+    let in_list = state.list_len().is_some();
 
     // Number keys: select a list row when a list panel is open, else use an ability.
     if (b'1'..=b'9').contains(&byte) {
@@ -614,24 +597,7 @@ pub fn handle_arrow(state: &mut State, key: u8) -> bool {
         }
         return true;
     }
-    let in_list = matches!(
-        state.panel(),
-        Panel::Inventory
-            | Panel::Shop
-            | Panel::Examine
-            | Panel::Titles
-            | Panel::Follow
-            | Panel::Stable
-            | Panel::Taming
-            | Panel::Housing
-            | Panel::Portal
-            | Panel::Board
-            | Panel::Services
-            | Panel::Appearance
-            | Panel::Crafting
-            | Panel::Abilities
-            | Panel::Quests
-    );
+    let in_list = state.list_len().is_some();
     match key {
         b'A' => {
             if in_list {
