@@ -245,7 +245,7 @@ Character save schema v5 stores class, XP/level, carried/banked gold, HP, last s
 - The `door` folder holds the door family; what every door shares is `../CONTEXT.md`. Keep Lateania-specific behavior here, not there.
 - Shared door-game host contracts live in sibling `door/game.rs`. Keep that interface minimal; do not push Lateania-specific state into the shared trait.
 - **Every single-letter key (a-z, A-Z) and every sensible standalone symbol (`!;:~'/[]<>,.` and space) is already bound at the top-level `input.rs` match.** Confirmed by grepping every `b'...'` literal in the file - there is no free key left for a new dedicated world-action or panel toggle. A new interactive panel has to piggyback on an existing entry point (`Panel::Board` opens via the Examine list instead of its own key) rather than claim a new binding; check with a grep before assuming one is free.
-- **A panel reachable only via Examine (not its own key) still needs the same three wiring points every other list panel does**: `state.rs`'s `list_len()` match, the `in_list` `matches!` block in `input.rs` (both copies - `handle_key` and `handle_arrow` each have their own), and `activate_selection`'s dispatch. Missing any one of these compiles fine and silently breaks cursor movement or number-key selection for just that panel.
+- **A panel reachable only via Examine (not its own key) still needs the same two wiring points every other list panel does**: `state.rs`'s `list_len()` match, which both input handlers ask and which does not build until a new `Panel` variant has an arm, and `activate_selection`'s dispatch. Missing the second compiles fine and silently breaks Enter and number-key selection for just that panel.
 
 ---
 

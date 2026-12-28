@@ -147,7 +147,7 @@ The road is the right-hand half: the seven crowns to L35, the seals at L40, the 
 
 ### The gate spine [VOLATILE]
 
-**Six hard gates, all of them in one function**: `Service::can_cross_progression_gate`. Nothing else in the world checks a title to let you walk somewhere. The seven `*_GATE_TITLE` consts feed those six checks: the Frontier stair needs four titles at once, and Yssgar's Bane opens two gates.
+**Six hard gates, all of them in one function**: `gate_refusal` in `svc.rs`. Walking and following ask it through `can_cross_progression_gate`, which logs the refusal; the haven retreat and flight ask it directly. Nothing else in the world checks a title to let you walk somewhere. The seven `*_GATE_TITLE` consts feed those six checks: the Frontier stair needs four titles at once, and Yssgar's Bane opens two gates.
 
 ```
   Elder Treant ──────────────▶ the first dungeon ladder
@@ -185,7 +185,7 @@ Nine named bosses sit on the critical path; seven of them hold a key.
 - **A hard gate is a title check; the 20-zone realms are not gated at all.** The Frontier, the Reaches, and Kaelmyr are each a chain of 20 zones where **each zone's boss room holds the `Down` exit into the next zone** (`extend_frontier`, `extend_reaches`, `extend_kaelmyr`). Reaching Yssgar means walking through 19 prior boss chambers, but no title is checked on any of them, so nothing forces a player to actually kill them. Depth and a boss standing in the doorway are the whole obstacle.
 - **The last two titles hand over whole continents.** King's Bane -> all 20 zones of the Reaches, Yssgar's Bane -> all 20 of Kaelmyr and all 12 of Kaldervik. This is deliberate; the gauntlet, not the gate, is what paces the back half.
 - **Kaelmyr has exactly one door and it is inside Yssgar's room.** `kaelmyr_seagate_room` finds the room where `Yssgar, the Sundering Deep` spawns and hangs `Dir::Down` there. There is no second entrance, so Kaethyr is unreachable without the Yssgar title by either walking or the Ways. Kaldervik's one door is in the same room: `hang_frostfjords` gives the seawall stair the chamber's first free exit.
-- **The Ways carry no gate rules of their own.** A waystone destination is offered on `world::waystone_is_known` (have you stood there) and nothing else, so **every title check in the game lives in `can_cross_progression_gate`**. Fast travel still cannot skip a gate, because it only ever returns you somewhere you already walked.
+- **The Ways carry no gate rules of their own.** A waystone destination is offered on `world::waystone_is_known` (have you stood there) and nothing else, so **every title check in the game lives in `gate_refusal`**. Fast travel still cannot skip a gate, because it only ever returns you somewhere you already walked.
 
 ### The connections
 
@@ -237,7 +237,7 @@ The Ways (`portal_destinations()`) run in parallel to all of the above and are t
   + 4 Portal Villages (8000+) and 20 island landings (20000+) .... always
 ```
 
-**The Ways carry no progression rules of their own.** `waystone_is_known` (`world.rs`) is the whole rule: a mainland gate answers once `player.visited` holds it, and the archipelago always answers because its rooms have no directional exits and a visited rule would orphan them. `svc::travel` and the panel both filter through it, and the panel reports `known/total` far gates rather than listing what is missing. There is deliberately **no** title check here: the three sealed continents need none, since a visited set cannot hold a Reaches, Kaelmyr or Kaldervik room unless `can_cross_progression_gate` already let the player walk in. That keeps every progression rule in one function.
+**The Ways carry no progression rules of their own.** `waystone_is_known` (`world.rs`) is the whole rule: a mainland gate answers once `player.visited` holds it, and the archipelago always answers because its rooms have no directional exits and a visited rule would orphan them. `svc::travel` and the panel both filter through it, and the panel reports `known/total` far gates rather than listing what is missing. There is deliberately **no** title check here: the three sealed continents need none, since a visited set cannot hold a Reaches, Kaelmyr or Kaldervik room unless `gate_refusal` already let the player in. That keeps every progression rule in one function.
 
 Embergate's square needs no special case despite the visited seed being `tutorial_start_room()`, not room 1: a waystone can only be used by standing on it, and standing in room 1 is what marks it visited, so the home anchor is always known by the time it could matter. Pinned by `the_ways_only_carry_you_where_you_have_already_stood`, `a_gate_title_alone_does_not_open_the_ways`, and `the_archipelago_answers_without_a_title_or_a_prior_visit` in `svc_test.rs`.
 
