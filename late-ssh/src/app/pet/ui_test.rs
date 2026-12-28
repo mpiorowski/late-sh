@@ -10,7 +10,7 @@ use ratatui::{Terminal, backend::TestBackend, layout::Rect};
 use super::{
     LEG_TICKS, Neighbours, PET_BOX_MIN_ROWS, PetArt, PetPose, PetView, Portrait, STROLL_TICKS,
     WATCH_TICKS, WatchSide, WatchTarget, draw_pet_box, frame_changed, guest_label, mini_line,
-    pick_name, portrait_lines, portrait_with_guests, status_line, still_rows,
+    pick_name, portrait_eyes, portrait_lines, portrait_with_guests, status_line, still_rows,
 };
 use crate::app::common::text_layout;
 use crate::app::pet::session::{
@@ -516,6 +516,20 @@ fn mini(species: PetSpecies, form: Form, carries: Option<TreatKind>) -> String {
         .collect();
     assert_eq!(usize::from(width), text.chars().count());
     text
+}
+
+/// A surface with one row for a pet draws that same row, flush: no blank
+/// either side to part a rule with.
+#[test]
+fn a_one_row_portrait_is_the_eye_row_with_no_blank_around_it() {
+    let eyes = |form: Form, mood: PetMood| {
+        portrait_eyes(Portrait::new(PetSpecies::Cat, form, mood, None), 10)
+            .content
+            .into_owned()
+    };
+    assert_eq!(eyes(ADULT, PetMood::Idle), "( o.o )~");
+    // A baby is a head on the floor: its eyes are a row lower.
+    assert_eq!(eyes(Form::Baby, PetMood::Idle), "(o.o) ~");
 }
 
 /// On the Compose rule a hatched pet is the row of its own drawing that
