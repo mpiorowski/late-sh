@@ -3,18 +3,21 @@
 //!
 //! The model reads the title and the description the uploader wrote (the
 //! YouTube Data API, the booth's key), never the message, and no search is
-//! run. The answer is kept by video id (`video_blurbs`), so a video costs
-//! one call whoever posts it and however many read it. Requests funnel
-//! through [`VideoBlurbService::request`]: single-flight, the kept answer
-//! first, a daily cap, and a small gate. Results fan out on a broadcast
-//! that `ChatState::tick` drains. Which rooms may ask is chat's rule
+//! run. The answer is kept by video id (`video_blurbs`), so a video is paid
+//! for once, whoever posts it and however many read it. Requests funnel
+//! through [`VideoBlurbService::request`]: the kept answer first, then a
+//! small gate, the day's cap and a claim on the video's row. The cap and
+//! the claim live in Postgres, so a second replica pays for no video twice
+//! and spends from the same day; the gate and the in-flight set only pace
+//! this process. Results fan out on a broadcast that `ChatState::tick`
+//! drains. Which rooms may ask is chat's rule
 //! (`ChatState::poll_inline_images`): public ones only.
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
 use anyhow::Context;
-use chrono::{NaiveDate, Utc};
+use chrono::{NaiveTime, Utc};
 use late_core::db::Db;
 use late_core::models::video_blurb::VideoBlurb;
 use serde::Deserialize;
@@ -26,13 +29,23 @@ use crate::app::audio::youtube::{VideoText, YoutubeClient};
 use crate::app::common::text_layout;
 use crate::metrics::{self, VideoBlurbResult};
 
-/// Videos asked about per UTC day, per process: the runaway backstop. Past
-/// it a preview goes without its line until the day rolls over. Each one is
-/// also a unit of the Data API's daily 10,000, which the booth needs too.
-pub const VIDEO_BLURB_DAILY_CAP: u32 = 500;
+/// Videos claimed per UTC day, counted in `video_blurbs` so every replica
+/// spends from the same day: the runaway backstop. Past it a preview goes
+/// without its line until the day rolls over. Each one is also a unit of
+/// the Data API's daily 10,000, which the booth needs too. The count and
+/// the claim are two statements, so the day can run over by the calls in
+/// flight.
+pub const VIDEO_BLURB_DAILY_CAP: i64 = 500;
 
 /// A room opened on a run of old links asks about all of them at once.
+/// Per process: it paces the calls, it is not a budget.
 const MAX_CONCURRENT_CALLS: usize = 2;
+
+/// How long a claim with no answer holds its video. Well past the slowest
+/// call, so a claim is only ever taken from a call that failed or a pod
+/// that died, and a video that keeps failing is asked about this often at
+/// most.
+const CLAIM_STALE_AFTER: chrono::Duration = chrono::Duration::minutes(10);
 
 const EVENT_CHANNEL_CAP: usize = 256;
 
@@ -66,8 +79,9 @@ pub struct VideoBlurbService {
     ai: AiService,
     youtube: YoutubeClient,
     event_tx: broadcast::Sender<VideoBlurbEvent>,
+    /// The videos this process is resolving, so its sessions share one
+    /// lookup. The claim in `video_blurbs` is what holds across replicas.
     inflight: Arc<Mutex<HashSet<String>>>,
-    daily_spend: Arc<Mutex<(NaiveDate, u32)>>,
     api_gate: Arc<Semaphore>,
 }
 
@@ -80,7 +94,6 @@ impl VideoBlurbService {
             youtube,
             event_tx,
             inflight: Arc::new(Mutex::new(HashSet::new())),
-            daily_spend: Arc::new(Mutex::new((Utc::now().date_naive(), 0))),
             api_gate: Arc::new(Semaphore::new(MAX_CONCURRENT_CALLS)),
         }
     }
@@ -128,6 +141,7 @@ impl VideoBlurbService {
             }
             Ok(Resolution::Written(VideoBlurb::Nothing)) => (VideoBlurbResult::Nothing, None),
             Ok(Resolution::Unavailable) => (VideoBlurbResult::Unavailable, None),
+            Ok(Resolution::ClaimedElsewhere) => (VideoBlurbResult::ClaimedElsewhere, None),
             Ok(Resolution::CapExhausted) => {
                 tracing::warn!("video blurb daily cap exhausted; refusing until utc rollover");
                 (VideoBlurbResult::CapExhausted, None)
@@ -152,17 +166,29 @@ impl VideoBlurbService {
         if !self.ai.is_enabled() || !self.youtube.has_api_key() {
             return Ok(Resolution::Unavailable);
         }
-        if !self.spend_from_daily_cap() {
-            return Ok(Resolution::CapExhausted);
-        }
 
+        // The claim is taken behind the gate, so its ten minutes never run
+        // out in the queue.
         let _permit = self.api_gate.acquire().await?;
+        {
+            let client = self.db.get().await?;
+            let now = Utc::now();
+            let day_start = now.date_naive().and_time(NaiveTime::MIN).and_utc();
+            if VideoBlurb::claimed_since(&client, day_start).await? >= VIDEO_BLURB_DAILY_CAP {
+                return Ok(Resolution::CapExhausted);
+            }
+            if !VideoBlurb::claim(&client, video_id, now - CLAIM_STALE_AFTER).await? {
+                return Ok(Resolution::ClaimedElsewhere);
+            }
+        }
+        // A failure from here leaves the claim: the video is asked about
+        // again once it is stale.
         let blurb = match self.youtube.fetch_video_text(video_id).await? {
             Some(text) => self.write(&text).await?,
             None => VideoBlurb::Nothing,
         };
         let client = self.db.get().await?;
-        blurb.keep(&client, video_id).await?;
+        blurb.answer(&client, video_id).await?;
         Ok(Resolution::Written(blurb))
     }
 
@@ -190,21 +216,6 @@ impl VideoBlurbService {
         })
     }
 
-    /// One video's worth of the daily cap, reset on UTC day rollover. True
-    /// when the calls may proceed.
-    fn spend_from_daily_cap(&self) -> bool {
-        let today = Utc::now().date_naive();
-        let mut spend = self.daily_spend.lock().expect("daily spend lock poisoned");
-        if spend.0 != today {
-            *spend = (today, 0);
-        }
-        if spend.1 >= VIDEO_BLURB_DAILY_CAP {
-            return false;
-        }
-        spend.1 += 1;
-        true
-    }
-
     #[cfg(test)]
     pub(crate) fn emit_for_test(&self, event: VideoBlurbEvent) {
         let _ = self.event_tx.send(event);
@@ -219,12 +230,17 @@ enum Resolution {
     /// No AI or no YouTube key in this deployment.
     Unavailable,
     CapExhausted,
+    /// Another replica holds the claim, or a call here failed inside the
+    /// last [`CLAIM_STALE_AFTER`]: nothing to say yet, and no call made.
+    ClaimedElsewhere,
 }
 
 /// A model's sentence as one row of chat: whitespace and control characters
 /// folded to single spaces, cut to [`BLURB_MAX_COLUMNS`]. `None` when it is
-/// blank or carries a link: the words behind it are a stranger's, and the
-/// house does not pass their links on.
+/// blank or carries a URL (a scheme, or `www.`): the words behind it are a
+/// stranger's, and the house does not pass their links on. A bare
+/// `name.tld` stays: it is as often a product's name, and a line dropped
+/// here is dropped for good.
 pub(crate) fn one_line(raw: &str) -> Option<String> {
     let line = raw
         .split(|c: char| c.is_whitespace() || c.is_control())

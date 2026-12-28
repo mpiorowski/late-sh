@@ -480,8 +480,9 @@ const LOUNGE_ART_MIN_WIDTH: usize = 40;
 /// sliver. Under it a video card keeps its ascii art.
 const LOUNGE_PICTURE_MIN_WIDTH: usize = 60;
 
-/// In front of a title Enter plays: a News video's card, and the preview of
-/// a YouTube link in chat.
+/// In front of the title of a video to watch: a News video's card (Enter
+/// opens its reader, where `w` plays it), and the preview of a YouTube link
+/// in chat (Enter plays it).
 pub(crate) const WATCH_MARK: &str = "▶ ";
 
 /// What a folded card says its story is about: the sentence written for it,

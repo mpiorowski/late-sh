@@ -423,7 +423,7 @@ fn a_spoiled_link_is_fetched_for_a_preview_only_once_revealed() {
         inline_image_request_candidates(
             &messages,
             revealed,
-            &HashSet::new(),
+            &HashMap::new(),
             &HashMap::new(),
             &HashMap::new(),
             now,
@@ -453,7 +453,7 @@ fn a_visible_link_after_a_hidden_one_waits_for_the_reveal() {
         inline_image_request_candidates(
             &messages,
             revealed,
-            &HashSet::new(),
+            &HashMap::new(),
             &HashMap::new(),
             &HashMap::new(),
             now,
@@ -2231,7 +2231,7 @@ fn inline_image_request_candidates_scan_newest_messages_first() {
     let requests = inline_image_request_candidates(
         &messages,
         &HashSet::new(),
-        &HashSet::new(),
+        &HashMap::new(),
         &HashMap::new(),
         &HashMap::new(),
         now,
@@ -2260,7 +2260,7 @@ fn inline_image_request_candidates_fetch_a_youtube_thumbnail() {
     let requests = inline_image_request_candidates(
         &messages,
         &HashSet::new(),
-        &HashSet::new(),
+        &HashMap::new(),
         &HashMap::new(),
         &HashMap::new(),
         now,
@@ -2305,7 +2305,7 @@ fn inline_image_request_candidates_respect_retry_backoff() {
         inline_image_request_candidates(
             &messages,
             &HashSet::new(),
-            &HashSet::new(),
+            &HashMap::new(),
             &HashMap::new(),
             &failures,
             now,
@@ -2324,7 +2324,7 @@ fn inline_image_request_candidates_respect_retry_backoff() {
         inline_image_request_candidates(
             &messages,
             &HashSet::new(),
-            &HashSet::new(),
+            &HashMap::new(),
             &HashMap::new(),
             &failures,
             now,
@@ -2346,7 +2346,7 @@ fn inline_image_request_candidates_respect_retry_backoff() {
         inline_image_request_candidates(
             &messages,
             &HashSet::new(),
-            &HashSet::new(),
+            &HashMap::new(),
             &HashMap::new(),
             &failures,
             now,
@@ -5148,6 +5148,16 @@ async fn a_video_blurb_lands_on_the_previews_of_its_video() {
     });
     let line = Some("What it is about.".to_string());
     assert_eq!(blurbs, [line.clone(), line, None]);
+
+    // The same line again, from another session's request: nothing to
+    // rebuild.
+    let epoch = state.context_epoch();
+    state.video_blurb_service.emit_for_test(VideoBlurbEvent {
+        video_id: "asked".to_string(),
+        blurb: "What it is about.".to_string(),
+    });
+    let _ = state.tick();
+    assert_eq!(state.context_epoch(), epoch);
 }
 
 /// A room's tail can land before the room list that names the room: the
@@ -5532,6 +5542,74 @@ async fn an_edit_hides_a_revealed_message_again() {
 
     assert!(!state.spoilers_revealed.contains(&spoiled_id));
     assert!(state.reveal_selected_spoilers_in_room(lounge_id));
+}
+
+/// An edit can change the link a message carries. The old link's preview
+/// goes with the old words, live or with a tail reload, and an answer still
+/// out for the old link is not taken as the new one's.
+#[tokio::test]
+async fn an_edit_forgets_the_preview_of_the_old_link() {
+    let test_db = crate::test_helpers::new_test_db().await;
+    let (mut state, lounge_id, message_id) =
+        lounge_with_spoiled_message(&test_db, "watch https://youtu.be/aaaaaaaaaaa").await;
+    let source = |video_id: &str| InlinePreviewSource::Video {
+        video_id: video_id.to_string(),
+    };
+    let preview = |video_id: &str| {
+        InlinePreview::Video(VideoPreview {
+            video_id: video_id.to_string(),
+            picture: Vec::new(),
+            title: Some(video_id.to_string()),
+            blurb: None,
+        })
+    };
+    let shown = |state: &ChatState| match state.inline_image_cache.get(&message_id) {
+        Some(InlinePreview::Video(video)) => Some(video.video_id.clone()),
+        Some(InlinePreview::Image(_)) => panic!("a video preview"),
+        None => None,
+    };
+    state
+        .inline_image_cache
+        .insert(message_id, preview("aaaaaaaaaaa"));
+
+    let mut edited = state
+        .find_message_in_room(lounge_id, message_id)
+        .expect("loaded message")
+        .clone();
+    edited.body = "watch https://youtu.be/bbbbbbbbbbb".to_string();
+    state.replace_message(edited.clone());
+    assert_eq!(shown(&state), None);
+
+    // The scan asked for the new link while the old link's fetch was out.
+    let settings = state.inline_image_render_settings;
+    let tx = state.inline_image_tx.clone().expect("preview channel");
+    state
+        .inline_image_requested
+        .insert(message_id, source("bbbbbbbbbbb"));
+    tx.send((
+        message_id,
+        settings,
+        source("aaaaaaaaaaa"),
+        Ok(preview("aaaaaaaaaaa")),
+    ))
+    .expect("send the late answer");
+    state.poll_inline_images(settings);
+    assert_eq!(shown(&state), None);
+
+    tx.send((
+        message_id,
+        settings,
+        source("bbbbbbbbbbb"),
+        Ok(preview("bbbbbbbbbbb")),
+    ))
+    .expect("send the answer");
+    state.poll_inline_images(settings);
+    assert_eq!(shown(&state), Some("bbbbbbbbbbb".to_string()));
+
+    // The same kind of edit arriving with a tail reload.
+    edited.body = "watch https://youtu.be/ccccccccccc".to_string();
+    state.merge_room_tail(lounge_id, vec![edited]);
+    assert_eq!(shown(&state), None);
 }
 
 fn unread_dm_room(user_a: Uuid, user_b: Uuid) -> (ChatRoom, Vec<ChatMessage>) {

@@ -147,3 +147,23 @@ async fn claiming_an_expired_poll_keeps_the_author_username() {
 
     assert_eq!(claimed.author_username.as_deref(), Some(&*author.username));
 }
+
+/// A refusal travels as its own type, so the service tells it from a fault
+/// without reading its words.
+#[test]
+fn a_refusal_is_carried_as_its_type() {
+    let refusal = |error: anyhow::Error| error.downcast_ref::<PollRefusal>().copied();
+
+    assert_eq!(
+        refusal(normalize_options(vec!["vim".to_string()]).unwrap_err()),
+        Some(PollRefusal::TooFewOptions)
+    );
+    assert_eq!(
+        refusal(normalize_question("  ").unwrap_err()),
+        Some(PollRefusal::QuestionMissing)
+    );
+    assert_eq!(
+        refusal(normalize_duration_secs(7).unwrap_err()),
+        Some(PollRefusal::BadDuration)
+    );
+}

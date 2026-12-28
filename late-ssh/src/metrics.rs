@@ -109,6 +109,9 @@ pub enum VideoBlurbResult {
     CapExhausted,
     /// AI or the YouTube Data API is unconfigured for this deployment.
     Unavailable,
+    /// The video's claim is out: another replica is asking, or a call
+    /// failed inside the claim's ten minutes.
+    ClaimedElsewhere,
     Failed,
 }
 
@@ -4613,6 +4616,7 @@ mod inner {
             VideoBlurbResult::Nothing => "nothing",
             VideoBlurbResult::CapExhausted => "cap_exhausted",
             VideoBlurbResult::Unavailable => "unavailable",
+            VideoBlurbResult::ClaimedElsewhere => "claimed_elsewhere",
             VideoBlurbResult::Failed => "failed",
         }
     }

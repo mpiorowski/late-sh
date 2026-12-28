@@ -35,6 +35,10 @@ fn one_line_is_one_row_of_words_and_never_a_link() {
     assert_eq!(one_line(" \n "), None);
     assert_eq!(one_line("Deals at https://example.com today"), None);
     assert_eq!(one_line("Deals at WWW.example.com today"), None);
+    assert_eq!(
+        one_line("Diagrams drawn in draw.io, start to finish."),
+        Some("Diagrams drawn in draw.io, start to finish.".to_string())
+    );
     let cut = one_line(&"word ".repeat(60)).expect("a long line");
     assert_eq!(cut.chars().count(), 140);
     assert!(cut.ends_with('…'), "{cut}");
@@ -70,10 +74,15 @@ async fn the_model_writes_the_line_or_says_there_is_none() {
 async fn a_kept_line_is_served_without_the_apis() {
     let test_db = new_test_db().await;
     let client = test_db.db.get().await.expect("db client");
+    assert!(
+        VideoBlurb::claim(&client, "kept", chrono::Utc::now())
+            .await
+            .expect("claim")
+    );
     VideoBlurb::About("A small kitchen.".to_string())
-        .keep(&client, "kept")
+        .answer(&client, "kept")
         .await
-        .expect("keep");
+        .expect("answer");
     let service = VideoBlurbService::new(
         test_db.db.clone(),
         AiService::new(false, None),
@@ -97,4 +106,28 @@ async fn a_kept_line_is_served_without_the_apis() {
         service.resolve_inner("new").await.expect("resolve"),
         Resolution::Unavailable
     ));
+}
+
+/// A video whose claim is out is left to whoever holds it: no call is made
+/// here, and there is nothing to say yet.
+#[tokio::test]
+async fn a_video_claimed_elsewhere_is_not_asked_about_again() {
+    let test_db = new_test_db().await;
+    let client = test_db.db.get().await.expect("db client");
+    assert!(
+        VideoBlurb::claim(&client, "held", chrono::Utc::now())
+            .await
+            .expect("claim")
+    );
+    let service = VideoBlurbService::new(
+        test_db.db.clone(),
+        model_saying(r#"{"blurb": "Never asked for."}"#).await,
+        YoutubeClient::new(Some("key".to_string())),
+    );
+
+    assert!(matches!(
+        service.resolve_inner("held").await.expect("resolve"),
+        Resolution::ClaimedElsewhere
+    ));
+    assert_eq!(VideoBlurb::find(&client, "held").await.expect("find"), None);
 }

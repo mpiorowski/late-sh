@@ -1198,8 +1198,8 @@ impl ArticleService {
     }
 
     /// YouTube fast path. oEmbed gives us authoritative title/author/thumbnail
-    /// pinned to the exact URL; the AI is then asked only for a summary with
-    /// that identity injected as context. Worst case on AI failure is the
+    /// pinned to the exact URL; the AI is then asked only for the words, a
+    /// summary and a blurb, with that identity injected as context. Worst case on AI failure is the
     /// generic `youtube_fallback_summary`.
     #[tracing::instrument(skip(self), fields(url = %url))]
     async fn extract_youtube(&self, url: &str) -> Result<ArticleExtraction> {
@@ -1451,7 +1451,9 @@ struct ArticleExtraction {
     #[serde(with = "summary_parser")]
     summary: String,
     /// The page in one sentence. The shape is held by the prompt alone, so
-    /// an answer without it still makes a story.
+    /// an answer without it, or with something else in its place, still
+    /// makes a story.
+    #[serde(default, with = "blurb_parser")]
     blurb: Option<String>,
 }
 
@@ -1664,6 +1666,7 @@ struct YoutubeSummary {
     summary: String,
     /// The video in one sentence, optional for the same reason as
     /// `ArticleExtraction::blurb`.
+    #[serde(default, with = "blurb_parser")]
     blurb: Option<String>,
 }
 
@@ -1690,6 +1693,27 @@ mod summary_parser {
                 Ok(bulleted)
             }
         }
+    }
+}
+
+/// A blurb is a garnish on the reply: a string is taken, and anything else
+/// the model put in its place is no blurb, never a reply that fails to
+/// parse.
+mod blurb_parser {
+    use serde::{Deserialize, Deserializer};
+    use serde_json::Value;
+    pub(super) fn deserialize<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        Ok(match Value::deserialize(deserializer)? {
+            Value::String(text) => Some(text),
+            Value::Null
+            | Value::Bool(_)
+            | Value::Number(_)
+            | Value::Array(_)
+            | Value::Object(_) => None,
+        })
     }
 }
 

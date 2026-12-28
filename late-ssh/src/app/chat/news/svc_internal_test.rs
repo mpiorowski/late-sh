@@ -1,8 +1,8 @@
 use super::{
-    ThumbnailSlot, TweetIdentity, awaits_fetch, display_author, handle_from_author_url,
-    is_ai_blocklisted_url, is_youtube_url, land_thumbnail, plan_thumbnails, ready_thumbnails,
-    truncate_for_chat, tweet_date_from_oembed_html, tweet_status_id, tweet_summary,
-    tweet_text_from_oembed_html, tweet_title, video_stories,
+    ArticleExtraction, ThumbnailSlot, TweetIdentity, YoutubeSummary, awaits_fetch, display_author,
+    handle_from_author_url, is_ai_blocklisted_url, is_youtube_url, land_thumbnail, plan_thumbnails,
+    ready_thumbnails, truncate_for_chat, tweet_date_from_oembed_html, tweet_status_id,
+    tweet_summary, tweet_text_from_oembed_html, tweet_title, video_stories,
 };
 use late_core::models::article::{Article, ArticleFeedItem};
 use late_core::models::article_body::BodyStatus;
@@ -340,4 +340,31 @@ fn a_thumbnail_lands_once_and_only_while_its_story_waits() {
     assert!(!awaits_fetch(&slots, story), "answered");
     land_thumbnail(&mut slots, story, ThumbnailSlot::Failed);
     assert_eq!(ready(&slots), vec![story], "a late failure changes nothing");
+}
+
+/// The blurb is a garnish on the model's reply: missing, null or the wrong
+/// shape, the title and the summary still make a story.
+#[test]
+fn a_misshapen_blurb_never_fails_the_reply() {
+    let blurb_of = |tail: &str| {
+        serde_json::from_str::<ArticleExtraction>(&format!(
+            r#"{{"title": "T", "image_url": null, "summary": "S"{tail}}}"#
+        ))
+        .expect("the reply parses")
+        .blurb
+    };
+    assert_eq!(
+        blurb_of(r#", "blurb": "One line.""#),
+        Some("One line.".to_string())
+    );
+    assert_eq!(blurb_of(""), None);
+    assert_eq!(blurb_of(r#", "blurb": null"#), None);
+    assert_eq!(blurb_of(r#", "blurb": ["One line."]"#), None);
+
+    let video = serde_json::from_str::<YoutubeSummary>(
+        r#"{"summary": ["a", "b"], "blurb": {"text": "One line."}}"#,
+    )
+    .expect("the reply parses");
+    assert_eq!(video.summary, "• a\n• b");
+    assert_eq!(video.blurb, None);
 }
