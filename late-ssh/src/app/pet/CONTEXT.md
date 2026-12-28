@@ -118,7 +118,8 @@ left it, and glad they are back.
   (`PetState::visitors`), which stays until the care box opens and marks
   them seen, else a quiet `[p]` alone, so the pet always says which key
   opens its care box. Meanwhile
-  the full 3-row evolved pet appears in spars, the `p` care box, profiles,
+  the full 3-row evolved pet appears in spars (a bout's folded card
+  keeps the eye row alone, `ui::portrait_eyes`), the `p` care box, profiles,
   Arcade, and the top-right spare corner of the Arcade menu, `Games`,
   `Profiles`, `Leaderboard` and `Calendars`, never over a drawn cell. `TileKind::Pet` stays available in `Ctrl+E`.
 - **Bigger interactive Care Modal** (`modal_ui.rs`): 88 cols wide with a

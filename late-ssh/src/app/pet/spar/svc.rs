@@ -1081,19 +1081,19 @@ fn fallback_line(stake: SparStake, bill: &Bill, starts_in: SparCorner) -> String
     let d = &bill.defender;
     match (stake, starts_in) {
         (SparStake::Friendly, SparCorner::Challenger | SparCorner::Defender) => format!(
-            "⚔ pet spar: {} ({}) meets {} ({}) on the rug",
+            "🥊 pet spar: {} ({}) meets {} ({}) on the rug",
             a.name, a.username, d.name, d.username
         ),
         (SparStake::Claim, SparCorner::Challenger | SparCorner::Defender) => format!(
-            "⚔ rug bout: {} ({}) and {} ({}) push for a free rug",
+            "🥊 rug bout: {} ({}) and {} ({}) push for a free rug",
             a.name, a.username, d.name, d.username
         ),
         (SparStake::Title, SparCorner::Challenger) => format!(
-            "⚔ rug bout: {} ({}) challenges {} ({}) for the rug",
+            "🥊 rug bout: {} ({}) challenges {} ({}) for the rug",
             a.name, a.username, d.name, d.username
         ),
         (SparStake::Title, SparCorner::Defender) => format!(
-            "⚔ rug bout: {} ({}) puts the rug up against {} ({})",
+            "🥊 rug bout: {} ({}) puts the rug up against {} ({})",
             d.name, d.username, a.name, a.username
         ),
     }

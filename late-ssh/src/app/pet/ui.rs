@@ -533,6 +533,24 @@ impl Portrait {
 /// stored mood, standing still and blinking on the wall clock. No box, no
 /// walk.
 pub fn portrait_lines(portrait: Portrait, tick: usize) -> Vec<Line<'static>> {
+    let (body, art) = portrait_art(portrait, tick);
+    art_lines(body, art, 0)
+}
+
+/// The same pet where there is one row for it: the row of `portrait_lines`
+/// that holds its eyes, the tail beside it (`mini_line`), with no blank
+/// either side.
+pub fn portrait_eyes(portrait: Portrait, tick: usize) -> Span<'static> {
+    let (body, art) = portrait_art(portrait, tick);
+    // `mini_line` draws the pet as one span, a blank either side.
+    let (mut line, _) = mini_line(body, art);
+    let pet = line.spans.remove(0);
+    Span::styled(pet.content.trim().to_string(), pet.style)
+}
+
+/// A portrait's body and how it is drawn at `tick`: lying down when it
+/// sulks or sleeps, else standing and looking ahead.
+fn portrait_art(portrait: Portrait, tick: usize) -> (Body, PetArt) {
     let body = Body {
         species: portrait.species,
         form: portrait.form,
@@ -559,8 +577,7 @@ pub fn portrait_lines(portrait: Portrait, tick: usize) -> Vec<Line<'static>> {
             look: Look::Ahead,
         }),
     };
-    let art = PetArt::at(body, pose, tick, PetTravel { x: 0, y: 0 });
-    art_lines(body, art, 0)
+    (body, PetArt::at(body, pose, tick, PetTravel { x: 0, y: 0 }))
 }
 
 /// A pet of `species` in `form`, idle and standing still: its three rows,

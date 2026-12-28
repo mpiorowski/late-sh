@@ -37,6 +37,7 @@ async fn test_list_recent_articles() {
             title: "First Article".to_string(),
             summary: "This is the first article".to_string(),
             ascii_art: "A".to_string(),
+            blurb: None,
         },
     )
     .await
@@ -51,6 +52,7 @@ async fn test_list_recent_articles() {
             title: "Second Article".to_string(),
             summary: "This is the second article".to_string(),
             ascii_art: "B".to_string(),
+            blurb: None,
         },
     )
     .await
@@ -302,6 +304,7 @@ fn share_params(user_id: uuid::Uuid, url: &str) -> ArticleParams {
         title: "Paid Article".to_string(),
         summary: "A shared link".to_string(),
         ascii_art: "A".to_string(),
+        blurb: None,
     }
 }
 

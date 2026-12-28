@@ -19,6 +19,7 @@ async fn share(client: &tokio_postgres::Client, user_id: Uuid, url: &str) -> Art
             title: "Title".to_string(),
             summary: "Summary".to_string(),
             ascii_art: "A".to_string(),
+            blurb: None,
         },
     )
     .await

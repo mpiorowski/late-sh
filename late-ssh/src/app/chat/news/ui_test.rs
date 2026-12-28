@@ -47,6 +47,7 @@ fn card_at(url: &str, body: BodyStatus) -> ArticleFeedItem {
             title: "Why LISTEN/NOTIFY stops scaling".to_string(),
             summary: "• one\n• two\n• three".to_string(),
             ascii_art: String::new(),
+            blurb: None,
         },
         author_username: "mat".to_string(),
         body,
@@ -349,34 +350,37 @@ fn a_lounge_card_is_the_story_beside_its_art() {
     );
 }
 
-/// A card past its ten fresh minutes is folded to two rows, the title and
-/// where it is from, at the whole width: no bullets, no line for News, and
-/// neither its art nor its thumbnail. A minute earlier it is still whole.
+/// A card past its thirty fresh minutes is folded to three rows, the title,
+/// what it is about and where it is from, at the whole width: no bullets, no
+/// line for News, and neither its art nor its thumbnail. A minute earlier it
+/// is still whole. A story with no sentence of its own says its summary's
+/// first point.
 #[test]
-fn an_old_lounge_card_folds_to_its_title_and_where_it_is_from() {
+fn an_old_lounge_card_folds_to_its_title_and_what_it_is_about() {
     let mut item = card_at(VIDEO_URL, BodyStatus::Unavailable);
     item.article.ascii_art = "aaaa\nbbbb\ncccc\ndddd\neeee\nffff".to_string();
     let picture = picture();
-    let rows_at = |minutes: i64| -> Vec<String> {
+    let rows_at = |item: &ArticleFeedItem, minutes: i64| -> Vec<String> {
         let now = item.article.created + chrono::Duration::minutes(minutes);
-        lounge_card_lines(&item, Some(&picture), 60, now)
+        lounge_card_lines(item, Some(&picture), 60, now)
             .iter()
-            .map(|line| {
-                line.spans
-                    .iter()
-                    .map(|span| span.content.as_ref())
-                    .collect()
-            })
+            .map(|line| line.to_string())
             .collect()
     };
-
-    assert_eq!(rows_at(9).len(), 6, "still the whole card");
-    assert_eq!(
-        rows_at(10),
+    let folded = |about: &str| {
         vec![
-            "📰 Why LISTEN/NOTIFY stops scaling".to_string(),
+            "📰 ▶ Why LISTEN/NOTIFY stops scaling".to_string(),
+            about.to_string(),
             "youtube.com · watch · Enter to open".to_string(),
         ]
+    };
+
+    assert_eq!(rows_at(&item, 29).len(), 6, "still the whole card");
+    assert_eq!(rows_at(&item, 30), folded("one"));
+    item.article.blurb = Some("How a queue in Postgres runs out of road.".to_string());
+    assert_eq!(
+        rows_at(&item, 30),
+        folded("How a queue in Postgres runs out of road.")
     );
 }
 
@@ -407,7 +411,7 @@ fn a_video_card_shows_its_picture_in_place_of_its_ascii_art() {
     assert_eq!(
         rows,
         vec![
-            beside(38, "📰 Why LISTEN/NOTIFY stops scaling", &"0".repeat(21)),
+            beside(38, "📰 ▶ Why LISTEN/NOTIFY stops scaling", &"0".repeat(21)),
             beside(38, "• one", &"1".repeat(21)),
             beside(38, "youtube.com · watch · Enter to open", &"2".repeat(21)),
             beside(38, "share a link in News · +500 chips", &"3".repeat(21)),
@@ -423,7 +427,7 @@ fn a_video_card_shows_its_picture_in_place_of_its_ascii_art() {
     assert_eq!(
         rows,
         vec![
-            beside(46, "📰 Why LISTEN/NOTIFY stops scaling", "aaaa"),
+            beside(46, "📰 ▶ Why LISTEN/NOTIFY stops scaling", "aaaa"),
             beside(46, "• one", "bbbb"),
             beside(46, "youtube.com · watch · Enter to open", "cccc"),
             beside(46, "share a link in News · +500 chips", "dddd"),

@@ -288,3 +288,17 @@ fn poll_results_message_reports_no_votes() {
         "---POLL RESULTS---\nWhich editor wins?\n1. vim - 0 votes (0%)\n2. emacs - 0 votes (0%)\nWinner: no votes cast"
     );
 }
+
+/// A poll refusal reaches the banner in its own words; anything else says
+/// only that it failed, whatever its text happens to hold.
+#[test]
+fn poll_error_message_words_a_refusal_and_hides_a_fault() {
+    assert_eq!(
+        poll_error_message(&anyhow::Error::new(PollRefusal::TooFewOptions)),
+        "Poll needs at least two options"
+    );
+    assert_eq!(
+        poll_error_message(&anyhow::anyhow!("pool timed out: poll option is too long")),
+        "Could not update poll"
+    );
+}

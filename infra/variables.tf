@@ -79,7 +79,7 @@ variable "AI_API_KEY" {
 }
 
 variable "YOUTUBE_API_KEY" {
-  description = "YouTube Data API key for queue submit validation."
+  description = "YouTube Data API key for queue submit validation and the line under a chat YouTube link."
   type        = string
   sensitive   = true
 }

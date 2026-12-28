@@ -11,8 +11,8 @@ use uuid::Uuid;
 
 use crate::app::common::{composer, primitives::Banner};
 use late_core::models::article::{
-    ArticleEvent, ArticleFeedItem, ArticleSnapshot, NEWS_FEED_LIMIT, NEWS_SHARE_COOLDOWN,
-    NEWS_SHARE_MAX_PAID_PER_DAY, NEWS_SHARE_REWARD_CHIPS, NewsShareReward,
+    ArticleEvent, ArticleFeedItem, ArticleSnapshot, NEWS_FEED_LIMIT, NEWS_SHARE_MAX_PAID_PER_DAY,
+    NEWS_SHARE_REWARD_CHIPS, NewsShareReward,
 };
 use late_core::models::article_body::BodyStatus;
 use late_core::models::article_read::WatchPosition;
@@ -116,16 +116,19 @@ pub(crate) fn has_fresh_unread_from_others(
 pub(crate) enum CardForm {
     /// The news: the whole card, hard to miss.
     Fresh,
-    /// Old news: its title and where it is from, so a run of shares does
-    /// not push the room's talk off the screen.
+    /// Old news: its title, a line on what it is about and where it is
+    /// from, so a run of shares does not push the room's talk off the
+    /// screen.
     Folded,
 }
 
-/// A card is fresh for as long as its sharer's cooldown runs
-/// (`NEWS_SHARE_COOLDOWN`, from the share itself), so one sharer never has
-/// two whole cards in the room.
-pub(crate) fn card_form(item: &ArticleFeedItem, now: DateTime<Utc>) -> CardForm {
-    match now < item.article.created + NEWS_SHARE_COOLDOWN {
+/// How long a card stays whole: a News share's, a chat YouTube link's
+/// preview and a settled rug bout's alike.
+pub(crate) const CARD_FRESH_FOR: chrono::Duration = chrono::Duration::minutes(30);
+
+/// How a card posted at `posted` draws at `now`.
+pub(crate) fn card_form(posted: DateTime<Utc>, now: DateTime<Utc>) -> CardForm {
+    match now < posted + CARD_FRESH_FOR {
         true => CardForm::Fresh,
         false => CardForm::Folded,
     }
@@ -870,7 +873,7 @@ impl State {
         self.fresh_cards = self
             .lounge_cards
             .values()
-            .filter(|item| card_form(item, now) == CardForm::Fresh)
+            .filter(|item| card_form(item.article.created, now) == CardForm::Fresh)
             .count();
         let folded = self.fresh_cards != fresh_before;
         NewsTick {

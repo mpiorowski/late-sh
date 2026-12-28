@@ -281,8 +281,8 @@ fn parse_bartender_order_pours_a_comped_drink_past_every_price_gate() {
 }
 
 #[test]
-fn parse_bartender_order_accepts_fenced_json_and_defaults_drink() {
-    let raw = "```json\n{\"action\": \"pour\", \"price\": 200, \"line\": \"here you go\"}\n```";
+fn parse_bartender_order_defaults_drink() {
+    let raw = r#"{"action": "pour", "price": 200, "line": "here you go"}"#;
     assert_eq!(
         parse_bartender_order(raw, BartenderTab::Paying { spendable: 900 }, "bartender"),
         BartenderDecision::Pour {

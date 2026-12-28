@@ -5,3 +5,4 @@ pub mod screen;
 pub mod summary;
 pub mod svc;
 pub mod translate;
+pub mod video_blurb;

@@ -22,6 +22,7 @@ fn story(body: BodyStatus) -> ArticleFeedItem {
             title: "Why LISTEN/NOTIFY stops scaling".to_string(),
             summary: "• one listener per process\n• bursts collapse".to_string(),
             ascii_art: "####\n####".to_string(),
+            blurb: None,
         },
         author_username: "mat".to_string(),
         body,

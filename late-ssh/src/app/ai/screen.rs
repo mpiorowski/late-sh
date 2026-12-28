@@ -116,8 +116,7 @@ struct TitleScreenRaw {
 /// Turn the model's JSON into a verdict. Unreadable JSON is a refusal, not an
 /// allow: the whole point of the screen is that untested text never ships.
 fn parse_title_screen(raw: &str) -> TitleScreen {
-    let cleaned = strip_code_fence(raw);
-    match serde_json::from_str::<TitleScreenRaw>(cleaned) {
+    match serde_json::from_str::<TitleScreenRaw>(raw) {
         Ok(verdict) if verdict.allowed => TitleScreen::Allowed,
         Ok(verdict) => TitleScreen::Refused {
             reason: refusal_line(verdict.reason.as_deref()),
@@ -144,18 +143,6 @@ fn refusal_line(reason: Option<&str>) -> String {
         len if len > REASON_MAX_LEN => HOUSE_REFUSAL.to_string(),
         _ => format!("{HOUSE_REFUSAL}: {squeezed}"),
     }
-}
-
-/// Strip a wrapping markdown code fence. Schema mode should never produce one,
-/// but the bartender's order flow sees them anyway, so the same guard is worth
-/// the six lines here rather than reaching into that module for it.
-fn strip_code_fence(raw: &str) -> &str {
-    let trimmed = raw.trim();
-    let Some(rest) = trimmed.strip_prefix("```") else {
-        return trimmed;
-    };
-    let rest = rest.strip_prefix("json").unwrap_or(rest);
-    rest.trim().strip_suffix("```").unwrap_or(rest).trim()
 }
 
 /// What the screen made of a profile bio. Unlike the title screen there is
@@ -245,8 +232,7 @@ struct BioScreenRaw {
 /// all (the claim stays pending and is retried after the stale window),
 /// never a pass: a gate nobody could read must not open.
 fn parse_bio_screen(raw: &str) -> BioScreen {
-    let cleaned = strip_code_fence(raw);
-    match serde_json::from_str::<BioScreenRaw>(cleaned) {
+    match serde_json::from_str::<BioScreenRaw>(raw) {
         Ok(verdict) => {
             tracing::info!(
                 passes = verdict.passes,
