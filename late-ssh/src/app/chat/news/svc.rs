@@ -1452,7 +1452,6 @@ struct ArticleExtraction {
     summary: String,
     /// The page in one sentence. The shape is held by the prompt alone, so
     /// an answer without it still makes a story.
-    #[serde(default)]
     blurb: Option<String>,
 }
 
@@ -1663,9 +1662,8 @@ struct YoutubeIdentity {
 struct YoutubeSummary {
     #[serde(with = "summary_parser")]
     summary: String,
-    /// The page in one sentence. The shape is held by the prompt alone, so
-    /// an answer without it still makes a story.
-    #[serde(default)]
+    /// The video in one sentence, optional for the same reason as
+    /// `ArticleExtraction::blurb`.
     blurb: Option<String>,
 }
 

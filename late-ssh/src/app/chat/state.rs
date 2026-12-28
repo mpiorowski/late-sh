@@ -1025,14 +1025,13 @@ pub struct ChatState {
     pub(crate) summary_requests: HashSet<Uuid>,
     /// What a chat YouTube link is about, handle + result feed
     /// (`app/ai/video_blurb.rs`), the same fire-and-forget contract.
-    pub(crate) video_blurb_service: VideoBlurbService,
+    video_blurb_service: VideoBlurbService,
     video_blurb_rx: tokio::sync::broadcast::Receiver<VideoBlurbEvent>,
-    /// The videos this session asked about, once each: a video with nothing
-    /// to say never answers.
-    pub(crate) video_blurbs_requested: HashSet<String>,
-    /// The lines that came back, by video id. A preview takes its own when
-    /// it lands and when the line does, whichever is later.
-    video_blurbs: HashMap<String, String>,
+    /// The videos this session asked about, once each, with the line that
+    /// came back: `None` until it does, for good when there is nothing to
+    /// say. A preview takes its line when it lands and when the line does,
+    /// whichever is later.
+    video_blurbs: HashMap<String, Option<String>>,
     /// This session's translations for the current target language, keyed by
     /// message id. Cleared when the target language changes.
     pub(crate) translations: HashMap<Uuid, TranslationDisplay>,
@@ -1460,7 +1459,6 @@ impl ChatState {
             summary_requests: HashSet::new(),
             video_blurb_rx: video_blurb_service.subscribe(),
             video_blurb_service,
-            video_blurbs_requested: HashSet::new(),
             video_blurbs: HashMap::new(),
             translations: HashMap::new(),
             translation_hidden: HashSet::new(),
@@ -2046,9 +2044,9 @@ impl ChatState {
                 Err(TryRecvError::Lagged(_)) => continue,
                 Err(TryRecvError::Empty | TryRecvError::Closed) => break,
             };
-            if !self.video_blurbs_requested.contains(&event.video_id) {
+            let Some(line) = self.video_blurbs.get_mut(&event.video_id) else {
                 continue;
-            }
+            };
             for preview in self.inline_image_cache.values_mut() {
                 match preview {
                     InlinePreview::Video(video) if video.video_id == event.video_id => {
@@ -2058,7 +2056,7 @@ impl ChatState {
                     InlinePreview::Video(_) | InlinePreview::Image(_) => {}
                 }
             }
-            self.video_blurbs.insert(event.video_id, event.blurb);
+            *line = Some(event.blurb);
         }
     }
 
@@ -5687,7 +5685,7 @@ impl ChatState {
                 Ok(mut preview) => {
                     match &mut preview {
                         InlinePreview::Video(video) => {
-                            video.blurb = self.video_blurbs.get(&video.video_id).cloned();
+                            video.blurb = self.video_blurbs.get(&video.video_id).cloned().flatten();
                         }
                         InlinePreview::Image(_) => {}
                     }
@@ -5752,8 +5750,9 @@ impl ChatState {
         for (msg_id, source) in requests {
             match &source {
                 InlinePreviewSource::Video { video_id }
-                    if blurbs_allowed && self.video_blurbs_requested.insert(video_id.clone()) =>
+                    if blurbs_allowed && !self.video_blurbs.contains_key(video_id) =>
                 {
+                    self.video_blurbs.insert(video_id.clone(), None);
                     self.video_blurb_service.request(video_id.clone());
                 }
                 InlinePreviewSource::Video { .. } | InlinePreviewSource::Image(_) => {}

@@ -10,8 +10,9 @@ use deadpool_postgres::GenericClient;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum VideoBlurb {
     About(String),
-    /// The video has no description, or one that says nothing about it. An
-    /// answer like the other, so nobody pays to ask again.
+    /// The video is gone, not public or without a description, or its
+    /// description gave no usable line. An answer like the other, so nobody
+    /// pays to ask again.
     Nothing,
 }
 

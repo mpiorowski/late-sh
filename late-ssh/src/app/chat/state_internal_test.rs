@@ -5132,7 +5132,7 @@ async fn a_video_blurb_lands_on_the_previews_of_its_video() {
             }),
         );
     }
-    state.video_blurbs_requested.insert("asked".to_string());
+    state.video_blurbs.insert("asked".to_string(), None);
 
     for video_id in ["asked", "elsewhere"] {
         state.video_blurb_service.emit_for_test(VideoBlurbEvent {

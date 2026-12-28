@@ -1985,18 +1985,18 @@ fn ensure_chat_rows_cache(
         };
         // The rows sit behind the message's pad cell and one more. The
         // cache is keyed on the minute, so a fold needs nothing to call it.
-        let video_preview = match ctx.inline_images.get(&msg.id) {
-            Some(InlinePreview::Video(video)) => Some(video_preview_lines(
-                video,
-                card_form(msg.created, Utc::now()),
-                text_width.saturating_sub(2),
-            )),
-            Some(InlinePreview::Image(_)) | None => None,
-        };
-        let image_lines = match (&video_preview, ctx.inline_images.get(&msg.id)) {
-            (Some(lines), _) => Some(lines.as_slice()),
-            (None, Some(preview)) => Some(preview.picture().as_slice()),
-            (None, None) => None,
+        let video_lines;
+        let image_lines = match ctx.inline_images.get(&msg.id) {
+            Some(InlinePreview::Video(video)) => {
+                video_lines = video_preview_lines(
+                    video,
+                    card_form(msg.created, Utc::now()),
+                    text_width.saturating_sub(2),
+                );
+                Some(video_lines.as_slice())
+            }
+            Some(InlinePreview::Image(picture)) => Some(picture.as_slice()),
+            None => None,
         }
         // A preview fetched before an edit wrapped its link in a spoiler
         // would show the secret as a picture.
