@@ -16,7 +16,8 @@ While an attribute point waits to be placed (`PlayerView::score_offer` non-empty
 
 - Movement: `w/a/s/d`, `h/l` for west/east, and arrow keys for cardinal directions; `<` or `,` for up; `>` or `.` for down.
 - The Matlatesh sea-gate into the Sundered Reaches requires `Bane of the King Who Was Promised Nothing` and uses the same transient two-step warning as the Frontier descent.
-- The ash-gate down from Yssgar's Reaches chamber into Kaelmyr requires `Bane of Yssgar, the Sundering Deep` (`is_kaelmyr_gateway`, `KAELMYR_GATE_TITLE`) and uses the same transient two-step warning. It is the deepest end-game gate in the game.
+- The ash-gate down from Yssgar's Reaches chamber into Kaelmyr requires `Bane of Yssgar, the Sundering Deep` (`is_kaelmyr_gateway`, `KAELMYR_GATE_TITLE`) and uses the same transient two-step warning.
+- The seawall stair out of the same chamber into Kaldervik Hold requires the same title and has no second step: with the title held, the first press crosses. It and the ash-gate are the deepest gates in the game.
 - The first dungeon descent from Whisperwood into Duskhollow requires `Bane of the Elder Treant`.
 - Living-dark entrances from the three capitals require `Bane of the Archdemon Mal'gareth`.
 - The Town Square Frontier descent requires `Bane of the Archdemon Mal'gareth`, `Bane of The Bonewright Lich`, `Bane of the Elder Dryad`, and `Bane of the Abyss-Thing`; after those title gates, it still uses a transient two-step warning: the first `>` logs that the Frontier is older, meaner country for seasoned adventurers, and the next `>` confirms descent. Service-backed non-movement actions clear the pending warning.

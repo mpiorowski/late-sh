@@ -80,22 +80,22 @@ Overlay markers come from `worldmap::pois()`: `★` a zone boss (with its guaran
 
 The map's second page, and the only view that answers **"how do I get there"**. The overhead field (above) is deliberately local: `COMPONENT_MARGIN` is wider than any terminal, so two regions can never share a screen. The text atlas is a flat list with no links. Neither draws a road.
 
-The eighteen atlas regions are drawn as an **atlas**: every country sits at a hand-set place on a character grid, the two hubs every road runs through are walled keeps, and each road between two lands is a line joining them.
+The twenty atlas regions are drawn as an **atlas**: every country sits at a hand-set place on a character grid, the two hubs every road runs through are walled keeps, and each road between two lands is a line joining them.
 
 ```
-THE LANDS OF LATEANIA   5 of 18 walked
+THE LANDS OF LATEANIA   5 of 20 walked
 Every line is a road you can walk. Numbers are zones you have entered.
 
     Aelunor  0/12 ── Silvael ──╮
     Wildbound Waste  0/3 ──╮   │               Wayfarer's Hollow ──╮
    Sunderlakes  0/14 ──╮   │   │       ╭── City Districts ──╮      │
                     ╭──┴───┴───┴───────┴──╮             ╭───┴──────┴──────╮
- Broceliande  0/20 ─┤      OVERWORLD      ├─────────────┤    EMBERGATE    │
-                    ╰──┬───┬───┬───────┬──╯             ╰──┬───────┬──────╯
+ Broceliande  0/20│─┤      OVERWORLD      ├─────────────┤    EMBERGATE    │
+Thornveil Falls  0│12──┬───┬───┬───────┬──╯             ╰──┬───────┬──────╯
     Sunken Catacombs ──╯   │   │       │  Frontier  3/20 ──╯       │
        Thornwood Hollows ──╯   │       │        Hearthward Close ──╯
              Drowned Caverns ──╯       │
-                            Sundered Reaches  0/20
+                            Sundered Reaches  0/20 ───Kaldervik  0/12
                                        │
                                        │
                                  Kaelmyr  0/20
@@ -105,15 +105,17 @@ Only the Ways reach:  Portal Villages · Shattered Archipelago
 walked  ·  not yet  ·  where you stand
 ```
 
-Three earlier attempts are worth knowing about, because all three failed the same way and the next one will too. An **indented tree** was correct and unreadable: the Overworld's ten roads out rendered as a vertical list, exactly what the picture exists to avoid. A **fan** drew a bare `|` down the middle with unattached names either side, which reads as three unrelated columns. A **trunk with spurs** attached each name to the trunk with its own rule, which fixed the attachment but still stacked the Overworld's spurs into a column. The lesson: *a layout algorithm cannot draw this world*. One node holds ten of the sixteen roads, so any generic arrangement collapses into a list. The map is therefore drawn by hand and checked by machine.
+Thornveil Falls is the one label that does not fit its place: with its counter it is 21 columns wide against the 18 left of its anchor (`At::Ends(17)`), so it runs under its own road and over the corner of the Overworld's wall.
+
+Three earlier attempts are worth knowing about, because all three failed the same way and the next one will too. An **indented tree** was correct and unreadable: the Overworld's ten roads out rendered as a vertical list, exactly what the picture exists to avoid. A **fan** drew a bare `|` down the middle with unattached names either side, which reads as three unrelated columns. A **trunk with spurs** attached each name to the trunk with its own rule, which fixed the attachment but still stacked the Overworld's spurs into a column. The lesson: *a layout algorithm cannot draw this world*. One node holds ten of the eighteen roads, so any generic arrangement collapses into a list. The map is therefore drawn by hand and checked by machine.
 
 Load-bearing decisions, all of them deliberate:
 
 - **The placement is authored; which lands touch is not.** `KEEPS`/`PLACES`/`ROADS` in `ui.rs` are a hand-set picture: rows, columns, and the legs each road runs. But `ROADS` may only name a pair `worldmap::land_links` derives from the room graph, and must name every such pair. `the_atlas_draws_every_road_in_the_world_and_invents_none` compares the two sets and fails the build if they ever disagree, so the map can neither invent a road nor lose one. **Adding a country means finding it a place in `PLACES` and a road in `ROADS`** - which is the point: a map nobody placed it on is a map that quietly dropped it.
 - **It reads the room graph and region membership, and nothing else.** `derive_land_links` records an edge wherever one room's exit lands in another region (`region_atlas_entry`). It never looks at a title, a boss, or a level band, so it **cannot drift out of step with `can_cross_progression_gate`**, and it cannot leak a gate rule. Kaelmyr simply sits at the bottom of the long road south under the Sundered Reaches; a player who walks to the Sundering Deep and finds Yssgar in the doorway draws their own conclusion. Naming the gate would answer the question before it was asked.
 - **The two hubs are keeps, and that is what makes the shape drawable.** The Overworld carries ten roads and Embergate five. A bare name has one row above and one below; a box has a whole wall, so each road leaves at its own junction (`┬`/`┴`/`├`/`┤`, worked out in `Canvas::stroke` from whatever the road lands on) and no two spurs share a line. `City Districts` sits between the two keeps because it opens off both of them - the one cycle in an otherwise tree-shaped world.
-- **North of the road is the country you walk to; south of it is the dark.** The living-dark dungeons, the Frontier, the Reaches and Kaelmyr all hang below; the Sunderlakes, Broceliande, Silvael/Aelunor, the Wildbound Waste, Wayfarer's Hollow and the Close sit above. Nothing enforces it but the layout, and `the_atlas_lays_the_realm_out_the_way_it_is_walked` pins it.
-- **A chain reads outward from the hub.** Aelunor is reached through Silvael, so it is drawn the far side of it (`Aelunor ── Silvael ──╮`, the road arriving on Silvael's side); the Reaches and Kaelmyr stack downward for the same reason. Distance on the page is distance from the hub, not reading order.
+- **North of the road is the country you walk to; south of it is the dark.** The living-dark dungeons, the Frontier, the Reaches, Kaelmyr and Kaldervik all hang below; the Sunderlakes, Silvael/Aelunor, the Wildbound Waste and Wayfarer's Hollow sit above. Broceliande opens off the Overworld's west wall with Thornveil Falls under it, and the Close is the one haven drawn below the road. Nothing enforces it but the layout, and `the_atlas_lays_the_realm_out_the_way_it_is_walked` pins it.
+- **A chain reads outward from the hub.** Aelunor is reached through Silvael, so it is drawn the far side of it (`Aelunor ── Silvael ──╮`, the road arriving on Silvael's side); the Reaches and Kaelmyr stack downward for the same reason. Kaldervik opens off the same chamber as Kaelmyr, so it is drawn beside the Reaches rather than below Kaelmyr. Distance on the page is distance from the hub, not reading order.
 - **Every land is named, walked or not.** The name of a country was never the secret; the road to it is. Undiscovered lands render faint, not as `???`, and a road runs faint until both lands it joins are walked. The footer legend says what the three colours mean, since colour is the only thing carrying it.
 - **Depth is in zones, not rooms, and is a number rather than a bar.** `RegionProgress.chain` counts zones with at least one visited room, from `LAND_CHAINS` (names written out, every number read from the generator's own consts). A country can be three zones deep on 2% of its rooms, and depth is the number that says how far in you are. A land absent from `LAND_CHAINS` draws with no depth at all. A shaded `▓░░░` bar was tried and removed: a run of block glyphs renders as one solid rectangle in plenty of terminal fonts, so it read as noise rather than progress.
 - **Labels are anchored to their road, not to a column.** `At::Ends`/`Starts`/`Centered` fix the end that meets the road, so a counter gaining a digit (`3/20` -> `20/20`) pushes the name *away* from the road rather than shoving the road it is attached to. Both `the_land_map_stays_inside_the_narrowest_terminal_it_draws_into` and `no_land_on_the_atlas_is_written_over_by_another` render the fully-walked atlas as well as the fresh one, so a two-digit counter cannot silently overflow or overwrite a neighbour.

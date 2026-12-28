@@ -81,8 +81,9 @@ reward; walls are events, and rare).
 | Crystal | - | Lightning | glass and shard |
 
 **Placement.** One theme table per generated region, beside its zone data and
-in the same order: `FRONTIER/REACHES/KAELMYR/LAKES/BROCELIANDE/AELUNOR_ZONE_THEMES`
-in `world.rs`, `ISLAND_THEMES` in `archipelago.rs`; 126 themed zones. Regulars
+in the same order:
+`FRONTIER/REACHES/KAELMYR/LAKES/BROCELIANDE/AELUNOR/THORNVEIL/FROSTFJORD_ZONE_THEMES`
+in `world.rs`, `ISLAND_THEMES` in `archipelago.rs`; 150 themed zones. Regulars
 inherit the theme at spawn build (an Aelunor spawn wears its zone theme
 whatever affix it rolls). **Every boss carries a weakness** - bosses are the
 fights players actually prepare for, so the prep mechanic must exist there:
