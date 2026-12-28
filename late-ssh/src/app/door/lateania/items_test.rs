@@ -420,9 +420,9 @@ fn crafted_gear_climbs_every_tier_and_clears_the_shop_ceiling() {
 }
 
 #[test]
-fn wildbound_adds_132_regional_finds_with_unique_resolvable_ids() {
+fn the_catalog_holds_156_regional_finds_with_unique_resolvable_ids() {
     let finds = regional_finds();
-    assert_eq!(finds.len(), 132, "14+20+12+20 zones x 2 pieces each");
+    assert_eq!(finds.len(), 156, "14+20+12+20+12 zones x 2 pieces each");
     let mut ids: Vec<u32> = finds.iter().map(|it| it.id).collect();
     ids.sort_unstable();
     let n = ids.len();

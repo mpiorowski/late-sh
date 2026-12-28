@@ -6685,13 +6685,8 @@ fn extend_catacombs(
                 .get(&TASMANIA_SQUARE)
                 .is_some_and(|r| !r.exits.contains_key(d))
         })
-        .unwrap_or(Dir::Down);
-    if let Some(sq) = rooms.get_mut(&TASMANIA_SQUARE) {
-        sq.exits.insert(portal, entrance);
-    }
-    if let Some(r) = rooms.get_mut(&entrance) {
-        r.exits.insert(portal.opposite(), TASMANIA_SQUARE);
-    }
+        .expect("no free exit off the tasmania square for the catacombs");
+    link(rooms, TASMANIA_SQUARE, portal, entrance);
 }
 
 // ---- Thornwood Hollows: a living-forest braided maze (rooms 5200+) --------
@@ -6945,13 +6940,8 @@ fn extend_thornwood(
                 .get(&MELVANALA_SQUARE)
                 .is_some_and(|r| !r.exits.contains_key(d))
         })
-        .unwrap_or(Dir::North);
-    if let Some(sq) = rooms.get_mut(&MELVANALA_SQUARE) {
-        sq.exits.insert(portal, entrance);
-    }
-    if let Some(r) = rooms.get_mut(&entrance) {
-        r.exits.insert(portal.opposite(), MELVANALA_SQUARE);
-    }
+        .expect("no free exit off the melvanala square for the thornwood");
+    link(rooms, MELVANALA_SQUARE, portal, entrance);
 }
 
 // ---- Drowned Caverns: a cellular-automata cave (rooms 5400+) --------------
@@ -7332,13 +7322,8 @@ fn extend_caverns(
                 .get(&MATLATESH_SQUARE)
                 .is_some_and(|r| !r.exits.contains_key(d))
         })
-        .unwrap_or(Dir::Down);
-    if let Some(sq) = rooms.get_mut(&MATLATESH_SQUARE) {
-        sq.exits.insert(portal, entrance);
-    }
-    if let Some(r) = rooms.get_mut(&entrance) {
-        r.exits.insert(portal.opposite(), MATLATESH_SQUARE);
-    }
+        .expect("no free exit off the matlatesh square for the caverns");
+    link(rooms, MATLATESH_SQUARE, portal, entrance);
 }
 
 fn scale_i32(value: i32, numerator: i32, denominator: i32) -> i32 {
@@ -7602,8 +7587,11 @@ fn tune_spawn_balance(spawns: &mut [MobSpawn]) {
             (Band::Frontier, false) => (1, 1, 1, 1, 3, 2),
             (Band::Reaches, true) => (7, 6, 7, 8, 4, 3),
             (Band::Reaches, false) => (4, 3, 4, 5, 3, 2),
-            (Band::Kaelmyr, true) => (5, 6, 4, 5, 4, 3),
-            (Band::Kaelmyr, false) => (4, 5, 2, 3, 3, 2),
+            // Thornveil and the Frostfjords share Kaelmyr's row: a parallel
+            // track is meant to hit like the land it's an alternative to, not
+            // a harder or easier clone of it.
+            (Band::Kaelmyr | Band::Thornveil | Band::Frostfjord, true) => (5, 6, 4, 5, 4, 3),
+            (Band::Kaelmyr | Band::Thornveil | Band::Frostfjord, false) => (4, 5, 2, 3, 3, 2),
             // 1:1, like the Frontier's: `extend_archipelago` authors the
             // numbers it wants fielded and reads them against the crown
             // ladder itself. The old row multiplied damage by 19/10 and 21/10
@@ -7612,12 +7600,6 @@ fn tune_spawn_balance(spawns: &mut [MobSpawn]) {
             // out-hitting the last crown threefold.
             (Band::Archipelago, true) => (1, 1, 1, 1, 1, 1),
             (Band::Archipelago, false) => (1, 1, 1, 1, 1, 1),
-            // Same row as Kaelmyr: a parallel track is meant to hit like the
-            // land it's an alternative to, not a harder or easier clone of it.
-            (Band::Thornveil, true) => (5, 6, 4, 5, 4, 3),
-            (Band::Thornveil, false) => (4, 5, 2, 3, 3, 2),
-            (Band::Frostfjord, true) => (5, 6, 4, 5, 4, 3),
-            (Band::Frostfjord, false) => (4, 5, 2, 3, 3, 2),
         };
         spawn.max_hp = scale_i32(spawn.max_hp, hp_num, hp_den);
         spawn.damage = scale_i32(spawn.damage, dmg_num, dmg_den);
@@ -8417,13 +8399,8 @@ fn extend_reaches(
                 .get(&MATLATESH_SQUARE)
                 .is_some_and(|r| !r.exits.contains_key(d))
         })
-        .unwrap_or(Dir::Down);
-    if let Some(hub) = rooms.get_mut(&MATLATESH_SQUARE) {
-        hub.exits.insert(portal, entrance);
-    }
-    if let Some(r) = rooms.get_mut(&entrance) {
-        r.exits.insert(portal.opposite(), MATLATESH_SQUARE);
-    }
+        .expect("no free exit off the matlatesh square for the reaches");
+    link(rooms, MATLATESH_SQUARE, portal, entrance);
 }
 
 // ==== Kaelmyr, the Ashen Reach ============================================
@@ -9723,6 +9700,24 @@ pub fn is_broceliande_room(id: RoomId) -> bool {
         .contains(&id)
 }
 
+/// The generated lands `region_layout` can place. The overhead map lays their
+/// blocks out west to east in this order (`derive_coords` sorts by it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Region {
+    Aelunor,
+    Broceliande,
+    Catacombs,
+    Caverns,
+    Frontier,
+    Frostfjord,
+    Kaelmyr,
+    Lakes,
+    Reaches,
+    Thornveil,
+    Thornwood,
+    Wildbound,
+}
+
 /// Where a procedurally-generated room sits inside its own generator grid.
 /// `region`/`zone` name the grid it belongs to, `(x, y)` is its cell within
 /// that `zone_w` x `zone_h` grid, and `z` is the map level (0 surface, negative
@@ -9734,7 +9729,7 @@ pub fn is_broceliande_room(id: RoomId) -> bool {
 /// collision-free block rather than flattening the whole world onto one plane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RegionPlacement {
-    pub region: &'static str,
+    pub region: Region,
     pub zone: u32,
     pub x: i32,
     pub y: i32,
@@ -9764,13 +9759,25 @@ pub fn region_layout(id: RoomId) -> Option<RegionPlacement> {
             }
         })
     };
-    if let Some(p) = single("catacombs", CATACOMBS_BASE, CATACOMBS_W, CATACOMBS_H, -1) {
+    if let Some(p) = single(
+        Region::Catacombs,
+        CATACOMBS_BASE,
+        CATACOMBS_W,
+        CATACOMBS_H,
+        -1,
+    ) {
         return Some(p);
     }
-    if let Some(p) = single("thornwood", THORNWOOD_BASE, THORNWOOD_W, THORNWOOD_H, 0) {
+    if let Some(p) = single(
+        Region::Thornwood,
+        THORNWOOD_BASE,
+        THORNWOOD_W,
+        THORNWOOD_H,
+        0,
+    ) {
         return Some(p);
     }
-    if let Some(p) = single("caverns", CAVERNS_BASE, CAVERNS_W, CAVERNS_H, -1) {
+    if let Some(p) = single(Region::Caverns, CAVERNS_BASE, CAVERNS_W, CAVERNS_H, -1) {
         return Some(p);
     }
 
@@ -9793,7 +9800,7 @@ pub fn region_layout(id: RoomId) -> Option<RegionPlacement> {
     };
     if is_frontier_room(id) {
         return Some(multi(
-            "frontier",
+            Region::Frontier,
             FRONTIER_BASE,
             FRONTIER_W as usize,
             FRONTIER_H as usize,
@@ -9803,7 +9810,7 @@ pub fn region_layout(id: RoomId) -> Option<RegionPlacement> {
     }
     if is_reaches_room(id) {
         return Some(multi(
-            "reaches",
+            Region::Reaches,
             REACHES_BASE,
             REACHES_W,
             REACHES_H,
@@ -9813,7 +9820,7 @@ pub fn region_layout(id: RoomId) -> Option<RegionPlacement> {
     }
     if is_kaelmyr_room(id) {
         return Some(multi(
-            "kaelmyr",
+            Region::Kaelmyr,
             KAELMYR_BASE,
             KAELMYR_W,
             KAELMYR_H,
@@ -9822,11 +9829,18 @@ pub fn region_layout(id: RoomId) -> Option<RegionPlacement> {
         ));
     }
     if is_lakes_room(id) {
-        return Some(multi("lakes", LAKES_BASE, LAKES_W, LAKES_H, 0, LAKES_ZONES));
+        return Some(multi(
+            Region::Lakes,
+            LAKES_BASE,
+            LAKES_W,
+            LAKES_H,
+            0,
+            LAKES_ZONES,
+        ));
     }
     if is_broceliande_room(id) {
         return Some(multi(
-            "broceliande",
+            Region::Broceliande,
             BROCELIANDE_BASE,
             BROCELIANDE_W,
             BROCELIANDE_H,
@@ -9836,7 +9850,7 @@ pub fn region_layout(id: RoomId) -> Option<RegionPlacement> {
     }
     if is_aelunor_room(id) {
         return Some(multi(
-            "aelunor",
+            Region::Aelunor,
             AELUNOR_BASE,
             AELUNOR_W,
             AELUNOR_H,
@@ -9849,7 +9863,7 @@ pub fn region_layout(id: RoomId) -> Option<RegionPlacement> {
     }
     if is_thornveil_room(id) {
         return Some(multi(
-            "thornveil",
+            Region::Thornveil,
             THORNVEIL_BASE,
             THORNVEIL_W,
             THORNVEIL_H,
@@ -9859,7 +9873,7 @@ pub fn region_layout(id: RoomId) -> Option<RegionPlacement> {
     }
     if is_frostfjord_room(id) {
         return Some(multi(
-            "frostfjord",
+            Region::Frostfjord,
             FROSTFJORD_BASE,
             FROSTFJORD_W,
             FROSTFJORD_H,
@@ -9904,7 +9918,7 @@ fn wildbound_layout(id: RoomId) -> Option<RegionPlacement> {
         }
     };
     Some(RegionPlacement {
-        region: "wildbound",
+        region: Region::Wildbound,
         zone,
         x,
         y,
@@ -9944,33 +9958,32 @@ pub enum Biome {
 
 pub fn biome_of(id: RoomId) -> Biome {
     if let Some(p) = region_layout(id) {
-        let cavern_zone = match p.region {
-            "reaches" => reaches_zone_is_cavern(p.zone as usize),
-            "kaelmyr" => kaelmyr_zone_is_cavern(p.zone as usize),
-            "lakes" => lakes_zone_is_cavern(p.zone as usize),
-            "broceliande" => broceliande_zone_is_cavern(p.zone as usize),
-            "thornveil" => thornveil_zone_is_cavern(p.zone as usize),
-            "frostfjord" => frostfjord_zone_is_cavern(p.zone as usize),
-            _ => false,
-        };
-        if cavern_zone {
-            return Biome::Cavern;
-        }
+        let zone = p.zone as usize;
         return match p.region {
-            "catacombs" | "caverns" => Biome::Cavern,
-            "thornwood" | "broceliande" | "aelunor" | "thornveil" => Biome::Forest,
-            "kaelmyr" => Biome::Ash,
-            "frostfjord" => Biome::Snow,
-            "lakes" => Biome::Water,
-            "reaches" | "frontier" => Biome::Badlands,
+            Region::Catacombs | Region::Caverns => Biome::Cavern,
+            Region::Thornwood | Region::Aelunor => Biome::Forest,
+            Region::Frontier => Biome::Badlands,
+            // The mixed continents: a zone carved as a cavern reads as one,
+            // whatever the open ground around it is.
+            Region::Reaches if reaches_zone_is_cavern(zone) => Biome::Cavern,
+            Region::Reaches => Biome::Badlands,
+            Region::Kaelmyr if kaelmyr_zone_is_cavern(zone) => Biome::Cavern,
+            Region::Kaelmyr => Biome::Ash,
+            Region::Lakes if lakes_zone_is_cavern(zone) => Biome::Cavern,
+            Region::Lakes => Biome::Water,
+            Region::Broceliande if broceliande_zone_is_cavern(zone) => Biome::Cavern,
+            Region::Broceliande => Biome::Forest,
+            Region::Thornveil if thornveil_zone_is_cavern(zone) => Biome::Cavern,
+            Region::Thornveil => Biome::Forest,
+            Region::Frostfjord if frostfjord_zone_is_cavern(zone) => Biome::Cavern,
+            Region::Frostfjord => Biome::Snow,
             // The Waste's three biomes are three different lands: bramble
             // forest, the maze cavern past it, then burnt flats.
-            "wildbound" => match p.zone {
+            Region::Wildbound => match p.zone {
                 0 => Biome::Forest,
                 1 => Biome::Cavern,
                 _ => Biome::Badlands,
             },
-            _ => Biome::Plains,
         };
     }
     // Generated regions above have their own zone layout. Keep the special
@@ -10397,12 +10410,6 @@ fn broceliande_notable_loot(z: usize) -> &'static [u32] {
     tables[z.min(BROCELIANDE_ZONES - 1)].as_slice()
 }
 
-/// Build Broceliande: twenty zones of braided briar-mazes and organic
-/// fern-caverns (rooms 22000+), each carved (never a grid), chained
-/// deepest-room -> next-entrance, and hung off the Verdant Highlands (the Faerie
-/// Hollow) by a normal walk. A moderate green continent - the home of the fifty
-/// tameable beasts, whose roaming spots are seeded in `taming.rs`.
-#[allow(clippy::needless_range_loop, clippy::type_complexity)]
 /// The per-zone carve stream. `extend_broceliande` keeps drawing from it
 /// after the carve (mob placement), so callers that only need the carve must
 /// start from a fresh one to reproduce the same floor.
@@ -10442,6 +10449,12 @@ pub(super) fn broceliande_entrances() -> &'static [RoomId] {
     })
 }
 
+/// Build Broceliande: twenty zones of braided briar-mazes and organic
+/// fern-caverns (rooms 22000+), each carved (never a grid), chained
+/// deepest-room -> next-entrance, and hung off the Verdant Highlands (the Faerie
+/// Hollow) by a normal walk. A moderate green continent - the home of the fifty
+/// tameable beasts, whose roaming spots are seeded in `taming.rs`.
+#[allow(clippy::needless_range_loop, clippy::type_complexity)]
 fn extend_broceliande(
     rooms: &mut HashMap<RoomId, Room>,
     spawns: &mut Vec<MobSpawn>,
@@ -10690,13 +10703,8 @@ fn extend_broceliande(
     let portal = [Dir::North, Dir::South, Dir::East, Dir::West, Dir::Down]
         .into_iter()
         .find(|d| rooms.get(&anchor).is_some_and(|r| !r.exits.contains_key(d)))
-        .unwrap_or(Dir::North);
-    if let Some(hub) = rooms.get_mut(&anchor) {
-        hub.exits.insert(portal, entrance);
-    }
-    if let Some(r) = rooms.get_mut(&entrance) {
-        r.exits.insert(portal.opposite(), anchor);
-    }
+        .expect("no free exit off the verdant highlands for broceliande");
+    link(rooms, anchor, portal, entrance);
 }
 
 // ---- Thornveil Falls (rooms 34000+) ---------------------------------------
@@ -11963,13 +11971,8 @@ fn hang_frostfjords(rooms: &mut HashMap<RoomId, Room>, spawns: &[MobSpawn]) {
     let dir = [Dir::North, Dir::East, Dir::West, Dir::Up]
         .into_iter()
         .find(|d| rooms.get(&anchor).is_some_and(|r| !r.exits.contains_key(d)))
-        .unwrap_or(Dir::North);
-    if let Some(r) = rooms.get_mut(&anchor) {
-        r.exits.insert(dir, KALDERVIK_STAIR);
-    }
-    if let Some(r) = rooms.get_mut(&KALDERVIK_STAIR) {
-        r.exits.insert(dir.opposite(), anchor);
-    }
+        .expect("no free exit off yssgar's chamber for kaldervik");
+    link(rooms, anchor, dir, KALDERVIK_STAIR);
 }
 
 // ---- Aelunor, the Faewood: a sprawling elven/fae forest (rooms 25000+) ----
@@ -12474,13 +12477,8 @@ fn extend_aelunor(
     let portal = [Dir::East, Dir::North, Dir::South, Dir::West, Dir::Down]
         .into_iter()
         .find(|d| rooms.get(&anchor).is_some_and(|r| !r.exits.contains_key(d)))
-        .unwrap_or(Dir::East);
-    if let Some(hub) = rooms.get_mut(&anchor) {
-        hub.exits.insert(portal, entrance);
-    }
-    if let Some(r) = rooms.get_mut(&entrance) {
-        r.exits.insert(portal.opposite(), anchor);
-    }
+        .expect("no free exit off the amber savanna for aelunor");
+    link(rooms, anchor, portal, entrance);
 }
 
 /// Silvael, the Faewood's own city (rooms 26000+): a small, hand-wired haven
@@ -13736,13 +13734,8 @@ fn extend_frontier(rooms: &mut HashMap<RoomId, Room>, spawns: &mut Vec<MobSpawn>
     let portal = [Dir::Down, Dir::Up]
         .into_iter()
         .find(|d| rooms.get(&1).is_some_and(|r| !r.exits.contains_key(d)))
-        .unwrap_or(Dir::Down);
-    if let Some(hub) = rooms.get_mut(&1) {
-        hub.exits.insert(portal, entrance);
-    }
-    if let Some(r) = rooms.get_mut(&entrance) {
-        r.exits.insert(portal.opposite(), 1);
-    }
+        .expect("no free exit off embergate's square for the frontier");
+    link(rooms, 1, portal, entrance);
 }
 
 // ---- World extension wings (the path from 115 to 200 rooms) ---------------
