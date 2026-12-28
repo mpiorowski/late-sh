@@ -242,11 +242,11 @@ fn dungeon_legend() -> Line<'static> {
 }
 
 /// The pitch in one line: not abandonware. A nearly-40-year-old game, kept in the
-/// Museum of Modern Art, that still ships major releases (5.0.0 landed recently
-/// with over 3,000 changes).
+/// Museum of Modern Art, that still ships releases (5.0.1 landed in
+/// December 2026).
 fn legend_credentials() -> Line<'static> {
     Line::from(Span::styled(
-        "Born 1987 \u{b7} in the MoMA collection \u{b7} still shipping (5.0.0, 3,000+ fixes)",
+        "Born 1987 \u{b7} in the MoMA collection \u{b7} still shipping (5.0.1, Dec 2026)",
         Style::default().fg(theme::AMBER_DIM()),
     ))
 }

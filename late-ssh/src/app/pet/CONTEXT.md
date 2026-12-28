@@ -77,9 +77,11 @@ left it, and glad they are back.
   started of a UTC day is a bond day. Shown in the care box, and it is a
   pet's chance to hold on at the edge of a rug (`spar/CONTEXT.md`).
 - **Restless.** A hatched pet `RESTLESS_DAYS` (3) days together past its
-  last play reads `restless` (`Growth::unplayed_days`): it paces with
-  `o.O` eyes, never sleeps, and its owner's profile shows it to everyone
-  with the reason (`no play in 3 days`). A play settles it: the
+  last play reads `restless` (`Growth::unplayed_days`): it paces,
+  dim and sad with `T_T` eyes, never sleeps, and its owner's profile
+  shows it to everyone with the reason (`no play in 3 days`). It
+  outranks every other mood: a pat, a win or a message does not cheer it
+  up, only a play does. A play settles it: the
   `FETCHES_A_PLAY`th (5) toy fetched in a UTC day in one session
   (`PetCommand::Play`), or a spar its owner starts. The clock is `played_day`, the count of days together its last
   play was on, which the hatch starts and the reset zeroes. A play that

@@ -2276,7 +2276,7 @@ fn bonsai_help_lines() -> Vec<String> {
         "                    and it only sleeps (a restless one stays up), and it is glad when you are back",
         "  nothing to feed   it reads your session: a win makes it proud for half an hour, a loss makes it sulk for ten minutes,",
         "                    a message you send makes it chatty, music makes it vibe, ten quiet minutes and it sleeps",
-        "  restless          three days together with nobody playing with it and it paces, eyes o.O, and will not sleep. Your",
+        "  restless          three days together with nobody playing with it and it is sad, eyes T_T, whatever else happens. Your",
         "                    profile says so to everyone (no play in 3 days). Five fetches of a toy in a day, or a spar you start,",
         "                    is a play and settles it. No treat or stage goes, but on the rug it is one down on the first tied",
         "                    beat (spar style, below), in the spar that settles it too",

@@ -760,6 +760,24 @@ fn a_birds_eyes_change_around_its_beak() {
     );
 }
 
+/// A restless pet looks sad wherever it is drawn: on a profile, and in its
+/// box while it walks after the cursor.
+#[test]
+fn a_restless_pet_looks_sad_standing_and_following() {
+    let sad = portrait_in(PetSpecies::Cat, ADULT, PetMood::Restless, None);
+    assert!(sad.contains("( T_T )"), "{sad}");
+
+    let restless = body(PetMood::Restless);
+    let eyes = |look| {
+        let pose = PetPose::At(Perch { x: 0, y: 0, look });
+        let art = PetArt::at(restless, pose, 10, PetTravel { x: 0, y: 0 });
+        mini_line(restless, art).0.to_string()
+    };
+    for look in [Look::Left, Look::Right, Look::Ahead] {
+        assert!(eyes(look).contains("T_T"), "{look:?}: {}", eyes(look));
+    }
+}
+
 /// Nothing a body can show is wider than the box it walks in: the tail,
 /// and the thing it carries on the floor beside its feet.
 #[test]

@@ -789,10 +789,11 @@ impl PetArt {
             },
             PetPose::At(perch) => PetArt {
                 position,
-                eyes: match perch.look {
-                    Look::Left => "<.<",
-                    Look::Right => ">.>",
-                    Look::Ahead => resting_eyes,
+                // A restless pet comes along, and stays sad about it.
+                eyes: match (perch.look, mood == PetMood::Restless) {
+                    (Look::Left, false) => "<.<",
+                    (Look::Right, false) => ">.>",
+                    (Look::Ahead, false) | (_, true) => resting_eyes,
                 },
                 tail,
                 mouth: Mouth::Mood(mood),
@@ -960,10 +961,10 @@ fn pet_activity(mood: PetMood, pose: PetPose) -> u8 {
         PetPose::Sulk => 1,
         PetPose::Watch(..) => 1,
         PetPose::Stroll | PetPose::At(_) => match mood {
-            // Fidgety: the tail never stops.
-            PetMood::Proud | PetMood::Restless => 3,
+            PetMood::Proud => 3,
             PetMood::Purring | PetMood::Chatty | PetMood::Vibing => 2,
-            PetMood::Idle => 1,
+            // Restless: it paces, and has little to wag about.
+            PetMood::Restless | PetMood::Idle => 1,
             // Never strolls or perches in these; listed so a new mood has
             // to choose.
             PetMood::Sulking | PetMood::Asleep => 0,
@@ -993,9 +994,8 @@ fn mood_eyes(mood: PetMood) -> &'static str {
     match mood {
         PetMood::Purring => "^.^",
         PetMood::Proud => "*.*",
-        PetMood::Sulking => "T_T",
+        PetMood::Sulking | PetMood::Restless => "T_T",
         PetMood::Chatty => "o.o",
-        PetMood::Restless => "o.O",
         PetMood::Vibing => "~.~",
         PetMood::Asleep => "-.-",
         PetMood::Idle => "o.o",
@@ -1013,8 +1013,7 @@ fn mouth(mouth: Mouth, species: PetSpecies) -> char {
     match mouth {
         Mouth::Mood(PetMood::Purring | PetMood::Proud | PetMood::Vibing) | Mouth::Grin => smile,
         Mouth::Mood(PetMood::Chatty) | Mouth::Gasp | Mouth::Chew(true) => 'o',
-        Mouth::Mood(PetMood::Sulking) => '_',
-        Mouth::Mood(PetMood::Restless) => '~',
+        Mouth::Mood(PetMood::Sulking | PetMood::Restless) => '_',
         Mouth::Mood(PetMood::Asleep) => 'z',
         Mouth::Mood(PetMood::Idle) | Mouth::Hush => '.',
         Mouth::Sniff => 'v',
@@ -1025,8 +1024,8 @@ fn mouth(mouth: Mouth, species: PetSpecies) -> char {
 fn mood_color(mood: PetMood) -> Color {
     match mood {
         PetMood::Purring | PetMood::Proud => theme::AMBER_GLOW(),
-        PetMood::Chatty | PetMood::Restless | PetMood::Vibing | PetMood::Idle => theme::AMBER(),
-        PetMood::Sulking => theme::TEXT_DIM(),
+        PetMood::Chatty | PetMood::Vibing | PetMood::Idle => theme::AMBER(),
+        PetMood::Sulking | PetMood::Restless => theme::TEXT_DIM(),
         PetMood::Asleep => theme::TEXT_FAINT(),
     }
 }

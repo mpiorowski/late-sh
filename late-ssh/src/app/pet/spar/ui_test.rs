@@ -203,7 +203,7 @@ fn a_live_card_shows_one_beat_and_never_how_the_bout_ends() {
             // Stout has shoved back from the last spot: they meet one
             // short of it, and the marker points the way the push went.
             "                          ^ ^       u u",
-            "                         (o.O) ~   (*.*) /",
+            "                         (T_T) ~   (*.*) /",
             "Mochi    [        ·    ·    ·    ◀    ·       ] Stout 👑",
             "3. Stout catches Mochi mid-sidestep and shoves",
             // What each corner was worth when the bell rang.

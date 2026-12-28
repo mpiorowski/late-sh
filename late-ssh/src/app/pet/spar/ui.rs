@@ -518,7 +518,7 @@ fn backer_spans(card: &SparCard, scene: Scene<'_>) -> Vec<Span<'static>> {
 }
 
 /// How each pet looks in `scene`: the one that took the beat on screen is
-/// proud, the other rattled, and a pet off the rug or beaten lies down.
+/// proud, the other sad, and a pet off the rug or beaten lies down.
 fn corner_moods(scene: Scene<'_>) -> (PetMood, PetMood) {
     let by_corner = |by: SparCorner, winner: PetMood, loser: PetMood| match by {
         SparCorner::Challenger => (winner, loser),
