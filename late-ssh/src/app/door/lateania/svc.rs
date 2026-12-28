@@ -2762,7 +2762,7 @@ struct PlayerState {
     /// The master smith's temper on each gear slot, indexed like
     /// `Slot::WEARABLE`: 0 untempered up to `services::TEMPER_MAX`. Bound to
     /// the slot, not the item, so it survives a gear swap. Persisted (v22).
-    tempers: [u8; 8],
+    tempers: [u8; Slot::WEARABLE.len()],
     /// Lifetime gold given at the alms-coffer, which climbs the patronage
     /// title ladder (`services::PATRON_TIERS`). Persisted (v22).
     patronage: i64,
@@ -4247,15 +4247,23 @@ fn board_quest_locked(q: &BoardQuest, titles: &[String]) -> bool {
 /// Frontier it is a realm-catalog piece two tiers past the kit the crown
 /// ladder expects at their level (a real upgrade, unlike the market's lagged
 /// stock), still capped by the gate titles so a quest cannot hand out a
-/// continent the character has not opened. Before that it is one of the
-/// authored Rare-or-better pieces, chosen by level from weakest to strongest.
+/// continent the character has not opened. Before that, and while that tier
+/// is still Common or Uncommon, it is one of the authored Rare-or-better
+/// pieces, chosen by level from weakest to strongest: the posting promises a
+/// rare, so nothing less is ever paid.
 fn level_rare_reward(p: &PlayerState) -> Option<u32> {
     use rand::seq::SliceRandom;
     let mut rng = rand::thread_rng();
     let slot = *Slot::WEARABLE.choose(&mut rng)?;
     if let Some(cap) = p.market_title_cap() {
         let tier = (expected_kit_tier(p.level) + 2).clamp(1, cap);
-        return Some(super::items::market_item_id(tier, slot));
+        let piece = item(super::items::market_item_id(tier, slot))?;
+        match piece.rarity {
+            super::items::Rarity::Common | super::items::Rarity::Uncommon => {}
+            super::items::Rarity::Rare
+            | super::items::Rarity::Epic
+            | super::items::Rarity::Legendary => return Some(piece.id),
+        }
     }
     let mut pool: Vec<&Item> = super::items::ITEMS
         .iter()
@@ -4631,7 +4639,7 @@ impl WorldState {
             starter_stage: 0,
             starter_kills: 0,
             ability_order: Vec::new(),
-            tempers: [0; 8],
+            tempers: [0; Slot::WEARABLE.len()],
             patronage: 0,
             archetype: None,
             pet: None,
@@ -4940,7 +4948,7 @@ impl WorldState {
             };
             p.starter_kills = saved.starter_kills;
             p.ability_order = saved.ability_order.clone();
-            p.tempers = [0; 8];
+            p.tempers = [0; Slot::WEARABLE.len()];
             for (key, rank) in &saved.tempers {
                 if let Some(i) = Slot::WEARABLE.iter().position(|s| s.label() == key) {
                     p.tempers[i] = (*rank).min(super::services::TEMPER_MAX);
@@ -5400,82 +5408,71 @@ impl WorldState {
         super::world::is_reaches_room(from) && super::world::is_kaldervik_room(dest)
     }
 
-    fn can_cross_progression_gate(&mut self, user_id: Uuid, from: RoomId, dest: RoomId) -> bool {
+    /// Why this single step is refused: the line a sealed gate answers with, or
+    /// `None` when the way is open. Every title gate is written here and nowhere
+    /// else, so walking, following, the haven retreat, and flight can never
+    /// disagree about which doors are shut.
+    fn gate_refusal(&self, user_id: Uuid, from: RoomId, dest: RoomId) -> Option<String> {
         if from == FIRST_DUNGEON_GATE_FROM
             && dest == FIRST_DUNGEON_GATE_TO
             && !self.player_has_title(user_id, FIRST_DUNGEON_GATE_TITLE)
         {
-            self.clear_frontier_descent_pending(user_id);
-            self.log_to(
-                user_id,
-                LogKind::System,
+            return Some(
                 "The roots clutch the ladder fast. The Elder Treant still keeps the old forest's leave to descend.".to_string(),
             );
-            return false;
         }
 
         if self.is_living_dark_gateway(from, dest)
             && !self.player_has_title(user_id, FRONTIER_GATE_TITLE)
         {
-            self.clear_frontier_descent_pending(user_id);
-            self.log_to(
-                user_id,
-                LogKind::System,
+            return Some(
                 "The way recoils from you. Defeat the Archdemon Mal'gareth before entering the living dark beyond the capitals.".to_string(),
             );
-            return false;
         }
 
         if self.is_frontier_gateway(from, dest)
             && !self.player_has_required_titles(user_id, &FRONTIER_REQUIRED_TITLES)
         {
             let missing = self.frontier_missing_requirement_text(user_id);
-            self.clear_frontier_descent_pending(user_id);
-            self.log_to(
-                user_id,
-                LogKind::System,
-                format!("The Frontier stair stays cold and shut. {missing}"),
-            );
-            return false;
+            return Some(format!("The Frontier stair stays cold and shut. {missing}"));
         }
 
         if self.is_reaches_gateway(from, dest)
             && !self.player_has_title(user_id, REACHES_GATE_TITLE)
         {
-            self.clear_frontier_descent_pending(user_id);
-            self.log_to(
-                user_id,
-                LogKind::System,
+            return Some(
                 "The sea-gate stands sealed. Only one crowned Bane of the King Who Was Promised Nothing may pass into the Sundered Reaches.".to_string(),
             );
-            return false;
         }
 
         if self.is_kaelmyr_gateway(from, dest)
             && !self.player_has_title(user_id, KAELMYR_GATE_TITLE)
         {
-            self.clear_frontier_descent_pending(user_id);
-            self.log_to(
-                user_id,
-                LogKind::System,
+            return Some(
                 "The wound stays shut against you. Only one who has drowned Yssgar - a crowned Bane of Yssgar, the Sundering Deep - may descend into Kaelmyr.".to_string(),
             );
-            return false;
         }
 
         if self.is_frostfjord_gateway(from, dest)
             && !self.player_has_title(user_id, KAELMYR_GATE_TITLE)
         {
-            self.clear_frontier_descent_pending(user_id);
-            self.log_to(
-                user_id,
-                LogKind::System,
+            return Some(
                 "The seawall stair is choked with ice that will not break for you. Kaldervik opens only to a crowned Bane of Yssgar, the Sundering Deep.".to_string(),
             );
-            return false;
         }
 
-        true
+        None
+    }
+
+    fn can_cross_progression_gate(&mut self, user_id: Uuid, from: RoomId, dest: RoomId) -> bool {
+        match self.gate_refusal(user_id, from, dest) {
+            Some(refusal) => {
+                self.clear_frontier_descent_pending(user_id);
+                self.log_to(user_id, LogKind::System, refusal);
+                false
+            }
+            None => true,
+        }
     }
 
     fn is_living_dark_gateway(&self, from: RoomId, dest: RoomId) -> bool {
@@ -5731,25 +5728,6 @@ impl WorldState {
         self.dirty = true;
     }
 
-    /// Whether a walking progression gate would refuse this single step. The
-    /// silent twin of `can_cross_progression_gate`, used by the haven retreat
-    /// so its pathing can never slip through a sealed gate.
-    fn gate_blocks(&self, user_id: Uuid, from: RoomId, dest: RoomId) -> bool {
-        (from == FIRST_DUNGEON_GATE_FROM
-            && dest == FIRST_DUNGEON_GATE_TO
-            && !self.player_has_title(user_id, FIRST_DUNGEON_GATE_TITLE))
-            || (self.is_living_dark_gateway(from, dest)
-                && !self.player_has_title(user_id, FRONTIER_GATE_TITLE))
-            || (self.is_frontier_gateway(from, dest)
-                && !self.player_has_required_titles(user_id, &FRONTIER_REQUIRED_TITLES))
-            || (self.is_reaches_gateway(from, dest)
-                && !self.player_has_title(user_id, REACHES_GATE_TITLE))
-            || (self.is_kaelmyr_gateway(from, dest)
-                && !self.player_has_title(user_id, KAELMYR_GATE_TITLE))
-            || (self.is_frostfjord_gateway(from, dest)
-                && !self.player_has_title(user_id, KAELMYR_GATE_TITLE))
-    }
-
     /// Retreat to the nearest haven: a breadth-first walk over the exits the
     /// player could take on foot, ending at the closest safe room. The
     /// maze-country answer to being lost - deep in a briar maze it reads as
@@ -5795,7 +5773,7 @@ impl WorldState {
                 break;
             }
             for next in r.exits.values() {
-                if !self.gate_blocks(user_id, room, *next) && seen.insert(*next) {
+                if self.gate_refusal(user_id, room, *next).is_none() && seen.insert(*next) {
                     queue.push_back(*next);
                 }
             }
@@ -8194,10 +8172,13 @@ impl WorldState {
                 return;
             }
         }
-        let exit = self
-            .world
-            .room(room_id)
-            .and_then(|r| r.exits.iter().next().map(|(dir, dest)| (*dir, *dest)));
+        // Panic opens no doors: a sealed gate is no way out of a fight either.
+        let exit = self.world.room(room_id).and_then(|r| {
+            r.exits
+                .iter()
+                .map(|(dir, dest)| (*dir, *dest))
+                .find(|(_, dest)| self.gate_refusal(user_id, room_id, *dest).is_none())
+        });
         if let Some(player) = self.players.get_mut(&user_id) {
             player.target = None;
             player.pvp_target = None;

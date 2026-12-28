@@ -133,11 +133,6 @@ pub fn next_patron_tier(given: i64) -> Option<&'static PatronTier> {
     PATRON_TIERS.iter().find(|t| t.total > given)
 }
 
-/// How many tiers `given` lifetime gold has reached.
-pub fn patron_tiers_reached(given: i64) -> usize {
-    PATRON_TIERS.iter().filter(|t| t.total <= given).count()
-}
-
 #[cfg(test)]
 #[path = "services_test.rs"]
 mod services_test;

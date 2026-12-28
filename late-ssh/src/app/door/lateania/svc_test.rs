@@ -6310,17 +6310,38 @@ fn a_level_rare_tracks_the_level_and_never_outruns_the_gate_titles() {
         high > low,
         "a level-40 claim beats a level-1 claim ({high} vs {low})"
     );
-    // With only the Frontier open, a high level still draws Frontier stock.
+    // The Frontier's title never makes the pay worse: while the realm tier for
+    // the level is still common or uncommon stock, the reward stays a rare.
     let p = s.players.get_mut(&uid(1)).unwrap();
-    p.level = 90;
     p.titles.push(FRONTIER_GATE_TITLE.to_string());
+    for level in [1, 45, 50] {
+        p.level = level;
+        for _ in 0..20 {
+            let id = level_rare_reward(p).expect("a reward");
+            let rarity = item(id).expect("a real item").rarity;
+            assert!(
+                matches!(
+                    rarity,
+                    super::super::items::Rarity::Rare
+                        | super::super::items::Rarity::Epic
+                        | super::super::items::Rarity::Legendary
+                ),
+                "a titled L{level} claim paid {} item {id}",
+                rarity.label()
+            );
+        }
+    }
+    // With only the Frontier open, a high level draws the Frontier's last tier.
+    p.level = 90;
+    let frontier_top = Slot::WEARABLE.map(|slot| {
+        super::super::items::market_item_id(super::super::items::FRONTIER_TIERS as i32, slot)
+    });
     for _ in 0..20 {
         let id = level_rare_reward(p).expect("a reward");
-        let frontier_top = super::super::items::market_item_id(
-            super::super::items::FRONTIER_TIERS as i32,
-            Slot::Trinket,
+        assert!(
+            frontier_top.contains(&id),
+            "{id} is not from the Frontier's last tier"
         );
-        assert!(id <= frontier_top, "{id} is past the Frontier's last tier");
     }
 }
 
@@ -6372,6 +6393,67 @@ fn kaldervik_requires_the_bane_of_yssgar() {
         s.players[&uid(1)].room,
         super::super::world::KALDERVIK_STAIR,
         "the Bane of Yssgar opens it"
+    );
+}
+
+#[test]
+fn fleeing_yssgars_chamber_never_slips_past_the_sealed_stair() {
+    use super::super::world::{KALDERVIK_STAIR, is_kaldervik_room};
+    let (mut s, mob_id) = engaged_with(MobBehavior::Sentinel);
+    let yssgar = s
+        .world
+        .spawns
+        .iter()
+        .find(|sp| sp.name == "Yssgar, the Sundering Deep")
+        .expect("Yssgar spawns")
+        .home;
+    // Move the fight into the chamber, and leave the stair its only way out.
+    let chamber = s.world.rooms.get_mut(&yssgar).expect("the chamber exists");
+    let all_exits = chamber.exits.clone();
+    chamber.exits.retain(|_, dest| *dest == KALDERVIK_STAIR);
+    assert_eq!(chamber.exits.len(), 1, "the chamber opens onto the stair");
+    s.mobs.get_mut(&mob_id).unwrap().current_room = yssgar;
+    s.players.get_mut(&uid(1)).unwrap().room = yssgar;
+
+    s.flee(uid(1));
+    let p = &s.players[&uid(1)];
+    assert_eq!(p.room, yssgar, "the sealed stair is no way out");
+    assert!(!p.in_combat(), "the fight still breaks off");
+    assert!(
+        !p.visited.iter().any(|room| is_kaldervik_room(*room)),
+        "no Kaldervik room counts as walked"
+    );
+
+    // With the chamber's own ways back open, flight takes one of those.
+    s.world.rooms.get_mut(&yssgar).unwrap().exits = all_exits;
+    s.engage_mob(uid(1), mob_id);
+    s.flee(uid(1));
+    let p = &s.players[&uid(1)];
+    assert_ne!(p.room, yssgar, "an open exit still carries you out");
+    assert!(
+        super::super::world::is_reaches_room(p.room),
+        "and it leads back into the Reaches"
+    );
+    assert!(!p.visited.iter().any(|room| is_kaldervik_room(*room)));
+
+    // The Bane makes the stair an exit like any other.
+    s.world
+        .rooms
+        .get_mut(&yssgar)
+        .unwrap()
+        .exits
+        .retain(|_, dest| *dest == KALDERVIK_STAIR);
+    {
+        let p = s.players.get_mut(&uid(1)).unwrap();
+        p.room = yssgar;
+        p.titles.push(KAELMYR_GATE_TITLE.to_string());
+    }
+    s.engage_mob(uid(1), mob_id);
+    s.flee(uid(1));
+    assert_eq!(
+        s.players[&uid(1)].room,
+        KALDERVIK_STAIR,
+        "the Bane of Yssgar opens it to flight too"
     );
 }
 

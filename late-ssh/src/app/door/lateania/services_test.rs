@@ -53,11 +53,8 @@ fn every_wearable_slot_has_a_temper_index() {
 
 #[test]
 fn patronage_tiers_are_reached_in_order() {
-    assert_eq!(patron_tiers_reached(0), 0);
     assert_eq!(next_patron_tier(0).unwrap().total, 10_000);
-    assert_eq!(patron_tiers_reached(10_000), 1);
     assert_eq!(next_patron_tier(10_000).unwrap().total, 100_000);
-    assert_eq!(patron_tiers_reached(i64::MAX), PATRON_TIERS.len());
     assert!(next_patron_tier(i64::MAX).is_none());
     for pair in PATRON_TIERS.windows(2) {
         assert!(pair[1].total > pair[0].total);
