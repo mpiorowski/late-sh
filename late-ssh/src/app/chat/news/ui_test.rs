@@ -350,7 +350,7 @@ fn a_lounge_card_is_the_story_beside_its_art() {
     );
 }
 
-/// A card past its thirty fresh minutes is folded to three rows, the title,
+/// A card past its ten fresh minutes is folded to three rows, the title,
 /// what it is about and where it is from, at the whole width: no bullets, no
 /// line for News, and neither its art nor its thumbnail. A minute earlier it
 /// is still whole. A story with no sentence of its own says its summary's
@@ -375,11 +375,11 @@ fn an_old_lounge_card_folds_to_its_title_and_what_it_is_about() {
         ]
     };
 
-    assert_eq!(rows_at(&item, 29).len(), 6, "still the whole card");
-    assert_eq!(rows_at(&item, 30), folded("one"));
+    assert_eq!(rows_at(&item, 9).len(), 6, "still the whole card");
+    assert_eq!(rows_at(&item, 10), folded("one"));
     item.article.blurb = Some("How a queue in Postgres runs out of road.".to_string());
     assert_eq!(
-        rows_at(&item, 30),
+        rows_at(&item, 10),
         folded("How a queue in Postgres runs out of road.")
     );
 }

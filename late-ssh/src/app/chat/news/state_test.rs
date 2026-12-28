@@ -720,7 +720,7 @@ async fn thumbnails_are_painted_newest_first_a_few_a_tick() {
     assert_eq!(painted(&state), stories[..1]);
 }
 
-/// A #lounge card folds on the clock, thirty minutes after its share, with no
+/// A #lounge card folds on the clock, ten minutes after its share, with no
 /// snapshot behind it: the tick that crosses the line reports the cards
 /// changed, once, so chat lays its rows out again.
 #[tokio::test]
@@ -759,7 +759,7 @@ async fn a_card_folding_on_the_clock_reports_the_cards_changed_once() {
     )
     .await;
 
-    assert!(!state.tick(minutes(29)).cards_changed, "still fresh");
-    assert!(state.tick(minutes(30)).cards_changed, "the fold");
-    assert!(!state.tick(minutes(31)).cards_changed, "folded already");
+    assert!(!state.tick(minutes(9)).cards_changed, "still fresh");
+    assert!(state.tick(minutes(10)).cards_changed, "the fold");
+    assert!(!state.tick(minutes(11)).cards_changed, "folded already");
 }

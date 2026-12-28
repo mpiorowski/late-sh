@@ -124,7 +124,7 @@ pub(crate) enum CardForm {
 
 /// How long a card stays whole: a News share's, a chat YouTube link's
 /// preview and a settled rug bout's alike.
-pub(crate) const CARD_FRESH_FOR: chrono::Duration = chrono::Duration::minutes(30);
+pub(crate) const CARD_FRESH_FOR: chrono::Duration = chrono::Duration::minutes(10);
 
 /// How a card posted at `posted` draws at `now`.
 pub(crate) fn card_form(posted: DateTime<Utc>, now: DateTime<Utc>) -> CardForm {

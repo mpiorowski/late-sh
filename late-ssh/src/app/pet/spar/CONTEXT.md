@@ -151,7 +151,7 @@
   click, plays it again where it hangs, for that session only: the
   session draws that card with its clock started over
   (`SparCardState::replay`).
-- **A settled card folds once it is old news.** Thirty minutes after it
+- **A settled card folds once it is old news.** Ten minutes after it
   was posted (`chat::news::state::card_form`, the clock a News card and
   a chat YouTube link fold on) a card that has shown its ending is two
   rows: the first as it was, then the row of each pet's drawing that
