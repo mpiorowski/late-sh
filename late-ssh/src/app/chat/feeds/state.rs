@@ -304,8 +304,7 @@ impl State {
                                 | ShareRefusal::Rejected
                                 | ShareRefusal::XUnconfirmed
                                 | ShareRefusal::XUnresolved
-                                | ShareRefusal::YoutubeUnresolved
-                                | ShareRefusal::Cooldown { .. },
+                                | ShareRefusal::YoutubeUnresolved,
                             )
                             | ArticleFailure::Errored(_) => {
                                 banner = Some(Banner::error(&format!("Share failed: {error}")));

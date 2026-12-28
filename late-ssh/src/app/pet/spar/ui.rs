@@ -54,7 +54,7 @@ fn ok() -> Style {
 /// stands, both pets where they meet, the rug with a name at each end, the
 /// beat on screen (or who fights how, or how it ended, each with what the
 /// challenger staked on a shot at the rug), and who backs whom with what
-/// each corner is worth. A settled card posted thirty minutes ago is old
+/// each corner is worth. A settled card posted ten minutes ago is old
 /// news and folds to two rows (`card_form`, the News card's clock, on this
 /// card's `created`, so one playing again is whole until that ends): the
 /// first, then both pets' eyes and how it ended.

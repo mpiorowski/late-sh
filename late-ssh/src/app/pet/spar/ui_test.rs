@@ -242,12 +242,12 @@ fn a_settled_card_says_where_the_rug_went_and_who_picked_the_winner() {
 /// A bout that ended long ago is old news: its first row, then both pets'
 /// eyes as the bout left them and how it ended.
 #[test]
-fn a_bout_settled_half_an_hour_ago_folds_to_its_pets_eyes_and_how_it_ended() {
+fn a_bout_settled_ten_minutes_ago_folds_to_its_pets_eyes_and_how_it_ended() {
     let card = title_card();
-    // Whole to the last second of its half hour.
-    assert_eq!(rows(&card, 30 * 60 - 1).len(), 7);
+    // Whole to the last second of its ten minutes.
+    assert_eq!(rows(&card, 10 * 60 - 1).len(), 7);
     assert_eq!(
-        rows_in(&card, 120, 30 * 60),
+        rows_in(&card, 120, 10 * 60),
         [
             "🥊 rug bout · Stout (Stout_owner) holds the rug, 2 defenses · 👑 Mochi takes the rug!",
             "(*.*) ~  (-.-) \\  Mochi (Mochi_owner) pushed Stout (Stout_owner) off the rug in 8 beats · Mochi wins 2,000 chips",
@@ -255,7 +255,7 @@ fn a_bout_settled_half_an_hour_ago_folds_to_its_pets_eyes_and_how_it_ended() {
     );
     // A narrower card cuts the ending, never the pets.
     assert_eq!(
-        rows_in(&card, 40, 30 * 60)[1],
+        rows_in(&card, 40, 10 * 60)[1],
         "(*.*) ~  (-.-) \\  Mochi (Mochi_owner) p…"
     );
 }
