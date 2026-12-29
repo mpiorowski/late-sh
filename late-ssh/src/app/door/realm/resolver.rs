@@ -1281,22 +1281,6 @@ impl RealmGameState {
         self.standing(user_id, day).left()
     }
 
-    /// Every free or enemy territory bordering the player's holdings. Empty
-    /// means they are boxed in and every move is a crossing.
-    pub fn reachable_targets(&self, user_id: Uuid, map: &WorldMap) -> Vec<TerritoryId> {
-        let mut out: Vec<TerritoryId> = self
-            .ownership
-            .iter()
-            .filter(|(_, owner)| **owner == user_id)
-            .filter_map(|(t, _)| map.territory(*t))
-            .flat_map(|t| t.neighbors.iter().copied())
-            .filter(|n| self.ownership.get(n) != Some(&user_id))
-            .collect();
-        out.sort_unstable();
-        out.dedup();
-        out
-    }
-
     /// Hand a player's ground back to nobody, walls and all, and say which
     /// ground it was. Free land carries no walls: whoever claims it next
     /// starts from bare ground, and the map never draws a fortress nobody
@@ -1520,11 +1504,6 @@ impl ReachIndex {
             // from. Not a cheap move — not a move.
             (None, None) => Reach::UNREACHABLE,
         }
-    }
-
-    /// Does this player hold anything at all? A fresh spawn always does.
-    pub fn has_holdings(&self) -> bool {
-        !self.holdings.is_empty()
     }
 }
 

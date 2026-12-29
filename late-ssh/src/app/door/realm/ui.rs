@@ -6,6 +6,7 @@
 use crate::app::common::text_layout;
 
 use chrono::Utc;
+use late_core::models::realm_game::RealmStatus;
 use ratatui::{
     Frame,
     layout::Rect,
@@ -22,7 +23,7 @@ use super::log_ui::draw_log_view;
 use super::map_ui::{RAIL_WIDTH, draw_map_view};
 use super::overview_ui::draw_overview_view;
 use super::results_ui::draw_results;
-use super::state::{RealmState, RealmView, points_left};
+use super::state::{Playback, RealmState, RealmView, points_left};
 use super::svc::{next_reset, reset_hour_label};
 use super::targets_ui::draw_targets_view;
 
@@ -145,10 +146,10 @@ pub(crate) fn draw(
                 ),
                 Style::default().fg(theme::TEXT_DIM()),
             ));
-            match detail.row_status.as_str() {
+            match detail.row_status {
                 // Frozen while it musters: no points to report and no refill
                 // to wait for, only the clock everyone is waiting on.
-                "active" if detail.muster_left().is_some() => {
+                RealmStatus::Active if detail.muster_left().is_some() => {
                     let left = detail.muster_left().unwrap_or_default();
                     spans.push(Span::styled(
                         format!(
@@ -159,7 +160,7 @@ pub(crate) fn draw(
                         bright,
                     ));
                 }
-                "active" if role.acts() => {
+                RealmStatus::Active if role.acts() => {
                     // The clock that matters is the night: it resolves the
                     // orders and brings the points back.
                     let clock = season_label(state, detail.today())
@@ -184,7 +185,7 @@ pub(crate) fn draw(
                 }
                 // A visitor has no points and no refill to wait for; tell
                 // them what they are looking at instead.
-                "active" => {
+                RealmStatus::Active => {
                     let map_size = detail.map().map(|m| m.territories.len()).unwrap_or(0);
                     let clock = season_label(state, detail.today())
                         .map(|label| format!(" · {label}"))
@@ -200,7 +201,7 @@ pub(crate) fn draw(
                         dim,
                     ));
                 }
-                "finished" => {
+                RealmStatus::Finished => {
                     let winner = detail
                         .winner_user_id
                         .and_then(|w| state.player(w))
@@ -213,8 +214,8 @@ pub(crate) fn draw(
                         bright,
                     ));
                 }
-                other => {
-                    spans.push(Span::styled(other.to_string(), dim));
+                RealmStatus::Open | RealmStatus::Cancelled => {
+                    spans.push(Span::styled(detail.row_status.as_str(), dim));
                 }
             }
         }
@@ -294,15 +295,15 @@ pub(crate) fn draw(
         (false, Some(_)) => "r last season · ",
         (true, _) | (false, None) => "",
     };
-    let history_hints = match (board.timelapse, board.replay) {
-        (Some(_), _) => "t hold · [ ] walk the days · esc stop".to_string(),
-        (None, Some(_)) => {
+    let history_hints = match board.playback {
+        Playback::Season(_) => "t hold · [ ] walk the days · esc stop".to_string(),
+        Playback::Night(_) => {
             "p play/hold · . , step the night · esc stop · [ ] walk the days".to_string()
         }
-        (None, None) if realm.replay_available() => format!(
+        Playback::Idle if realm.replay_available() => format!(
             "t timelapse · p play the night · [ ] or ←/→ walk the days · g/G first/last · tab view · {back}"
         ),
-        (None, None) => {
+        Playback::Idle => {
             format!("t timelapse · [ ] or ←/→ walk the days · g/G first/last · tab view · {back}")
         }
     };

@@ -26,6 +26,7 @@ use crate::app::arcade::week::Week;
 use crate::app::common::primitives::Screen;
 use crate::app::common::theme;
 use crate::app::common::username_effect::{NameStyle, ResolvedName, char_color};
+use crate::app::help_modal::data::SHELL_INSTALL_COMMAND;
 use late_core::api_types::NowPlaying;
 use late_core::models::chat_message::ChatMessage;
 use late_core::models::daily_rung::rung_for;
@@ -1478,7 +1479,7 @@ pub(crate) fn draw_tour_overlay(
                 Line::default(),
                 press(
                     "[/shop] ",
-                    "spend chips on badges, name colors, a pet or a fish tank",
+                    "spend chips on badges, name colors, flags and tank fish",
                 ),
             ],
             "play with others",
@@ -1998,10 +1999,7 @@ pub(crate) fn tour_header(
                     Span::styled("late", name),
                     Span::styled(" app and run it instead of ssh:", text),
                 ]),
-                Line::from(Span::styled(
-                    "curl -fsSL https://cli.late.sh/install.sh | bash",
-                    name,
-                )),
+                Line::from(Span::styled(SHELL_INSTALL_COMMAND, name)),
                 Line::from(vec![
                     Span::styled("[v r] ", key),
                     Span::styled("open this list   ", text),

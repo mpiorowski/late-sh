@@ -122,7 +122,7 @@ fn compose(view: &View<'_>) -> Box_ {
                     ]),
                     Line::from(vec![
                         Span::styled("[v] then [v] ", key),
-                        Span::styled("add a YouTube song for everyone, costs chips", text),
+                        Span::styled("add a YouTube song for everyone, earns chips", text),
                     ]),
                 ])
                 .collect(),

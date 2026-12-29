@@ -33,7 +33,10 @@ use chrono::{DateTime, Duration as ChronoDuration, Timelike, Utc};
 use late_core::{
     MutexRecover,
     db::Db,
-    models::{realm_game::RealmGame, user::User},
+    models::{
+        realm_game::{RealmGame, RealmSettlement, RealmStatus},
+        user::User,
+    },
 };
 use serde_json::Value;
 use tokio::sync::{broadcast, mpsc, watch};
@@ -357,28 +360,24 @@ impl RealmSnapshot {
 pub struct RealmGameItem {
     pub id: Uuid,
     pub created: DateTime<Utc>,
-    pub creator_id: Uuid,
     /// Which world this is, counted from the first the house opened.
     pub season: i32,
     /// The last moment the live strip shows for this world, stamped by the
     /// write that made it.
     pub news: Option<RealmNews>,
     /// The row's status: what list it is in, and what the diff keys on.
-    pub status: String,
+    pub status: RealmStatus,
     /// The state's revision: any write moves it, which is how a replica
     /// that did not make the write knows the world moved.
     pub revision: u64,
     /// What the pot did once settled; `None` until the sweeper has.
-    pub payout: Option<String>,
+    pub payout: Option<RealmSettlement>,
     /// The world's name: the stored one, else "Season N" (`game_name`).
     pub name: String,
     pub ruleset_id: String,
-    pub ruleset_name: String,
     /// The tempo this game runs at (`Blitz`, `Normal`, `Epic`…).
     pub pace_name: String,
     pub map_id: String,
-    pub min_players: u8,
-    pub max_players: u8,
     pub last_resolved_day: i32,
     /// UTC hour this game's action points refill at.
     pub reset_hour_utc: i16,
@@ -833,7 +832,7 @@ impl RealmService {
             let game = RealmGame::get(&client, game_id)
                 .await?
                 .ok_or(RealmRefusal::NoSuchGame)?;
-            if game.status != RealmGame::STATUS_ACTIVE && game.status != RealmGame::STATUS_OPEN {
+            if game.status != RealmStatus::Active && game.status != RealmStatus::Open {
                 return Err(RealmRefusal::GameOver.into());
             }
             let mut state = parse_state(&game.state)?;
@@ -896,9 +895,7 @@ impl RealmService {
             let game = RealmGame::get(&client, game_id)
                 .await?
                 .ok_or(RealmRefusal::NoSuchGame)?;
-            if game.status == RealmGame::STATUS_FINISHED
-                || game.status == RealmGame::STATUS_CANCELLED
-            {
+            if game.status == RealmStatus::Finished || game.status == RealmStatus::Cancelled {
                 return Err(RealmRefusal::GameOver.into());
             }
             let mut state = parse_state(&game.state)?;
@@ -973,7 +970,7 @@ impl RealmService {
             let game = RealmGame::get(&client, game_id)
                 .await?
                 .ok_or(RealmRefusal::NoSuchGame)?;
-            if game.status != RealmGame::STATUS_ACTIVE {
+            if game.status != RealmStatus::Active {
                 return Err(RealmRefusal::NotRunning.into());
             }
             // Frozen while it musters: everyone who is coming gets to be
@@ -1163,7 +1160,7 @@ impl RealmService {
             let game = RealmGame::get(&client, game_id)
                 .await?
                 .ok_or(RealmRefusal::NoSuchGame)?;
-            if game.status != RealmGame::STATUS_ACTIVE {
+            if game.status != RealmStatus::Active {
                 return Err(RealmRefusal::NotRunning.into());
             }
             if let Some(left) = muster_left(game.created, now) {
@@ -1636,7 +1633,7 @@ impl RealmService {
         let state = parse_state(&game.state)?;
         let Some(winner) = game.winner_user_id else {
             // A dissolved game pays nobody, however long they played.
-            RealmGame::set_payout(client, game.id, RealmGame::PAYOUT_DISSOLVED).await?;
+            RealmGame::set_payout(client, game.id, RealmSettlement::Dissolved).await?;
             crate::metrics::record_realm_payout(RealmPayout::Dissolved);
             return Ok(());
         };
@@ -1649,7 +1646,7 @@ impl RealmService {
                 held = state.territory_count(winner),
                 "realm finished too early or too small to pay out"
             );
-            RealmGame::set_payout(client, game.id, RealmGame::PAYOUT_UNEARNED).await?;
+            RealmGame::set_payout(client, game.id, RealmSettlement::Unearned).await?;
             crate::metrics::record_realm_payout(RealmPayout::Unearned);
             return Ok(());
         }
@@ -1700,7 +1697,7 @@ impl RealmService {
         if let Some(error) = failed {
             return Err(error.context(format!("{failures} realm payout credit(s) failed")));
         }
-        RealmGame::set_payout(client, game.id, RealmGame::PAYOUT_PAID).await?;
+        RealmGame::set_payout(client, game.id, RealmSettlement::Paid).await?;
         Ok(())
     }
 
@@ -2634,9 +2631,7 @@ fn derive_events(
                 // New to this replica. Still mustering, it is the invitation
                 // every session raises; either way anything open on it (a
                 // board that outlived a reconnect) should re-read.
-                if game.status == RealmGame::STATUS_ACTIVE
-                    && muster_left(game.created, now).is_some()
-                {
+                if game.status == RealmStatus::Active && muster_left(game.created, now).is_some() {
                     events.push(RealmEvent::SeasonOpened {
                         game_id,
                         season: game.season,
@@ -2655,7 +2650,7 @@ fn derive_events(
                 if moved {
                     events.push(RealmEvent::GameChanged { game_id });
                 }
-                if game.status == RealmGame::STATUS_ACTIVE
+                if game.status == RealmStatus::Active
                     && game.last_resolved_day > old.last_resolved_day
                 {
                     events.push(RealmEvent::DayRolled {
@@ -2664,9 +2659,7 @@ fn derive_events(
                         name: game.name.clone(),
                     });
                 }
-                if old.status != RealmGame::STATUS_FINISHED
-                    && game.status == RealmGame::STATUS_FINISHED
-                {
+                if old.status != RealmStatus::Finished && game.status == RealmStatus::Finished {
                     events.push(RealmEvent::GameFinished {
                         game_id,
                         winner_user_id: game.winner_user_id,
@@ -2717,19 +2710,15 @@ fn game_item(game: &RealmGame) -> Result<RealmGameItem, RealmSnapshotRowError> {
     Ok(RealmGameItem {
         id: game.id,
         created: game.created,
-        creator_id: game.creator_id,
         season: game.season,
         news: state.news.clone(),
-        status: game.status.clone(),
+        status: game.status,
         revision: state.revision,
-        payout: game.payout.clone(),
+        payout: game.payout,
         name: game_name(&game.name, game.season),
         ruleset_id: state.ruleset.id.clone(),
-        ruleset_name: state.ruleset.display_name.clone(),
         pace_name: state.ruleset.pace_name.clone(),
         map_id: state.ruleset.map_id.clone(),
-        min_players: state.ruleset.min_players,
-        max_players: state.ruleset.max_players,
         last_resolved_day: game.last_resolved_day,
         reset_hour_utc: game.reset_hour_utc,
         joinable,
@@ -2747,7 +2736,7 @@ mod tests {
 
     fn listed(
         id: u128,
-        status: &str,
+        status: RealmStatus,
         revision: u64,
         last_resolved_day: i32,
         created: DateTime<Utc>,
@@ -2756,19 +2745,15 @@ mod tests {
         RealmGameItem {
             id: Uuid::from_u128(id),
             created,
-            creator_id: Uuid::from_u128(900 + id),
             season: id as i32,
             news: None,
-            status: status.to_string(),
+            status,
             revision,
             payout: None,
             name: format!("war {id}"),
             ruleset_id: "standard".to_string(),
-            ruleset_name: "Standard".to_string(),
             pace_name: "Normal".to_string(),
             map_id: "earth".to_string(),
-            min_players: 2,
-            max_players: 10,
             last_resolved_day,
             reset_hour_utc: 0,
             joinable: true,
@@ -2793,29 +2778,43 @@ mod tests {
         let previous = RealmSnapshot {
             open_games: Vec::new(),
             active_games: vec![
-                listed(1, "active", 4, 20_000, long_ago, None), // untouched
-                listed(2, "active", 4, 20_000, long_ago, None), // somebody acted
-                listed(3, "active", 9, 20_000, long_ago, None), // its day rolled
-                listed(4, "active", 2, 20_000, long_ago, None), // conquered
-                listed(5, "active", 2, 20_000, long_ago, None), // cancelled: gone
-                listed(9, "active", 1, 20_000, long_ago, None), // the sweeper gave it a room
+                listed(1, RealmStatus::Active, 4, 20_000, long_ago, None), // untouched
+                listed(2, RealmStatus::Active, 4, 20_000, long_ago, None), // somebody acted
+                listed(3, RealmStatus::Active, 9, 20_000, long_ago, None), // its day rolled
+                listed(4, RealmStatus::Active, 2, 20_000, long_ago, None), // conquered
+                listed(5, RealmStatus::Active, 2, 20_000, long_ago, None), // cancelled: gone
+                listed(9, RealmStatus::Active, 1, 20_000, long_ago, None), // the sweeper gave it a room
             ],
-            last_finished: Some(listed(8, "finished", 6, 19_990, long_ago, Some(winner))),
+            last_finished: Some(listed(
+                8,
+                RealmStatus::Finished,
+                6,
+                19_990,
+                long_ago,
+                Some(winner),
+            )),
             seeded: true,
         };
-        let mut given_a_room = listed(9, "active", 1, 20_000, long_ago, None);
+        let mut given_a_room = listed(9, RealmStatus::Active, 1, 20_000, long_ago, None);
         given_a_room.chat_room_id = Some(Uuid::from_u128(999));
         let next = RealmSnapshot {
             open_games: Vec::new(),
             active_games: vec![
-                listed(1, "active", 4, 20_000, long_ago, None),
-                listed(2, "active", 5, 20_000, long_ago, None),
-                listed(3, "active", 10, 20_001, long_ago, None),
-                listed(6, "active", 1, 20_000, just_now, None), // raised, mustering
-                listed(7, "active", 3, 20_000, long_ago, None), // first seen underway
+                listed(1, RealmStatus::Active, 4, 20_000, long_ago, None),
+                listed(2, RealmStatus::Active, 5, 20_000, long_ago, None),
+                listed(3, RealmStatus::Active, 10, 20_001, long_ago, None),
+                listed(6, RealmStatus::Active, 1, 20_000, just_now, None), // raised, mustering
+                listed(7, RealmStatus::Active, 3, 20_000, long_ago, None), // first seen underway
                 given_a_room,
             ],
-            last_finished: Some(listed(4, "finished", 3, 20_000, long_ago, Some(winner))),
+            last_finished: Some(listed(
+                4,
+                RealmStatus::Finished,
+                3,
+                20_000,
+                long_ago,
+                Some(winner),
+            )),
             seeded: true,
         };
         let id = Uuid::from_u128;
@@ -2852,7 +2851,7 @@ mod tests {
         // The pot settling on the last world is a change of its own.
         let mut paid_out = next.clone();
         if let Some(last) = paid_out.last_finished.as_mut() {
-            last.payout = Some("paid".to_string());
+            last.payout = Some(RealmSettlement::Paid);
         }
         assert_eq!(
             derive_events(&next, &paid_out, now),

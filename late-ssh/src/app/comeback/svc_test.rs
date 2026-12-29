@@ -114,6 +114,10 @@ async fn a_paired_session_is_told_the_keys_and_enter_picks_a_station() {
         "{frame}"
     );
     assert!(
+        frame.contains("add a YouTube song for everyone, earns chips"),
+        "{frame}"
+    );
+    assert!(
         frame.contains("[Enter] pick a station   [Esc] later"),
         "{frame}"
     );

@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
-use late_core::models::realm_game::RealmGame;
+use late_core::models::realm_game::{RealmGame, RealmSettlement, RealmStatus};
 use ratatui::layout::Rect;
 use tokio::sync::{broadcast, oneshot, watch};
 use uuid::Uuid;
@@ -139,11 +139,9 @@ pub struct RealmBoardState {
     /// The day rolled with this board open: the night's dispatch is owed,
     /// and goes up once the reloaded row carrying it lands.
     dispatch_pending: bool,
-    /// The history's night being played back, a fight a step.
-    pub replay: Option<Replay>,
-    /// The history playing itself day by day, by when it last stepped. Only
-    /// ever up on the history view: whatever leaves the view drops it.
-    pub timelapse: Option<Instant>,
+    /// What the history is playing by itself. Only ever up on the history
+    /// view: whatever leaves the view drops it.
+    pub playback: Playback,
     /// Cursor into the target table.
     pub targets_cursor: usize,
     /// Cursor into the overview's holdings list.
@@ -164,9 +162,8 @@ pub struct RealmBoardState {
     /// Archived day logs, newest first (log view); the live day rides
     /// `detail.state.last_day`.
     pub logs: Vec<ArchivedDay>,
-    /// Which archived day the history view is showing. `None` follows the
-    /// newest one there is, so opening the view lands on the most recent day
-    /// rather than on whatever was picked last time.
+    /// Which archived day the history view is showing. `None` is the first
+    /// day of the run (`RealmState::history_position`).
     pub history_day: Option<i32>,
     pub log_scroll: usize,
     logs_rx: Option<oneshot::Receiver<Result<Vec<ArchivedDay>, String>>>,
@@ -186,6 +183,16 @@ pub struct RealmBoardState {
     /// See [`RealmState::force_board_idle_for_test`].
     #[cfg(test)]
     idle_forced: bool,
+}
+
+/// What the history view is playing by itself: one thing at a time.
+#[derive(Clone, Copy, Debug)]
+pub enum Playback {
+    Idle,
+    /// One night, a fight a step.
+    Night(Replay),
+    /// The whole season, a day a step, by when it last stepped.
+    Season(Instant),
 }
 
 /// A night played back in the history view, one `Fought` entry a step,
@@ -219,7 +226,7 @@ pub fn replay_steps(result: &DayResult) -> Vec<&LogEntry> {
 
 pub struct RealmDetail {
     pub name: String,
-    pub row_status: String,
+    pub row_status: RealmStatus,
     /// When the realm was made — the muster counts from here.
     pub created: DateTime<Utc>,
     pub last_resolved_day: i32,
@@ -228,7 +235,7 @@ pub struct RealmDetail {
     pub winner_user_id: Option<Uuid>,
     /// What the pot did (`realm_games.payout`); `None` while the sweeper
     /// still owes it, which the results card says instead of "paid".
-    pub payout: Option<String>,
+    pub payout: Option<RealmSettlement>,
     /// This world's own chat room; `None` only on a world opened before
     /// rooms were born with it, until the sweeper gives it one.
     pub chat_room_id: Option<Uuid>,
@@ -240,7 +247,7 @@ impl RealmBoardState {
     pub fn is_finished(&self) -> bool {
         self.detail
             .as_ref()
-            .is_some_and(|detail| detail.row_status == RealmGame::STATUS_FINISHED)
+            .is_some_and(|detail| detail.row_status == RealmStatus::Finished)
     }
 }
 
@@ -256,8 +263,13 @@ impl RealmDetail {
     }
 
     /// The game's current realm day — the day its action budget counts on.
+    /// A world that is over stopped counting on the last day its row saw, so
+    /// its board reads the same however long ago it ended.
     pub fn today(&self) -> i32 {
-        realm_day(Utc::now(), self.reset_hour_utc)
+        match self.row_status {
+            RealmStatus::Open | RealmStatus::Active => realm_day(Utc::now(), self.reset_hour_utc),
+            RealmStatus::Finished | RealmStatus::Cancelled => self.last_resolved_day,
+        }
     }
 
     /// What is left of the opening freeze, or `None` once the realm is open.
@@ -718,9 +730,9 @@ impl RealmState {
                     board.dispatch_pending = true;
                     board.logs.clear();
                     board.logs_exhausted = false;
+                    board.logs_rx = None;
                     board.prompt = None;
-                    board.replay = None;
-                    board.timelapse = None;
+                    board.playback = Playback::Idle;
                 }
                 // With the board open the night's dispatch says it instead,
                 // once the row carrying the night has landed.
@@ -739,6 +751,12 @@ impl RealmState {
                     // The card goes up as soon as the reloaded row says
                     // finished; this just makes sure it is allowed to.
                     board.results_seen = false;
+                    // The deciding day is archived by the write that ended
+                    // the world, so a history read before it is a day short.
+                    board.logs.clear();
+                    board.logs_exhausted = false;
+                    board.logs_rx = None;
+                    board.playback = Playback::Idle;
                 }
                 mine.then(|| match winner_user_id {
                     Some(winner) if winner == self.user_id => {
@@ -807,8 +825,7 @@ impl RealmState {
             prompt: None,
             orders_cursor: 0,
             dispatch_pending: false,
-            replay: None,
-            timelapse: None,
+            playback: Playback::Idle,
             chat_join_requested: false,
             targets_cursor: 0,
             holdings_cursor: 0,
@@ -840,11 +857,17 @@ impl RealmState {
         };
         if board.is_finished() {
             board.results_open = true;
+            board.playback = Playback::Idle;
             return true;
         }
         let Some(last) = self.snapshot.last_finished.as_ref().map(|game| game.id) else {
             return false;
         };
+        if board.game_id == last {
+            // Already on its way: a second press before it loads must not
+            // open it over itself and lose the way back.
+            return true;
+        }
         let (from, return_screen) = (board.game_id, board.return_screen);
         self.open_board(last, return_screen);
         if let Some(board) = self.board.as_mut() {
@@ -872,8 +895,7 @@ impl RealmState {
     pub fn show_view(&mut self, view: RealmView) {
         if let Some(board) = self.board.as_mut() {
             board.view = view;
-            board.replay = None;
-            board.timelapse = None;
+            board.playback = Playback::Idle;
         }
     }
 
@@ -970,6 +992,7 @@ impl RealmState {
                         if board.is_finished() && !board.results_seen {
                             board.results_open = true;
                             board.results_seen = true;
+                            board.playback = Playback::Idle;
                         }
                     }
                     Err(e) => board.load_error = Some(e.to_string()),
@@ -1083,8 +1106,7 @@ impl RealmState {
         let day = self.history_days().into_iter().nth(next).map(|d| d.day());
         if let Some(board) = self.board.as_mut() {
             board.history_day = day;
-            board.replay = None;
-            board.timelapse = None;
+            board.playback = Playback::Idle;
         }
         // Older pages load as the slider reaches for them. The view also
         // chases the rest of the archive on its own; this is what covers a
@@ -1104,8 +1126,7 @@ impl RealmState {
         };
         if let Some(board) = self.board.as_mut() {
             board.history_day = day;
-            board.replay = None;
-            board.timelapse = None;
+            board.playback = Playback::Idle;
         }
         if !to_end {
             self.load_more_logs();
@@ -1178,12 +1199,27 @@ impl RealmState {
         let Some(detail) = self.board.as_ref().and_then(|b| b.detail.as_ref()) else {
             return ViewerRole::Watching;
         };
-        let over = detail.row_status == RealmGame::STATUS_FINISHED;
+        let over = detail.row_status == RealmStatus::Finished;
         match (detail.state.player(self.user_id).map(|p| p.status), over) {
-            (Some(_), true) => ViewerRole::Settled,
+            (
+                Some(
+                    RealmPlayerStatus::Alive
+                    | RealmPlayerStatus::Eliminated
+                    | RealmPlayerStatus::Left
+                    | RealmPlayerStatus::Kicked,
+                ),
+                true,
+            ) => ViewerRole::Settled,
             (Some(RealmPlayerStatus::Alive), false) => ViewerRole::Playing,
-            (Some(_), false) => ViewerRole::Fallen,
-            (None, _) => ViewerRole::Watching,
+            (
+                Some(
+                    RealmPlayerStatus::Eliminated
+                    | RealmPlayerStatus::Left
+                    | RealmPlayerStatus::Kicked,
+                ),
+                false,
+            ) => ViewerRole::Fallen,
+            (None, true | false) => ViewerRole::Watching,
         }
     }
 
@@ -1233,7 +1269,7 @@ impl RealmState {
     fn gate(&self) -> Result<Resolution, Option<Banner>> {
         let board = self.board.as_ref().ok_or(None)?;
         let detail = board.detail.as_ref().ok_or(None)?;
-        if detail.row_status != "active" {
+        if detail.row_status != RealmStatus::Active {
             return Err(Some(Banner::info("Realm: the game is not running")));
         }
         if let Some(left) = detail.muster_left() {
@@ -1244,7 +1280,9 @@ impl RealmState {
         }
         match detail.state.player(self.user_id).map(|p| p.status) {
             Some(RealmPlayerStatus::Alive) => {}
-            Some(_) => {
+            Some(
+                RealmPlayerStatus::Eliminated | RealmPlayerStatus::Left | RealmPlayerStatus::Kicked,
+            ) => {
                 return Err(Some(Banner::info(
                     "Realm: you are out of this war — watching only",
                 )));
@@ -1604,7 +1642,7 @@ impl RealmState {
     /// `p`: start the day on screen's replay on its first fight, still; and
     /// once it is up, set it playing or hold it.
     pub fn replay_toggle(&mut self) -> Option<Banner> {
-        if let Some(replay) = self.board.as_mut().and_then(|b| b.replay.as_mut()) {
+        if let Some(replay) = self.replay_mut() {
             replay.playing ^= true;
             replay.last_step = Instant::now();
             return None;
@@ -1614,8 +1652,7 @@ impl RealmState {
         }
         let day = self.history_selected()?.day();
         if let Some(board) = self.board.as_mut() {
-            board.timelapse = None;
-            board.replay = Some(Replay {
+            board.playback = Playback::Night(Replay {
                 day,
                 step: 0,
                 playing: false,
@@ -1628,17 +1665,30 @@ impl RealmState {
     /// `.` and `,`: one fight on or back, which also holds the replay.
     pub fn replay_step(&mut self, delta: isize) {
         let steps = self.replay_len();
-        if let Some(replay) = self.board.as_mut().and_then(|b| b.replay.as_mut()) {
+        if let Some(replay) = self.replay_mut() {
             replay.playing = false;
             replay.step = history_step_index(replay.step, steps, delta);
         }
     }
 
-    /// Esc on the replay. Returns true when one was up.
-    pub fn replay_stop(&mut self) -> bool {
-        self.board
-            .as_mut()
-            .is_some_and(|board| board.replay.take().is_some())
+    /// The night on screen, when one is being played back.
+    fn replay_mut(&mut self) -> Option<&mut Replay> {
+        match &mut self.board.as_mut()?.playback {
+            Playback::Night(replay) => Some(replay),
+            Playback::Season(_) | Playback::Idle => None,
+        }
+    }
+
+    /// Esc on a replaying night or a playing timelapse. Returns true when
+    /// one was up.
+    pub fn playback_stop(&mut self) -> bool {
+        let Some(board) = self.board.as_mut() else {
+            return false;
+        };
+        match std::mem::replace(&mut board.playback, Playback::Idle) {
+            Playback::Night(_) | Playback::Season(_) => true,
+            Playback::Idle => false,
+        }
     }
 
     /// A lone Esc on the board peels what is on top, one layer a press: the
@@ -1647,11 +1697,7 @@ impl RealmState {
     /// went, so the key was spent here and the board stays up. The one order,
     /// read by the root's Esc and by the board's own `q`/Esc alike.
     pub fn peel_overlay(&mut self) -> bool {
-        self.join_cancel()
-            || self.close_results()
-            || self.prompt_cancel()
-            || self.replay_stop()
-            || self.timelapse_stop()
+        self.join_cancel() || self.close_results() || self.prompt_cancel() || self.playback_stop()
     }
 
     // ----- the timelapse (the history, a day a step)
@@ -1661,8 +1707,14 @@ impl RealmState {
     /// from the day on screen; from anywhere else, or past the last day, it
     /// starts at day one.
     pub fn timelapse_toggle(&mut self) {
-        if self.timelapse_stop() {
-            return;
+        if let Some(board) = self.board.as_mut() {
+            match board.playback {
+                Playback::Season(_) => {
+                    board.playback = Playback::Idle;
+                    return;
+                }
+                Playback::Night(_) | Playback::Idle => {}
+            }
         }
         let resumes = self
             .board
@@ -1677,15 +1729,8 @@ impl RealmState {
                 // No pick is day one, of the whole run once it is read in.
                 board.history_day = None;
             }
-            board.timelapse = Some(Instant::now());
+            board.playback = Playback::Season(Instant::now());
         }
-    }
-
-    /// Hold the timelapse. Returns true when one was playing.
-    pub fn timelapse_stop(&mut self) -> bool {
-        self.board
-            .as_mut()
-            .is_some_and(|board| board.timelapse.take().is_some())
     }
 
     /// Move a playing timelapse on a day when its step is up; it stops on
@@ -1697,11 +1742,12 @@ impl RealmState {
         let Some(board) = self.board.as_mut() else {
             return false;
         };
-        let Some(last_step) = board.timelapse else {
-            return false;
+        let last_step = match board.playback {
+            Playback::Season(last_step) => last_step,
+            Playback::Night(_) | Playback::Idle => return false,
         };
         if loading {
-            board.timelapse = Some(now);
+            board.playback = Playback::Season(now);
             return false;
         }
         if now.saturating_duration_since(last_step) < TIMELAPSE_STEP {
@@ -1716,17 +1762,18 @@ impl RealmState {
         match next {
             Some(day) => {
                 board.history_day = Some(day);
-                board.timelapse = Some(now);
+                board.playback = Playback::Season(now);
             }
-            None => board.timelapse = None,
+            None => board.playback = Playback::Idle,
         }
         true
     }
 
     /// How many fights the playing replay has.
     fn replay_len(&self) -> usize {
-        let Some(replay) = self.board.as_ref().and_then(|b| b.replay) else {
-            return 0;
+        let replay = match self.board.as_ref().map(|board| board.playback) {
+            Some(Playback::Night(replay)) => replay,
+            Some(Playback::Season(_) | Playback::Idle) | None => return 0,
         };
         self.history_days()
             .into_iter()
@@ -1739,7 +1786,7 @@ impl RealmState {
     /// fight. True when the frame changed.
     fn advance_replay(&mut self) -> bool {
         let steps = self.replay_len();
-        let Some(replay) = self.board.as_mut().and_then(|b| b.replay.as_mut()) else {
+        let Some(replay) = self.replay_mut() else {
             return false;
         };
         if !replay.playing || replay.last_step.elapsed() < REPLAY_STEP {
