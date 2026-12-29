@@ -24,7 +24,7 @@ use serde_json::Value;
 use tokio_postgres::{GenericClient, Transaction};
 use uuid::Uuid;
 
-use super::rows::{self, MapRows};
+use super::rows::{self, CutOff, MapRows, Unread, Unreadable};
 use crate::app::atlas::base::model::OutpostState;
 use crate::app::atlas::base::outpost::{self, Given};
 use crate::app::atlas::expedition::Salvage;
@@ -33,7 +33,7 @@ use crate::app::atlas::house::model::{
 };
 use crate::app::atlas::house::{ending, siege, signal};
 use crate::app::atlas::records::{spot, stored_salvage};
-use crate::app::atlas::ship::captain::Captain;
+use crate::app::atlas::ship::captain::{Captain, Whereabouts};
 use crate::app::atlas::unit::{CaptainId, SiegeId, WreckId};
 use crate::app::atlas::voyage::flight;
 use crate::app::atlas::voyage::model::{Cargo, Clock, Facing};
@@ -68,6 +68,15 @@ pub(super) async fn active(client: &impl GenericClient, now: DateTime<Utc>) -> R
     u32::try_from(flown).context("counting the active captains")
 }
 
+/// What a ledger wrote.
+#[derive(Debug)]
+pub(super) struct Closed {
+    /// What happened, in order.
+    pub log: Vec<LogLine>,
+    /// Whoever it went by because they do not read back.
+    pub unread: Vec<Unread>,
+}
+
 pub(super) struct Ledger<'a, 't> {
     tx: &'a Transaction<'t>,
     world_id: Uuid,
@@ -78,6 +87,10 @@ pub(super) struct Ledger<'a, 't> {
     signal: Option<Value>,
     outposts: Vec<AtlasOutpost>,
     captains: BTreeMap<CaptainId, Captain>,
+    /// Of those, what was left out as they were read.
+    cut_off: BTreeMap<CaptainId, CutOff>,
+    /// Who was wanted and does not read back.
+    unread: BTreeMap<CaptainId, anyhow::Error>,
     clock: Clock,
     /// What happened, in order.
     log: Vec<LogLine>,
@@ -90,13 +103,17 @@ impl<'a, 't> Ledger<'a, 't> {
         clock: Clock,
     ) -> Result<Ledger<'a, 't>> {
         let rows = read_map(tx, world, clock.now).await?;
+        // What does not read back is told of when the map is read to be shown.
+        let (map, _) = rows::house_map(&rows)?;
         Ok(Ledger {
             tx,
             world_id: world.id,
-            map: rows::house_map(&rows)?,
+            map,
             signal: rows.state.signal,
             outposts: rows.outposts,
             captains: BTreeMap::new(),
+            cut_off: BTreeMap::new(),
+            unread: BTreeMap::new(),
             clock,
             log: Vec::new(),
         })
@@ -104,19 +121,31 @@ impl<'a, 't> Ledger<'a, 't> {
 
     /// Read these captains and hold them to the end. Whoever is held
     /// already is left as they are. One who never opened this world is not
-    /// there.
+    /// there, and nor is one who does not read back.
     pub(super) async fn hold(&mut self, captains: &[CaptainId]) -> Result<()> {
         let wanted: Vec<Uuid> = captains
             .iter()
-            .filter(|captain| !self.captains.contains_key(captain))
+            .filter(|captain| {
+                !self.captains.contains_key(captain) && !self.unread.contains_key(captain)
+            })
             .map(|captain| captain.0)
             .collect();
         if wanted.is_empty() {
             return Ok(());
         }
         for row in AtlasCaptain::lock_by_users(self.tx, self.world_id, &wanted).await? {
-            self.captains
-                .insert(CaptainId(row.user_id), rows::captain(row)?);
+            let id = CaptainId(row.user_id);
+            match rows::captain(row) {
+                Ok(read) => {
+                    self.captains.insert(id, read.captain);
+                    if let Some(cut_off) = read.cut_off {
+                        self.cut_off.insert(id, cut_off);
+                    }
+                }
+                Err(error) => {
+                    self.unread.insert(id, error);
+                }
+            }
         }
         Ok(())
     }
@@ -128,6 +157,9 @@ impl<'a, 't> Ledger<'a, 't> {
         me: CaptainId,
     ) -> Result<Option<(&mut Captain, &HouseMap)>> {
         self.hold(&[me]).await?;
+        if let Some(error) = self.unread.remove(&me) {
+            return Err(error);
+        }
         let map = &self.map;
         Ok(self.captains.get_mut(&me).map(|captain| (captain, map)))
     }
@@ -148,6 +180,7 @@ impl<'a, 't> Ledger<'a, 't> {
         other: CaptainId,
     ) -> Result<Option<(&mut Captain, &mut Captain)>> {
         self.hold(&[me, other]).await?;
+        self.captain(me).await?;
         let (mut mine, mut theirs) = (None, None);
         for (id, captain) in &mut self.captains {
             if *id == me {
@@ -158,6 +191,34 @@ impl<'a, 't> Ledger<'a, 't> {
         }
         let mine = mine.with_context(|| format!("{} has no atlas captain", me.0))?;
         Ok(theirs.map(|theirs| (mine, theirs)))
+    }
+
+    /// Let a ship go from what it is in the middle of, if that does not read
+    /// back: to where it came from, as from a fight it left, with all it has.
+    /// Why it had to.
+    pub(super) async fn slip_away(&mut self, me: CaptainId) -> Result<Option<anyhow::Error>> {
+        self.hold(&[me]).await?;
+        let (Some(CutOff { error, now: _ }), Some(captain)) =
+            (self.cut_off.remove(&me), self.captains.get_mut(&me))
+        else {
+            return Ok(None);
+        };
+        let Whereabouts::Voyage(voyage) = &mut captain.whereabouts else {
+            bail!("{} was cut off and is not out", me.0);
+        };
+        voyage.at = voyage.came_from;
+        let at = voyage.at;
+        // For a ship that is out this is the look at its tank: with nothing
+        // in it, it is adrift there.
+        let deed = flight::base_fell(captain, &self.map, at, self.clock);
+        match self.map.phase {
+            WorldPhase::Open => {
+                let deeds = deed.into_iter().collect();
+                self.write(Some(me), deeds, self.clock.now).await?;
+            }
+            WorldPhase::Closed { .. } => {}
+        }
+        Ok(Some(error))
     }
 
     /// Write what `by` did, or the house if it is nobody's, to the rows and
@@ -513,13 +574,24 @@ impl<'a, 't> Ledger<'a, 't> {
         Ok(())
     }
 
-    /// Write the captains back. What happened, in order.
-    pub(super) async fn close(self) -> Result<Vec<LogLine>> {
+    /// Write the captains back.
+    pub(super) async fn close(mut self) -> Result<Closed> {
         for (me, captain) in &self.captains {
-            let params = rows::captain_params(self.world_id, *me, captain)?;
+            let mut params = rows::captain_params(self.world_id, *me, captain)?;
+            if let Some(cut_off) = self.cut_off.remove(me) {
+                cut_off.keep_in(&mut params);
+            }
             AtlasCaptain::store_in_tx(self.tx, &params).await?;
         }
-        Ok(self.log)
+        let unread = self.unread.into_iter().map(|(captain, error)| Unread {
+            what: Unreadable::Captain,
+            id: captain.0,
+            error,
+        });
+        Ok(Closed {
+            log: self.log,
+            unread: unread.collect(),
+        })
     }
 }
 

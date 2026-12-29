@@ -6,12 +6,12 @@ use super::hunt::{A_DAY, Hunt, today};
 use super::spoils;
 use crate::app::atlas::base::model::{OutpostLevel, OutpostState};
 use crate::app::atlas::base::{dock, outpost};
-use crate::app::atlas::content::model::Rank;
+use crate::app::atlas::content::model::{Habit, Rank, Tier};
 use crate::app::atlas::expedition::{Salvage, ShipPoints};
 use crate::app::atlas::house::ending;
 use crate::app::atlas::house::model::{HouseMap, OutpostOnMap};
 use crate::app::atlas::ship::captain::Captain;
-use crate::app::atlas::unit::CaptainId;
+use crate::app::atlas::unit::{CaptainId, Level};
 use crate::app::atlas::voyage::model::Cargo;
 use crate::app::atlas::world::{Coord, Distance, HOME, Stream, World, WorldSeed};
 
@@ -170,4 +170,25 @@ fn there_is_never_one_at_a_base() {
         let offered = today(&map, me(who), day(n), &captain);
         assert!(offered.iter().all(|hunt| hunt.at != post), "day {n}");
     }
+}
+
+/// As on the doorstep, and until the ship is more than the one it began as.
+#[test]
+fn the_hunts_of_a_first_ship_are_gentle() {
+    let map = lit(1, 12);
+    let mut captain = captain(&map);
+    let smothers = |captain: &Captain| {
+        (0..60)
+            .flat_map(|n| today(&map, me(1), day(n), captain))
+            .filter(|hunt| {
+                let spec = hunt.foe.spec();
+                spec.habit == Habit::Smothers || spec.tier != Tier::Near
+            })
+            .count()
+    };
+    assert_eq!(smothers(&captain), 0);
+    captain.ship.guns.pop();
+    assert_eq!(smothers(&captain), 0, "less is no more");
+    captain.ship.systems.shields = Level(3);
+    assert!(smothers(&captain) > 0);
 }

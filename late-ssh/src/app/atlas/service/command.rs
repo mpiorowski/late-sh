@@ -202,6 +202,9 @@ pub enum CaptainEvent {
     HelmTaken {
         user_id: Uuid,
         lease: LeaseId,
+        /// What the ship was in the middle of did not read back, and it has
+        /// slipped away from it.
+        was_cut_off: bool,
         state: Option<Box<CaptainState>>,
     },
     /// The session that asked with `lease` has not: `by` has.

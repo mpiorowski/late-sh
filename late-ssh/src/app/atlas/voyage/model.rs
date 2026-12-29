@@ -107,8 +107,8 @@ pub enum VoyageEnd {
     Docked { at: Coord, banked: Cargo },
     /// Out of fuel, cargo still aboard ([`Adrift`]).
     Adrift { at: Coord },
-    /// A fight lost. The ship is at the base it left with its hull at zero;
-    /// the cargo is a wreck on the map, unless there was none.
+    /// A fight lost. The ship is at the base it left with its hull patched
+    /// to a third; the cargo is a wreck on the map, unless there was none.
     Wrecked { at: Coord, by: FoeId },
 }
 

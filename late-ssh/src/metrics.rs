@@ -547,6 +547,12 @@ pub enum AtlasBeat {
     CheckpointFailed,
     HouseSettleFailed,
     PublicWriteFailed,
+    EncounterUnreadable,
+    CaptainUnreadable,
+    ReportUnreadable,
+    WreckUnreadable,
+    SiegeUnreadable,
+    DeedUnreadable,
 }
 
 /// The Old Signal's chips after a kill (`fight/svc.rs::pay_mark`): `Paid`
@@ -2985,6 +2991,12 @@ mod inner {
             AtlasBeat::CheckpointFailed => "checkpoint_failed",
             AtlasBeat::HouseSettleFailed => "house_settle_failed",
             AtlasBeat::PublicWriteFailed => "public_write_failed",
+            AtlasBeat::EncounterUnreadable => "encounter_unreadable",
+            AtlasBeat::CaptainUnreadable => "captain_unreadable",
+            AtlasBeat::ReportUnreadable => "report_unreadable",
+            AtlasBeat::WreckUnreadable => "wreck_unreadable",
+            AtlasBeat::SiegeUnreadable => "siege_unreadable",
+            AtlasBeat::DeedUnreadable => "deed_unreadable",
         }
     }
 

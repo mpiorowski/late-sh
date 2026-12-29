@@ -10,7 +10,8 @@ use ratatui::{
 use super::state::{self, Alarm, Desk, Picked, Row};
 use super::ui::{Drawn, Pen, Spot, health_color, share};
 use super::vessel_ui::{Pip, RoomPower, aim_in_hand, dial_power, is_aimed, part_power};
-use super::{input, letters, words};
+use super::words::{self, Blind};
+use super::{input, letters};
 use crate::app::atlas::content::model::{Air, Fire, Guard, Phase};
 use crate::app::atlas::fight::model::{Aim, Dial, Doing, GunSlot, Person, Side, Trigger, Who};
 use crate::app::atlas::fight::view::{
@@ -89,10 +90,8 @@ pub(super) fn parts_row(
     drawn.mark(body, Spot::Body);
     let Some(foe) = words::parts(&view.foe) else {
         pen.skip(3);
-        pen.write(
-            "Only a shape. Scanner power shows its parts.",
-            fg(theme::TEXT_DIM()),
-        );
+        let why = Blind::why(view).instead_of_parts();
+        pen.write(why, fg(theme::TEXT_DIM()));
         return;
     };
     let dealt = letters::theirs(&foe.parts);
@@ -654,7 +653,7 @@ fn note(view: &FightView<'_>, dial: Dial, power: &RoomPower, room: usize) -> Str
             HelmState::Down => "helm down".to_string(),
         },
         Dial::Scanner => match &view.foe {
-            FoeSight::Shape(_) => "blind",
+            FoeSight::Shape(_) => Blind::why(view).note(),
             FoeSight::Parts { .. } => "parts",
             FoeSight::Guns { .. } => "guns",
             FoeSight::Whole { .. } => "all",

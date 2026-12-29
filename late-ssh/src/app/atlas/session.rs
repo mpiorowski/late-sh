@@ -261,6 +261,11 @@ impl Page {
                 News::HelmLost => {
                     banner = Some(Banner::info("Another session of yours took the helm."));
                 }
+                News::CutOff => {
+                    banner = Some(Banner::info(
+                        "The game was updated: your ship slipped away to where it came from, and lost nothing.",
+                    ));
+                }
             }
         }
         AtlasTick {

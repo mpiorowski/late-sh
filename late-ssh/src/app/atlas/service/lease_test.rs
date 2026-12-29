@@ -1,7 +1,6 @@
 //! One session at a helm, and a fight that outlives it.
 
 use chrono::{Duration, Utc};
-use late_core::models::atlas::{AtlasWorld, AtlasWreck, AtlasWreckParams};
 use uuid::Uuid;
 
 use super::command::{CaptainAnswer, CaptainCommand, CaptainDone, CaptainEvent, CaptainRefusal};
@@ -11,7 +10,6 @@ use super::queue::Queue;
 use crate::app::atlas::expedition::Salvage;
 use crate::app::atlas::fight::engine;
 use crate::app::atlas::fight::model::{Fight, FightEnd};
-use crate::app::atlas::records::spot;
 use crate::app::atlas::ship::captain::Whereabouts;
 use crate::app::atlas::unit::ExpeditionId;
 use crate::app::atlas::voyage::model::{HelmOrder, Situation, Told};
@@ -301,30 +299,18 @@ async fn a_word_that_was_held_up_does_not_shorten_the_lease() {
 async fn a_command_that_failed_is_answered_without_a_captain() {
     let house = house().await;
     let kira = &house.kira;
+    house.captain(kira, house.start).await;
+    // A report nobody can read, asked for by its id.
+    let id = Uuid::now_v7();
+    house
+        .spoil(&format!(
+            "INSERT INTO atlas_reports (id, world_id, user_id, report, landed_at)
+             SELECT '{id}', world_id, user_id, '{{}}', current_timestamp FROM atlas_captains"
+        ))
+        .await;
     let mut events = house.svc.subscribe_captain_events();
-    {
-        // A wreck nobody can read is in the way of every command, and of no
-        // captain.
-        let mut client = house.test_db.db.get().await.expect("db client");
-        let tx = client.transaction().await.expect("tx");
-        let world = AtlasWorld::lock_open(&tx)
-            .await
-            .expect("lock")
-            .expect("a world");
-        let wreck = AtlasWreckParams {
-            world_id: world.id,
-            owner_id: kira.id,
-            at: spot(a_nest()),
-            cargo: "a hold full of nothing".into(),
-            fell_at: house.start,
-        };
-        AtlasWreck::create_in_tx(&tx, &wreck)
-            .await
-            .expect("a wreck");
-        tx.commit().await.expect("commit");
-    }
     let read = CaptainCommand::ReadReport {
-        id: ExpeditionId(Uuid::now_v7()),
+        id: ExpeditionId(id),
     };
     let asked = house.svc.command_task(
         &Queue::default(),

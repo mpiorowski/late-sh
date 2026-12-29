@@ -15,7 +15,8 @@ use crate::app::atlas::content::hulls::HullId;
 use crate::app::atlas::content::model::{Guard, Phase};
 use crate::app::atlas::fight::engine;
 use crate::app::atlas::fight::model::{
-    Aim, Doing, Fight, FightEnd, GunSlot, Jam, Moment, Person, PersonId, Shot, Side, Trigger, Who,
+    Aim, Doing, Fight, FightEnd, GunSlot, Jam, Moment, Person, PersonId, RoomState, Shot, Side,
+    Static, Trigger, Who,
 };
 use crate::app::atlas::fight::sight;
 use crate::app::atlas::ship::blueprint::{RoomId, System};
@@ -343,6 +344,102 @@ fn the_foe_shows_what_the_scanner_reaches_and_no_more() {
             for words in &hidden {
                 assert!(!frame.contains(words), "scanner {power}: {words}\n{frame}");
             }
+        }
+    }
+}
+
+/// The scanner shows what it had on the last beat, so a fight opens on a
+/// shape whatever its power. The frame says which it is: a beat to wait for or
+/// power to give.
+#[test]
+fn a_fight_opens_with_what_the_scanner_needs() {
+    let mut fight = fight();
+    for size in [SMALL, LARGE] {
+        fight.captain.systems.scanner.asked = Power(2);
+        let waits = read(size, &desk(), &fight);
+        assert!(
+            waits.contains("The scanner needs a beat to see. Space runs the clock."),
+            "{waits}"
+        );
+        assert!(waits.contains("The scanner shows its parts after a beat."));
+        assert!(waits.contains("c scanner ▮▮· waiting"), "{waits}");
+        fight.captain.systems.scanner.asked = Power(0);
+        let dark = read(size, &desk(), &fight);
+        assert!(
+            dark.contains("Give the scanner power to see it. Space runs the clock."),
+            "{dark}"
+        );
+        assert!(dark.contains("Only a shape. Scanner power shows its parts."));
+        assert!(dark.contains("c scanner ··· blind"), "{dark}");
+    }
+    // Half of one power is none, and no beat to wait for changes that.
+    fight.captain.systems.scanner.asked = Power(1);
+    fight.condition = Some(ConditionId::StaticStorm);
+    let storm = read(SMALL, &desk(), &fight);
+    assert!(
+        storm.contains("Give the scanner more power to see it."),
+        "{storm}"
+    );
+    assert!(
+        storm.contains("More scanner power shows its parts."),
+        "{storm}"
+    );
+    assert!(storm.contains("c scanner ▮·· blind"), "{storm}");
+    // A scanner of one level has no more to be given.
+    fight.captain.systems.scanner.level = Level(1);
+    let hidden = read(SMALL, &desk(), &fight);
+    assert!(hidden.contains("The storm hides its parts."), "{hidden}");
+    assert!(!hidden.contains("Give the scanner"), "{hidden}");
+    fight.captain.systems.scanner.level = Level(3);
+    fight.condition = None;
+    fight.captain.systems.scanner.asked = Power(2);
+    engine::beat(&mut fight);
+    let seen = read(SMALL, &desk(), &fight);
+    assert!(seen.contains("Look first. Space runs the clock."), "{seen}");
+    assert!(
+        seen.contains("T throat") && !seen.contains("after a beat"),
+        "{seen}"
+    );
+}
+
+/// Power is no answer to a scanner that is broken, and is not said to be.
+#[test]
+fn a_scanner_that_does_not_work_is_why_the_parts_are_gone() {
+    let scanner = usize::from(room(&fight(), "scanner").0);
+    type Happens = fn(&mut RoomState);
+    let cases: [(Happens, &str); 3] = [
+        (
+            |room| room.damage = Level(3),
+            "The scanner is broken, so its parts are hidden.",
+        ),
+        (
+            |room| {
+                room.jam = Some(Jam {
+                    power: Power(3),
+                    left: Beats(9),
+                });
+            },
+            "The scanner is jammed, so its parts are hidden.",
+        ),
+        (
+            |room| {
+                room.noise = Some(Static {
+                    strength: Percent(50),
+                    crawls_in: Beats(9),
+                });
+            },
+            "Static in the scanner, so its parts are hidden.",
+        ),
+    ];
+    for (happens, words) in cases {
+        for power in [0, 2] {
+            let mut fight = fight();
+            happens(&mut fight.captain.rooms[scanner]);
+            see(&mut fight, power);
+            let frame = read(SMALL, &desk(), &fight);
+            assert!(frame.contains(words), "{words}\n{frame}");
+            assert!(!frame.contains("Scanner power"), "{frame}");
+            assert!(!frame.contains("scanner needs a beat"), "{frame}");
         }
     }
 }

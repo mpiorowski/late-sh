@@ -1155,6 +1155,14 @@ pub struct AtlasReportParams {
     pub landed_at: DateTime<Utc>,
 }
 
+/// A report its captain has not read.
+#[derive(Clone, Debug)]
+pub struct AtlasUnreadReport {
+    /// The expedition's.
+    pub id: Uuid,
+    pub report: Value,
+}
+
 /// The reports of `atlas_reports`, each the JSON of one.
 pub struct AtlasReport;
 
@@ -1184,16 +1192,22 @@ impl AtlasReport {
         client: &impl GenericClient,
         world_id: Uuid,
         user_id: Uuid,
-    ) -> Result<Vec<Value>> {
+    ) -> Result<Vec<AtlasUnreadReport>> {
         let rows = client
             .query(
-                "SELECT report FROM atlas_reports
+                "SELECT id, report FROM atlas_reports
                  WHERE world_id = $1 AND user_id = $2 AND read_at IS NULL
                  ORDER BY landed_at, id",
                 &[&world_id, &user_id],
             )
             .await?;
-        Ok(rows.into_iter().map(|row| row.get("report")).collect())
+        Ok(rows
+            .into_iter()
+            .map(|row| AtlasUnreadReport {
+                id: row.get("id"),
+                report: row.get("report"),
+            })
+            .collect())
     }
 
     /// Mark the player's own report as read, once. `None` when it is not
@@ -1468,6 +1482,7 @@ impl AtlasSiege {
 /// A line of the house's log.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AtlasDeed {
+    pub id: Uuid,
     /// `None` for the house's own, and once the account is gone.
     pub captain_id: Option<Uuid>,
     pub deed: Value,
@@ -1477,6 +1492,7 @@ pub struct AtlasDeed {
 impl From<&Row> for AtlasDeed {
     fn from(row: &Row) -> Self {
         Self {
+            id: row.get("id"),
             captain_id: row.get("captain_id"),
             deed: row.get("deed"),
             happened_at: row.get("happened_at"),
@@ -1510,7 +1526,7 @@ impl AtlasDeed {
     ) -> Result<Vec<Self>> {
         let rows = client
             .query(
-                "SELECT captain_id, deed, happened_at FROM atlas_deeds WHERE world_id = $1
+                "SELECT id, captain_id, deed, happened_at FROM atlas_deeds WHERE world_id = $1
                  ORDER BY happened_at DESC, id DESC LIMIT $2",
                 &[&world_id, &limit],
             )
@@ -1522,7 +1538,7 @@ impl AtlasDeed {
     pub async fn list(client: &impl GenericClient, world_id: Uuid) -> Result<Vec<Self>> {
         let rows = client
             .query(
-                "SELECT captain_id, deed, happened_at FROM atlas_deeds WHERE world_id = $1
+                "SELECT id, captain_id, deed, happened_at FROM atlas_deeds WHERE world_id = $1
                  ORDER BY happened_at, id",
                 &[&world_id],
             )
@@ -1534,7 +1550,7 @@ impl AtlasDeed {
     pub async fn list_crew_lost(client: &impl GenericClient, world_id: Uuid) -> Result<Vec<Self>> {
         let rows = client
             .query(
-                "SELECT captain_id, deed, happened_at FROM atlas_deeds
+                "SELECT id, captain_id, deed, happened_at FROM atlas_deeds
                  WHERE world_id = $1 AND deed ? 'crew_lost' ORDER BY happened_at, id",
                 &[&world_id],
             )

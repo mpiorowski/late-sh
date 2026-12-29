@@ -10,8 +10,10 @@ use std::collections::{HashMap, VecDeque};
 
 use chrono::NaiveDate;
 
-use crate::app::atlas::base::model::{DockOrder, DockRefusal, OutpostRefusal, OutpostState};
-use crate::app::atlas::base::{dock, outpost};
+use crate::app::atlas::base::model::{
+    DockOrder, DockRefusal, Good, OutpostRefusal, OutpostState, WareSlot,
+};
+use crate::app::atlas::base::{dock, outpost, store};
 use crate::app::atlas::content::events::EventId;
 use crate::app::atlas::expedition::{RollSeed, Salvage, Survey};
 use crate::app::atlas::house::model::{HouseMap, OutpostOnMap, Siege, WorldPhase};
@@ -242,6 +244,19 @@ impl<'a> Scene<'a> {
     /// would be refused for anything but it.
     pub(super) fn price(&self, order: DockOrder) -> Option<Salvage> {
         dock::price(self.captain, self.map(), order, self.today())
+    }
+
+    /// Whether somebody at home would sign on to this ship for nothing, as
+    /// they do when it is short of hands.
+    pub(super) fn hires_for_nothing(&self) -> bool {
+        let mut at_home = self.captain.clone();
+        at_home.whereabouts = Whereabouts::Docked { at: HOME };
+        let stock = store::stock(self.map(), HOME, self.today());
+        let wares = stock.map_or_else(Vec::new, |stock| stock.wares);
+        (0..).map(WareSlot).zip(&wares).any(|(ware, on_sale)| {
+            let price = dock::price(&at_home, self.map(), DockOrder::Buy { ware }, self.today());
+            matches!(on_sale.good, Good::Crew(_)) && price == Some(Salvage(0))
+        })
     }
 
     /// Whether an outpost can be started at `at` with what is in the bank.

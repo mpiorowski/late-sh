@@ -14,6 +14,8 @@ pub mod public;
 mod public_test;
 pub mod report;
 pub mod rows;
+#[cfg(test)]
+mod rows_test;
 pub mod settle;
 #[cfg(test)]
 mod settle_test;

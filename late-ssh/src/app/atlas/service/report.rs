@@ -6,6 +6,7 @@
 use uuid::Uuid;
 
 use super::command::{CaptainCommand, CaptainDone, CaptainRefusal};
+use super::rows::{Unread, Unreadable};
 use super::settle::{Homecoming, Settled};
 use crate::app::atlas::fight::model::FightEnd;
 use crate::app::atlas::house::model::{Deed, LogLine};
@@ -169,6 +170,7 @@ pub(in crate::app::atlas) fn settled(settled: &Settled) {
         });
     }
     log_lines(&settled.log);
+    unread(&settled.unread);
     for stuck in &settled.failures {
         metrics::record_atlas(AtlasBeat::HouseSettleFailed);
         late_core::error_span!(
@@ -176,6 +178,27 @@ pub(in crate::app::atlas) fn settled(settled: &Settled) {
             error = ?stuck.error,
             user_id = %stuck.captain.0,
             "failed to bring in an atlas ship that is due"
+        );
+    }
+}
+
+/// Rows another version of the game stored and this one cannot read.
+pub(in crate::app::atlas) fn unread(rows: &[Unread]) {
+    for row in rows {
+        metrics::record_atlas(match row.what {
+            Unreadable::Encounter => AtlasBeat::EncounterUnreadable,
+            Unreadable::Captain => AtlasBeat::CaptainUnreadable,
+            Unreadable::Report => AtlasBeat::ReportUnreadable,
+            Unreadable::Wreck => AtlasBeat::WreckUnreadable,
+            Unreadable::Siege => AtlasBeat::SiegeUnreadable,
+            Unreadable::Deed => AtlasBeat::DeedUnreadable,
+        });
+        late_core::error_span!(
+            "atlas_row_unreadable",
+            error = ?row.error,
+            what = ?row.what,
+            id = %row.id,
+            "an atlas row does not read back"
         );
     }
 }

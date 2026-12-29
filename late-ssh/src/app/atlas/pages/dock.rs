@@ -820,14 +820,23 @@ pub(super) fn detail(scene: &Scene<'_>, thing: &Thing) -> Detail {
             "Repair the hull".to_string(),
             vec![
                 plain(format!("{} of {}.", ship.hull.0, ship.design.spec().hull.0)),
-                faint("The first repair of the day is free. A yard repairs at half the price."),
+                match (free_left(scene).0, scene.price(DockOrder::Repair)) {
+                    (true, Some(price)) => faint(&words::full_repair(price)),
+                    (true, None) => faint("The first repair of the day is free."),
+                    (false, _) => {
+                        faint("Today's free repair is used. A yard repairs at half the price.")
+                    }
+                },
             ],
         ),
         Thing::Refuel => (
             "Fill the tank".to_string(),
             vec![
                 plain(format!("{} of {} jumps.", ship.tank.0, now.tank.0)),
-                faint("The first tank of the day is free."),
+                faint(match free_left(scene).1 {
+                    true => "The first tank of the day is free.",
+                    false => "Today's free tank is used.",
+                }),
             ],
         ),
         Thing::Heal => (
@@ -910,10 +919,15 @@ pub(super) fn detail(scene: &Scene<'_>, thing: &Thing) -> Detail {
                     words::opening(&words::known_for(&recruit.skills))
                 ))];
                 lines.extend(skill_lines(&recruit.skills));
-                lines.push(faint(match stowage::has_berth(ship) {
-                    true => "There is a berth free.",
-                    false => "Every berth is taken.",
-                }));
+                lines.push(faint(
+                    match (thing.wish(Verb::Use), stowage::has_berth(ship)) {
+                        (Some(Wish::Dock(order)), _) if scene.price(order) == Some(Salvage(0)) => {
+                            "With fewer than two aboard, somebody at home signs on for nothing."
+                        }
+                        (_, true) => "There is a berth free.",
+                        (_, false) => "Every berth is taken.",
+                    },
+                ));
                 (recruit.name.0.clone(), lines)
             }
             Good::Design(design) => (
@@ -947,7 +961,11 @@ pub(super) fn detail(scene: &Scene<'_>, thing: &Thing) -> Detail {
         Thing::FreeBerth => (
             "A free berth".to_string(),
             vec![plain(
-                "Stores have somebody looking for work, and so do some events.".to_string(),
+                match scene.hires_for_nothing() {
+                    true => "At home somebody signs on for nothing until there are two aboard.",
+                    false => "Stores have somebody looking for work, and so do some events.",
+                }
+                .to_string(),
             )],
         ),
     };

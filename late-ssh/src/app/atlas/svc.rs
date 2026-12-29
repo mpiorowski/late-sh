@@ -27,7 +27,7 @@ use tracing::{Instrument, info_span};
 use uuid::Uuid;
 
 use super::fight::model::Fight;
-use super::service::act::{self, Acted, Asked};
+use super::service::act::{self, Acted, Asked, Boarded};
 use super::service::command::{
     AskId, CaptainAnswer, CaptainCommand, CaptainError, CaptainEvent, CaptainState,
 };
@@ -36,7 +36,7 @@ use super::service::lease::{
 };
 use super::service::public::{self, Hung};
 use super::service::queue::Queue;
-use super::service::rows::HouseSnapshot;
+use super::service::rows::{HouseSnapshot, Unreadable};
 use super::service::{report, settle};
 use super::unit::CaptainId;
 use super::voyage::model::Clock;
@@ -83,8 +83,9 @@ pub struct AtlasService {
     /// Held across a whole read-and-publish, so the snapshot only ever
     /// moves forward: this replica refreshes from its notify worker and
     /// from every write of its own, and a read that started first must not
-    /// be the one that lands last.
-    house_refresh_lock: Arc<Mutex<()>>,
+    /// be the one that lands last. In it, the rows that did not read back and
+    /// were reported: they are still there the next time.
+    house_refresh_lock: Arc<Mutex<HashSet<Uuid>>>,
     captain_tx: broadcast::Sender<CaptainEvent>,
     /// The order in which what is written under a lease was sent.
     tickets: Tickets,
@@ -98,7 +99,7 @@ impl AtlasService {
             db,
             hour,
             house_tx,
-            house_refresh_lock: Arc::new(Mutex::new(())),
+            house_refresh_lock: Arc::new(Mutex::new(HashSet::new())),
             captain_tx,
             tickets: Tickets::default(),
         }
@@ -273,7 +274,8 @@ impl AtlasService {
                     .command_at(user_id, under, command, turn.until, Utc::now())
                     .await
                 {
-                    Ok(Acted { done, log }) => {
+                    Ok(Acted { done, log, unread }) => {
+                        report::unread(&unread);
                         report::done(user_id, &username, &done);
                         report::log_lines(&log);
                         // This replica reads the map now, so the answer and
@@ -340,8 +342,16 @@ impl AtlasService {
                 let reached = service
                     .take_helm_at(user_id, lease, take_over, Utc::now())
                     .await;
+                if let Ok(boarded) = &reached {
+                    report::unread(&boarded.mended);
+                    report::log_lines(&boarded.log);
+                }
                 let answer = match reached {
-                    Ok(Reached::Taken { from }) => {
+                    Ok(Boarded {
+                        reached: Reached::Taken { from },
+                        mended,
+                        log: _,
+                    }) => {
                         metrics::record_atlas(match from {
                             Some(_) => AtlasBeat::HelmTakenOver,
                             None => AtlasBeat::HelmTaken,
@@ -358,10 +368,17 @@ impl AtlasService {
                         CaptainEvent::HelmTaken {
                             user_id,
                             lease,
+                            was_cut_off: mended
+                                .iter()
+                                .any(|unread| unread.what == Unreadable::Encounter),
                             state: service.read_captain_state(user_id, &username).await,
                         }
                     }
-                    Ok(Reached::Held(by)) => {
+                    Ok(Boarded {
+                        reached: Reached::Held(by),
+                        mended: _,
+                        log: _,
+                    }) => {
                         // A session that waits for it asks every few
                         // seconds: counted, and no line in the log.
                         metrics::record_atlas(AtlasBeat::HelmHeld);
@@ -561,12 +578,12 @@ impl AtlasService {
         lease: LeaseId,
         take_over: TakeOver,
         now: DateTime<Utc>,
-    ) -> Result<Reached> {
+    ) -> Result<Boarded> {
         let world = self.settle_house_at(now).await?;
         let me = CaptainId(user_id);
         let mut client = self.db.get().await?;
         act::meet_captain(&mut client, &world, me, now).await?;
-        lease::take(&**client, world.id, me, lease, take_over, now).await
+        act::take_helm(&mut client, &world, me, lease, take_over, self.clock(now)).await
     }
 
     pub(super) async fn keep_helm_at(
@@ -624,10 +641,12 @@ impl AtlasService {
 
     /// Re-read the house's map and publish it, one refresh at a time.
     pub(super) async fn refresh_house_at(&self, now: DateTime<Utc>) -> Result<()> {
-        let _in_order = self.house_refresh_lock.lock().await;
+        let mut reported = self.house_refresh_lock.lock().await;
         let world = self.settle_house_at(now).await?;
         let mut client = self.db.get().await?;
-        let house = act::read_house(&mut client, world, now).await?;
+        let (house, mut unread) = act::read_house(&mut client, world, now).await?;
+        unread.retain(|row| reported.insert(row.id));
+        report::unread(&unread);
         self.house_tx.send_replace(Some(Arc::new(house)));
         Ok(())
     }

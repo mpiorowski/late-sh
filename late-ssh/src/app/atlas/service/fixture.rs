@@ -21,6 +21,7 @@ use super::queue::PATIENCE;
 use super::rows::{self, HouseSnapshot};
 use crate::app::atlas::base::model::OutpostState;
 use crate::app::atlas::base::outpost;
+use crate::app::atlas::content::model::Habit;
 use crate::app::atlas::expedition::Salvage;
 use crate::app::atlas::fight::model::{Fight, FightEnd};
 use crate::app::atlas::house::model::HouseMap;
@@ -87,9 +88,14 @@ pub(in crate::app::atlas) fn post_cost(map: &HouseMap, at: Coord) -> Salvage {
     outpost::next_cost(map, at, OutpostState::Rising { paid: Salvage(0) }).expect("a price")
 }
 
+/// With a foe in it that fights to the end: one that runs when it is hurt
+/// leaves it to luck whether it is beaten.
 pub(in crate::app::atlas) fn a_nest() -> Coord {
     sector_with(2, |holds| match holds {
-        Encounter::Nest(_) => true,
+        Encounter::Nest(foe) => match foe.spec().habit {
+            Habit::Runs { .. } => false,
+            Habit::Hunts(_) | Habit::Boards | Habit::Hungry | Habit::Smothers => true,
+        },
         Encounter::Event(_) | Encounter::Still | Encounter::OldSignal => false,
     })
 }
@@ -152,6 +158,12 @@ impl House {
         tx.commit().await.expect("commit");
     }
 
+    /// Leave something as no version of the game stores it.
+    pub(in crate::app::atlas) async fn spoil(&self, statement: &str) {
+        let client = self.test_db.db.get().await.expect("db client");
+        client.batch_execute(statement).await.expect("spoil");
+    }
+
     /// Light a sector nobody flew to, with no hunt in it for either of them:
     /// which sectors have one is the captain's id and luck.
     pub(in crate::app::atlas) async fn light_in_peace(&self, at: Coord, now: DateTime<Utc>) {
@@ -193,7 +205,8 @@ impl House {
             .svc
             .take_helm_at(user.id, lease, take_over, now)
             .await
-            .expect("reach for the helm");
+            .expect("reach for the helm")
+            .reached;
         (lease, reached)
     }
 

@@ -1,12 +1,12 @@
-use super::encounter::{foes, holds, known, tier};
+use super::encounter::{foes, holds, known, locals, tier};
 use super::model::{Encounter, Known};
 use crate::app::atlas::base::model::{OutpostLevel, OutpostState};
 use crate::app::atlas::content::foes::FoeId;
-use crate::app::atlas::content::model::{Rank, Tier};
+use crate::app::atlas::content::model::{Effect, EventFoe, Habit, Rank, Tier};
 use crate::app::atlas::expedition::Salvage;
 use crate::app::atlas::house::ending;
 use crate::app::atlas::house::model::OutpostOnMap;
-use crate::app::atlas::world::{Coord, Danger, HOME, SiteSlot, World, WorldSeed};
+use crate::app::atlas::world::{Coord, Danger, Distance, HOME, SiteSlot, World, WorldSeed};
 
 const WORLDS: u64 = 5;
 
@@ -110,4 +110,47 @@ fn a_captain_is_shown_what_the_house_knows() {
     assert_eq!(known(&map, at), Known::Lit { lock: there.lock });
     map.opened.push(at);
     assert_eq!(known(&map, at), Known::Lit { lock: None });
+}
+
+/// What a captain with the first ship and no idea yet flies into: one of the
+/// plain ones around home, and none that fills the ship with static. An event
+/// there sends nothing else at them.
+#[test]
+fn the_doorstep_is_for_learning() {
+    let is_gentle = |foe: FoeId| {
+        let spec = foe.spec();
+        (spec.tier, spec.rank) == (Tier::Near, Rank::Plain) && spec.habit != Habit::Smothers
+    };
+    let mut met = Vec::new();
+    for world in (0..40).map(|seed| World::new(WorldSeed(seed))) {
+        for at in Coord::all().filter(|at| at.distance(HOME) <= Distance(2)) {
+            assert_ne!(world.sector(at).danger, Danger::Storm, "{at:?}");
+            let holds = holds(&world, at);
+            assert_eq!(holds.condition, None);
+            match holds.encounter {
+                Encounter::Nest(foe) => {
+                    assert!(is_gentle(foe), "{foe:?} at {at:?}");
+                    met.push(foe);
+                }
+                Encounter::Event(event) => {
+                    let spec = event.spec();
+                    let bold = spec.bold.iter().flat_map(|choice| choice.outcomes);
+                    for effect in bold.flat_map(|outcome| outcome.effects) {
+                        match effect {
+                            Effect::Fight(EventFoe::Kind(foe)) => assert!(is_gentle(*foe)),
+                            Effect::Fight(EventFoe::Local) => {
+                                assert!(locals(&world, at).into_iter().all(is_gentle));
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                Encounter::Still => {}
+                Encounter::OldSignal => panic!("the source at {at:?}"),
+            }
+        }
+    }
+    for foe in FoeId::ALL.into_iter().filter(|foe| is_gentle(*foe)) {
+        assert!(met.contains(&foe), "{foe:?} is never met");
+    }
 }

@@ -10,11 +10,15 @@ use ratatui::{
     widgets::{Paragraph, Wrap},
 };
 
+use super::base::dock;
+use super::base::model::DockOrder;
+use super::expedition::Salvage;
 use super::house::model::{Deed, WorldPhase};
 use super::house::siege::goes_on;
 use super::pages::scene::Scene;
 use super::ship::captain::Whereabouts;
 use super::ui::{sector_name, time_left};
+use super::unit::HullPoints;
 use super::world::Coord;
 use crate::app::common::theme;
 use crate::app::door::landing;
@@ -41,8 +45,15 @@ pub enum News {
     WreckRecovered {
         by: String,
     },
-    /// The hull is broken: no launch before it is mended.
-    Broken,
+    /// The ship lies at a base with a third of its hull or less: towed in,
+    /// or as good as.
+    Battered {
+        hull: HullPoints,
+        whole: HullPoints,
+        /// What making it whole costs right now, nothing if today's free
+        /// repair is left.
+        repair: Salvage,
+    },
     Finished {
         next_at: DateTime<Utc>,
     },
@@ -50,6 +61,10 @@ pub enum News {
 
 /// How long a recovered wreck is news.
 const FRESH: Duration = Duration::days(1);
+
+/// One part in this many of the hull is little enough to be news. A ship that
+/// was towed in has that much.
+const BATTERED: u16 = 3;
 
 /// What is new for a captain, what they should hurry for first.
 pub fn news(scene: &Scene<'_>) -> Vec<News> {
@@ -90,8 +105,18 @@ pub fn news(scene: &Scene<'_>) -> Vec<News> {
             by: by.map_or_else(|| "Somebody".to_string(), Clone::clone),
         })
     }));
-    if scene.captain.ship.hull.0 == 0 {
-        news.push(News::Broken);
+    let ship = &scene.captain.ship;
+    let (hull, whole) = (ship.hull, ship.design.spec().hull);
+    // No price where there is no repair to be had: with the ship out.
+    let repair = dock::price(scene.captain, map, DockOrder::Repair, now.date_naive());
+    if let Some(repair) = repair
+        && hull.0 <= whole.0.div_ceil(BATTERED)
+    {
+        news.push(News::Battered {
+            hull,
+            whole,
+            repair,
+        });
     }
     news
 }
@@ -128,8 +153,20 @@ fn news_line(news: &News, now: DateTime<Utc>) -> Line<'static> {
             format!("{by} recovered your wreck. Half of it is in your bank."),
             theme::SUCCESS(),
         ),
-        News::Broken => (
-            "Your hull is broken. The first repair of the day is free.".to_string(),
+        News::Battered {
+            hull,
+            whole,
+            repair,
+        } => (
+            format!(
+                "Your hull is at {} of {}. A full repair {}.",
+                hull.0,
+                whole.0,
+                match repair {
+                    Salvage(0) => "is free today".to_string(),
+                    Salvage(price) => format!("costs {price} salvage"),
+                }
+            ),
             theme::AMBER(),
         ),
         News::Finished { next_at } => (

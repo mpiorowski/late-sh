@@ -2,6 +2,7 @@
 //! how it ended.
 
 use crate::app::atlas::content::model::{Air, Fire, Guard, Phase};
+use crate::app::atlas::fight::gauge;
 use crate::app::atlas::fight::model::{
     Design, FightEnd, Moment, OrderRefusal, PersonId, Side, Vessel, Who,
 };
@@ -202,6 +203,87 @@ pub(super) fn turned(before: &Phase, now: &Phase) -> String {
     let changes: Vec<&str> = [guard, fire, air].into_iter().flatten().collect();
     changes.join(" ")
 }
+
+/// Why the foe is only a shape.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Blind {
+    /// The scanner shows what it had on the last beat, and has more now.
+    Waiting,
+    NoPower,
+    /// It has some, and the storm takes all that sees.
+    LowPower,
+    /// The storm takes all it could ever have.
+    Storm,
+    Static,
+    Jammed,
+    Broken,
+}
+
+impl Blind {
+    /// Asked only of a view with a shape for a foe.
+    pub(super) fn why(view: &FightView<'_>) -> Blind {
+        let now = gauge::read(view.ours, view.condition);
+        let mut fed = now;
+        fed.works.scanner = now.sound.scanner;
+        let sees = |reading| gauge::sight(reading) > Level(0);
+        if sees(&now) {
+            return Blind::Waiting;
+        }
+        if now.sound.scanner == 0 {
+            let room = gauge::room_of(view.ours, RoomUse::System(System::Scanner))
+                .map(|room| &view.ours.rooms[usize::from(room.0)]);
+            // Static first: nobody mends anything in it.
+            return match room {
+                Some(room) if room.noise.is_some() => Blind::Static,
+                Some(room) if room.jam.is_some() => Blind::Jammed,
+                Some(_) | None => Blind::Broken,
+            };
+        }
+        match (sees(&fed), now.works.scanner) {
+            (false, _) => Blind::Storm,
+            (true, 0) => Blind::NoPower,
+            (true, _) => Blind::LowPower,
+        }
+    }
+
+    /// Where the foe's parts would be.
+    pub(super) fn instead_of_parts(self) -> &'static str {
+        match self {
+            Blind::Waiting => "The scanner shows its parts after a beat.",
+            Blind::NoPower => "Only a shape. Scanner power shows its parts.",
+            Blind::LowPower => "Only a shape. More scanner power shows its parts.",
+            Blind::Storm => "Only a shape. The storm hides its parts.",
+            Blind::Static => "Static in the scanner, so its parts are hidden.",
+            Blind::Jammed => "The scanner is jammed, so its parts are hidden.",
+            Blind::Broken => "The scanner is broken, so its parts are hidden.",
+        }
+    }
+
+    /// On the clock's row, before the clock first runs.
+    pub(super) fn opening(self) -> &'static str {
+        match self {
+            Blind::Waiting => "The scanner needs a beat to see. Space runs the clock.",
+            Blind::NoPower => "Give the scanner power to see it. Space runs the clock.",
+            Blind::LowPower => "Give the scanner more power to see it. Space runs the clock.",
+            Blind::Storm | Blind::Static | Blind::Jammed | Blind::Broken => LOOK_FIRST,
+        }
+    }
+
+    /// On the scanner's own row.
+    pub(super) fn note(self) -> &'static str {
+        match self {
+            Blind::Waiting => "waiting",
+            Blind::NoPower
+            | Blind::LowPower
+            | Blind::Storm
+            | Blind::Static
+            | Blind::Jammed
+            | Blind::Broken => "blind",
+        }
+    }
+}
+
+pub(super) const LOOK_FIRST: &str = "Look first. Space runs the clock.";
 
 /// What can be done about what set an alarm off.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

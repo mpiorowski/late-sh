@@ -669,3 +669,46 @@ async fn an_end_is_stored_though_leaving_failed_at_first() {
     let captain = house.captain(&house.kira, now).await.captain;
     assert_eq!(fight(&captain).end, Some(FightEnd::Won));
 }
+
+/// A field of the fight is gone, as after a deploy that added it.
+const SPOIL_FIGHT: &str =
+    "UPDATE atlas_captains SET state = state #- '{whereabouts,voyage,now,fight,fight,beat}'";
+
+#[tokio::test]
+async fn a_fight_that_does_not_read_back_is_slipped_away_from_and_told_once() {
+    let house = house().await;
+    let (kira, now, nest) = (&house.kira, Utc::now(), a_nest());
+    let lease = house.helm(kira, now).await;
+    let before = house.into_fight(kira, lease, nest, Salvage(12), now).await;
+    let left = house.svc.leave_helm_at(kira.id, house.under(lease), None);
+    left.await.expect("leave");
+    house.spoil(SPOIL_FIGHT).await;
+
+    let mut cockpit = open(&house, now);
+    let news = until(&mut cockpit, now, "the captain", |cockpit, _| {
+        cockpit.helm() == Helm::Ours && matches!(cockpit.captain(), OwnCaptain::Known(_))
+    })
+    .await;
+    assert_eq!(news, [News::CutOff]);
+    assert!(cockpit.fight().is_none());
+    let mut slipped = before.clone();
+    if let Whereabouts::Voyage(voyage) = &mut slipped.whereabouts {
+        voyage.at = voyage.came_from;
+        voyage.now = Situation::Clear;
+    }
+    assert_eq!(own(&cockpit), &slipped);
+    let map = house.house(now).await.map.chart.clone();
+    assert!(!map.is_lit(nest));
+
+    drop(cockpit);
+    let is_free = async || house.captain(kira, now).await.helm.is_none();
+    wait_until(is_free, "the helm to be left").await;
+    let mut cockpit = open(&house, now);
+    let news = until(&mut cockpit, now, "the captain again", |cockpit, _| {
+        cockpit.helm() == Helm::Ours && matches!(cockpit.captain(), OwnCaptain::Known(_))
+    })
+    .await;
+    assert_eq!(news, [], "told once");
+    order(&mut cockpit, HelmOrder::Jump { to: nest }, now).await;
+    assert!(cockpit.fight().is_some(), "and it may try again");
+}

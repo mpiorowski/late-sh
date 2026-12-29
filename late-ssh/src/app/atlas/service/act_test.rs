@@ -423,7 +423,7 @@ async fn a_wreck_is_recovered_once_half_of_it_for_whoever_lost_it() {
     ));
     let wrecked = house.captain(kira, now).await.captain;
     assert_eq!(wrecked.whereabouts, Whereabouts::Docked { at: HOME });
-    assert_eq!((wrecked.ship.hull, wrecked.bank), (HullPoints(0), bank));
+    assert_eq!((wrecked.ship.hull, wrecked.bank), (HullPoints(10), bank));
     let seen = house.house(now).await;
     let [wreck] = seen.map.wrecks.as_slice() else {
         panic!("expected one wreck, got {:?}", seen.map.wrecks);

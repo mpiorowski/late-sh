@@ -75,7 +75,7 @@ fn sieges_come_now_and_then_and_only_to_the_edge_of_the_light() {
         opened.len()
     );
     assert!(opened.iter().all(|siege| siege.at == edge));
-    assert!(opened.iter().all(|siege| siege.needs == Wins(5)));
+    assert!(opened.iter().all(|siege| siege.needs == Wins(4)));
 
     let first = opened[0].clone();
     map.sieges = vec![first.clone()];

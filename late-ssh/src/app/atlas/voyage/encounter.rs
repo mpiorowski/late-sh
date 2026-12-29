@@ -11,11 +11,11 @@ use crate::app::atlas::content::conditions::ConditionId;
 use crate::app::atlas::content::events::EventId;
 use crate::app::atlas::content::foes::FoeId;
 use crate::app::atlas::content::locks::LockId;
-use crate::app::atlas::content::model::{Rank, Tier};
+use crate::app::atlas::content::model::{Effect, EventFoe, Habit, Rank, Tier};
 use crate::app::atlas::expedition::{Sky, Survey};
 use crate::app::atlas::house::model::HouseMap;
 use crate::app::atlas::unit::{Level, Percent};
-use crate::app::atlas::world::{Coord, Danger, Distance, HOME, SiteSlot, Stream, World};
+use crate::app::atlas::world::{Coord, DOORSTEP, Danger, Distance, HOME, SiteSlot, Stream, World};
 
 /// The farthest from home the near and the middle belt go. The far one ends
 /// at the wall.
@@ -52,16 +52,17 @@ pub fn holds(world: &World, at: Coord) -> Holds {
     } else if at.distance(HOME) <= Distance(1) {
         Encounter::Still
     } else if roll < nest {
-        let rank = match sector.danger {
-            Danger::Quiet | Danger::Rough => Rank::Plain,
-            Danger::Storm => Rank::Strong,
+        let foes = match sector.danger {
+            Danger::Quiet | Danger::Rough => locals(world, at),
+            Danger::Storm => foes(tier, Rank::Strong),
         };
-        Encounter::Nest(*dice.pick(&foes(tier, rank)))
+        Encounter::Nest(*dice.pick(&foes))
     } else if roll < nest + event || sector.site(SiteSlot::Main).is_none() {
         // A sector with no site is never still: a jump always finds something.
         let events: Vec<EventId> = EventId::ALL
             .into_iter()
             .filter(|event| event.spec().tier <= tier)
+            .filter(|event| at.distance(HOME) > DOORSTEP || sends_gentle(*event))
             .collect();
         Encounter::Event(*dice.pick(&events))
     } else {
@@ -151,6 +152,54 @@ pub(super) fn shut(map: &HouseMap, at: Coord) -> Option<LockId> {
         true => holds(&map.world, at).lock,
         false => None,
     }
+}
+
+/// The plain ones that live at `at`: of its tier, and on the doorstep only
+/// the gentle ones.
+pub(super) fn locals(world: &World, at: Coord) -> Vec<FoeId> {
+    match at.distance(HOME) <= DOORSTEP {
+        true => gentle(),
+        false => foes(tier(world, at), Rank::Plain),
+    }
+}
+
+/// What a captain can learn on, with the first ship.
+pub(super) fn gentle() -> Vec<FoeId> {
+    FoeId::ALL
+        .into_iter()
+        .filter(|foe| is_gentle(*foe))
+        .collect()
+}
+
+/// A plain one from around home that is beaten by where one aims and by the
+/// shields. Static is a lesson for later: it takes a ship from inside, room
+/// by room, and there is nothing to see it off with yet.
+fn is_gentle(foe: FoeId) -> bool {
+    let spec = foe.spec();
+    let is_plain = (spec.tier, spec.rank) == (Tier::Near, Rank::Plain);
+    is_plain
+        && match spec.habit {
+            Habit::Smothers => false,
+            Habit::Hunts(_) | Habit::Boards | Habit::Runs { .. } | Habit::Hungry => true,
+        }
+}
+
+/// Whether nobody comes out of an event but a gentle one or a local. The safe
+/// choice of one never has a fight in it.
+fn sends_gentle(event: EventId) -> bool {
+    event
+        .spec()
+        .bold
+        .iter()
+        .flat_map(|choice| choice.outcomes)
+        .flat_map(|outcome| outcome.effects)
+        .all(|effect| {
+            if let Effect::Fight(EventFoe::Kind(foe)) = effect {
+                is_gentle(*foe)
+            } else {
+                true
+            }
+        })
 }
 
 /// The foes of a tier and rank. Where the table has none it is the other

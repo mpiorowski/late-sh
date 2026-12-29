@@ -490,7 +490,7 @@ async fn a_captain_that_cannot_be_read_holds_up_nobody_else() {
             .await
             .expect("read")
             .expect("a captain");
-        let captain = rows::captain(row).expect("hers parses");
+        let captain = rows::captain(row).expect("hers parses").captain;
         let mut params = rows::captain_params(world.id, me, &captain).expect("stored");
         params.state["ship"]["design"] = "dreadnought".into();
         AtlasCaptain::store_in_tx(&tx, &params)
@@ -561,7 +561,9 @@ async fn a_house_that_cannot_be_settled_lets_nobody_act_but_lands_its_ships() {
         .expect("a world");
     let me = house.kira.id;
     let hers = AtlasCaptain::find_by_user(&**client, world.id, me).await;
-    let hers = rows::captain(hers.expect("read").expect("a captain")).expect("it parses");
+    let hers = rows::captain(hers.expect("read").expect("a captain"))
+        .expect("it parses")
+        .captain;
     assert_eq!(hers.whereabouts, Whereabouts::Docked { at: HOME });
 }
 

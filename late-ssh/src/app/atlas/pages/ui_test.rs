@@ -13,6 +13,8 @@ use super::scenes_test::{
 };
 use super::state::{Ask, choices, tabs};
 use super::words;
+use crate::app::atlas::base::model::{DockOrder, Good, WareSlot};
+use crate::app::atlas::base::store;
 use crate::app::atlas::content::foes::FoeId;
 use crate::app::atlas::content::guns::GunId;
 use crate::app::atlas::content::hulls::HullId;
@@ -27,7 +29,7 @@ use crate::app::atlas::service::command::{CaptainAnswer, CaptainCommand, Captain
 use crate::app::atlas::ship::blueprint::System;
 use crate::app::atlas::ship::captain::Whereabouts;
 use crate::app::atlas::ship::model::Item;
-use crate::app::atlas::unit::ExpeditionId;
+use crate::app::atlas::unit::{ExpeditionId, HullPoints};
 use crate::app::atlas::voyage::encounter;
 use crate::app::atlas::voyage::flight;
 use crate::app::atlas::voyage::model::{
@@ -63,7 +65,7 @@ fn a_fight_won() -> Stage {
     let Encounter::Nest(foe) = encounter::holds(&stage.house.map.world, nest).encounter else {
         panic!("a nest");
     };
-    win(&mut stage, nest, foe, Stakes::Nest);
+    fight_over(&mut stage, nest, foe, Stakes::Nest, WON);
     stage
 }
 
@@ -72,11 +74,20 @@ fn a_hunt_won() -> Stage {
     let mut stage = by_a_hunt();
     let at = stage.pages.cursor(&stage.scene());
     let foe = stage.scene().hunt(at).expect("a hunt").foe;
-    win(&mut stage, at, foe, Stakes::Hunt);
+    fight_over(&mut stage, at, foe, Stakes::Hunt, WON);
     stage
 }
 
-fn win(stage: &mut Stage, at: Coord, foe: FoeId, stakes: Stakes) {
+/// How a fight ends, and what it leaves of the hull.
+const WON: (FightEnd, u16) = (FightEnd::Won, 13);
+
+fn fight_over(
+    stage: &mut Stage,
+    at: Coord,
+    foe: FoeId,
+    stakes: Stakes,
+    (end, hull): (FightEnd, u16),
+) {
     let fight = engine::start(&FightSetup {
         ship: stage.captain.ship.clone(),
         foe,
@@ -91,13 +102,17 @@ fn win(stage: &mut Stage, at: Coord, foe: FoeId, stakes: Stakes) {
     };
     let before = stage.captain.clone();
     let mut fight = fight;
-    fight.end = Some(FightEnd::Won);
-    fight.captain.hull.0 = 13;
+    fight.end = Some(end);
+    fight.captain.hull.0 = hull;
     fight.captain.people[0].health.0 = 35;
+    if end == FightEnd::CrewLost {
+        fight.captain.people.clear();
+        fight.captain.lost = before.ship.crew.iter().map(|hand| hand.id).collect();
+    }
     let clock = stage.scene().clock;
     let done = flight::fight_over(&mut stage.captain, ME, &stage.house.map, &fight, clock)
         .expect("a fight that is over");
-    if stakes == Stakes::Nest {
+    if stakes == Stakes::Nest && end == FightEnd::Won {
         stage.light(at, ME);
     }
     stage.answer(done.told, &before);
@@ -152,13 +167,20 @@ fn a_trip_banked() -> Stage {
 }
 
 fn wrecked() -> Stage {
-    let mut stage = a_busy_house();
-    let before = stage.captain.clone();
-    let at = spot(-2, 1);
-    stage.map().wrecks[0].owner = Some(ME);
-    stage.captain.ship.hull.0 = 0;
-    let by = FoeId::Lurk;
-    stage.answer(Told::Ended(VoyageEnd::Wrecked { at, by }), &before);
+    lost(FightEnd::HullLost, by_a_nest())
+}
+
+/// Lost against the nest they were looking at, by the rules: towed in, with
+/// what was in the hold left there.
+fn lost(end: FightEnd, mut stage: Stage) -> Stage {
+    let nest = stage.pages.cursor(&stage.scene());
+    let Encounter::Nest(foe) = encounter::holds(&stage.house.map.world, nest).encounter else {
+        panic!("a nest");
+    };
+    let wreck = &mut stage.map().wrecks[0];
+    wreck.owner = Some(ME);
+    wreck.wreck.at = nest;
+    fight_over(&mut stage, nest, foe, Stakes::Nest, (end, 0));
     stage
 }
 
@@ -245,6 +267,111 @@ fn gallery() -> String {
     frame("which voice, 80 by 24", SMALL, &picking_a_voice());
     frame("the last page, 80 by 24", SMALL, &at_the_end());
     plain
+}
+
+/// A beaten captain is told what is true of their ship now, not what was
+/// true this morning.
+#[test]
+fn a_loss_says_what_the_ship_is_now_and_what_a_repair_costs() {
+    let stage = wrecked();
+    let (hull, whole) = (
+        stage.captain.ship.hull.0,
+        stage.captain.ship.design.spec().hull.0,
+    );
+    assert!(hull > 0);
+    let page = boxed(&stage.read(LARGE));
+    let patched = format!("patched to {hull} of {whole}, and it can fly as it is.");
+    assert!(page.contains(&patched), "{page}");
+    assert!(page.contains("A full repair is free today."), "{page}");
+    assert!(!page.contains("off the hull"), "{page}");
+
+    let mut before = by_a_nest();
+    before.captain.today.free_repair_used = true;
+    let stage = lost(FightEnd::HullLost, before);
+    let price = stage.scene().price(DockOrder::Repair).expect("a price").0;
+    assert!(price > 0);
+    let page = boxed(&stage.read(LARGE));
+    let costs = format!("A full repair costs {price} salvage.");
+    assert!(page.contains(&costs), "{page}");
+    assert!(!page.contains("free"), "{page}");
+}
+
+/// A ship nobody is left on does not fly as it is, and says where hands are.
+#[test]
+fn a_loss_of_everybody_says_somebody_signs_on_for_nothing() {
+    let mut before = by_a_nest();
+    before.captain.ship.crew.truncate(1);
+    let stage = lost(FightEnd::CrewLost, before);
+    let page = boxed(&stage.read(LARGE));
+    assert!(
+        page.contains("At home somebody signs on for nothing"),
+        "{page}"
+    );
+    let is_empty = stage.captain.ship.crew.is_empty();
+    assert_eq!(page.contains("can fly as it is"), !is_empty, "{page}");
+}
+
+/// A free hand says why it is free, also one hired today already, and the
+/// price is back once there are two.
+#[test]
+fn a_hand_for_nothing_says_why() {
+    let mut stage = a_busy_house();
+    let wares = store::stock(&stage.house.map, HOME, stage.scene().today())
+        .expect("a store")
+        .wares;
+    let place = wares
+        .iter()
+        .position(|ware| matches!(ware.good, Good::Crew(_)))
+        .expect("somebody at home");
+    let Good::Crew(recruit) = &wares[place].good else {
+        panic!("a recruit");
+    };
+    let name = recruit.name.0.clone();
+    let slot = WareSlot(u8::try_from(place).expect("a short shelf"));
+    let day = stage.scene().today();
+    stage.captain.today.day = day;
+    stage.captain.today.bought.push((HOME, slot));
+    stage.captain.ship.crew.truncate(1);
+    stage.turn_to("Store");
+    stage.pick(&name);
+    let page = stage.read(LARGE);
+    assert!(row(&page, &name).contains("free"), "{page}");
+    assert!(page.contains("fewer than two aboard"), "{page}");
+    let mut stage = a_busy_house();
+    stage.turn_to("Store");
+    stage.pick(&name);
+    let page = stage.read(LARGE);
+    let price = format!("{} salvage", wares[place].price.0);
+    assert!(row(&page, &name).contains(&price), "{page}");
+    assert!(!page.contains("fewer than two aboard"), "{page}");
+}
+
+#[test]
+fn the_last_two_of_a_crew_stay() {
+    let mut stage = a_busy_house();
+    assert_eq!(stage.captain.ship.crew.len(), 2);
+    let name = stage.captain.ship.crew[0].name.0.clone();
+    stage.turn_to("Crew");
+    stage.pick(&name);
+    stage.key('x');
+    assert!(!stage.pages.is_reading());
+    let page = stage.read(LARGE);
+    assert!(page.contains("The last two of a crew stay"), "{page}");
+}
+
+/// The rows of a dock do not promise what the day has given already.
+#[test]
+fn a_repair_and_a_tank_say_whether_the_free_one_is_left() {
+    let mut stage = well_stocked();
+    stage.pick("Repair the hull");
+    assert!(stage.read(LARGE).contains("A full repair is free today."));
+    stage.captain.today.free_repair_used = true;
+    stage.captain.today.free_tank_used = true;
+    let page = stage.read(LARGE);
+    assert!(page.contains("Today's free repair is used."), "{page}");
+    stage.pick("Fill the tank");
+    let page = stage.read(LARGE);
+    assert!(page.contains("Today's free tank is used."), "{page}");
 }
 
 /// Whole pages, so a change to how one looks is seen by whoever makes it.
@@ -796,6 +923,51 @@ fn the_hub_card_says_what_is_new() {
         },
     ];
     assert_eq!(news(&stage.scene()), expected);
+}
+
+/// A towed ship is news with what its repair costs now, a ship that is only
+/// scratched is none.
+#[test]
+fn the_hub_card_says_what_a_battered_hull_costs() {
+    use crate::app::atlas::landing_ui::{News, news};
+    let mut stage = Stage::new();
+    let whole = stage.captain.ship.design.spec().hull;
+    let towed = HullPoints(whole.0.div_ceil(3));
+    stage.captain.ship.hull = towed;
+    let battered = |repair| News::Battered {
+        hull: towed,
+        whole,
+        repair,
+    };
+    assert_eq!(news(&stage.scene()), [battered(Salvage(0))]);
+    stage.captain.today.free_repair_used = true;
+    let price = stage.scene().price(DockOrder::Repair).expect("a price");
+    assert!(price > Salvage(0));
+    assert_eq!(news(&stage.scene()), [battered(price)]);
+    stage.captain.ship.hull = HullPoints(whole.0 - 1);
+    assert_eq!(news(&stage.scene()), []);
+}
+
+/// What the box over a page says, in one line however it was wrapped.
+fn boxed(page: &str) -> String {
+    let rows: Vec<Vec<char>> = page.lines().map(|row| row.chars().collect()).collect();
+    let find = |row: &[char], corner| row.iter().position(|ch| *ch == corner);
+    let is_top = |row: &Vec<char>| row.windows(2).any(|two| two == ['╭', ' ']);
+    let top = rows.iter().position(is_top).expect("a box");
+    let left = rows[top].windows(2).position(|two| two == ['╭', ' ']);
+    let left = left.expect("its left side");
+    let right = left + find(&rows[top][left..], '╮').expect("its right side");
+    rows[top + 1..]
+        .iter()
+        .take_while(|row| row.get(left) == Some(&'│'))
+        .map(|row| row[left + 1..right].iter().collect::<String>())
+        .flat_map(|row| {
+            row.split_whitespace()
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The first row that says it.

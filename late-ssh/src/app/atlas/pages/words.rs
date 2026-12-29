@@ -514,6 +514,14 @@ pub(super) fn helm_refused(refusal: HelmRefusal) -> String {
     }
 }
 
+/// What making the hull whole costs right now.
+pub(super) fn full_repair(price: Salvage) -> String {
+    match price {
+        Salvage(0) => "A full repair is free today.".to_string(),
+        Salvage(price) => format!("A full repair costs {price} salvage."),
+    }
+}
+
 pub(super) fn dock_refused(refusal: DockRefusal) -> String {
     match refusal {
         DockRefusal::NotDocked => "Only at a base.".to_string(),
@@ -528,7 +536,7 @@ pub(super) fn dock_refused(refusal: DockRefusal) -> String {
         DockRefusal::NoStore => "This base has no store.".to_string(),
         DockRefusal::BoughtAlready => "You bought it today.".to_string(),
         DockRefusal::CrewFull => "There is no berth free.".to_string(),
-        DockRefusal::LastCrew => "The last of the crew does not leave.".to_string(),
+        DockRefusal::LastCrew => "The last two of a crew stay.".to_string(),
         DockRefusal::FullSize => "It is as good as it gets.".to_string(),
         DockRefusal::Design => "You have that design.".to_string(),
     }

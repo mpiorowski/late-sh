@@ -27,8 +27,9 @@ const SIEGE_DAYS: Percent = Percent(33);
 pub const MOMENT: Duration = Duration::minutes(3);
 /// How long the house has.
 const WINDOW: Duration = Duration::hours(48);
-/// One win for this many active captains.
-const CAPTAINS_A_WIN: u32 = 6;
+/// One win for this many active captains: a house of eight holds with
+/// whoever is there, because one that loses its outposts never gets far.
+const CAPTAINS_A_WIN: u32 = 8;
 const MOST_WINS: u32 = 10;
 /// An outpost with the dark this near is on the edge of the light.
 const EDGE: Distance = Distance(3);

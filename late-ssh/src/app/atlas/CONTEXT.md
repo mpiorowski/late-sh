@@ -93,7 +93,7 @@ no rules, and changing one changes every folder.
 | `pages/cards.rs` | The cards of a sector's finds and the naming, over `card_ui.rs`. |
 | `pages/ui.rs`, `*_ui.rs`, `lay.rs` | The drawing: the frame with its pages, gauges and keys, one file a kind of page, and the lists and wrapping they share. |
 | `voyage/model.rs` | **Contract.** A ship away from its base, by hand, on its own, on its way home or adrift; what a sector holds; the orders at the helm, their answers and refusals. |
-| `voyage/encounter.rs` | Pure: what a sector holds, from the seed; how far out it is (`Belt` for anyone, `Tier` with the source in it); what may be shown of it. |
+| `voyage/encounter.rs` | Pure: what a sector holds, from the seed, and the gentle kinds that are all there is on the doorstep (`world::DOORSTEP`) and in the hunts of a first ship; how far out it is (`Belt` for anyone, `Tier` with the source in it); what may be shown of it. |
 | `voyage/event.rs` | Pure: which choices a ship has and what it lacks for the others (`event::lack`), what one does, and every effect applied. |
 | `voyage/flight.rs` | Pure: every order at the helm, a fight that is over, fuel passed on, the ways home, a ship at a base that fell. |
 | `voyage/expedition.rs` | Pure: landing an expedition through the autopilot. It lights nests and still sectors and leaves an event for a captain. |
@@ -164,8 +164,17 @@ the game before this one. Nothing reads or writes them; 312 filled
   captain bought today is `Today::bought` in the JSON, and a memorial is a
   `crew_lost` line of the log: neither has a table.
 - A captain that does not parse is an error with the player's id in it, for
-  that player alone. A deed, a wreck or a signal that does not parse stops
-  the map for everybody: renaming a stored variant is a migration.
+  that player alone, but for what the ship is in the middle of: section 5
+  says what happens to a row that does not read back.
+- **Changing a stored shape.** `Captain` with everything in it (a running
+  `Fight` included), `ExpeditionReport`, `Cargo`, `OldSignal`, `Deed` and the
+  ids of the content tables are stored as JSON, and a deploy finds yesterday's
+  rows. A new field gets a serde default that is right for an old row, or a
+  migration writes it; a renamed or removed variant is a migration.
+  `service/stored.json` holds one of every shape as stored and
+  `rows_test::what_was_stored_before_reads_back` reads it: red means that rule
+  was broken. Nothing in the file is changed or made anew to turn it green; a
+  new shape is added to it as a line of its own.
 - A world stays `open` until the next one opens. Between the two it is
   finished (`finished_at`): what a captain may still do there is the rules' to
   say (ships come home, nothing on the map changes), and finds can still be
@@ -269,6 +278,27 @@ A report read and a helm that changed hands are on no map:
 asked: no command, no captain and no new map is read from a world whose clock
 is behind. One ship that cannot be brought in is logged and in nobody else's
 way.
+
+**A row that does not read back** (`rows::Unread`: another version of the
+game stored it) stops nobody but whose it is, and where it can, not them:
+
+- What a ship is in the middle of, a fight or an event: it reads as nothing
+  going on. When a session takes the helm the ship has slipped away
+  (`act::take_helm`), back to where it came from with all it had, adrift if
+  its tank is empty; the sector is as it was and the player is told once
+  (`HelmTaken::was_cut_off`). Until then the row is kept as it is: during a
+  deploy the old version may still be playing it.
+- A report: not shown, and put away as read at the same moment. It was banked
+  when it landed.
+- All of a captain: they see that their ship cannot be read. The house goes on
+  without them: a siege they had a part in is not paid to them, nor is a wreck
+  of theirs, and nobody can pass them fuel.
+- A wreck or a line of the log: left out of the map.
+- A siege: on no map, nobody can fight it, and when its window closes it is
+  taken for held.
+
+Each is an error event and a beat: once for what is mended, once a replica
+for what is left out of the map, and each time for a captain passed by.
 
 `Config::atlas_hour` is how long an hour of flight takes: a real hour in
 `prod`, 5 seconds in `dev` and `dev2`, where an expedition of 6 hours lands in
@@ -404,6 +434,7 @@ whose newest line is then beside the clock.
 | `helm_taken`, `helm_taken_over`, `helm_held`, `helm_lost` | a session reached for the helm, or found it gone |
 | `refused_helm`, `refused_dock`, `refused_outpost`, `refused_not_at_the_helm`, `refused_no_fight`, `refused_name`, `refused_no_report` | which rule said no; the log line has the arm |
 | `captain_load_failed`, `captain_command_failed`, `helm_failed`, `checkpoint_failed`, `house_settle_failed`, `public_write_failed` | as it says, each with an error event `atlas_*` of the same name |
+| `encounter_unreadable`, `captain_unreadable`, `report_unreadable`, `wreck_unreadable`, `siege_unreadable`, `deed_unreadable` | a stored row does not read back (section 5), each with an error event `atlas_row_unreadable`: after a deploy, a stored shape was changed without a default or a migration |
 
 Every beat but the failures and `helm_held` logs at info. The map's re-read is
 `late_ssh_pg_refresh_seconds` under `atlas`.
@@ -414,7 +445,7 @@ Every beat but the failures and `helm_held` logs at info. The map's re-read is
 database: a trip from the hub through a fight to the dock, an expedition and
 its report, and two sessions of one player. `cockpit/session_test.rs` does the
 same one level down with the clock handed in, and `service/lease_test.rs`,
-`act_test.rs` and `settle_test.rs` drive the service. Everything under
+`act_test.rs`, `settle_test.rs` and `rows_test.rs` drive the service. Everything under
 `voyage/`, `base/`, `house/` and `fight/`, and the files beside this one, is
 pure. `content/content_test.rs` checks that every drawing can be fought in;
 `fight/screen/gallery.txt` and `pages/gallery.txt` pin whole frames;
@@ -446,6 +477,11 @@ Everything: `make test ARGS="-p late-ssh --lib -E 'test(atlas)'"`.
 - A read of the map reads the whole world: every find and every surveyed
   sector, on every change.
 - No dashboard panel reads the counter.
+- An Old Signal that does not read back stops the map, every command and the
+  clock for everybody: whatever stood in for it would undo the house's wins.
+  Only `stored.json` guards it. The captain of the last world that does not
+  read back keeps its player out of the next one: a new captain would cost
+  them their designs and marks.
 - What is not guarded at the helm: a lease is measured by the clocks of the
   replicas, so one that is 45 seconds ahead takes a helm that is still held.
   Taking the helm from a session of one's own plays up to four beats again,

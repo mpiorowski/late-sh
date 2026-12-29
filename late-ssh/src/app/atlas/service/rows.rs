@@ -2,6 +2,12 @@
 //! types and back: the captain, the `HouseMap`, the log. No I/O. A row that
 //! does not add up is an error, not a guess.
 //!
+//! JSON that another version of the game stored may not read back. Where one
+//! row stands for itself (a wreck, a siege, a line of the log) it is left out
+//! and handed back as an [`Unread`]; of a captain, what the ship is in the
+//! middle of may be missing ([`ReadCaptain`]). The Old Signal is the whole
+//! house's and nothing stands in for it: that is an error.
+//!
 //! A captain's bank is a column, for the database to hold above zero, and
 //! is taken out of the JSON of the rest, so there is one of it. The columns
 //! that say where the ship is are written from `Captain::whereabouts` here
@@ -37,18 +43,43 @@ use crate::app::atlas::records::{
 use crate::app::atlas::ship::captain::{Captain, Whereabouts};
 use crate::app::atlas::ship::model::CrewName;
 use crate::app::atlas::unit::{CaptainId, SiegeId, Wins, WreckId};
-use crate::app::atlas::voyage::model::Wreck;
+use crate::app::atlas::voyage::model::{Situation, Wreck};
 use crate::app::atlas::world::Coord;
 
 /// Where the running fight is in a stored captain, for the checkpoint that
 /// writes nothing else.
 pub(super) const FIGHT_PATH: &[&str] = &["whereabouts", "voyage", "now", "fight", "fight"];
 
+/// Where what the ship is in the middle of is, in a stored captain.
+const NOW: &str = "/whereabouts/voyage/now";
+
 /// Where the bank would be in a stored captain, if it were stored there.
 const BANK: &str = "bank";
 
 /// Lines of the log a session is shown.
 pub(in crate::app::atlas) const LOG_PAGE: i64 = 200;
+
+/// A row whose JSON does not read back.
+#[derive(Debug)]
+pub(in crate::app::atlas) struct Unread {
+    pub what: Unreadable,
+    /// The row's, or whose it is where it is a captain's.
+    pub id: Uuid,
+    pub error: anyhow::Error,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::app::atlas) enum Unreadable {
+    /// The fight or the event a ship was in: it has slipped away.
+    Encounter,
+    /// All of a captain. What was done went by without them.
+    Captain,
+    /// Put away as read: what it tells of was banked when it landed.
+    Report,
+    Wreck,
+    Siege,
+    Deed,
+}
 
 /// The shared map as every session draws it, the same for all of them.
 #[derive(Clone, Debug)]
@@ -144,7 +175,9 @@ pub(super) struct SnapshotRows {
     pub whole_log: Option<Vec<AtlasDeed>>,
 }
 
-pub(super) fn house_map(rows: &MapRows) -> Result<HouseMap> {
+/// The map, and what is not on it because it does not read back.
+pub(super) fn house_map(rows: &MapRows) -> Result<(HouseMap, Vec<Unread>)> {
+    let mut unread = Vec::new();
     let signal = rows
         .state
         .signal
@@ -174,15 +207,14 @@ pub(super) fn house_map(rows: &MapRows) -> Result<HouseMap> {
     }
     let mut wrecks = Vec::with_capacity(rows.wrecks.len());
     for row in &rows.wrecks {
-        wrecks.push(OwnedWreck {
-            wreck: Wreck {
-                id: WreckId(row.id),
-                at: coord(row.at)?,
-                cargo: parsed(&row.cargo).with_context(|| format!("reading wreck {}", row.id))?,
-                fell_at: row.fell_at,
-            },
-            owner: row.owner_id.map(CaptainId),
-        });
+        match wreck(row) {
+            Ok(wreck) => wrecks.push(wreck),
+            Err(error) => unread.push(Unread {
+                what: Unreadable::Wreck,
+                id: row.id,
+                error,
+            }),
+        }
     }
     let mut adrift = Vec::new();
     for row in &rows.out {
@@ -197,9 +229,16 @@ pub(super) fn house_map(rows: &MapRows) -> Result<HouseMap> {
     }
     let mut sieges = Vec::with_capacity(rows.sieges.len());
     for row in &rows.sieges {
-        sieges.push(siege(row)?);
+        match siege(row) {
+            Ok(siege) => sieges.push(siege),
+            Err(error) => unread.push(Unread {
+                what: Unreadable::Siege,
+                id: row.id,
+                error,
+            }),
+        }
     }
-    Ok(HouseMap {
+    let map = HouseMap {
         world: records::world(&rows.world),
         active: rows.active,
         phase: phase(rows.state.rest),
@@ -210,14 +249,15 @@ pub(super) fn house_map(rows: &MapRows) -> Result<HouseMap> {
         adrift,
         sieges,
         signal: old_signal(signal)?,
-    })
+    };
+    Ok((map, unread))
 }
 
 impl HouseSnapshot {
     /// Without the names, which are read once it is known whose are needed
     /// ([`Self::everybody`]).
-    pub(super) fn read(rows: SnapshotRows) -> Result<HouseSnapshot> {
-        let map = house_map(&rows.map)?;
+    pub(super) fn read(rows: SnapshotRows) -> Result<(HouseSnapshot, Vec<Unread>)> {
+        let (map, mut unread) = house_map(&rows.map)?;
         let places: HashMap<Uuid, Coord> = rows
             .map
             .outposts
@@ -242,7 +282,7 @@ impl HouseSnapshot {
                 .push(CaptainId(row.user_id));
         }
         let mut memorials: HashMap<Coord, Vec<Memorial>> = HashMap::new();
-        for line in log(&rows.crew_lost)? {
+        for line in log(&rows.crew_lost, &mut unread) {
             if let Deed::CrewLost { at, name } = line.deed {
                 memorials.entry(at).or_default().push(Memorial {
                     name,
@@ -258,10 +298,11 @@ impl HouseSnapshot {
             .map(ship_out)
             .collect::<Result<Vec<_>>>()?;
         let last_page = match &rows.whole_log {
-            Some(whole) => ending::tallies(&log(whole)?),
+            Some(whole) => ending::tallies(&log(whole, &mut unread)),
             None => Vec::new(),
         };
-        Ok(HouseSnapshot {
+        let log = log(&rows.log, &mut unread);
+        let snapshot = HouseSnapshot {
             finds: records::finds(&map.world, rows.number, rows.map.finds)?,
             map,
             opened_at: rows.map.world.opened_at,
@@ -269,10 +310,11 @@ impl HouseSnapshot {
             defenders,
             memorials,
             out,
-            log: log(&rows.log)?,
+            log,
             last_page,
             captains: HashMap::new(),
-        })
+        };
+        Ok((snapshot, unread))
     }
 
     /// Everybody it speaks of by id alone.
@@ -336,8 +378,23 @@ fn other_captain(deed: &Deed) -> Option<CaptainId> {
     }
 }
 
+/// A captain as stored.
+#[derive(Debug)]
+pub(super) struct ReadCaptain {
+    /// With nothing going on, where there is a `cut_off`.
+    pub captain: Captain,
+    pub cut_off: Option<CutOff>,
+}
+
+/// What a ship is in the middle of, where that does not read back.
+#[derive(Debug)]
+pub(super) struct CutOff {
+    pub now: Value,
+    pub error: anyhow::Error,
+}
+
 /// A captain as stored, or an error that says whose will not be read.
-pub(super) fn captain(row: AtlasCaptain) -> Result<Captain> {
+pub(super) fn captain(row: AtlasCaptain) -> Result<ReadCaptain> {
     let mut state = row.state;
     let whose = || format!("reading the atlas captain of {}", row.user_id);
     state
@@ -345,7 +402,37 @@ pub(super) fn captain(row: AtlasCaptain) -> Result<Captain> {
         .context("it is not an object")
         .with_context(whose)?
         .insert(BANK.to_string(), Value::from(row.bank));
-    serde_json::from_value(state).with_context(whose)
+    let error = match parsed::<Captain>(&state) {
+        Ok(captain) => {
+            return Ok(ReadCaptain {
+                captain,
+                cut_off: None,
+            });
+        }
+        Err(error) => error,
+    };
+    let now = match state.pointer_mut(NOW) {
+        Some(now) => std::mem::replace(now, stored(&Situation::Clear)?),
+        None => return Err(error).with_context(whose),
+    };
+    match parsed(&state) {
+        Ok(captain) => Ok(ReadCaptain {
+            captain,
+            cut_off: Some(CutOff { now, error }),
+        }),
+        // It was not that, or not that alone.
+        Err(_) => Err(error).with_context(whose),
+    }
+}
+
+impl CutOff {
+    /// Leave it as it was stored: it is the player's to hear of, and another
+    /// version of the game may still have them in it.
+    pub(super) fn keep_in(self, params: &mut AtlasCaptainParams) {
+        if let Some(now) = params.state.pointer_mut(NOW) {
+            *now = self.now;
+        }
+    }
 }
 
 pub(super) fn captain_params(
@@ -522,11 +609,23 @@ pub(super) fn outpost_row(
     }
 }
 
+fn wreck(row: &AtlasWreck) -> Result<OwnedWreck> {
+    Ok(OwnedWreck {
+        wreck: Wreck {
+            id: WreckId(row.id),
+            at: coord(row.at)?,
+            cargo: parsed(&row.cargo)?,
+            fell_at: row.fell_at,
+        },
+        owner: row.owner_id.map(CaptainId),
+    })
+}
+
 pub(super) fn siege(row: &AtlasSiege) -> Result<Siege> {
     Ok(Siege {
         id: SiegeId(row.id),
         at: coord(row.at)?,
-        foe: parsed(&row.foe).with_context(|| format!("reading siege {}", row.id))?,
+        foe: parsed(&row.foe)?,
         needs: Wins(small(row.needs)?),
         won_by: row.won_by.iter().copied().map(CaptainId).collect(),
         opened_at: row.opened_at,
@@ -538,16 +637,23 @@ pub(super) fn old_signal(row: &Value) -> Result<OldSignal> {
     parsed(row).context("reading the old signal")
 }
 
-fn log(rows: &[AtlasDeed]) -> Result<Vec<LogLine>> {
-    rows.iter()
-        .map(|row| {
-            Ok(LogLine {
+fn log(rows: &[AtlasDeed], unread: &mut Vec<Unread>) -> Vec<LogLine> {
+    let mut lines = Vec::with_capacity(rows.len());
+    for row in rows {
+        match parsed(&row.deed) {
+            Ok(deed) => lines.push(LogLine {
                 at: row.happened_at,
                 captain: row.captain_id.map(CaptainId),
-                deed: parsed(&row.deed).context("reading the atlas log")?,
-            })
-        })
-        .collect()
+                deed,
+            }),
+            Err(error) => unread.push(Unread {
+                what: Unreadable::Deed,
+                id: row.id,
+                error,
+            }),
+        }
+    }
+    lines
 }
 
 pub(super) fn parsed<T: DeserializeOwned>(value: &Value) -> Result<T> {

@@ -42,6 +42,10 @@ const FORECAST_ODDS: [u64; FORECAST_EXACT_AT as usize] = [50, 70, 85];
 const SOURCE_FROM_HOME: RangeInclusive<Distance> = Distance(23)..=Distance(24);
 const SOURCE_FROM_EDGE: u8 = 3;
 
+/// The doorstep: this near to home there is never a storm, and what lives
+/// here is what a first ship can learn on (`voyage::encounter::locals`).
+pub const DOORSTEP: Distance = Distance(2);
+
 /// Signal lost per sector away from the source.
 const SIGNAL_PER_SECTOR: f64 = 2.0;
 /// Noise, per sector from the source: wide out here, next to nothing close
@@ -362,7 +366,10 @@ impl World {
         }
         let mut dice = Dice::new(self.seed.0, Stream::Sector(at));
         let out = u64::from(at.distance(HOME).0);
-        let danger = danger(&mut dice, out);
+        let danger = match danger(&mut dice, out) {
+            Danger::Storm if at.distance(HOME) <= DOORSTEP => Danger::Rough,
+            danger => danger,
+        };
         let richness = match dice.below(100) {
             0..10 => Richness::Barren,
             10..45 => Richness::Thin,

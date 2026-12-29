@@ -269,10 +269,10 @@ fn a_ware_is_bought_once_a_day() {
     assert_eq!(captain.ship, again.ship);
 }
 
-/// The way back for a captain who lost their whole crew and every salvage:
-/// one hand for nothing, as often as it takes, and the second for a wage.
+/// The way back for a captain who lost their crew and every salvage: at home
+/// somebody signs on for nothing, as often as it takes, until there are two.
 #[test]
-fn an_empty_ship_finds_somebody_for_nothing() {
+fn a_ship_short_of_two_finds_somebody_for_nothing() {
     let map = house();
     let mut captain = captain(0);
     let wares = store::stock(&map, HOME, day(0)).expect("home sells").wares;
@@ -285,14 +285,23 @@ fn an_empty_ship_finds_somebody_for_nothing() {
         })
         .expect("home always has somebody");
     let hire = |captain: &mut Captain| act(captain, &map, DockOrder::Buy { ware: recruit }, day(0));
+    let buy = DockOrder::Buy { ware: recruit };
     for _ in 0..2 {
         captain.ship.crew.clear();
-        assert_eq!(hire(&mut captain), Ok(()));
-        let last = DockOrder::LetGo { crew: CrewId(0) };
-        assert_eq!(
-            act(&mut captain, &map, last, day(0)),
-            Err(DockRefusal::LastCrew)
-        );
+        for aboard in 1..=2 {
+            assert_eq!(price(&captain, &map, buy, day(0)), Some(Salvage(0)));
+            assert_eq!(hire(&mut captain), Ok(()));
+            assert_eq!(captain.ship.crew.len(), aboard);
+            let one = DockOrder::LetGo { crew: CrewId(0) };
+            assert_eq!(
+                act(&mut captain, &map, one, day(0)),
+                Err(DockRefusal::LastCrew)
+            );
+        }
+        let [one, two] = &captain.ship.crew[..] else {
+            panic!("two aboard");
+        };
+        assert_ne!(one.name, two.name);
         assert_eq!(hire(&mut captain), Err(DockRefusal::BoughtAlready));
         assert_eq!(captain.today.bought, [(HOME, recruit)], "once is enough");
     }
@@ -309,6 +318,8 @@ fn an_empty_ship_finds_somebody_for_nothing() {
     }
     captain.today.bought.clear();
     assert_eq!(hire(&mut captain), Err(DockRefusal::CrewFull));
+    let third = DockOrder::LetGo { crew: CrewId(2) };
+    assert_eq!(act(&mut captain, &map, third, day(0)), Ok(()));
 }
 
 #[test]

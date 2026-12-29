@@ -44,7 +44,8 @@ pub struct Hunt {
 }
 
 /// The captain's hunts of `today`, the ones they won first. Two are a match
-/// for the ship as it is built and one is from a belt farther out. Fewer than
+/// for the ship as it is built and one is from a belt farther out, and until
+/// there is anything built or bought all three are gentle. Fewer than
 /// [`A_DAY`] while there is little light to have them in, none in a finished
 /// world.
 pub fn today(map: &HouseMap, me: CaptainId, today: NaiveDate, captain: &Captain) -> Vec<Hunt> {
@@ -59,9 +60,13 @@ pub fn today(map: &HouseMap, me: CaptainId, today: NaiveDate, captain: &Captain)
             (today, &[])
         }
     };
+    let is_first = dock::is_first_ship(&captain.ship);
     let seen = |at: Coord, done: bool| {
         let mut dice = tracks(map, me, day, at);
-        let foes = encounter::foes(encounter::tier(&map.world, at), Rank::Plain);
+        let foes = match is_first {
+            true => encounter::gentle(),
+            false => encounter::foes(encounter::tier(&map.world, at), Rank::Plain),
+        };
         let foe = *dice.pick(&foes);
         Hunt {
             at,

@@ -276,6 +276,11 @@ This is the rule every enemy kind is built to, and the arena tests hold it.
 Arriving in a dark or scouted sector starts what it holds:
 
 - **A nest.** A fight. Most rough and storm sectors.
+- **The doorstep.** Within two jumps of home there are no storms, and a
+  nest holds only a plain kind whose lesson is aim and shields: nothing
+  that smothers rooms with static and no strong one. The hunts offered to
+  a ship that is still as it started follow the same rule. From three
+  jumps out the dark is what it is.
 - **An event.** A few lines in the announcer's voice and two or three
   choices. Some choices only appear for a ship with the right part, system
   level or crew skill, and one with a price only to a ship that has it
@@ -326,15 +331,19 @@ hidden site there. An expedition to a lit sector searches it the same way.
   who gets there recovers it: half the salvage to them, and the rest with
   every gun and part back to its owner, or all of it if they are the owner.
   The nest that did it is still there.
-- A wrecked or adrift ship needs repair before it flies. The first repair
-  and the first full tank of each day are free; after that they cost
-  salvage.
+- **Nobody is locked out.** A ship that is towed in is patched for nothing
+  to a third of its hull, and one that comes in to a base with less than a
+  third of a tank is given that much, so it can leave again the same day.
+  The first full repair and the first full tank of each day are free; after
+  that they cost salvage.
 
 ## Bases: home and outposts
 
 - **Home** is the first base. Every standing outpost is one too. A captain
   can launch from any base: moving between them through lit space is free.
 - At a base: repair, refuel, fit, buy and sell, hire, upgrade, bank cargo.
+- At home somebody signs on for nothing to a ship with fewer than two
+  aboard, until it has two. The last two of a crew cannot be let go.
 - **The store** at each base has a small stock that changes every day: a
   few guns, a part or two, sometimes crew. Different bases stock different
   things, and bigger outposts stock better.
@@ -435,20 +444,28 @@ one the next day; winning is not limited.
 - A house of thirty daily captains reaches the wall in about three weeks
   and the source in ten to twelve. A house of eight does the same within
   two weeks more. Two worlds differ by no more than three weeks.
-  Measured over 24 worlds: the wall on day 24 for thirty and day 27 for
-  eight, the source on day 76 and day 80. The spread is wider than the
-  target: the middle half of the worlds reach the source between day 58
-  and day 91, and two or three in 24 do not reach it in 112 days.
+  Measured over 48 worlds flown on the autopilot, which plays worse than
+  a person: the wall on day 22 for thirty and day 31 for eight, the source
+  on day 74 and about day 82. The spread is wider than the target: the
+  middle half of the worlds reach the source between day 60 and day 80
+  for thirty, and between day 65 and day 115 for eight. One world in 48
+  of thirty and four in 48 of eight do not reach it in 140 days, mostly
+  because the house follows a bent signal reading the wrong way for
+  months.
 - A captain at the helm has at least three fights worth flying to on every
   day of the atlas, the first and the last. Measured: true for houses of
   two and more; a captain alone in a world has two on a few of the first
   days.
+- Nobody is ever locked out. A beaten captain can launch again the same
+  day: a towed ship is patched to a third of its hull, a ship in at a base
+  has a third of a tank, and home crews a ship up to two for nothing.
 - Played well, a won fight costs between a seventh and a third of the
   hull, so a trip is a question of when to turn home. Measured with a
   tier's own kit: 19 to 29 percent.
 - Aim beats the autopilot, and timing beats aim. Measured in fights won in
-  100 against the kinds that have a rhythm: 32, 53 and 89 near home, about
-  47, 53 and 70 from the mid belt to the deep, 37, 49 and 56 at the source.
+  100 with a tier's own kit, autopilot, then aim, then aim with timing:
+  55, 67 and 74 near home, 48, 55 and 69 in the mid belt, 47, 59 and 68
+  far out, 47, 54 and 69 in the deep, 36, 48 and 55 at the source.
 - The starting ship has two different guns, so the first fight already
   asks which to use, and wins its first near fights played with care.
 - A player who only sends expeditions lights about a tenth of what a

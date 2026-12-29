@@ -10,8 +10,8 @@ use super::model::{
     Cargo, ChoiceId, Clock, Encounter, Facing, HelmDone, HelmOrder, HelmRefusal, Situation, Stakes,
     Told, Voyage, VoyageEnd, Wreck,
 };
-use crate::app::atlas::base::model::{OutpostLevel, OutpostState};
-use crate::app::atlas::base::{dock, stowage};
+use crate::app::atlas::base::model::{DockOrder, Good, OutpostLevel, OutpostState, WareSlot};
+use crate::app::atlas::base::{dock, store, stowage};
 use crate::app::atlas::content::model::{PartEffect, Requirement};
 use crate::app::atlas::content::parts::PartId;
 use crate::app::atlas::content::signal::VoiceId;
@@ -352,7 +352,7 @@ fn a_fight_lost_is_a_wreck_and_a_tow() {
         );
         let mut expected = before;
         expected.whereabouts = Whereabouts::Docked { at: HOME };
-        expected.ship.hull = HullPoints(0);
+        expected.ship.hull = HullPoints(10);
         expected.ship.crew.remove(1);
         assert_eq!(captain, expected, "what is fitted stays fitted");
     }
@@ -637,6 +637,7 @@ fn an_empty_tank_is_adrift_until_the_tow_comes_for_half_the_cargo() {
     );
     expected.bank = Salvage(expected.bank.0 + 16);
     expected.locker = banked.items;
+    expected.ship.tank = Fuel(4);
     expected.whereabouts = Whereabouts::Docked { at: HOME };
     assert_eq!(captain, expected);
 }
@@ -644,7 +645,8 @@ fn an_empty_tank_is_adrift_until_the_tow_comes_for_half_the_cargo() {
 #[test]
 fn a_captain_adrift_can_give_the_cargo_up_and_be_home() {
     let (mut captain, map, _) = adrift();
-    let before = captain.clone();
+    let mut before = captain.clone();
+    before.ship.tank = Fuel(4);
     let done = ask(&mut captain, &map, HelmOrder::AbandonCargo).expect("adrift");
     assert_eq!(
         done.told,
@@ -1092,4 +1094,75 @@ fn a_finished_world_pays_nothing() {
         Err(HelmRefusal::WorldClosed)
     );
     assert_eq!((helper, stranded), before);
+}
+
+/// The worst a trip can do to a captain with nothing in the bank and the
+/// day's free repair and tank gone: whichever way the ship gets back, it can
+/// leave again on the same day.
+#[test]
+fn a_beaten_captain_flies_again_the_same_day() {
+    let broke = |captain: &mut Captain| {
+        captain.bank = Salvage(0);
+        captain.today.free_repair_used = true;
+        captain.today.free_tank_used = true;
+        captain.ship.tank = Fuel(0);
+    };
+    let wrecked = |end| {
+        let (mut captain, map, ..) = in_a_fight();
+        broke(&mut captain);
+        over(&mut captain, &map, end);
+        captain
+    };
+    let mut given_up = adrift().0;
+    broke(&mut given_up);
+    given_up.ship.hull = HullPoints(1);
+    let mut towed = given_up.clone();
+    let half_a_day = now() + TimeDelta::hours(12);
+    come_home(&mut towed, half_a_day).expect("the tow is here");
+    ask(&mut given_up, &house(), HelmOrder::AbandonCargo).expect("adrift");
+    for captain in [
+        wrecked(FightEnd::HullLost),
+        wrecked(FightEnd::CrewLost),
+        given_up,
+        towed,
+    ] {
+        assert_eq!(captain.whereabouts, Whereabouts::Docked { at: HOME });
+        assert_eq!(captain.ship.hull, HullPoints(10), "a third of 30");
+        leaves_again(captain);
+    }
+
+    let mut by_hand = out_at(HOME);
+    broke(&mut by_hand);
+    ask(&mut by_hand, &house(), HelmOrder::Dock).expect("it is home");
+    leaves_again(by_hand);
+}
+
+/// Hire for nothing until there are two, and go.
+fn leaves_again(mut captain: Captain) {
+    let (map, today) = (house(), now().date_naive());
+    let wares = store::stock(&map, HOME, today).expect("home sells").wares;
+    let (_, hand) = wares
+        .iter()
+        .zip(0..)
+        .find(|(ware, _)| matches!(ware.good, Good::Crew(_)))
+        .expect("home always has somebody");
+    while captain.ship.crew.len() < 2 {
+        let hire = DockOrder::Buy {
+            ware: WareSlot(hand),
+        };
+        dock::act(&mut captain, &map, hire, today).expect("for nothing");
+    }
+    ask(&mut captain, &map, HelmOrder::Launch { from: HOME }).expect("it can leave");
+    assert!(captain.ship.tank >= Fuel(2), "there and back");
+}
+
+/// A tow mends what is worse than that and takes nothing from a ship that is
+/// not.
+#[test]
+fn a_tow_costs_a_sound_ship_nothing() {
+    let (mut captain, map, _) = adrift();
+    let hull = captain.ship.hull;
+    assert!(hull > HullPoints(10));
+    ask(&mut captain, &map, HelmOrder::AbandonCargo).expect("adrift");
+    assert_eq!(captain.ship.hull, hull);
 }

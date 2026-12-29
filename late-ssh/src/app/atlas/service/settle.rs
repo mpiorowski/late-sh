@@ -12,7 +12,8 @@
 //! sieges, the signal, and a siege to open.
 //!
 //! A ship that cannot be brought in (a captain that does not parse) is an
-//! error of its own and holds up nobody else.
+//! error of its own and holds up nobody else. Nor does one who has a part in
+//! what the house did and does not read back: it goes by without them.
 //!
 //! Private to `svc.rs`.
 
@@ -26,8 +27,8 @@ use rand_core::{OsRng, RngCore};
 use tokio_postgres::{Client, Transaction};
 use uuid::Uuid;
 
-use super::ledger::{self, Ledger};
-use super::rows;
+use super::ledger::{self, Closed, Ledger};
+use super::rows::{self, Unread};
 use crate::app::atlas::base::outpost;
 use crate::app::atlas::expedition::RollSeed;
 use crate::app::atlas::house::model::{Deed, HouseMap, LogLine, WorldPhase};
@@ -45,6 +46,8 @@ pub(in crate::app::atlas) struct Settled {
     pub ships: Vec<BroughtIn>,
     /// Every line it put in the log.
     pub log: Vec<LogLine>,
+    /// Whoever it went by because they do not read back.
+    pub unread: Vec<Unread>,
     /// The ships that could not be brought in, each on its own.
     pub failures: Vec<Stuck>,
     /// The house's own business. Whoever goes on to read or move the house
@@ -101,14 +104,16 @@ pub(in crate::app::atlas) async fn settle(
         world,
         ships: Vec::new(),
         log,
+        unread: Vec::new(),
         failures: Vec::new(),
         house: Ok(()),
     };
     for due in AtlasCaptain::list_due(&*client, world.id, now).await? {
         let captain = CaptainId(due);
         match bring_in(client, world.id, captain, clock).await {
-            Ok(Some((how, log))) => {
-                settled.log.extend(log);
+            Ok(Some((how, closed))) => {
+                settled.log.extend(closed.log);
+                settled.unread.extend(closed.unread);
                 settled.ships.push(BroughtIn { captain, how });
             }
             // Another replica was first.
@@ -122,7 +127,11 @@ pub(in crate::app::atlas) async fn settle(
         return Ok(settled);
     }
     match settle_house(client, &world, &state, glimpse, clock).await {
-        Ok(log) => settled.log.extend(log),
+        Ok(None) => {}
+        Ok(Some(closed)) => {
+            settled.log.extend(closed.log);
+            settled.unread.extend(closed.unread);
+        }
         Err(error) => settled.house = Err(error),
     }
     Ok(settled)
@@ -189,7 +198,7 @@ async fn bring_in(
     world_id: Uuid,
     me: CaptainId,
     clock: Clock,
-) -> Result<Option<(Homecoming, Vec<LogLine>)>> {
+) -> Result<Option<(Homecoming, Closed)>> {
     let now = clock.now;
     let tx = client.transaction().await?;
     let Some(mut ledger) = open_ledger(&tx, world_id, clock).await? else {
@@ -230,50 +239,60 @@ async fn bring_in(
             }
         }
     };
-    let log = ledger.close().await?;
+    let closed = ledger.close().await?;
     tx.commit().await?;
-    Ok(Some((how, log)))
+    Ok(Some((how, closed)))
 }
 
 /// The sieges that are over, what time has done to the signal, and a siege
-/// to open.
+/// to open. `None` when nothing was due.
 async fn settle_house(
     client: &mut Client,
     world: &AtlasWorld,
     state: &AtlasWorldState,
     glimpse: Option<&HouseMap>,
     clock: Clock,
-) -> Result<Vec<LogLine>> {
+) -> Result<Option<Closed>> {
     let now = clock.now;
     let mut over = false;
+    // By a foe that does not read back: it is on no map, so nobody can fight
+    // it, and when its window closes it is taken for held.
+    let mut lapsed = Vec::new();
     for row in AtlasSiege::list_open(&*client, world.id).await? {
-        over |= !siege::goes_on(&rows::siege(&row)?, now);
+        match rows::siege(&row) {
+            Ok(siege) => over |= !siege::goes_on(&siege, now),
+            Err(_) if row.closes_at <= now => lapsed.push(row.id),
+            Err(_) => {}
+        }
     }
     let before = rows::old_signal(state.signal.as_ref().context("the world has not begun")?)?;
     let active = ledger::active(&*client, now).await?;
     let moved = signal::settle(&before, active, now).0 != before;
     let (id, luck) = (SiegeId(Uuid::now_v7()), RollSeed(OsRng.next_u64()));
     let opens = glimpse.is_some_and(|map| siege::due(map, id, active, now, luck).is_some());
-    if !over && !moved && !opens {
-        return Ok(Vec::new());
+    if !over && lapsed.is_empty() && !moved && !opens {
+        return Ok(None);
     }
     let tx = client.transaction().await?;
     let Some(mut ledger) = open_ledger(&tx, world.id, clock).await? else {
-        return Ok(Vec::new());
+        return Ok(None);
     };
     match ledger.map.phase {
         WorldPhase::Open => {}
         // The heart fell since.
-        WorldPhase::Closed { .. } => return Ok(Vec::new()),
+        WorldPhase::Closed { .. } => return Ok(None),
+    }
+    for siege in lapsed {
+        AtlasSiege::end_in_tx(&tx, world.id, siege, true, now).await?;
     }
     ledger.end_sieges(now).await?;
     ledger.settle_signal().await?;
     if let Some((siege, deed)) = siege::due(&ledger.map, id, active, now, luck) {
         ledger.open_siege(siege, deed).await?;
     }
-    let log = ledger.close().await?;
+    let closed = ledger.close().await?;
     tx.commit().await?;
-    Ok(log)
+    Ok(Some(closed))
 }
 
 /// The ledger of the world that was looked at, under the atlas's lock.

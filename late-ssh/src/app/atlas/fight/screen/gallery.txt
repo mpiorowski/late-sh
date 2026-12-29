@@ -1,5 +1,5 @@
 a fresh fight, 120 by 36
-| ▮▮ PAUSED   Look first. Space runs the clock. ───────────────────────────────────────────────────────────────────────
+| ▮▮ PAUSED   The scanner needs a beat to see. Space runs the clock. ──────────────────────────────────────────────────
 | skiff ━━━━━━━━━━━━━━ 30/30  shield )                                  B lurk ━━━━━━━━━ 23/23
 |        .
 |           .
@@ -18,13 +18,13 @@ a fresh fight, 120 by 36
 |                                        '              ·      ·                                                '
 |                                                                                    ·
 |                                                     ·                                .               .
-| aim B body   Only a shape. Scanner power shows its parts.
+| aim B body   The scanner shows its parts after a beat.
 |
 |──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 | power 0 free of 8, guns +0%  │ f fire all                      j jump ─────  0% │ crew                       a alarms
 |▸s shields ▮▮ full            │▹light pulse     1 ──────────── body        hold  │ 1 Osk       ━━━━━━━━ helm
 | e engines ▮▮ dodge 21%       │ light pulse     1 ──────────── body        hold  │ 2 Marlo     ━━━━━━━━ guns
-| c scanner ▮▮· blind          │                                                  │ 3 Teodra    ━━━━━━━━ shields
+| c scanner ▮▮· waiting        │                                                  │ 3 Teodra    ━━━━━━━━ shields
 | d medbay  · off              │                                                  │
 |
 |

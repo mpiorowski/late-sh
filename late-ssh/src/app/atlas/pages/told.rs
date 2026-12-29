@@ -4,6 +4,7 @@
 use super::rows::{Row, head, say};
 use super::scene::{Place, Scene};
 use super::words::{self, Said, Tone, said};
+use crate::app::atlas::base::model::DockOrder;
 use crate::app::atlas::expedition::{Salvage, Survey};
 use crate::app::atlas::fight::model::{Design, FightEnd};
 use crate::app::atlas::ship::captain::{Captain, Whereabouts};
@@ -11,7 +12,8 @@ use crate::app::atlas::ship::model::Ship;
 use crate::app::atlas::ui::{count, sector_name, time_left};
 use crate::app::atlas::unit::Health;
 use crate::app::atlas::voyage::model::{
-    Cargo, Encounter, ExpeditionEnd, ExpeditionReport, Situation, Stakes, Told, VoyageEnd,
+    Cargo, Encounter, ExpeditionEnd, ExpeditionReport, HelmOrder, Situation, Stakes, Told,
+    VoyageEnd,
 };
 use crate::app::atlas::world::{Coord, SiteSlot};
 
@@ -230,7 +232,7 @@ fn still(before: &Captain, scene: &Scene<'_>) -> Sheet {
     }
 }
 
-/// Whom it cost and what it did to the ship.
+/// What it did to the ship and whom it cost.
 fn harm(before: &Captain, ship: &Ship) -> Vec<Row> {
     let mut rows = Vec::new();
     let lost = before.ship.hull.0.saturating_sub(ship.hull.0);
@@ -244,6 +246,13 @@ fn harm(before: &Captain, ship: &Ship) -> Vec<Row> {
             ),
         ));
     }
+    rows.extend(hurt(before, ship));
+    rows
+}
+
+/// Whom it cost.
+fn hurt(before: &Captain, ship: &Ship) -> Vec<Row> {
+    let mut rows = Vec::new();
     for hand in &before.ship.crew {
         match ship.crew.iter().find(|now| now.id == hand.id) {
             None => rows.push(say(Tone::Bad, format!("{} died.", hand.name.0))),
@@ -302,7 +311,11 @@ fn fought(
         words::ending(end, foe),
     )];
     rows.extend(gains(gained));
-    rows.extend(harm(before, scene.ship()));
+    rows.extend(match end {
+        FightEnd::Won | FightEnd::Left | FightEnd::FoeLeft => harm(before, scene.ship()),
+        // All of the hull went, and what there is now was patched since.
+        FightEnd::HullLost | FightEnd::CrewLost => hurt(before, scene.ship()),
+    });
     match (end, stakes) {
         (FightEnd::Won, Some(Stakes::Nest | Stakes::Event { .. })) => {
             rows.extend(lit_rows(before, scene, at));
@@ -422,7 +435,7 @@ fn end_rows(end: &VoyageEnd, before: &Captain, scene: &Scene<'_>) -> Vec<Row> {
             let mut rows = vec![say(
                 Tone::Bad,
                 format!(
-                    "{} won. The ship was towed home with its hull broken.",
+                    "{} won. The ship was towed in.",
                     words::opening(&words::the(by.spec().name))
                 ),
             )];
@@ -437,13 +450,39 @@ fn end_rows(end: &VoyageEnd, before: &Captain, scene: &Scene<'_>) -> Vec<Row> {
                 ),
                 None => say(Tone::Plain, "The hold was empty, so nothing is left there."),
             });
-            rows.push(say(
-                Tone::Faint,
-                "Everything fitted is still yours, and the day's first repair is free.",
-            ));
+            rows.extend(towed_in(scene));
             rows
         }
     }
+}
+
+/// What a beaten captain has now, and what they can do with it.
+fn towed_in(scene: &Scene<'_>) -> Vec<Row> {
+    let ship = scene.ship();
+    let patched = format!(
+        "The hull is patched to {} of {}",
+        ship.hull.0,
+        ship.design.spec().hull.0
+    );
+    let from = scene.at();
+    let mut rows = vec![match scene.try_helm(HelmOrder::Launch { from }) {
+        Ok(()) => say(Tone::Good, format!("{patched}, and it can fly as it is.")),
+        Err(refusal) => say(
+            Tone::Plain,
+            format!("{patched}. {}", words::helm_refused(refusal)),
+        ),
+    }];
+    if scene.hires_for_nothing() {
+        rows.push(say(
+            Tone::Good,
+            "At home somebody signs on for nothing until there are two aboard.",
+        ));
+    }
+    if let Some(price) = scene.price(DockOrder::Repair) {
+        rows.push(say(Tone::Plain, words::full_repair(price)));
+    }
+    rows.push(say(Tone::Faint, "Everything fitted is still yours."));
+    rows
 }
 
 /// What an expedition did while nobody looked.

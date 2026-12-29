@@ -18,9 +18,9 @@ use tokio_postgres::{Client, IsolationLevel, Transaction};
 use uuid::Uuid;
 
 use super::command::{CaptainCommand, CaptainDone, CaptainError, CaptainRefusal, CaptainState};
-use super::lease::UnderLease;
-use super::ledger::{self, Ledger};
-use super::rows;
+use super::lease::{self, LeaseId, Reached, TakeOver, UnderLease};
+use super::ledger::{self, Closed, Ledger};
+use super::rows::{self, HouseSnapshot, Unread, Unreadable};
 use crate::app::atlas::base::{dock, outpost};
 use crate::app::atlas::expedition::RollSeed;
 use crate::app::atlas::fight::model::Fight;
@@ -30,7 +30,7 @@ use crate::app::atlas::name::SiteName;
 use crate::app::atlas::records::{self, spot};
 use crate::app::atlas::unit::{CaptainId, ExpeditionId};
 use crate::app::atlas::voyage::flight;
-use crate::app::atlas::voyage::model::{Clock, HelmDone, HelmRefusal};
+use crate::app::atlas::voyage::model::{Clock, ExpeditionReport, HelmDone, HelmRefusal};
 use crate::app::atlas::world::{Coord, SiteSlot};
 
 /// Who asks, when, and from which helm.
@@ -49,6 +49,8 @@ pub(in crate::app::atlas) struct Asked {
 pub(in crate::app::atlas) struct Acted {
     pub done: CaptainDone,
     pub log: Vec<LogLine>,
+    /// Whoever it went by because they do not read back.
+    pub unread: Vec<Unread>,
 }
 
 /// Write the player's captain if this world has none of theirs: a new one,
@@ -68,7 +70,7 @@ async fn ensure_captain(
     let sky = records::world(world);
     let today = now.date_naive();
     let captain = match AtlasCaptain::find_previous_by_user(tx, world.id, me.0).await? {
-        Some(old) => ending::carry_over(&rows::captain(old)?, &sky, me, today),
+        Some(old) => ending::carry_over(&rows::captain(old)?.captain, &sky, me, today),
         None => dock::new_captain(&sky, me, today),
     };
     // Another session of theirs may have been first, with the same captain.
@@ -119,13 +121,13 @@ pub(in crate::app::atlas) async fn find_captain(
     let reports = AtlasReport::list_unread_by_user(&tx, world.id, me.0).await?;
     tx.commit().await?;
     let helm = row.lease.map(rows::helm);
-    let mut unread = Vec::with_capacity(reports.len());
-    for report in &reports {
-        unread.push(rows::parsed(report).context("reading an atlas report")?);
-    }
     Ok(Some(CaptainState {
-        captain: rows::captain(row)?,
-        reports: unread,
+        captain: rows::captain(row)?.captain,
+        // One that does not read back is put away by [`take_helm`].
+        reports: reports
+            .iter()
+            .filter_map(|report| rows::parsed(&report.report).ok())
+            .collect(),
         helm,
     }))
 }
@@ -201,9 +203,98 @@ pub(in crate::app::atlas) async fn run(
         }
         CaptainCommand::ReadReport { id } => read_report(&tx, world.id, me, id, now).await?,
     };
-    let log = ledger.close().await?;
+    let Closed { log, unread } = ledger.close().await?;
     tx.commit().await?;
-    Ok(Acted { done, log })
+    Ok(Acted { done, log, unread })
+}
+
+/// What came of reaching for the helm, and of what stood in the way there.
+#[derive(Debug)]
+pub(in crate::app::atlas) struct Boarded {
+    pub reached: Reached,
+    /// What of theirs did not read back, and does not any more.
+    pub mended: Vec<Unread>,
+    pub log: Vec<LogLine>,
+}
+
+/// Take the helm. With it goes whatever of theirs does not read back and
+/// would be in their way for good: the ship slips away from what it was in
+/// the middle of, and a report is put away. Not before they have the helm:
+/// until then another version of the game may still be playing it.
+pub(in crate::app::atlas) async fn take_helm(
+    client: &mut Client,
+    world: &AtlasWorld,
+    me: CaptainId,
+    lease: LeaseId,
+    take_over: TakeOver,
+    clock: Clock,
+) -> Result<Boarded> {
+    let now = clock.now;
+    if reads_back(client, world, me).await? {
+        let reached = lease::take(&*client, world.id, me, lease, take_over, now).await?;
+        return Ok(Boarded {
+            reached,
+            mended: Vec::new(),
+            log: Vec::new(),
+        });
+    }
+    let tx = client.transaction().await?;
+    let world = AtlasWorld::lock_open(&tx)
+        .await?
+        .context("no atlas world is open")?;
+    let reached = lease::take(&tx, world.id, me, lease, take_over, now).await?;
+    match reached {
+        Reached::Taken { .. } => {}
+        Reached::Held(_) => {
+            return Ok(Boarded {
+                reached,
+                mended: Vec::new(),
+                log: Vec::new(),
+            });
+        }
+    }
+    let mut mended = Vec::new();
+    for report in AtlasReport::list_unread_by_user(&tx, world.id, me.0).await? {
+        if let Err(error) = rows::parsed::<ExpeditionReport>(&report.report) {
+            AtlasReport::read_by_user(&tx, world.id, me.0, report.id, now).await?;
+            mended.push(Unread {
+                what: Unreadable::Report,
+                id: report.id,
+                error,
+            });
+        }
+    }
+    let mut ledger = Ledger::open(&tx, world, clock).await?;
+    if let Some(error) = ledger.slip_away(me).await? {
+        mended.push(Unread {
+            what: Unreadable::Encounter,
+            id: me.0,
+            error,
+        });
+    }
+    // A captain of whom nothing reads back is told of by the read after it.
+    let Closed { log, unread: _ } = ledger.close().await?;
+    tx.commit().await?;
+    Ok(Boarded {
+        reached,
+        mended,
+        log,
+    })
+}
+
+/// Whether there is nothing of theirs to mend, as nearly always.
+async fn reads_back(client: &Client, world: &AtlasWorld, me: CaptainId) -> Result<bool> {
+    let Some(row) = AtlasCaptain::find_by_user(client, world.id, me.0).await? else {
+        return Ok(true);
+    };
+    let is_whole = match rows::captain(row) {
+        Ok(read) => read.cut_off.is_none(),
+        // Past mending.
+        Err(_) => true,
+    };
+    let reports = AtlasReport::list_unread_by_user(client, world.id, me.0).await?;
+    let mut reports = reports.iter();
+    Ok(is_whole && reports.all(|one| rows::parsed::<ExpeditionReport>(&one.report).is_ok()))
 }
 
 /// Hold the captain for the session at the helm. `overtaken` is the answer
@@ -313,12 +404,12 @@ async fn read_report(
 }
 
 /// The shared map with everything the screens draw beside it, of one
-/// moment.
+/// moment, and what is not in it because it does not read back.
 pub(in crate::app::atlas) async fn read_house(
     client: &mut Client,
     world: AtlasWorld,
     now: DateTime<Utc>,
-) -> Result<rows::HouseSnapshot> {
+) -> Result<(HouseSnapshot, Vec<Unread>)> {
     let tx = client
         .build_transaction()
         .isolation_level(IsolationLevel::RepeatableRead)
@@ -340,11 +431,11 @@ pub(in crate::app::atlas) async fn read_house(
         whole_log,
     };
     tx.commit().await?;
-    let mut snapshot = rows::HouseSnapshot::read(rows)?;
+    let (mut snapshot, unread) = HouseSnapshot::read(rows)?;
     let names = User::list_usernames_by_ids(client, &snapshot.everybody()).await?;
     snapshot.captains = names
         .into_iter()
         .map(|(id, name)| (CaptainId(id), name))
         .collect();
-    Ok(snapshot)
+    Ok((snapshot, unread))
 }

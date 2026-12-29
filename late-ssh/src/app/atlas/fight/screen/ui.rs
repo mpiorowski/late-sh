@@ -18,7 +18,7 @@ use ratatui::{
 };
 
 use super::state::{Alarm, Clock, Desk, Why};
-use super::words::{self, Advice, Tone};
+use super::words::{self, Advice, Blind, LOOK_FIRST, Tone};
 use super::{board_ui, input, vessel_ui};
 use crate::app::atlas::fight::model::{Dial, GunSlot, PersonId};
 use crate::app::atlas::fight::view::FightView;
@@ -283,7 +283,13 @@ fn clock_row(
             "The ship jumps when the clock runs. j to stay after all.",
             Style::default().fg(theme::AMBER()),
         )),
-        (None, Clock::Stopped(Why::Opened)) => Some(("Look first. Space runs the clock.", plain)),
+        (None, Clock::Stopped(Why::Opened)) => {
+            let words = match words::parts(&view.foe) {
+                Some(_) => LOOK_FIRST,
+                None => Blind::why(view).opening(),
+            };
+            Some((words, plain))
+        }
         (None, Clock::Running | Clock::Stopped(Why::Asked | Why::Over)) => newest,
     };
     if let Some((words, style)) = said {

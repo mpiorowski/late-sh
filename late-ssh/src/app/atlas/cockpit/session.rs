@@ -153,6 +153,9 @@ pub enum News {
     Refuelled,
     /// Another session of theirs took the helm.
     HelmLost,
+    /// What the ship was in the middle of was stored by another version of
+    /// the game and does not read back: it has slipped away from it.
+    CutOff,
 }
 
 /// What a tick came to.
@@ -393,8 +396,16 @@ impl Cockpit {
                     self.is_stale = true;
                 }
             }
-            CaptainEvent::HelmTaken { lease, state, .. } => {
+            CaptainEvent::HelmTaken {
+                lease,
+                state,
+                was_cut_off,
+                ..
+            } => {
                 if self.is_answered(Request::Helm(lease)) {
+                    if was_cut_off {
+                        tick.news.push(News::CutOff);
+                    }
                     self.have_the_helm(now);
                     self.take_captain(state, now, Read::ByItself, tick);
                 }

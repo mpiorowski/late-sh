@@ -21,6 +21,10 @@ use crate::app::atlas::world::{Coord, Dice, HOME, Stream, World};
 /// What a new captain has in the bank: a second gun, or most of one.
 pub const FIRST_PURSE: Salvage = Salvage(15);
 
+/// With fewer aboard than this somebody signs on for nothing at home, and
+/// down to this nobody is let go: they would only be swapped for free.
+const FEWEST_CREW: usize = 2;
+
 /// Hull mended for one salvage, and at a yard.
 const HULL_PER_SALVAGE: u32 = 4;
 const HULL_PER_SALVAGE_AT_YARD: u32 = 8;
@@ -185,6 +189,20 @@ pub fn new_captain(world: &World, me: CaptainId, today: NaiveDate) -> Captain {
     }
 }
 
+/// Whether this is still no more than the ship every captain starts with:
+/// nothing built, nothing bought and nobody hired past the first crew.
+pub(in crate::app::atlas) fn is_first_ship(ship: &Ship) -> bool {
+    (ship.design, ship.reactor, ship.systems)
+        == (FIRST_SHIP.design, ShipPoints::START, FIRST_SHIP.systems)
+        && ship.guns.iter().all(|gun| FIRST_SHIP.guns.contains(gun))
+        && ship.guns.len() <= FIRST_SHIP.guns.len()
+        && ship
+            .parts
+            .iter()
+            .all(|part| FIRST_SHIP.parts.contains(part))
+        && ship.crew.len() <= FIRST_SHIP.crew.len()
+}
+
 fn nothing_had(day: NaiveDate) -> Today {
     Today {
         day,
@@ -303,10 +321,14 @@ fn quote(
                     fresh(bought)?;
                     needed(u32::from(spec.spikes.0.saturating_sub(ship.spikes.0)))?;
                 }
-                // Somebody always signs on to a ship with nobody aboard, for
-                // nothing and however often: a captain who lost everybody and
-                // everything can go out again. Not a veteran.
-                Good::Crew(_) if ship.crew.is_empty() && ware.price <= store::ABLE_WAGE => {
+                // At home somebody always signs on to a ship that is short of
+                // hands, for nothing and however often: a captain who lost
+                // everybody and everything can go out again. Not a veteran.
+                Good::Crew(_)
+                    if at == HOME
+                        && ship.crew.len() < FEWEST_CREW
+                        && ware.price <= store::ABLE_WAGE =>
+                {
                     price = Salvage(0);
                 }
                 Good::Crew(_) => {
@@ -352,9 +374,9 @@ fn quote(
         }
         DockOrder::LetGo { crew } => {
             there(ship.crew.iter().any(|hand| hand.id == crew))?;
-            match ship.crew.len() {
-                1 => Err(DockRefusal::LastCrew),
-                _ => Ok(unpriced(Change::LetGo(crew))),
+            match ship.crew.len() > FEWEST_CREW {
+                true => Ok(unpriced(Change::LetGo(crew))),
+                false => Err(DockRefusal::LastCrew),
             }
         }
     }

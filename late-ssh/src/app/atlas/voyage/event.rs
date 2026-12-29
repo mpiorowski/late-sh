@@ -10,9 +10,7 @@ use crate::app::atlas::base::stowage;
 use crate::app::atlas::content::events::EventId;
 use crate::app::atlas::content::foes::FoeId;
 use crate::app::atlas::content::hulls::HullId;
-use crate::app::atlas::content::model::{
-    Choice, Effect, EventFoe, EventOutcome, Rank, Requirement,
-};
+use crate::app::atlas::content::model::{Choice, Effect, EventFoe, EventOutcome, Requirement};
 use crate::app::atlas::expedition::{Fuel, Salvage, Survey};
 use crate::app::atlas::house::model::{Deed, HouseMap};
 use crate::app::atlas::ship::blueprint::System;
@@ -220,8 +218,7 @@ fn one(effect: Effect, scene: &mut Scene<'_>) -> Did {
         }
         Effect::Fight(EventFoe::Kind(foe)) => return Did::Fight(foe),
         Effect::Fight(EventFoe::Local) => {
-            let tier = encounter::tier(&scene.map.world, scene.at);
-            let foes = encounter::foes(tier, Rank::Plain);
+            let foes = encounter::locals(&scene.map.world, scene.at);
             return Did::Fight(*scene.dice.pick(&foes));
         }
     }

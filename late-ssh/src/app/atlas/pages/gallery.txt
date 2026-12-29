@@ -8,9 +8,9 @@ the dock, 120 by 36
 |    ├── ──┼── ──┼─────┤      ╞══            │   Fill the tank                                             free today
 |▐███│med 1│bunks sca 1  1   ╭╯              │   Heal the crew                                                   free
 |▐███│           │     ├─────╯               │ Hunts of the day
-|    └─────┴─────┴─────┘                     │   Hiss at 36,17                                                pays 11
-|                                            │   Flicker at 32,17                                              pays 9
-|1 Bruna     ━━━─── able helm                │   Moth at 39,17                                                pays 18
+|    └─────┴─────┴─────┘                     │   Lurk at 36,17                                                pays 10
+|                                            │   Burr at 31,18                                                pays 12
+|1 Bruna     ━━━─── able helm                │   Flicker at 39,17                                              pays 9
 |2 Hedda     ━━━━━━ able guns                │ Build
 |                                            │   reactor 6                                                 10 salvage
 |As a fight starts                           │   guns 2                                                    24 salvage
@@ -39,9 +39,9 @@ the dock, about to build, 80 by 24
 | hull 22/30   fuel 4/10   hurt Bruna 40
 |──────────────────────────────────────────────────────────────────────────────
 |    ┌─────┬─────┬─────┐          │ Hunts of the day                          ↑
-|▐███│eng 2│shi 2│gun 2├─────╮    │   Hiss at 36,17                   pays 11
-|▐███│             2    helm ╰╮   │   Flicker at 32,17                 pays 9
-|    ├── ──┼── ──┼─────┤      ╞══ │   Moth at 39,17                   pays 18
+|▐███│eng 2│shi 2│gun 2├─────╮    │   Lurk at 36,17                   pays 10
+|▐███│             2    helm ╰╮   │   Burr at 31,18                   pays 12
+|    ├── ──┼── ──┼─────┤      ╞══ │   Flicker at 39,17                 pays 9
 |▐███│med 1│bunks sca 1  1   ╭╯   │ Build
 |▐███│           │     ├─────╯    │   reactor 6                    10 salvage
 |    └─────┴─────┴─────┘          │   guns 2                       24 salvage
@@ -128,9 +128,9 @@ another hull, 120 by 36
 | ▐██│                                  │▓▒  │   Fill the tank                                             free today
 |  ▀▀└────┼────┴────┴────┴────┼───┤     │▒   │   Heal the crew                                                   free
 |     ╰───╯                   ╰╮  ╰┬───┬╯    │ Hunts of the day
-|                              ╰───╯   ╵     │   Hiss at 36,17                                                pays 11
-|                                            │   Flicker at 32,17                                              pays 9
-|1 Bruna     ━━━─── able helm                │   Moth at 39,17                                                pays 18
+|                              ╰───╯   ╵     │   Lurk at 36,17                                                pays 10
+|                                            │   Burr at 31,18                                                pays 12
+|1 Bruna     ━━━─── able helm                │   Flicker at 39,17                                              pays 9
 |2 Hedda     ━━━━━━ able guns                │ Build
 |                                            │   reactor 6                                                 10 salvage
 |As a fight starts                           │   guns 2                                                    24 salvage
@@ -164,9 +164,9 @@ the hunts of the day, 120 by 36
 |    ├── ──┼── ──┼─────┤      ╞══            │   Fill the tank                                             free today
 |▐███│med 1│bunks sca 1  1   ╭╯              │   Heal the crew                                                   free
 |▐███│           │     ├─────╯               │ Hunts of the day
-|    └─────┴─────┴─────┘                     │ ▸ Hiss at 36,17                                                pays 11
-|                                            │   Flicker at 32,17                                              pays 9
-|1 Bruna     ━━━─── able helm                │   Moth at 39,17                                                pays 18
+|    └─────┴─────┴─────┘                     │ ▸ Lurk at 36,17                                                pays 10
+|                                            │   Burr at 31,18                                                pays 12
+|1 Bruna     ━━━─── able helm                │   Flicker at 39,17                                              pays 9
 |2 Hedda     ━━━━━━ able guns                │ Build
 |                                            │   reactor 6                                                 10 salvage
 |As a fight starts                           │   guns 2                                                    24 salvage
@@ -178,14 +178,14 @@ the hunts of the day, 120 by 36
 |hold    60 salvage, 2 things                │   lantern
 |                                            │ ────────────────────────────────────────────────────────────────────────
 |                                            │ A hunt at 36,17
-|                                            │ Pays 11 salvage, and now and then something to fit.
+|                                            │ Pays 10 salvage, and now and then something to fit.
 |                                            │ 4 jumps from the ship. The fight starts as you jump in.
-|                                            │ Hiss                                                             a glyph
-|                                            │ hull 16                                              shields 3 engines 1
-|                                            │ breath                                                    a shot, static
+|                                            │ Lurk                                                             a glyph
+|                                            │ hull 23                                              shields 2 engines 1
 |                                            │ spit                                              a shot, hull 2, static
-|                                            │ carries a long ear
+|                                            │ flick                                                     a shot, hull 1
 |                                            │ The sector is lit already: a win lights nothing.
+|                                            │
 |                                            │
 |
 | ↑↓ pick · Enter show on the chart · Tab next page · Esc back
@@ -198,19 +198,19 @@ the same, 80 by 24
 |▐███│eng 2│shi 2│gun 2├─────╮    │   Fill the tank                free today
 |▐███│             2    helm ╰╮   │   Heal the crew                      free
 |    ├── ──┼── ──┼─────┤      ╞══ │ Hunts of the day
-|▐███│med 1│bunks sca 1  1   ╭╯   │ ▸ Hiss at 36,17                   pays 11
-|▐███│           │     ├─────╯    │   Flicker at 32,17                 pays 9 ↓
+|▐███│med 1│bunks sca 1  1   ╭╯   │ ▸ Lurk at 36,17                   pays 10
+|▐███│           │     ├─────╯    │   Burr at 31,18                   pays 12 ↓
 |    └─────┴─────┴─────┘          │ ───────────────────────────────────────────
 |                                 │ A hunt at 36,17
-|1 Bruna     ━━━─── able helm     │ Pays 11 salvage, and now and then something
+|1 Bruna     ━━━─── able helm     │ Pays 10 salvage, and now and then something
 |2 Hedda     ━━━━━━ able guns     │ to fit.
 |                                 │ 4 jumps from the ship. The fight starts as
 |As a fight starts                │ you jump in.
-|power   6, and 8 would be used   │ Hiss                                a glyph
-|shields 1 layer                  │ hull 16                 shields 3 engines 1
-|dodge   23%                      │ breath                       a shot, static
-|scanner no power yet             │ spit                 a shot, hull 2, static
-|guns    2 of 2 fed, 5 spikes     │ ↓ 3 more lines, PgDn
+|power   6, and 8 would be used   │ Lurk                                a glyph
+|shields 1 layer                  │ hull 23                 shields 2 engines 1
+|dodge   23%                      │ spit                 a shot, hull 2, static
+|scanner no power yet             │ flick                        a shot, hull 1
+|guns    2 of 2 fed, 5 spikes     │ ↓ 2 more lines, PgDn
 |
 | ↑↓ pick · Enter show on the chart · Tab next page · Esc back
 
@@ -295,8 +295,8 @@ out beside a scouted nest, 120 by 36
 |▒ ▒░░░░ ░  ░! ! ~ · ~ ~ · · · · · ·  *   *   *· ~ ~ ~ · · ~ ~ ~ ! · · ░░░░│
 |░▒▒░░ ▒  ░ ░· · · · ! ~ ·  *△  *   *   *   *   *· · ~ · ~ ! ~ · ~ ! !  ░ ░│
 |░  ░░░▒░░░  · ~ ~ ! ~ ~ ! · · · ·    *  ⌂    *  ~ · · · ~ ~ ~ · ~ ~ ·  ░  │
-|  ░░ ░  ░▒░▒~ · · · · · · ~ ~ · ·  * % *◆  *   *◆  *▲!◆o· ~ ! ~ ~ · ~     │
-|░ ▒░░ ▒ ▒ ░░~ · ~ · ~ ~ · · ~ · · ·  *   *   *· · ~ · · ~ · ~ · · ! ·  ▒░░│
+|  ░░ ░  ░▒░▒~ · · · · · · ~ ~ · ·  * % *   *   *◆  *▲!◆o· ~ ! ~ ~ · ~     │
+|░ ▒░░ ▒ ▒ ░░~ · ~ · ~ ~ · · ~ · · ·  *◆  *   *· · ~ · · ~ · ~ · · ! ·  ▒░░│
 |░░░▒░░▒░▒░ ░~ ~ ~ ~ ~ · · ~ ! · ~ · ·  *   *~ · ~ ~ · · ~ ~ · ~ · ~ ·  ░ ░│
 |▒ ░▒░░▒ ░  ▒▒░~ · · ~ ~ · · ~ · · ~ · ~ · · · ! · · · ~ ~ · ~ ! ~ ·  ░░▒░ │
 | ░░░ ░░░▒  ░▒▒· ! ~ ~ · · ~ · ~ ~ · ~ ~ · ~ · · · ! ~ ~ ~ ~ · ~ ~ ~ ░░░░▒░│
@@ -326,8 +326,8 @@ the same, 80 by 24
 |! ~ · ~ ~ · · · · · ·  *   *   *· ~ ~ ~ · · │   1 fuel
 |· · · ! ~ ·  *△  *   *   *   *   *· · ~ · ~ │ h let the ship fly home
 |~ ~ ! ~ ~ ! · · · ·    *  ⌂    *  ~ · · · ~ │   2 fuel, 6 hours
-|· · · · · · ~ ~ · ·  * % *◆  *   *◆  *▲!◆o· │
-|· ~ · ~ ~ · · ~ · · ·  *   *   *· · ~ · · ~ │
+|· · · · · · ~ ~ · ·  * % *   *   *◆  *▲!◆o· │
+|· ~ · ~ ~ · · ~ · · ·  *◆  *   *· · ~ · · ~ │
 |@ you  ◆ hunt  · quiet  ~ rough  ! storm    │
 |! siege  & nest  # lock  ⌂ home  ▲ base     │
 |△ rising  % wreck  o adrift  › ship  * named│
@@ -341,18 +341,18 @@ out beside a hunt, 120 by 36
 | ▒ ▒░ ░    ░~ ! ~ ~ · ! · · ~ · · · ~ ~ ~ ~ ! ░░░░  ▒ ░░░░░░  ▒░░░  ░░░░ ░│ Sector 36,17                           lit
 | ░▒   ▒▒░░~ ! ~ ~ ~ ~ ! · ! ~ · · · ~ ~ ~ ~ ~ ~ ░    ▒░░ ░ ░ ░ ▒ ░░ ░░▒▒ ░│ near space                 1 jump from you
 |▒░▒  ░▒ ~ ~ · ~ · ~ ~ · ! ~ ~ · · ~ · ! · ~ ~ · · ▒░ ░░░▒  ░░    ▒░░ ░ ▒ ▒│ Your hunt: a fight waits here.
-|░░   ░! · ~ · ! ~ · ~ · ~ ~ ! · · · ! ~ · ~ ! ~ ~ ~ ▒▒░ ░  ░▒ ░     ▒░    │ pays 11 salvage             lights nothing
-| ░  · · ~ · ~ ~ ~ ~ ~ ~ ! · · ~ ~ ~ · ~ ~ ~ ~ ~ ! · · ▒▒░░ ▒▒▒░░ ░ ░░▒▒  ▒│ Hiss                               a glyph
-|░░░ · · ~ ~ · · ! · ! ! · · · · ~ · · · · ~ ! ! ~ ~ ~ ░ ▒░░  ▒░░▒░░    ▒ ▒│ hull 16                shields 3 engines 1
-|▒ ! · · ~ ~ ~ ~ ~ ~ ~ ~ ~ · ! ~ · · ~ · · ~ ~ ~ · ~ ~ · ▒▒ ░░ ░ ░ ░▒░▒░░▒ │ breath                      a shot, static
-|  ~ ~ ! ~ · ~ · ~ ~ ~ · ~ · ~ ! ~ ! ~ ~ ~ · ~ ~ · · ~ · ▒▒░░░ ░░░▒ ░░░▒  ▒│ spit                a shot, hull 2, static
-|░ ~ ~ ! · ~ ~ ~ · ~ ~ ~ ! · · ! · ~ ~ · · ~ ~ ! · ~ ~ ~ ░ ░  ░▒░ ▒░ ▒░    │ carries a long ear
-|! · ~ ~ ~ ~ · ~ ~ ~ ~ ~ ~  *  #›· ~ ~ ~ ~ ~ · ~ · · · ~ ~ ▒░░░ ▒░░ ░░▒░░ ░│ a ruin, no name yet                  tomek
-|! ! ~ · ~ ~ · · · · · ·  *   *   *· ~ ~ ~ · · ~ ~ ~ ! · · ░░░░ ░▒ ▒▒ ▒░░ ░│
-|· · · · ! ~ ·  *△  *   *   *   *   *· · ~ · ~ ! ~ · ~ ! !  ░ ░   ░  ░░░░ ░│ j jump in and fight the hiss        1 fuel
-|· ~ ~ ! ~ ~ ! · · · ·    *  ⌂    * @~ · · · ~ ~ ~ · ~ ~ ·  ░    ░     ░░ ▒│ c see what was found here
-|~ · · · · · · ~ ~ · ·  * % *◆  *   *◆  *▲!◆o· ~ ! ~ ~ · ~     ░ ▒  ░░   ░ │ h let the ship fly home    2 fuel, 6 hours
-|~ · ~ · ~ ~ · · ~ · · ·  *   *   *· · ~ · · ~ · ~ · · ! ·  ▒░░░ ░░ ░▒    ░│
+|░░   ░! · ~ · ! ~ · ~ · ~ ~ ! · · · ! ~ · ~ ! ~ ~ ~ ▒▒░ ░  ░▒ ░     ▒░    │ pays 10 salvage             lights nothing
+| ░  · · ~ · ~ ~ ~ ~ ~ ~ ! · · ~ ~ ~ · ~ ~ ~ ~ ~ ! · · ▒▒░░ ▒▒▒░░ ░ ░░▒▒  ▒│ Lurk                               a glyph
+|░░░ · · ~ ~ · · ! · ! ! · · · · ~ · · · · ~ ! ! ~ ~ ~ ░ ▒░░  ▒░░▒░░    ▒ ▒│ hull 23                shields 2 engines 1
+|▒ ! · · ~ ~ ~ ~ ~ ~ ~ ~ ~ · ! ~ · · ~ · · ~ ~ ~ · ~ ~ · ▒▒ ░░ ░ ░ ░▒░▒░░▒ │ spit                a shot, hull 2, static
+|  ~ ~ ! ~ · ~ · ~ ~ ~ · ~ · ~ ! ~ ! ~ ~ ~ · ~ ~ · · ~ · ▒▒░░░ ░░░▒ ░░░▒  ▒│ flick                       a shot, hull 1
+|░ ~ ~ ! · ~ ~ ~ · ~ ~ ~ ! · · ! · ~ ~ · · ~ ~ ! · ~ ~ ~ ░ ░  ░▒░ ▒░ ▒░    │ a ruin, no name yet                  tomek
+|! · ~ ~ ~ ~ · ~ ~ ~ ~ ~ ~  *  #›· ~ ~ ~ ~ ~ · ~ · · · ~ ~ ▒░░░ ▒░░ ░░▒░░ ░│
+|! ! ~ · ~ ~ · · · · · ·  *   *   *· ~ ~ ~ · · ~ ~ ~ ! · · ░░░░ ░▒ ▒▒ ▒░░ ░│ j jump in and fight the lurk        1 fuel
+|· · · · ! ~ ·  *△  *   *   *   *   *· · ~ · ~ ! ~ · ~ ! !  ░ ░   ░  ░░░░ ░│ c see what was found here
+|· ~ ~ ! ~ ~ ! · · · ·    *  ⌂    * @~ · · · ~ ~ ~ · ~ ~ ·  ░    ░     ░░ ▒│ h let the ship fly home    2 fuel, 6 hours
+|~ · · · · · · ~ ~ · ·  * % *   *   *◆  *▲!◆o· ~ ! ~ ~ · ~     ░ ▒  ░░   ░ │
+|~ · ~ · ~ ~ · · ~ · · ·  *◆  *   *· · ~ · · ~ · ~ · · ! ·  ▒░░░ ░░ ░▒    ░│
 |~ ~ ~ ~ ~ · · ~ ! · ~ · ·  *   *~ · ~ ~ · · ~ ~ · ~ · ~ ·  ░ ░  ░▒▒░░░ ░  │
 |▒░~ · · ~ ~ · · ~ · · ~ · ~ · · · ! · · · ~ ~ · ~ ! ~ ·  ░░▒░ ░░   ░▒▒▒░░▒│
 |▒▒· ! ~ ~ · · ~ · ~ ~ · ~ ~ · ~ · · · ! ~ ~ ~ ~ · ~ ~ ~ ░░░░▒░ ░    ▒  ░░ │
@@ -377,19 +377,19 @@ the same, 80 by 24
 |~ ~ ~ ~ ~ ~ · ! ~ · · ~ · · ~ ~ ~ · ~ ~ · ▒▒│ Sector 36,17                 lit
 |· ~ ~ ~ · ~ · ~ ! ~ ! ~ ~ ~ · ~ ~ · · ~ · ▒▒│ near space       1 jump from you
 |~ · ~ ~ ~ ! · · ! · ~ ~ · · ~ ~ ! · ~ ~ ~ ░ │ Your hunt: a fight waits here.
-|~ ~ ~ ~ ~ ~  *  #›· ~ ~ ~ ~ ~ · ~ · · · ~ ~ │ pays 11 salvage   lights nothing
-|· · · · ·  *   *   *· ~ ~ ~ · · ~ ~ ~ ! · · │ Hiss                     a glyph
-| *△  *   *   *   *   *· · ~ · ~ ! ~ · ~ ! ! │ hull 16      shields 3 engines 1
-|· · · ·    *  ⌂    * @~ · · · ~ ~ ~ · ~ ~ · │ breath            a shot, static
-|~ ~ · ·  * % *◆  *   *◆  *▲!◆o· ~ ! ~ ~ · ~ │ spit      a shot, hull 2, static
-|· ~ · · ·  *   *   *· · ~ · · ~ · ~ · · ! · │ carries a long ear
-|~ ! · ~ · ·  *   *~ · ~ ~ · · ~ ~ · ~ · ~ · │ a ruin, no name yet        tomek
-|· ~ · · ~ · ~ · · · ! · · · ~ ~ · ~ ! ~ ·  ░│
-|~ · ~ ~ · ~ ~ · ~ · · · ! ~ ~ ~ ~ · ~ ~ ~ ░░│ j jump in and fight the hiss
-|· ~ ~ ~ ~ ~ ~ · ~ ~ ! · ~ · ~ · ~ ~ · ~ · ░ │   1 fuel
-|· · · ~ · ~ · · ~ ~ · ~ · ~ · ! ~ ~ ~ ~ ░░ ░│ c see what was found here
-|@ you  ◆ hunt  · quiet  ~ rough  ! storm    │ h let the ship fly home
-|! siege  # lock  ⌂ home  ▲ base  △ rising   │   2 fuel, 6 hours
+|~ ~ ~ ~ ~ ~  *  #›· ~ ~ ~ ~ ~ · ~ · · · ~ ~ │ pays 10 salvage   lights nothing
+|· · · · ·  *   *   *· ~ ~ ~ · · ~ ~ ~ ! · · │ Lurk                     a glyph
+| *△  *   *   *   *   *· · ~ · ~ ! ~ · ~ ! ! │ hull 23      shields 2 engines 1
+|· · · ·    *  ⌂    * @~ · · · ~ ~ ~ · ~ ~ · │ spit      a shot, hull 2, static
+|~ ~ · ·  * % *   *   *◆  *▲!◆o· ~ ! ~ ~ · ~ │ flick             a shot, hull 1
+|· ~ · · ·  *◆  *   *· · ~ · · ~ · ~ · · ! · │ a ruin, no name yet        tomek
+|~ ! · ~ · ·  *   *~ · ~ ~ · · ~ ~ · ~ · ~ · │
+|· ~ · · ~ · ~ · · · ! · · · ~ ~ · ~ ! ~ ·  ░│ j jump in and fight the lurk
+|~ · ~ ~ · ~ ~ · ~ · · · ! ~ ~ ~ ~ · ~ ~ ~ ░░│   1 fuel
+|· ~ ~ ~ ~ ~ ~ · ~ ~ ! · ~ · ~ · ~ ~ · ~ · ░ │ c see what was found here
+|· · · ~ · ~ · · ~ ~ · ~ · ~ · ! ~ ~ ~ ~ ░░ ░│ h let the ship fly home
+|@ you  ◆ hunt  · quiet  ~ rough  ! storm    │   2 fuel, 6 hours
+|! siege  # lock  ⌂ home  ▲ base  △ rising   │
 |% wreck  o adrift  › ship  * named          │
 |
 | arrows look · Enter go · Space to the ship · Tab next page · Esc back
@@ -531,7 +531,7 @@ a fight won, 80 by 24
 |· · · !│                                                              │
 |~ ~ ! ~│  Enter name it · Esc later                                   │
 |· · · ·╰──────────────────────────────────────────────────────────────╯
-|· ~ · ~ ~ · · ~ · · ·  *   *   *· · ~ · · ~ │
+|· ~ · ~ ~ · · ~ · · ·  *◆  *   *· · ~ · · ~ │
 |@ you  ◆ hunt  · quiet  ~ rough  ! storm    │
 |! siege  # lock  ⌂ home  ▲ base  △ rising   │
 |% wreck  o adrift  › ship  * named          │
@@ -539,13 +539,13 @@ a fight won, 80 by 24
 
 a hunt won, 80 by 24
 | Chart  Ship  Fitting  Crew  House  Log                  out at 36,17  bank 15
-| hull 13/30   fuel 10/10   at risk 11/60   2 jumps to outpost 38,17
+| hull 13/30   fuel 10/10   at risk 10/60   2 jumps to outpost 38,17
 |──────────────────────────────────────────────────────────────────────────────
 |~ ~ ~ ~ ~ ~ · ! ~ · · ~ · · ~ ~ ~ · ~ ~ · ▒▒│ Sector 36,17                 lit
 |· ~ ~ ~ · ~ · ~ ! ~ ! ~ ~ ~ · ~ ~ · · ~ · ▒▒│ near space          you are here
 |~ · ~ ~╭ Won ─────────────────────────────────────────────────────────╮  tomek
-|~ ~ ~ ~│ The hiss is beaten.                                          │
-|· · · ·│ In the hold: 11 salvage.                                     │ng
+|~ ~ ~ ~│ The lurk is beaten.                                          │
+|· · · ·│ In the hold: 10 salvage.                                     │ng
 | *△  * │ 17 off the hull: 13 of 30 left.                              │
 |· · · ·│ Bruna is hurt, 35 of 100.                                    │
 |~ ~ · ·│ That is what the hunt paid. It lit nothing: 36,17 was lit    │
@@ -582,7 +582,7 @@ naming what was there, 120 by 36
 |░▒▒░░ ▒  ░ ░· · · · ! ~ ·  *△  *   *   *│  `         ⠙⣽⣿⣿⠉⠈⢹⢿⣷⠄⢠⣴⣌⢝⢽⢿⣽⣿⣿⣿⣿⣿  │
 |░  ░░░▒░░░  · ~ ~ ! ~ ~ ! · · · ·    *  │       ,     ⠻⣝⠿⢅⠄ ⢿⣽⢧⢙⢛⢣⢿⣽⢿⣿⣿⣿⣿⣿⣿  │
 |  ░░ ░  ░▒░▒~ · · · · · · ~ ~ · ·  * % *│                                    │
-|░ ▒░░ ▒ ▒ ░░~ · ~ · ~ ~ · · ~ · · ·  *  │ Name: Henian 50                    │
+|░ ▒░░ ▒ ▒ ░░~ · ~ · ~ ~ · · ~ · · ·  *◆ │ Name: Henian 50                    │
 |░░░▒░░▒░▒░ ░~ ~ ~ ~ ~ · · ~ ! · ~ · ·  *│ ice world                   common │
 |▒ ░▒░░▒ ░  ▒▒░~ · · ~ ~ · · ~ · · ~ · ~ │ signal ██████████·············· 43 │
 | ░░░ ░░░▒  ░▒▒· ! ~ ~ · · ~ · ~ ~ · ~ ~ │ found by mat           14 Mar 2026 │
@@ -605,9 +605,9 @@ a trip banked, 80 by 24
 |    ├── ──┼── ──┼─────┤      ╞══ │   Fill the tank                free today
 |▐███│me╭ Docked ──────────────────────────────────────────────────────╮ free
 |▐███│  │ The ship is safe at home.                                    │
-|    └──│ Yours now: 23 salvage and a needle.                          │ys 11
-|       │ 38 salvage in the bank.                                      │ays 9
-|1 Bruna│ This trip lit 2 sectors.                                     │ys 18
+|    └──│ Yours now: 23 salvage and a needle.                          │ys 10
+|       │ 38 salvage in the bank.                                      │ys 12
+|1 Bruna│ This trip lit 2 sectors.                                     │ays 9
 |2 Hedda│                                                              │      ↓
 |       │  Enter go on                                                 │───────
 |As a fi╰──────────────────────────────────────────────────────────────╯
@@ -620,25 +620,25 @@ a trip banked, 80 by 24
 
 wrecked, 80 by 24
 | Ship  Fitting  Store  Crew  Chart  House  Log         docked at home  bank 15
-| hull 0/30   fuel 10/10   crew 2 well
+| hull 10/30   fuel 6/10   hurt Bruna 35, Hedda 58
 |──────────────────────────────────────────────────────────────────────────────
 |    ┌─────┬─────┬─────┐          │ Make ready
-|▐███│eng 2│shi 2│gun 2├─────╮    │ ▸ Launch from home              not ready
-|▐███│             2    helm ╰╮   │   Repair the hull              free today
-|    ├──╭ Wrecked ─────────────────────────────────────────────────────╮ left
-|▐███│me│ The lurk won. The ship was towed home with its hull broken.  │ well
-|▐███│  │ 18 salvage and a long ear stayed at 30,17. Go back for it,   │
-|    └──│ or somebody else will: half is theirs then.                  │ys 11
-|       │ Everything fitted is still yours, and the day's first repair │ays 9
-|1 Bruna│ is free.                                                     │ys 18
-|2 Hedda│                                                              │      ↓
-|       │  Enter go on                                                 │───────
-|As a fi╰──────────────────────────────────────────────────────────────╯
-|power   6, and 8 would be used   │ The hull is broken. Repair it first.
-|shields 1 layer                  │
-|dodge   23%                      │
-|scanner no power yet             │
-|guns    2 of 2 fed, 5 spikes     │
+|▐███│en╭ Lost ────────────────────────────────────────────────────────╮ready
+|▐███│  │ The hull gave way.                                           │today
+|    ├──│ Bruna is hurt, 35 of 100.                                    │today
+|▐███│me│                                                              │ free
+|▐███│  │ The hiss won. The ship was towed in.                         │
+|    └──│ 18 salvage and a long ear stayed at 30,12. Go back for it,   │ys 10
+|       │ or somebody else will: half is theirs then.                  │ys 12
+|1 Bruna│ The hull is patched to 10 of 30, and it can fly as it is.    │ays 9
+|2 Hedda│ A full repair is free today.                                 │      ↓
+|       │ Everything fitted is still yours.                            │───────
+|As a fi│                                                              │
+|power  │  Enter go on                                                 │ank
+|shields╰──────────────────────────────────────────────────────────────╯
+|dodge   23%                      │ A dark sector you clear gives its jump
+|scanner no power yet             │ back. The chart has other bases to leave
+|guns    2 of 2 fed, 5 spikes     │ from, and expeditions.
 |
 
 what an expedition did, 80 by 24
@@ -651,9 +651,9 @@ what an expedition did, 80 by 24
 |    ├──│ They met a hiss at 30,12 and had to turn back.               │ left
 |▐███│me│ The sector is scouted now: you know what waits there.        │ free
 |▐███│  │ They brought nothing back.                                   │
-|    └──│                                                              │ys 11
-|       │ The ship now                                                 │ays 9
-|1 Bruna│ Hull 9 of 30.                                                │ys 18
+|    └──│                                                              │ys 10
+|       │ The ship now                                                 │ys 12
+|1 Bruna│ Hull 9 of 30.                                                │ays 9
 |2 Hedda│ Bruna is badly hurt.                                         │      ↓
 |       │                                                              │───────
 |As a fi│  Enter go on                                                 │
@@ -716,8 +716,8 @@ the chart from the dock, 80 by 24
 |· ~ ~ · · · · · ·  *   *   *· ~ ~ ~ · · ~ ~ │   4 fuel
 |· ! ~ ·  *△  *   *   *   *   *· · ~ · ~ ! ~ │
 |! ~ ~ ! · · · ·    *  ⌂@   *  ~ · · · ~ ~ ~ │
-|· · · · ~ ~ · ·  * % *◆  *   *◆  *▲!◆o· ~ ! │
-|· ~ ~ · · ~ · · ·  *   *   *· · ~ · · ~ · ~ │
+|· · · · ~ ~ · ·  * % *   *   *◆  *▲!◆o· ~ ! │
+|· ~ ~ · · ~ · · ·  *◆  *   *· · ~ · · ~ · ~ │
 |@ you  ◆ hunt  · quiet  ~ rough  ! storm    │
 |! siege  # lock  ⌂ home  ▲ base  △ rising   │
 |% wreck  o adrift  › ship  * named          │

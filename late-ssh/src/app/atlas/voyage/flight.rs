@@ -23,6 +23,9 @@
 //! - no captain is ever anywhere with no order that leads out: with an empty
 //!   tank a ship is at a base or adrift, also when its base falls under it
 //!   (`base_fell`), and the safe choice of an event is always open;
+//! - and no captain whose ship is at a base has to wait for tomorrow to
+//!   leave it: a tow patches the hull, every way in leaves some fuel in the
+//!   tank (`moor`), and home finds a crew for nothing (`dock`);
 //! - in a finished world a ship can get home and nothing else, and nothing
 //!   it does is a deed or pays.
 
@@ -54,6 +57,10 @@ use crate::app::atlas::world::{Coord, Dice, Distance, HOME, Stream};
 
 /// How long a ship adrift waits for its tow.
 const TOW_AFTER: Hours = Hours(12);
+/// One part in this many of the hull is there after a tow, and of the tank
+/// after coming in to a base.
+const PATCHED: u16 = 3;
+const GIVEN: u8 = 3;
 /// What lighting a sector puts back in the tank.
 const JUMP_BACK: Fuel = Fuel(1);
 
@@ -142,7 +149,6 @@ pub fn fight_over(
         }
         FightEnd::HullLost | FightEnd::CrewLost => {
             let by = fight.against;
-            ship.hull = HullPoints(0);
             deeds.extend(left_dark(map, at, stakes));
             deeds.push(Deed::Wrecked {
                 at,
@@ -150,7 +156,8 @@ pub fn fight_over(
                 cargo: voyage.cargo.clone(),
             });
             let towed_to = outpost::shelter(map, voyage.from);
-            captain.whereabouts = Whereabouts::Docked { at: towed_to };
+            captain.ship.hull = HullPoints(0);
+            tow(captain, towed_to, Cargo::EMPTY);
             (Cargo::EMPTY, Some(VoyageEnd::Wrecked { at, by }))
         }
     };
@@ -205,20 +212,21 @@ pub fn pass_fuel(
 /// calls this to move the ship on from (`outpost::shelter`), as for every
 /// docked captain.
 pub fn come_home(captain: &mut Captain, now: DateTime<Utc>) -> Option<VoyageEnd> {
-    let (at, banked) = match &captain.whereabouts {
+    match &captain.whereabouts {
         Whereabouts::Homeward(homeward) if homeward.lands_at <= now => {
-            (homeward.to, homeward.cargo.clone())
+            let (to, cargo) = (homeward.to, homeward.cargo.clone());
+            Some(moor(captain, to, cargo))
         }
         Whereabouts::Adrift(adrift) if adrift.tow_at <= now => {
-            (adrift.voyage.from, spoils::half(&adrift.voyage.cargo))
+            let (from, cargo) = (adrift.voyage.from, spoils::half(&adrift.voyage.cargo));
+            Some(tow(captain, from, cargo))
         }
         Whereabouts::Homeward(_)
         | Whereabouts::Adrift(_)
         | Whereabouts::Docked { .. }
         | Whereabouts::Voyage(_)
-        | Whereabouts::Expedition(_) => return None,
-    };
-    Some(moor(captain, at, banked))
+        | Whereabouts::Expedition(_) => None,
+    }
 }
 
 /// The base at `fallen` is none any more. A ship docked there is taken in at
@@ -238,11 +246,24 @@ pub fn base_fell(
     run_dry(captain, map, clock).map(|at| Deed::WentAdrift { at })
 }
 
-/// Dock at `at` and bank `cargo`.
+/// Towed in to `at`, with what is left of the cargo. The hull is patched for
+/// nothing to a third of what it was built with, if it is worse than that.
+fn tow(captain: &mut Captain, at: Coord, cargo: Cargo) -> VoyageEnd {
+    let ship = &mut captain.ship;
+    let patched = HullPoints(ship.design.spec().hull.0.div_ceil(PATCHED));
+    ship.hull = ship.hull.max(patched);
+    moor(captain, at, cargo)
+}
+
+/// Dock at `at` and bank `cargo`. Whoever comes in with less than a third of
+/// a tank is given that much, so no ship lies at a base that cannot leave it.
 pub(super) fn moor(captain: &mut Captain, at: Coord, cargo: Cargo) -> VoyageEnd {
     captain.bank = Salvage(captain.bank.0.saturating_add(cargo.salvage.0));
     captain.locker.extend(cargo.items.iter().copied());
     captain.whereabouts = Whereabouts::Docked { at };
+    let ship = &mut captain.ship;
+    let given = Fuel(stowage::tank_size(ship).0.div_ceil(GIVEN));
+    ship.tank = ship.tank.max(given);
     VoyageEnd::Docked { at, banked: cargo }
 }
 
@@ -582,7 +603,7 @@ fn abandon_cargo(captain: &mut Captain, map: &HouseMap) -> Done {
         return Err(HelmRefusal::NotAdrift);
     };
     let home = outpost::shelter(map, adrift.voyage.from);
-    Ok((Vec::new(), Told::Ended(moor(captain, home, Cargo::EMPTY))))
+    Ok((Vec::new(), Told::Ended(tow(captain, home, Cargo::EMPTY))))
 }
 
 fn send_out(
