@@ -1,0 +1,11 @@
+{%- match sector.ground -%}
+{%- when Ground::Unlit with (class) -%}
+<span class="sector {{ class }}">{{ sector.text }}</span>
+{%- when Ground::Lit with (style) -%}
+{%- match sector.link -%}
+{%- when Some with (link) -%}
+<a class="sector" href="{{ link.href }}" title="{{ link.title }}" style="{{ style }}">{{ sector.text }}</a>
+{%- when None -%}
+<span class="sector" style="{{ style }}">{{ sector.text }}</span>
+{%- endmatch -%}
+{%- endmatch -%}
