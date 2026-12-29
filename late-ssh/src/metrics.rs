@@ -493,6 +493,86 @@ pub enum RingBeat {
     Failed,
 }
 
+/// One beat of the atlas (`app/atlas`): a trip flown by hand, order by order;
+/// a fight that ended, one of four; every deed of the house's log, once
+/// each; what the clock brought in; the helm, taken, held or lost; a
+/// refusal, by which rule said it; a failure, by what failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AtlasBeat {
+    SiteFound,
+    Named,
+    OutpostStarted,
+    Delivered,
+    OutpostStanding,
+    VoyageLaunched,
+    Jumped,
+    SlippedPast,
+    Scanned,
+    Searched,
+    EventChosen,
+    Faced,
+    FightWon,
+    FightLeft,
+    FightFoeLeft,
+    FightLost,
+    VoyageDocked,
+    HandedOver,
+    SentOut,
+    DockWork,
+    ReportRead,
+    Scouted,
+    Lit,
+    LockOpened,
+    CrewLost,
+    Wrecked,
+    WreckRecovered,
+    WentAdrift,
+    FuelPassed,
+    OutpostRaised,
+    WaveBeaten,
+    VoiceBeaten,
+    HeartBeaten,
+    WorldOpened,
+    SiegeOpened,
+    SiegeHeld,
+    SiegeLost,
+    VoiceSilenced,
+    VoiceReturned,
+    HeartOpened,
+    HeartShut,
+    WorldEnded,
+    ExpeditionWon,
+    ExpeditionEvent,
+    ExpeditionStill,
+    ExpeditionTurnedBack,
+    ExpeditionAlreadyLit,
+    CameHome,
+    Towed,
+    HelmTaken,
+    HelmTakenOver,
+    HelmHeld,
+    HelmLost,
+    RefusedHelm,
+    RefusedDock,
+    RefusedOutpost,
+    RefusedNotAtTheHelm,
+    RefusedNoFight,
+    RefusedName,
+    RefusedNoReport,
+    CaptainLoadFailed,
+    CaptainCommandFailed,
+    HelmFailed,
+    CheckpointFailed,
+    HouseSettleFailed,
+    PublicWriteFailed,
+    EncounterUnreadable,
+    CaptainUnreadable,
+    ReportUnreadable,
+    WreckUnreadable,
+    SiegeUnreadable,
+    DeedUnreadable,
+}
+
 /// The Old Signal's chips after a kill (`fight/svc.rs::pay_mark`): `Paid`
 /// landed, `InsideMonth` is the 30-day gate refusing a second mark, `Failed`
 /// is the grant erroring, the debt left on the row for the next touch to
@@ -893,6 +973,7 @@ pub enum VizWireBands {
 
 #[cfg(feature = "otel")]
 mod inner {
+    use super::AtlasBeat;
     use std::sync::{Arc, OnceLock};
 
     use late_core::models::user::{AsciiPiece, AsciiSelection};
@@ -1706,6 +1787,18 @@ mod inner {
             FieldRefusal::MarkCap { .. } => "mark_cap",
             FieldRefusal::NotOpenYet { .. } => "not_open_yet",
         }
+    }
+
+    fn atlas_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_atlas_total")
+                .with_description(
+                    "atlas trips, fights, landings, finds, outposts, sieges, refusals and failures, by beat",
+                )
+                .build()
+        })
     }
 
     fn field_opens_total() -> &'static Counter<u64> {
@@ -2848,6 +2941,87 @@ mod inner {
         }
     }
 
+    fn atlas_beat_label(beat: AtlasBeat) -> &'static str {
+        match beat {
+            AtlasBeat::SiteFound => "site_found",
+            AtlasBeat::Named => "named",
+            AtlasBeat::OutpostStarted => "outpost_started",
+            AtlasBeat::Delivered => "delivered",
+            AtlasBeat::OutpostStanding => "outpost_standing",
+            AtlasBeat::VoyageLaunched => "voyage_launched",
+            AtlasBeat::Jumped => "jumped",
+            AtlasBeat::SlippedPast => "slipped_past",
+            AtlasBeat::Scanned => "scanned",
+            AtlasBeat::Searched => "searched",
+            AtlasBeat::EventChosen => "event_chosen",
+            AtlasBeat::Faced => "faced",
+            AtlasBeat::FightWon => "fight_won",
+            AtlasBeat::FightLeft => "fight_left",
+            AtlasBeat::FightFoeLeft => "fight_foe_left",
+            AtlasBeat::FightLost => "fight_lost",
+            AtlasBeat::VoyageDocked => "voyage_docked",
+            AtlasBeat::HandedOver => "handed_over",
+            AtlasBeat::SentOut => "sent_out",
+            AtlasBeat::DockWork => "dock_work",
+            AtlasBeat::ReportRead => "report_read",
+            AtlasBeat::Scouted => "scouted",
+            AtlasBeat::Lit => "lit",
+            AtlasBeat::LockOpened => "lock_opened",
+            AtlasBeat::CrewLost => "crew_lost",
+            AtlasBeat::Wrecked => "wrecked",
+            AtlasBeat::WreckRecovered => "wreck_recovered",
+            AtlasBeat::WentAdrift => "went_adrift",
+            AtlasBeat::FuelPassed => "fuel_passed",
+            AtlasBeat::OutpostRaised => "outpost_raised",
+            AtlasBeat::WaveBeaten => "wave_beaten",
+            AtlasBeat::VoiceBeaten => "voice_beaten",
+            AtlasBeat::HeartBeaten => "heart_beaten",
+            AtlasBeat::WorldOpened => "world_opened",
+            AtlasBeat::SiegeOpened => "siege_opened",
+            AtlasBeat::SiegeHeld => "siege_held",
+            AtlasBeat::SiegeLost => "siege_lost",
+            AtlasBeat::VoiceSilenced => "voice_silenced",
+            AtlasBeat::VoiceReturned => "voice_returned",
+            AtlasBeat::HeartOpened => "heart_opened",
+            AtlasBeat::HeartShut => "heart_shut",
+            AtlasBeat::WorldEnded => "world_ended",
+            AtlasBeat::ExpeditionWon => "expedition_won",
+            AtlasBeat::ExpeditionEvent => "expedition_event",
+            AtlasBeat::ExpeditionStill => "expedition_still",
+            AtlasBeat::ExpeditionTurnedBack => "expedition_turned_back",
+            AtlasBeat::ExpeditionAlreadyLit => "expedition_already_lit",
+            AtlasBeat::CameHome => "came_home",
+            AtlasBeat::Towed => "towed",
+            AtlasBeat::HelmTaken => "helm_taken",
+            AtlasBeat::HelmTakenOver => "helm_taken_over",
+            AtlasBeat::HelmHeld => "helm_held",
+            AtlasBeat::HelmLost => "helm_lost",
+            AtlasBeat::RefusedHelm => "refused_helm",
+            AtlasBeat::RefusedDock => "refused_dock",
+            AtlasBeat::RefusedOutpost => "refused_outpost",
+            AtlasBeat::RefusedNotAtTheHelm => "refused_not_at_the_helm",
+            AtlasBeat::RefusedNoFight => "refused_no_fight",
+            AtlasBeat::RefusedName => "refused_name",
+            AtlasBeat::RefusedNoReport => "refused_no_report",
+            AtlasBeat::CaptainLoadFailed => "captain_load_failed",
+            AtlasBeat::CaptainCommandFailed => "captain_command_failed",
+            AtlasBeat::HelmFailed => "helm_failed",
+            AtlasBeat::CheckpointFailed => "checkpoint_failed",
+            AtlasBeat::HouseSettleFailed => "house_settle_failed",
+            AtlasBeat::PublicWriteFailed => "public_write_failed",
+            AtlasBeat::EncounterUnreadable => "encounter_unreadable",
+            AtlasBeat::CaptainUnreadable => "captain_unreadable",
+            AtlasBeat::ReportUnreadable => "report_unreadable",
+            AtlasBeat::WreckUnreadable => "wreck_unreadable",
+            AtlasBeat::SiegeUnreadable => "siege_unreadable",
+            AtlasBeat::DeedUnreadable => "deed_unreadable",
+        }
+    }
+
+    pub fn record_atlas(beat: AtlasBeat) {
+        atlas_total().add(1, &[KeyValue::new("beat", atlas_beat_label(beat))]);
+    }
+
     pub fn record_deadchannel_ring(beat: RingBeat) {
         deadchannel_ring_total().add(1, &[KeyValue::new("beat", ring_beat_label(beat))]);
     }
@@ -3198,6 +3372,7 @@ mod inner {
             Refresh::GalleryCards => "gallery_cards",
             Refresh::PetSpars => "pet_spars",
             Refresh::Field => "field",
+            Refresh::Atlas => "atlas",
         }
     }
 
@@ -3323,6 +3498,7 @@ mod inner {
             Screen::DailyMatch => "daily_match",
             Screen::HouseTable => "house_table",
             Screen::Realm => "realm",
+            Screen::Atlas => "atlas",
             Screen::Scratchpad => "scratchpad",
         }
     }
@@ -5456,6 +5632,7 @@ mod inner {
 
 #[cfg(not(feature = "otel"))]
 mod inner {
+    use super::AtlasBeat;
     use late_core::models::user::{AsciiPiece, AsciiSelection};
 
     use super::BartenderMemoryWrite;
@@ -5521,6 +5698,7 @@ mod inner {
     pub fn record_deadchannel_poster(_beat: PosterBeat) {}
     pub fn record_deadchannel_lounge(_beat: LoungeBeat) {}
     pub fn record_deadchannel_ring(_beat: RingBeat) {}
+    pub fn record_atlas(_beat: AtlasBeat) {}
     pub fn record_presence(_beat: PresenceWire) {}
     pub fn record_presence_records(_scope: PresenceScope, _count: usize) {}
     pub fn record_runner_door(_door: RunnerDoor) {}

@@ -16,8 +16,10 @@ pub mod picture;
 #[cfg(test)]
 mod picture_test;
 pub mod records;
+pub mod service;
 pub mod ship;
 pub mod site;
+pub mod svc;
 pub mod ui;
 pub mod unit;
 pub mod voyage;
