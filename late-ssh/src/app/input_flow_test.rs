@@ -5070,9 +5070,10 @@ async fn a_refused_hang_raises_one_banner() {
     .await;
     app.handle_input(b"\x1b");
     wait_for_render_contains(&mut app, "Mode       view").await;
+    // Down the rail to Hang a piece: Board, four gallery rows, then it.
     app.handle_input(b"\x1b");
     wait_for_render_contains(&mut app, "rail j/k").await;
-    for _ in 0..6 {
+    for _ in 0..5 {
         app.handle_input(b"j");
     }
     app.handle_input(b"\r");
