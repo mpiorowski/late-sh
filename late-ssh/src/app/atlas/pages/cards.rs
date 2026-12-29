@@ -30,6 +30,7 @@ struct Card {
     site: Site,
     finder: Option<String>,
     found_on: NaiveDate,
+    web_path: String,
     name: CardName,
 }
 
@@ -155,14 +156,18 @@ impl Deck {
         }
     }
 
-    pub(super) fn view<'a>(&'a self, keys: &'a [Hint]) -> CardView<'a> {
+    /// `web_url` is the site's own address, with no slash at its end.
+    pub(super) fn view<'a>(&'a self, web_url: &str, keys: &'a [Hint]) -> CardView<'a> {
         let card = &self.cards[self.open];
         CardView {
             picture: &card.picture,
             site: card.site,
             at: self.at,
             plate: match &card.name {
-                CardName::Kept(name) => Plate::Named(name),
+                CardName::Kept(name) => Plate::Named {
+                    name,
+                    address: format!("{web_url}{}", card.web_path),
+                },
                 CardName::Unnamed => Plate::Unnamed,
                 CardName::Typing { input, suggested } => Plate::Naming { input, suggested },
                 CardName::Sent { name, .. } => Plate::Sent(name.as_str()),
@@ -186,6 +191,7 @@ impl Card {
             site: find.site,
             finder: find.finder.as_ref().map(|finder| finder.username.clone()),
             found_on: find.found_at.date_naive(),
+            web_path: find.web_path.clone(),
             name: match (&find.name, scene.is_mine(find)) {
                 (Some(name), _) => CardName::Kept(name.as_str().to_string()),
                 (None, false) => CardName::Unnamed,

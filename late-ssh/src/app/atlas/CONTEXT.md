@@ -65,7 +65,7 @@ no rules, and changing one changes every folder.
 | `content/gallery.txt` | Every hull and foe as drawn, held by `gallery_test.rs`: the file to read to judge the art. |
 | `fight/model.rs` | **Contract.** A fight as one stored value: two vessels under the same rules, orders, how it ends, what a beat tells. `Fight::sight` is how far the scanner saw on the last beat played: a pause shows nothing new, whatever power is moved in it. |
 | `fight/view.rs` | **Contract.** What a captain may see of a fight, by how far the scanner sees; `phase` is what a foe with a rhythm is at: seen from outside at every scanner level, and from the level that shows its guns also how long for and what comes next. The screen is given this and never the fight. |
-| `fight/engine.rs` | Pure: setting a fight up, orders and their refusals, the beat (the foe's habit, crew, shields, drives, guns, shots landing, static, how it ends), the ship afterwards. A fight the captain left teaches the crew nothing. `order` is the captain's way in; `give`, for either side, stays in `fight/`. |
+| `fight/engine.rs` | Pure: setting a fight up, orders and their refusals, the beat (the foe's habit, crew, shields, drives, guns, shots landing, static, how it ends), the ship afterwards. Only a won fight teaches the crew. `order` is the captain's way in; `give`, for either side, stays in `fight/`. |
 | `fight/numbers.rs` | Every number of the rules. The balance is tuned here and in the content tables, nowhere else. |
 | `fight/gauge.rs` | What a vessel can do right now, worked out from its rooms, power, crew, parts and the condition: what each system works at, dodge, layers, sight, how much spare power hurries the guns; which part a body looks after (by its habit: it mends fast, the rest hardly), and whether a room is broken down (a hit there takes half again as much hull). Nothing of it is stored. |
 | `fight/crew.rs`, `walk.rs` | Everybody aboard on one beat: what they do where they stand, practice (capped for each hand in one fight), death; the way there, through the doors. |
@@ -173,7 +173,8 @@ the game before this one. Nothing reads or writes them; 312 filled
 - `atlas_changed` with no payload fires on all of these but the reports, with
   its captain's id when a report is read, and with no payload on a captain
   only when a ship that is or was out moved, so a checkpoint and anything done
-  at a dock, moving to another base included, are silent.
+  at a dock, moving to another base included, are silent. A helm that is left
+  or goes to another session sends the captain's id too (migration 314).
 
 ## 4. The settle step
 
@@ -216,12 +217,13 @@ session as `SessionConfig::atlas_service`.
   hands back the `AskId` of its `CaptainEvent::Answer`, which carries the
   captain as they are after it, and none when the command failed. `Helm`, `PassFuel`, `FinishFight`
   and `Dock` need the lease; naming, giving to an outpost and reading a
-  report do not.
+  report do not. One that comes too late, below, has failed.
 - **`take_helm_task`** hands back the `LeaseId` it asks with, and answers
   `HelmTaken` or `HelmHeld` with the same one. **`keep_helm_task`** is the
   heartbeat, every 10 seconds; **`leave_helm_task`** frees it and stores the
-  running fight in one statement.
-- **`checkpoint_task(user_id, lease, fight)`**: stores the running fight.
+  running fight in one statement, tried again for 20 seconds if it fails.
+- **`checkpoint_task(user_id, lease, fight, now)`**: stores the running fight.
+  It and the heartbeat are answered with `HelmKept` or `HelmLost`.
 
 **A command** is one transaction under the atlas's lock (`act::run`): the
 lease is checked and the captain's row locked by one `UPDATE`, the map is
@@ -233,15 +235,22 @@ the order they are locked in.
 **The lease** is three columns on the captain's row. Whoever's id is on it
 flies. It runs out 45 seconds after the last word and may be taken then, or at
 any time by `TakeOver::Always`; one that ran out and was not taken still
-holds. A word that comes late never shortens it.
+holds. A word that comes late never shortens it. A session of which no word
+came through for those 45 seconds does not count on the helm: it stops its
+fight, reads the captain, and goes on if the helm is still its own.
 
 **A checkpoint** is one `UPDATE` of the fight's place in the JSON and takes
 no lock. Writes under a lease are numbered as they are sent
 (`atlas_captains.lease_seq`), so one overtaken by a later one, or by the end of
 its fight, writes nothing. The last command is numbered apart
 (`order_seq`): a fight's end sent twice counts once, and a checkpoint that got
-in ahead of it does not stand in its way. A session that is gone loses the
-beats since its last checkpoint.
+in ahead of it does not stand in its way.
+
+**A command that hangs** is not done after the one the player sent in its
+place. Under the lease it is refused when a later one is in. Starting an
+outpost and giving to one need no lease and have no number: they are refused
+once they hold the atlas's lock later than 20 seconds after they were sent,
+which is when the next one stops waiting for them.
 
 **The queue** (`service/queue.rs`) is one session's: taking the helm, a
 command and leaving wait for the one sent before, so a page closed as soon as
@@ -253,7 +262,8 @@ A change to a player's captain by somebody else or by the clock (a landing, a
 tow, a wreck recovered, a siege paid) is not announced to them: it shows in
 `HouseSnapshot::out` and in the log, and the session loads the captain again
 (`cockpit/watch.rs`). So does what another session of theirs gave an outpost.
-A report read is on no map: `CaptainEvent::Changed` says it, on every replica.
+A report read and a helm that changed hands are on no map:
+`CaptainEvent::Changed` says so, on every replica.
 
 **A house that cannot be settled** (`Settled::house`) is an error to whoever
 asked: no command, no captain and no new map is read from a world whose clock
@@ -273,10 +283,15 @@ that is out keeps its landing time.
 `late-core/src/models/atlas_public.rs`; `service/public.rs` fills it.
 
 - **What leaves the house is decided in `public::snapshot`** and nowhere else.
-  A dark or a scouted sector says that it is one and no more, the source
-  included until it is lit. Ships are counts. Of the log, a line goes out when
-  it is about the map or something done for somebody else; scouting, wrecks,
-  crew lost, ships adrift, fuel passed and gifts of salvage stay in.
+  A sector that is not lit is dark there, and that somebody has been to it is
+  not said. Ships are counts. Of the log, a line goes out when it is about the
+  map or something done for somebody else; scouting, wrecks, crew lost, ships
+  adrift, fuel passed and gifts of salvage stay in, and so does any line whose
+  sector (`public::place`) is not lit.
+- **The source.** From the day somebody reaches it the page follows the fight
+  there: the voices, the heart and their lines in the log, all without a
+  place. Where it is goes out once its sector is lit, which the rules do when
+  the Old Signal falls.
 - **When.** The notify worker writes it after each re-read of the map, on every
   replica, outside of any command. Off, there is no worker and nothing is
   ever written.
@@ -290,8 +305,11 @@ that is out keeps its landing time.
   them.
 - An account that is deleted is off the page with the notify its finds and its
   lines of the log fire. A rename shows with the next change of the map.
-- A failed write is the error event `atlas_public_failed`; the next change of
-  the map makes up for it.
+- A failed write is the beat `public_write_failed`; the next change of the map
+  makes up for it.
+- **The address** of a find is spelled once, `AtlasPublicSite::path`, for the
+  page's links and for the card in the game, which shows it under
+  `Config::web_url` once the find has a name. `FindRecord::web_path` holds it.
 
 ### A session at the helm
 
@@ -311,8 +329,9 @@ which gives the helm up with the fight as it stands.
   is a `News::Answer` of a later tick. One thing is out at a time.
 - **`press_fight`** before every other key while **`fight()`** is there;
   **`put_fight_away`** once it `is_settled`.
-- The fight is played ahead of the stored one, stored every five beats, on a
-  stopped clock and with the heartbeat, and its end is sent until a captain
+- The fight is played ahead of the stored one, stored every five beats, after
+  a beat that hurt the ship or its crew, on a stopped clock and with the
+  heartbeat, and its end is sent until a captain
   comes back who is in no fight. Left before that, it is stored with its end,
   or it could be fought again. A fight found on opening starts stopped.
 
@@ -384,7 +403,7 @@ whose newest line is then beside the clock.
 | `came_home`, `towed` | the clock brought a ship in |
 | `helm_taken`, `helm_taken_over`, `helm_held`, `helm_lost` | a session reached for the helm, or found it gone |
 | `refused_helm`, `refused_dock`, `refused_outpost`, `refused_not_at_the_helm`, `refused_no_fight`, `refused_name`, `refused_no_report` | which rule said no; the log line has the arm |
-| `captain_load_failed`, `captain_command_failed`, `helm_failed`, `checkpoint_failed`, `house_settle_failed` | as it says, each with an error event `atlas_*` of the same name |
+| `captain_load_failed`, `captain_command_failed`, `helm_failed`, `checkpoint_failed`, `house_settle_failed`, `public_write_failed` | as it says, each with an error event `atlas_*` of the same name |
 
 Every beat but the failures and `helm_held` logs at info. The map's re-read is
 `late_ssh_pg_refresh_seconds` under `atlas`.
@@ -412,11 +431,8 @@ Everything: `make test ARGS="-p late-ssh --lib -E 'test(atlas)'"`.
 
 - What a captain should know is told on the page and on the hub's card, and
   nowhere else: nothing on Home, and no notification.
-- A named find has a page on the web, and nothing in the terminal says its
-  address.
 - The web shows the open world only: once the next one opens, a finished
   atlas and the links to its finds are a 404.
-- A failed write for the web is in no counter.
 - Names are checked for length and printing, not for what they say, and are
   public on the web as they are given: the AI
   screen does not read them, and nobody can take one down.
@@ -430,3 +446,10 @@ Everything: `make test ARGS="-p late-ssh --lib -E 'test(atlas)'"`.
 - A read of the map reads the whole world: every find and every surveyed
   sector, on every change.
 - No dashboard panel reads the counter.
+- What is not guarded at the helm: a lease is measured by the clocks of the
+  replicas, so one that is 45 seconds ahead takes a helm that is still held.
+  Taking the helm from a session of one's own plays up to four beats again,
+  none of which hurt the ship; the dice are stored with the fight, and other
+  orders use them differently. A fight's end is lost, and the fight stands at
+  its last checkpoint, when the helm goes to another session before the end
+  is stored, or when the database is gone for longer than leaving is tried.

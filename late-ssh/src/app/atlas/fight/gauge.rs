@@ -5,7 +5,7 @@
 //! the captain's gauges cannot disagree.
 
 use super::model::{Design, Person, Who};
-use super::model::{Dial, Fed, GunSlot, GunState, Side, Vessel};
+use super::model::{Dial, Fed, Fight, GunSlot, GunState, Side, Vessel};
 use super::numbers;
 use super::view::HelmState;
 use crate::app::atlas::content::conditions::ConditionId;
@@ -217,12 +217,18 @@ pub(super) struct Reading {
 
 impl Reading {
     pub(super) fn feeds(&self, gun: usize) -> bool {
-        self.fed & (1 << gun) != 0
+        self.fed & bit(gun) != 0
     }
 
     pub(super) fn layers_most(&self) -> u8 {
         layers_of(self.works.shields)
     }
+}
+
+/// The bit of a gun in [`Reading`]. No vessel of the tables has more guns than
+/// there are bits.
+fn bit(gun: usize) -> u32 {
+    1u32.checked_shl(gun as u32).unwrap_or(0)
 }
 
 /// The layers this much shield power holds up.
@@ -243,10 +249,11 @@ pub(super) fn read(vessel: &Vessel, condition: Option<ConditionId>) -> Reading {
         medbay: vessel.systems.medbay.level.0,
     };
     let mut quiet = PerSystem::ONES;
-    let mut gives = vessel.reactor.0 + weather.more_power;
+    let mut gives = vessel.reactor.0.saturating_add(weather.more_power);
     let rooms = vessel.design.blueprint().rooms;
     for (plan, room) in rooms.iter().zip(&vessel.rooms) {
-        let lost = room.damage.0 + room.jam.map_or(0, |jam| jam.power.0);
+        let jammed = room.jam.map_or(0, |jam| jam.power.0);
+        let lost = room.damage.0.saturating_add(jammed);
         match plan.holds {
             RoomUse::System(system) => {
                 let hold = holds.get_mut(system);
@@ -255,7 +262,9 @@ pub(super) fn read(vessel: &Vessel, condition: Option<ConditionId>) -> Reading {
             }
             // A heart jammed or full of static gives less, as a hurt one does.
             RoomUse::Heart => {
-                gives = gives.saturating_sub(lost + u8::from(room.noise.is_some()));
+                gives = gives
+                    .saturating_sub(lost)
+                    .saturating_sub(u8::from(room.noise.is_some()));
             }
             RoomUse::Helm | RoomUse::Plain => {}
         }
@@ -275,10 +284,10 @@ pub(super) fn read(vessel: &Vessel, condition: Option<ConditionId>) -> Reading {
     let mut guns = 0;
     for (slot, gun) in vessel.guns.iter().enumerate() {
         let wants = gun.gun.spec().power.0;
-        if gun.on && guns + wants <= holds.guns && wants <= left {
+        if gun.on && wants <= holds.guns - guns && wants <= left {
             guns += wants;
             left -= wants;
-            fed |= 1 << slot;
+            fed |= bit(slot);
         }
     }
     let takes = PerSystem {
@@ -305,19 +314,23 @@ pub(super) fn read(vessel: &Vessel, condition: Option<ConditionId>) -> Reading {
 /// All the power the settings of a vessel ask for.
 fn asked(vessel: &Vessel) -> u8 {
     let systems = &vessel.systems;
-    guns_asked(&vessel.guns)
-        + systems.shields.asked.0
-        + systems.engines.asked.0
-        + systems.scanner.asked.0
-        + systems.medbay.asked.0
+    [
+        systems.shields,
+        systems.engines,
+        systems.scanner,
+        systems.medbay,
+    ]
+    .iter()
+    .fold(guns_asked(&vessel.guns), |sum, fed| {
+        sum.saturating_add(fed.asked.0)
+    })
 }
 
 /// What the guns that are switched on take together.
 pub(super) fn guns_asked(guns: &[GunState]) -> u8 {
     guns.iter()
         .filter(|gun| gun.on)
-        .map(|gun| gun.gun.spec().power.0)
-        .sum()
+        .fold(0, |sum, gun| sum.saturating_add(gun.gun.spec().power.0))
 }
 
 /// How far a system is built.
@@ -469,8 +482,9 @@ pub(super) fn pulse(vessel: &Vessel) -> u32 {
     let Some(room) = room_of(vessel, RoomUse::Heart) else {
         return 100;
     };
-    let hurt = u32::from(vessel.rooms[usize::from(room.0)].damage.0);
-    100 - numbers::FAINT_MOST * hurt / u32::from(damage_most(vessel, room))
+    let most = damage_most(vessel, room);
+    let hurt = vessel.rooms[usize::from(room.0)].damage.0.min(most);
+    100 - numbers::FAINT_MOST * u32::from(hurt) / u32::from(most)
 }
 
 /// How much faster layers come back for somebody working the shields, in
@@ -532,8 +546,8 @@ pub(super) fn dodge(vessel: &Vessel, reading: &Reading) -> u16 {
                 true => numbers::DODGE_PER_TAIL,
                 false => numbers::DODGE_PER_ENGINE,
             };
-            let whole = engines * level + helm + hand;
-            whole * reading.weather.dodge as u16 / 100
+            let whole = u32::from(engines * level + helm + hand);
+            (whole * reading.weather.dodge / 100) as u16
         }
         HelmState::Worked | HelmState::Empty | HelmState::Down => 0,
     }
@@ -560,10 +574,15 @@ pub(super) fn sight(reading: &Reading) -> Level {
     sees(reading, reading.works.scanner)
 }
 
+/// How far a vessel sees with no power in its scanner.
+pub(super) fn sight_for_nothing(reading: &Reading) -> Level {
+    sees(reading, 0)
+}
+
 /// How far `scanner` levels see, with what the parts add and the condition
 /// takes away.
 fn sees(reading: &Reading, scanner: u8) -> Level {
-    let whole = u32::from(scanner + reading.bends.free_scanner);
+    let whole = u32::from(scanner) + u32::from(reading.bends.free_scanner);
     // Half as far is rounded down; half of that is given the doubt.
     let bent = whole * reading.weather.sight;
     let seen = match reading.weather.sight {
@@ -573,13 +592,16 @@ fn sees(reading: &Reading, scanner: u8) -> Level {
     Level(seen as u8)
 }
 
-/// Whether a vessel can point a gun at one part of the other. A captain has
-/// to see the part; a foe aims for as long as its eyes work at all, fed or
-/// not.
-pub(super) fn can_aim(vessel: &Vessel, reading: &Reading) -> bool {
-    match owner(vessel) {
-        Side::Captain => sight(reading) > Level(0),
-        Side::Foe => sees(reading, reading.sound.scanner) > Level(0),
+/// Whether a side can point a gun at one part of the other. A captain has to
+/// have seen the part on the last beat played; a foe aims for as long as its
+/// eyes work at all, fed or not.
+pub(super) fn can_aim(fight: &Fight, side: Side) -> bool {
+    match side {
+        Side::Captain => fight.sight > Level(0),
+        Side::Foe => {
+            let reading = read(&fight.foe, fight.condition);
+            sees(&reading, reading.sound.scanner) > Level(0)
+        }
     }
 }
 

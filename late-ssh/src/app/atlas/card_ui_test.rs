@@ -54,7 +54,12 @@ fn the_card_shows_the_find_and_takes_its_name() {
         rows(terminal.backend().buffer()).join("\n")
     };
 
-    let named = card(Plate::Named(name));
+    // The longest there is room for: the 999th atlas, a far sector.
+    let address = "https://late.sh/atlas/999/41-12-0";
+    let named = card(Plate::Named {
+        name,
+        address: address.to_string(),
+    });
     for line in picture.plain().lines() {
         assert!(named.contains(line), "the picture lost a row:\n{named}");
     }
@@ -68,6 +73,7 @@ fn the_card_shows_the_find_and_takes_its_name() {
         &format!("{},{}", sector.x(), sector.y()),
         "Enter keep it",
         "2 of 3",
+        address,
     ] {
         assert!(named.contains(part), "no {part:?} in\n{named}");
     }
@@ -79,7 +85,9 @@ fn the_card_shows_the_find_and_takes_its_name() {
         input
     };
     let (empty, lamplight) = (input(""), input("Lamplight"));
-    assert!(card(Plate::Unnamed).contains("Not named yet"));
+    let unnamed = card(Plate::Unnamed);
+    assert!(unnamed.contains("Not named yet"));
+    assert!(!unnamed.contains("https://"), "{unnamed}");
     let suggested = card(Plate::Naming {
         input: &empty,
         suggested: name,

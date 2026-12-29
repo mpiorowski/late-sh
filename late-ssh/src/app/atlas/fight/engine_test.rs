@@ -1,10 +1,11 @@
 use super::arena_test::{Kit, first_ship, ship};
 use super::engine::{aftermath, beat, give, start};
 use super::model::{
-    Aim, Dial, Doing, Drive, Fight, FightEnd, FightSetup, GunSlot, Jam, Moment, Order,
-    OrderRefusal, Person, PersonId, Shot, Side, Static, Trigger, Who,
+    Aim, Dial, Doing, Drive, Fed, Fight, FightEnd, FightSetup, GunSlot, GunState, Jam, Moment,
+    Order, OrderRefusal, Person, PersonId, Shot, Side, Static, Trigger, Who,
 };
-use super::numbers;
+use super::sight::view;
+use super::{gauge, numbers};
 use crate::app::atlas::content::conditions::ConditionId;
 use crate::app::atlas::content::foes::FoeId;
 use crate::app::atlas::content::guns::GunId;
@@ -646,21 +647,28 @@ fn learned(fight: &Fight) -> Vec<u16> {
 
 #[test]
 fn a_fight_teaches_one_hand_only_so_much() {
-    let most = *learned(&stalled(6000)).iter().max().expect("a crew");
+    let mut fight = stalled(6000);
+    fight.end = Some(FightEnd::Won);
+    let most = *learned(&fight).iter().max().expect("a crew");
     assert_eq!(most, numbers::PRACTICE_MOST);
 }
 
 #[test]
-fn a_fight_the_captain_left_teaches_nothing() {
+fn only_a_won_fight_teaches() {
     let mut fight = stalled(300);
     let mut taught = |end| {
         fight.end = Some(end);
         learned(&fight).iter().sum::<u16>()
     };
-    let won = taught(FightEnd::Won);
-    assert!(won > 0);
-    assert_eq!(taught(FightEnd::FoeLeft), won);
-    assert_eq!(taught(FightEnd::Left), 0);
+    assert!(taught(FightEnd::Won) > 0);
+    for end in [
+        FightEnd::FoeLeft,
+        FightEnd::Left,
+        FightEnd::HullLost,
+        FightEnd::CrewLost,
+    ] {
+        assert_eq!(taught(end), 0, "{end:?}");
+    }
 }
 
 /// Power is not free to move: an engine takes its time to come up, and none
@@ -679,6 +687,101 @@ fn engines_come_up_a_level_at_a_time_and_stop_at_once() {
     assert_eq!(turning(&mut fight, 0, 1), 0);
     assert_eq!(turning(&mut fight, 2, numbers::TURNS_UP), 1);
     assert_eq!(turning(&mut fight, 2, numbers::TURNS_UP), 2);
+}
+
+/// The clock can be stopped on any beat, so no beat is a better one to feed
+/// the engines on than another.
+#[test]
+fn engines_take_as_long_from_whatever_beat_they_are_fed() {
+    let waits = |fed_on: u32| {
+        let mut fight = started();
+        fight.captain.reactor = Power(16);
+        let feed = |fight: &mut Fight, to: u8| {
+            let (dial, to) = (Dial::Engines, Power(to));
+            give(fight, US, Order::SetPower { dial, to }).expect("there is power for it");
+        };
+        feed(&mut fight, 0);
+        beats(&mut fight, 8 + fed_on);
+        feed(&mut fight, 1);
+        let mut waited = 0;
+        while fight.captain.turning == Level(0) && waited < 20 {
+            beats(&mut fight, 1);
+            waited += 1;
+        }
+        waited
+    };
+    assert_eq!([0, 1, 2, 3].map(waits), [numbers::TURNS_UP; 4]);
+}
+
+/// A shot that comes down while they turn up finds the ship where it was.
+#[test]
+fn engines_dodge_nothing_on_the_beat_they_come_up_on() {
+    let mut fight = started();
+    fight.captain.turning = Level(0);
+    let engines = |fight: &Fight| gauge::read(&fight.captain, None).works.engines;
+    for _ in 0..numbers::TURNS_UP {
+        assert_eq!(engines(&fight), 0);
+        beats(&mut fight, 1);
+    }
+    assert_eq!(engines(&fight), 1);
+}
+
+/// The fight with every number of it that a stored one may hold too far out,
+/// and with everything in it broken as well or nothing.
+fn out_of_joint(broken: bool) -> Fight {
+    let mut fight = started();
+    fight.beat = Beats(u32::MAX);
+    fight.condition = Some(ConditionId::Surge);
+    for vessel in [&mut fight.captain, &mut fight.foe] {
+        vessel.reactor = Power(u8::MAX);
+        vessel.turning = Level(u8::MAX);
+        vessel.shields.spare = Layers(3);
+        vessel.shields.charge = Beats(u32::MAX);
+        vessel.systems.guns = Level(u8::MAX);
+        for dial in [Dial::Shields, Dial::Engines, Dial::Scanner] {
+            *gauge::dial_mut(vessel, dial) = Fed {
+                level: Level(u8::MAX),
+                asked: Power(60),
+            };
+        }
+        let gun = GunState {
+            on: true,
+            charge: Beats(u32::MAX),
+            ..vessel.guns[0]
+        };
+        vessel.guns = vec![gun; 40];
+        for room in vessel.rooms.iter_mut().filter(|_| broken) {
+            room.damage = Level(u8::MAX);
+            room.jam = Some(Jam {
+                power: Power(u8::MAX),
+                left: Beats(1),
+            });
+        }
+        for person in &mut vessel.people {
+            if let Who::Crew { learned, .. } = &mut person.who {
+                *learned = Practice(u16::MAX);
+            }
+        }
+    }
+    let landed = Shot {
+        lands_in: Beats(0),
+        ..incoming(GunId::Needle, Aim::Body)
+    };
+    fight.shots = vec![landed];
+    fight
+}
+
+#[test]
+fn a_fight_out_of_joint_goes_on() {
+    for broken in [false, true] {
+        let mut fight = out_of_joint(broken);
+        for _ in 0..3 {
+            beat(&mut fight);
+            view(&fight);
+        }
+        let stuck = fight.shots.iter().any(|shot| shot.gun == GunId::Needle);
+        assert!(!stuck, "broken: {broken}");
+    }
 }
 
 #[test]

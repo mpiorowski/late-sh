@@ -9,6 +9,7 @@
 //!
 //! [`AtlasService`]: crate::app::atlas::svc::AtlasService
 
+use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use super::lease::{Helm, LeaseId};
@@ -212,6 +213,14 @@ pub enum CaptainEvent {
     },
     /// Nobody knows: the database failed.
     HelmUnreached { user_id: Uuid, lease: LeaseId },
+    /// The session at the helm said at `since` that it is there, and that is
+    /// stored: nobody takes the helm as a free one for a
+    /// [`LEASE`](super::lease::LEASE) after it.
+    HelmKept {
+        user_id: Uuid,
+        lease: LeaseId,
+        since: DateTime<Utc>,
+    },
     /// The session that had it with `lease` has it no more. Nothing it
     /// sends moves the ship.
     HelmLost { user_id: Uuid, lease: LeaseId },
@@ -230,6 +239,7 @@ impl CaptainEvent {
             | CaptainEvent::HelmTaken { user_id, .. }
             | CaptainEvent::HelmHeld { user_id, .. }
             | CaptainEvent::HelmUnreached { user_id, .. }
+            | CaptainEvent::HelmKept { user_id, .. }
             | CaptainEvent::HelmLost { user_id, .. }
             | CaptainEvent::Changed { user_id } => *user_id,
         }

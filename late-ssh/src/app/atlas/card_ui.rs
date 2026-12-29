@@ -44,9 +44,12 @@ pub struct Place {
 }
 
 /// The card's name.
-#[derive(Clone, Copy)]
 pub enum Plate<'a> {
-    Named(&'a str),
+    Named {
+        name: &'a str,
+        /// Of its page on the web, the site's included.
+        address: String,
+    },
     /// Its finder has yet to name it, and is somebody else.
     Unnamed,
     /// The finder is naming it: what they typed, and the name it takes if
@@ -120,11 +123,16 @@ pub fn draw(frame: &mut Frame, area: Rect, view: &CardView<'_>) {
         Paragraph::new(picture_lines(view.picture)).style(Style::default().bg(PAPER)),
         paper,
     );
+    // An address takes the row of air: the smallest page has none to spare.
+    let air = match view.plate {
+        Plate::Named { .. } => 0,
+        Plate::Unnamed | Plate::Naming { .. } | Plate::Sent(_) => 1,
+    };
     let plate = Rect {
         x: inner.x + 1,
-        y: inner.y + paper.height + 1,
+        y: inner.y + paper.height + air,
         width: inner.width - 2,
-        height: PLATE_ROWS,
+        height: 1 + PLATE_ROWS - air,
     };
     draw_plate(frame, plate, view);
     draw_keys(frame, whole, CARD_HEIGHT, view.keys);
@@ -163,8 +171,8 @@ fn draw_plate(frame: &mut Frame, area: Rect, view: &CardView<'_>) {
     let bright = Style::default()
         .fg(theme::TEXT_BRIGHT())
         .add_modifier(Modifier::BOLD);
-    match view.plate {
-        Plate::Named(words) => {
+    match &view.plate {
+        Plate::Named { name: words, .. } => {
             let words = text_layout::ellipsize(words, width);
             frame.render_widget(Paragraph::new(Span::styled(words, bright)), name);
         }
@@ -192,7 +200,7 @@ fn draw_plate(frame: &mut Frame, area: Rect, view: &CardView<'_>) {
                 true => {
                     frame.render_widget(Paragraph::new(placeholder_with_cursor(suggested)), field)
                 }
-                false => frame.render_widget(input, field),
+                false => frame.render_widget(*input, field),
             }
         }
     }
@@ -202,7 +210,7 @@ fn draw_plate(frame: &mut Frame, area: Rect, view: &CardView<'_>) {
     let day = view.found_on.format("%-d %b %Y").to_string();
     let finder = format!("found by {}", player_name(view.finder));
     let finder = text_layout::ellipsize(&finder, width.saturating_sub(day.len() + 2));
-    let facts = vec![
+    let mut facts = vec![
         row(
             styled(kind.label(), Style::default().fg(theme::TEXT())),
             styled(
@@ -216,6 +224,13 @@ fn draw_plate(frame: &mut Frame, area: Rect, view: &CardView<'_>) {
         signal_line(view.site.signal, width),
         row(styled(finder, dim), styled(day, dim), width),
     ];
+    match &view.plate {
+        Plate::Named { address, .. } => facts.push(styled(
+            text_layout::ellipsize(address, width),
+            Style::default().fg(theme::TEXT()),
+        )),
+        Plate::Unnamed | Plate::Naming { .. } | Plate::Sent(_) => {}
+    }
     let below = Rect {
         y: area.y + 1,
         height: area.height - 1,

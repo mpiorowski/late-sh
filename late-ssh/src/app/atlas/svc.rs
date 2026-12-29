@@ -22,6 +22,7 @@ use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use late_core::{db::Db, models::atlas::AtlasWorld};
 use tokio::sync::{Mutex, broadcast, mpsc, watch};
+use tokio::time::Instant;
 use tracing::{Instrument, info_span};
 use uuid::Uuid;
 
@@ -150,11 +151,14 @@ impl AtlasService {
         match self.hang_house_at(now).await {
             Ok(Hung::New) => tracing::debug!("atlas written for the web"),
             Ok(Hung::Same) => {}
-            Err(error) => late_core::error_span!(
-                "atlas_public_failed",
-                error = ?error,
-                "failed to write the atlas for the web"
-            ),
+            Err(error) => {
+                metrics::record_atlas(AtlasBeat::PublicWriteFailed);
+                late_core::error_span!(
+                    "atlas_public_write_failed",
+                    error = ?error,
+                    "failed to write the atlas for the web"
+                );
+            }
         }
     }
 
@@ -266,7 +270,7 @@ impl AtlasService {
             async move {
                 turn.come().await;
                 let (answer, state) = match service
-                    .command_at(user_id, under, command, Utc::now())
+                    .command_at(user_id, under, command, turn.until, Utc::now())
                     .await
                 {
                     Ok(Acted { done, log }) => {
@@ -344,8 +348,8 @@ impl AtlasService {
                         });
                         tracing::info!(user_id = %user_id, username = %username, lease = ?lease, from = ?from, "atlas helm taken");
                         if let Some(from) = from {
-                            // On this replica it hears of it now, and on
-                            // another one at its next word.
+                            // On another replica it hears of it through
+                            // the row's notify.
                             let _ = service.captain_tx.send(CaptainEvent::HelmLost {
                                 user_id,
                                 lease: from,
@@ -381,13 +385,13 @@ impl AtlasService {
     }
 
     /// Say that the session at the helm is still there, every
-    /// [`lease::HEARTBEAT`]. Answered only when the helm is lost. One that
-    /// does not get through is made up for by the next.
-    pub fn keep_helm_task(&self, user_id: Uuid, lease: LeaseId) {
+    /// [`lease::HEARTBEAT`]. `now` is when it says so, and the lease runs
+    /// from there. One that does not get through is made up for by the next.
+    pub fn keep_helm_task(&self, user_id: Uuid, lease: LeaseId, now: DateTime<Utc>) {
         let service = self.clone();
         tokio::spawn(async move {
-            match service.keep_helm_at(user_id, lease, Utc::now()).await {
-                Ok(Grip::Kept) => {}
+            match service.keep_helm_at(user_id, lease, now).await {
+                Ok(Grip::Kept) => service.tell_helm_kept(user_id, lease, now),
                 Ok(Grip::Lost) => service.tell_helm_lost(user_id, lease),
                 Err(error) => report::helm_failed(user_id, "keep", &error),
             }
@@ -395,8 +399,15 @@ impl AtlasService {
     }
 
     /// Store the running fight and keep the helm. Sent every few seconds of
-    /// an unpaused fight, on every pause, and when the page closes.
-    pub fn checkpoint_task(&self, user_id: Uuid, lease: LeaseId, fight: Box<Fight>) {
+    /// an unpaused fight and on every pause. `now` as in
+    /// [`Self::keep_helm_task`].
+    pub fn checkpoint_task(
+        &self,
+        user_id: Uuid,
+        lease: LeaseId,
+        fight: Box<Fight>,
+        now: DateTime<Utc>,
+    ) {
         let service = self.clone();
         // Drawn before the task is, so it is the order they were sent in.
         let under = UnderLease {
@@ -404,11 +415,8 @@ impl AtlasService {
             ticket: self.ticket(),
         };
         tokio::spawn(async move {
-            match service
-                .checkpoint_at(user_id, under, &fight, Utc::now())
-                .await
-            {
-                Ok(Checkpoint::Stored) => {}
+            match service.checkpoint_at(user_id, under, &fight, now).await {
+                Ok(Checkpoint::Stored) => service.tell_helm_kept(user_id, lease, now),
                 Ok(Checkpoint::Overtaken) => {
                     tracing::debug!(user_id = %user_id, beat = fight.beat.0, "atlas checkpoint overtaken");
                 }
@@ -429,8 +437,9 @@ impl AtlasService {
 
     /// Leave the helm, so the next session finds it free, with the fight as
     /// it stands if one is running: a checkpoint of its own could come after
-    /// the helm is left, and be nobody's. A session that never says so is
-    /// gone when its lease runs out.
+    /// the helm is left, and be nobody's. Tried again for as long as the queue
+    /// waits for it, for the fight's sake. A session that never says so is gone
+    /// when its lease runs out.
     pub fn leave_helm_task(
         &self,
         queue: &Queue,
@@ -447,12 +456,29 @@ impl AtlasService {
         let mut turn = queue.join();
         tokio::spawn(async move {
             turn.come().await;
-            if let Err(error) = service
-                .leave_helm_at(user_id, under, running.as_deref())
-                .await
-            {
-                report::helm_failed(user_id, "leave", &error);
+            let mut pause = Duration::from_secs(1);
+            loop {
+                match service
+                    .leave_helm_at(user_id, under, running.as_deref())
+                    .await
+                {
+                    Ok(()) => return,
+                    Err(error) => report::helm_failed(user_id, "leave", &error),
+                }
+                if Instant::now() + pause >= turn.until {
+                    return;
+                }
+                tokio::time::sleep(pause).await;
+                pause *= 2;
             }
+        });
+    }
+
+    fn tell_helm_kept(&self, user_id: Uuid, lease: LeaseId, since: DateTime<Utc>) {
+        let _ = self.captain_tx.send(CaptainEvent::HelmKept {
+            user_id,
+            lease,
+            since,
         });
     }
 
@@ -514,6 +540,7 @@ impl AtlasService {
         user_id: Uuid,
         under: Option<UnderLease>,
         command: CaptainCommand,
+        until: Instant,
         now: DateTime<Utc>,
     ) -> Result<Acted, CaptainError> {
         // Its own transactions, so a refusal below undoes nothing of it.
@@ -522,6 +549,7 @@ impl AtlasService {
         let asked = Asked {
             me: CaptainId(user_id),
             under,
+            until,
             clock: self.clock(now),
         };
         act::run(&mut client, asked, command).await

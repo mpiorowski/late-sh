@@ -11,12 +11,12 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
-use super::words::{self, Said};
-use crate::app::atlas::content::model::Guard;
+use super::words::{self, Advice, Said, Tone};
+use crate::app::atlas::content::model::{Guard, Phase};
 use crate::app::atlas::fight::model::{
     Dial, Fed, GunSlot, Moment, OrderRefusal, PersonId, Side, Systems, Vessel,
 };
-use crate::app::atlas::fight::view::FightView;
+use crate::app::atlas::fight::view::{FightView, RhythmSight};
 use crate::app::atlas::ship::blueprint::RoomId;
 use crate::app::atlas::unit::{BEAT, HullPoints, Level};
 use crate::app::tick::HOT_TICK;
@@ -27,14 +27,18 @@ pub struct Alarms {
     pub system_down: bool,
     pub boarders: bool,
     pub crew_hurt: bool,
+    /// The foe goes on to the next phase of its rhythm.
+    pub rhythm: bool,
 }
 
 impl Alarms {
-    /// What a captain starts with.
-    pub const ALL_ON: Alarms = Alarms {
+    /// What a captain starts with: every trouble, and not the rhythm, which
+    /// is for whoever wants to time it.
+    pub const AT_FIRST: Alarms = Alarms {
         system_down: true,
         boarders: true,
         crew_hurt: true,
+        rhythm: false,
     };
 
     pub(super) fn is_on(self, alarm: Alarm) -> bool {
@@ -42,6 +46,7 @@ impl Alarms {
             Alarm::SystemDown => self.system_down,
             Alarm::Boarders => self.boarders,
             Alarm::CrewHurt => self.crew_hurt,
+            Alarm::Rhythm => self.rhythm,
         }
     }
 }
@@ -51,16 +56,23 @@ pub(super) enum Alarm {
     SystemDown,
     Boarders,
     CrewHurt,
+    Rhythm,
 }
 
 impl Alarm {
-    pub(super) const ALL: [Alarm; 3] = [Alarm::SystemDown, Alarm::Boarders, Alarm::CrewHurt];
+    pub(super) const ALL: [Alarm; 4] = [
+        Alarm::SystemDown,
+        Alarm::Boarders,
+        Alarm::CrewHurt,
+        Alarm::Rhythm,
+    ];
 
     pub(super) fn words(self) -> &'static str {
         match self {
             Alarm::SystemDown => "system down",
             Alarm::Boarders => "boarders",
             Alarm::CrewHurt => "crew hurt",
+            Alarm::Rhythm => "rhythm",
         }
     }
 
@@ -80,6 +92,7 @@ impl Alarm {
                 words::crew_name(view.ours, *person).map(|_| Alarm::CrewHurt)
             }
             Moment::Died { .. } => Some(Alarm::CrewHurt),
+            // The rhythm turns without a moment of its own: `Desk::hear`.
             Moment::Down { on: Side::Foe, .. }
             | Moment::Boarded { on: Side::Foe, .. }
             | Moment::Fired { .. }
@@ -147,6 +160,13 @@ pub(super) struct LogLine {
     pub fresh: bool,
 }
 
+/// What an alarm was about, and what can be done.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Trouble {
+    pub said: Said,
+    pub advice: Option<Advice>,
+}
+
 /// Something that flares up on a vessel and is gone again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Spark {
@@ -194,12 +214,12 @@ pub struct Desk {
     picked: Picked,
     log: VecDeque<LogLine>,
     /// What the last alarm was about.
-    trouble: String,
+    trouble: Option<Trouble>,
     notice: Option<(String, u8)>,
-    /// The foe's shell on the beat to come. A view shows the beat after the
-    /// one its moments are of, and a shot that lands on the last beat of a
-    /// shut shell glances off.
-    guard: Guard,
+    /// What the foe is at on the beat to come, as last seen. A view shows the
+    /// beat after the one its moments are of, and a shot that lands on the
+    /// last beat of a shut shell glances off.
+    phase: Option<&'static Phase>,
     sparks: Vec<Spark>,
     /// Ticks of a running clock, for what moves by itself.
     drift: u64,
@@ -217,9 +237,9 @@ impl Desk {
             hand: GunSlot(0),
             picked: Picked::Nothing,
             log: VecDeque::new(),
-            trouble: String::new(),
+            trouble: None,
             notice: None,
-            guard: Guard::Sound,
+            phase: None,
             sparks: Vec::new(),
             drift: 0,
             waited: Duration::ZERO,
@@ -252,16 +272,20 @@ impl Desk {
     pub fn hear(&mut self, view: &FightView<'_>, moments: &[Moment]) {
         self.waited = Duration::ZERO;
         let mut lines: Vec<LogLine> = Vec::new();
+        let mut trouble = None;
+        let guard = guard_of(self.phase);
         for moment in moments {
             self.flare(moment);
-            let Some(said) = words::moment(view, self.guard, moment) else {
+            let Some(said) = words::moment(view, guard, moment) else {
                 continue;
             };
             if let Some(alarm) = Alarm::of(view, moment)
                 && self.alarms.is_on(alarm)
             {
-                self.trouble = said.words.clone();
-                self.stop(Why::Alarm);
+                trouble = Some(Trouble {
+                    said: said.clone(),
+                    advice: Advice::on(view, moment),
+                });
             }
             match lines.iter_mut().find(|line| line.said == said) {
                 Some(line) => line.times += 1,
@@ -272,7 +296,25 @@ impl Desk {
                 }),
             }
         }
-        self.guard = guard(view);
+        let phase = view.phase.map(RhythmSight::now);
+        // Trouble goes first where both are on one beat.
+        if let (None, Some(before), Some(now)) = (&trouble, self.phase, phase)
+            && before != now
+            && self.alarms.is_on(Alarm::Rhythm)
+        {
+            trouble = Some(Trouble {
+                said: Said {
+                    words: words::turned(before, now),
+                    tone: Tone::Plain,
+                },
+                advice: None,
+            });
+        }
+        self.phase = phase;
+        if trouble.is_some() {
+            self.trouble = trouble;
+            self.stop(Why::Alarm);
+        }
         if !lines.is_empty() {
             for line in &mut self.log {
                 line.fresh = false;
@@ -333,7 +375,7 @@ impl Desk {
             Moment::Stopped { at } => (
                 *at,
                 None,
-                match (at, self.guard) {
+                match (at, guard_of(self.phase)) {
                     (Side::Foe, Guard::Shut) => Flare::Glanced,
                     (Side::Foe, Guard::Sound | Guard::Open) | (Side::Captain, _) => Flare::Stopped,
                 },
@@ -408,6 +450,7 @@ impl Desk {
             Alarm::SystemDown => &mut self.alarms.system_down,
             Alarm::Boarders => &mut self.alarms.boarders,
             Alarm::CrewHurt => &mut self.alarms.crew_hurt,
+            Alarm::Rhythm => &mut self.alarms.rhythm,
         };
         *switch = !*switch;
     }
@@ -453,9 +496,13 @@ impl Desk {
         self.log.iter()
     }
 
-    /// What the last alarm was about.
-    pub(super) fn trouble(&self) -> &str {
-        &self.trouble
+    /// What the alarm that stopped the clock was about.
+    pub(super) fn trouble(&self) -> Option<&Trouble> {
+        match self.clock {
+            Clock::Stopped(Why::Alarm) => self.trouble.as_ref(),
+            Clock::Running
+            | Clock::Stopped(Why::Opened | Why::Asked | Why::Leaving | Why::Over) => None,
+        }
     }
 
     pub(super) fn sparks(&self) -> &[Spark] {
@@ -474,7 +521,11 @@ impl Desk {
 
 /// How the foe's shell is, for one with a rhythm; as ever for a steady one.
 pub(super) fn guard(view: &FightView<'_>) -> Guard {
-    view.phase.map_or(Guard::Sound, |phase| phase.now().guard)
+    guard_of(view.phase.map(RhythmSight::now))
+}
+
+fn guard_of(phase: Option<&Phase>) -> Guard {
+    phase.map_or(Guard::Sound, |phase| phase.guard)
 }
 
 // The rows of the board

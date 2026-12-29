@@ -31,7 +31,7 @@ gun in hand. The fight keeps `a` `f` `j` `r` for itself, the page `m` `v` `q`.
 | `r` | the gun in hand fires whenever it is ready, or holds |
 | `f` | every held gun that is ready fires |
 | `j` | jump away: the clock stops for a second look, `Space` goes, `j` stays |
-| `a`, then `1` to `3` | the alarms that stop the clock, on and off |
+| `a`, then `1` to `4` | the alarms that stop the clock, on and off: a system down, boarders, crew hurt, the foe's rhythm |
 | `Esc` | back out of what is picked |
 | click, wheel | what the key of the thing under it does; the wheel is power |
 
@@ -39,6 +39,11 @@ The clock, both vessels, the foe's rhythm, the board and the keys are at every
 size. Under the tallest drawings an 80 by 24 terminal has no row left for the
 foe's parts by name, none for the log, whose newest line is then beside the
 clock, and one for the foe's rhythm and its guns together.
+
+An alarm says beside the clock what happened and, for the first three, in a
+line what can be done about it. The fourth stops the clock before the first beat
+of every new phase of the foe's and says what changed; it is off until the
+player turns it on.
 
 On the board `+` is a level of the engines that has its power and is still
 coming up, and the heading says how much faster the guns charge for the power

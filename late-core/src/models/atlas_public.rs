@@ -2,7 +2,7 @@
 //! which words and draws it (`late-ssh/src/app/atlas/service/public.rs`),
 //! and `late-web`, which lays it out (`late-web/src/pages/atlas`). Whatever
 //! is in here is public. There is no id of a user in it, nothing of what a
-//! dark or a scouted sector holds, and nothing of where one captain is or
+//! sector that is not lit holds, and nothing of where one captain is or
 //! what they carry.
 //!
 //! This module owns every read and write of `atlas_public` and
@@ -49,15 +49,14 @@ pub enum AtlasPublicPhase {
     },
 }
 
-/// A sector. The two that nobody lit say nothing of what is there.
+/// A sector. One that is not lit says that and no more, not even whether
+/// somebody has been there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AtlasPublicCell {
     Dark,
     /// Dark, and past the wall.
     Deep,
-    /// Somebody has been there, and it is still dark.
-    Scouted,
     Lit {
         /// The colour of the loudest reading there; `None` where nothing was
         /// found.
@@ -77,7 +76,7 @@ pub enum AtlasPublicMark {
     /// Not paid for in full yet.
     Rising,
     Fallen,
-    /// Where the Old Signal is.
+    /// Where the Old Signal is, known here once its sector is lit.
     Source,
 }
 
@@ -97,6 +96,28 @@ pub struct AtlasPublicPlace {
 pub struct AtlasPublicSite {
     pub at: AtlasPublicPlace,
     pub slot: u8,
+}
+
+impl AtlasPublicSite {
+    /// The path of a find's page, `/atlas/1/41-12-0`: the number of its atlas
+    /// ([`AtlasPublic::number`]), then column, row and site. The one place it
+    /// is spelled, for the page's own links and for what the game shows.
+    pub fn path(self, number: i64) -> String {
+        format!("/atlas/{number}/{}-{}-{}", self.at.x, self.at.y, self.slot)
+    }
+
+    /// The last part of [`Self::path`] read back.
+    pub fn parse(part: &str) -> Option<Self> {
+        let mut numbers = part.split('-').map(|number| number.parse::<u8>().ok());
+        let site = Self {
+            at: AtlasPublicPlace {
+                x: numbers.next()??,
+                y: numbers.next()??,
+            },
+            slot: numbers.next()??,
+        };
+        numbers.next().is_none().then_some(site)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -154,7 +175,8 @@ pub struct AtlasPublicSiege {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AtlasPublicSignal {
-    /// Nobody has been to the source.
+    /// Nobody has been to the source. Once somebody has, the fight there is
+    /// told, and where it is only by [`AtlasPublicMark::Source`].
     Unfound,
     Singing {
         voices: Vec<AtlasPublicVoice>,
@@ -227,7 +249,22 @@ pub struct AtlasPublic {
     pub written_at: DateTime<Utc>,
 }
 
+/// Which atlas the world `w` is.
+const NUMBER: &str =
+    "(SELECT count(*) FROM atlas_worlds o WHERE o.opened_at <= w.opened_at) AS number";
+
 impl AtlasPublic {
+    /// The [`Self::number`] of a world, written down or not.
+    pub async fn number_of(client: &impl GenericClient, world_id: Uuid) -> Result<i64> {
+        let row = client
+            .query_one(
+                &format!("SELECT {NUMBER} FROM atlas_worlds w WHERE w.id = $1"),
+                &[&world_id],
+            )
+            .await?;
+        Ok(row.get("number"))
+    }
+
     /// Store what a world looks like now. False when it was stored already.
     pub async fn store_if_changed(
         client: &impl GenericClient,
@@ -253,12 +290,12 @@ impl AtlasPublic {
     pub async fn find_open(client: &impl GenericClient) -> Result<Option<Self>> {
         let row = client
             .query_opt(
-                "SELECT p.world_id, p.snapshot, p.written_at,
-                        (SELECT count(*) FROM atlas_worlds o WHERE o.opened_at <= w.opened_at)
-                            AS number
-                 FROM atlas_public p
-                 JOIN atlas_worlds w ON w.id = p.world_id
-                 WHERE w.status = 'open'",
+                &format!(
+                    "SELECT p.world_id, p.snapshot, p.written_at, {NUMBER}
+                     FROM atlas_public p
+                     JOIN atlas_worlds w ON w.id = p.world_id
+                     WHERE w.status = 'open'"
+                ),
                 &[],
             )
             .await?;

@@ -154,7 +154,7 @@ pub(super) fn stand(fight: &mut Fight, person: PersonId, name: &str) {
 }
 
 pub(super) fn desk() -> Desk {
-    Desk::new(Alarms::ALL_ON)
+    Desk::new(Alarms::AT_FIRST)
 }
 
 pub(super) fn draw(size: (u16, u16), desk: &Desk, fight: &Fight) -> (Buffer, Drawn) {

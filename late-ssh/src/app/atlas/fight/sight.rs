@@ -101,7 +101,8 @@ fn charges(vessel: &Vessel, reading: &Reading) -> Vec<GunCharge> {
 }
 
 fn part_of(done: u32, whole: u32) -> Percent {
-    Percent((done * 100 / whole.max(1)).min(100) as u8)
+    let part = u64::from(done) * 100 / u64::from(whole.max(1));
+    Percent(part.min(100) as u8)
 }
 
 fn foe(fight: &Fight, sight: Level) -> FoeSight {

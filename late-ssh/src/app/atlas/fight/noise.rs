@@ -80,7 +80,7 @@ fn fall(vessel: &mut Vessel, reading: &Reading, beat: Beats, dice: &mut Dice, to
     let Some(every) = reading.weather.static_falls else {
         return;
     };
-    if (beat.0 + 1).is_multiple_of(every) {
+    if beat.0.saturating_add(1).is_multiple_of(every) {
         let room = dice.below(vessel.rooms.len() as u64);
         settle(vessel, reading, RoomId(room as u8), told);
     }

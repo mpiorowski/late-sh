@@ -26,7 +26,7 @@ use crate::app::atlas::house::model::{
     WorldPhase,
 };
 use crate::app::atlas::name::SiteName;
-use crate::app::atlas::records::{FindRecord, Giver};
+use crate::app::atlas::records::{FindRecord, Giver, public_site};
 use crate::app::atlas::service::command::{CaptainAnswer, CaptainDone};
 use crate::app::atlas::service::rows::{HouseSnapshot, Memorial, ShipOut, Trip};
 use crate::app::atlas::ship::captain::{Captain, Whereabouts};
@@ -138,6 +138,7 @@ impl Stage {
                     username: self.house.captains[&by].clone(),
                 }),
                 found_at: ago(20),
+                web_path: public_site(at, SiteSlot::Main).path(1),
             }],
         );
     }
@@ -178,7 +179,7 @@ impl Stage {
         terminal
             .draw(|frame| {
                 let area = Rect::new(0, 0, size.0, size.1);
-                drawn = ui::draw(frame, area, &self.pages, &self.scene());
+                drawn = ui::draw(frame, area, &self.pages, &self.scene(), "https://late.sh");
             })
             .expect("draw");
         let buffer = terminal.backend().buffer();

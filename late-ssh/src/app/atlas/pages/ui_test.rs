@@ -11,7 +11,7 @@ use super::scenes_test::{
     by_a_nest, by_the_signal, command, dark_with, fitting_on_a_trip, in_an_event, is_nest, now,
     picking_a_voice, spot,
 };
-use super::state::{choices, tabs};
+use super::state::{Ask, choices, tabs};
 use super::words;
 use crate::app::atlas::content::foes::FoeId;
 use crate::app::atlas::content::guns::GunId;
@@ -732,6 +732,28 @@ fn the_finder_is_asked_for_a_name() {
     let nest: &Vec<FindRecord> = &stage.house.finds[&stage.scene().at()];
     assert_eq!(nest[0].slot, SiteSlot::Main);
     assert!(page.contains(&nest[0].site.suggested_name()[1..]), "{page}");
+}
+
+/// On the smallest page too, and only once there is a page to go to.
+#[test]
+fn a_find_with_a_name_shows_its_address_on_the_web() {
+    let mut stage = naming();
+    let at = stage.scene().at();
+    let address = format!("https://late.sh/atlas/1/{}-{}-0", at.x(), at.y());
+    assert!(!stage.read(SMALL).contains("https://"));
+
+    let Reply::Ask(Ask::Command(CaptainCommand::Name { at, slot, name })) = stage.press(ENTER)
+    else {
+        panic!("a name is sent");
+    };
+    let waiting = stage.read(SMALL);
+    assert!(!waiting.contains("https://"), "{waiting}");
+    let (mut pages, before) = (std::mem::take(&mut stage.pages), stage.captain.clone());
+    let done = CaptainAnswer::Done(CaptainDone::Named { at, slot, name });
+    pages.answered(&done, &before, &stage.scene());
+    stage.pages = pages;
+    let page = stage.read(SMALL);
+    assert!(page.contains(&address), "no {address} in\n{page}");
 }
 
 /// The card on the hub says what cannot wait, and nothing where all is well.

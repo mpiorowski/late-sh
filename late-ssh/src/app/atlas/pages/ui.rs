@@ -55,8 +55,15 @@ impl Drawn {
 }
 
 /// The page that is on. In a fight only what is still being read is drawn,
-/// and nothing where nothing is.
-pub fn draw(frame: &mut Frame, area: Rect, pages: &Pages, scene: &Scene<'_>) -> Drawn {
+/// and nothing where nothing is. `web_url` is the site's own address, for the
+/// card of a find.
+pub fn draw(
+    frame: &mut Frame,
+    area: Rect,
+    pages: &Pages,
+    scene: &Scene<'_>,
+    web_url: &str,
+) -> Drawn {
     let mut drawn = Drawn::default();
     if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
         draw_too_small(frame, area, "The atlas", MIN_WIDTH, MIN_HEIGHT);
@@ -105,7 +112,15 @@ pub fn draw(frame: &mut Frame, area: Rect, pages: &Pages, scene: &Scene<'_>) -> 
         }
     }
     if let Some(over) = &pages.over {
-        box_ui::draw(frame, area, (pages, over), scene, &keys, &mut drawn);
+        box_ui::draw(
+            frame,
+            area,
+            (pages, over),
+            scene,
+            web_url,
+            &keys,
+            &mut drawn,
+        );
     }
     drawn
 }

@@ -133,8 +133,7 @@ A ship is a **hull design** plus what the captain has put into it.
   - in a room with boarders: they fight
 - **Skills** grow with use: helm, engines, shields, guns, repair, fighting.
   A veteran gunner is worth keeping alive. One fight teaches only so much,
-  and a fight you leave teaches nothing, so stalling behind shields is not
-  a school.
+  and only a won fight teaches, so stalling behind shields is not a school.
 - Crew have health. The medbay heals. A crew member who dies at the helm's
   watch is gone, and the map keeps a small mark where it happened, with
   their name and their captain's.
@@ -395,7 +394,9 @@ one the next day; winning is not limited.
 
 - The world closes: no launches, the map frozen, a last page listing every
   captain with what they lit, named, built and defended.
-- The finished atlas stays on the web for good.
+- The finished atlas stays on the web until the next world opens. Keeping
+  every finished atlas on the web for good is wanted and not built: the
+  rows stay in the database, and the page shows only the open world.
 - A new world opens a few days later with a new seed. A captain keeps the
   hull designs they own and a mark for each atlas finished. Salvage, guns,
   parts, system levels and crew start over.
@@ -407,8 +408,13 @@ one the next day; winning is not limited.
   lit and named, outposts started and standing, sieges, wrecks and
   recoveries, crew lost, locks opened, the Signal's voices falling.
 - **Cards**: a site's picture, name, finder, reading and place.
-- **The web atlas**: the whole map as a public page, every find a page of
-  its own with its picture, made to be linked.
+- **The web atlas**: the whole map as a public page at `/atlas`, with
+  every name and its finder, the outposts and who built and held them, the
+  siege that is on, the Old Signal's state and the recent log. Every named
+  find has a page of its own with its picture, made to be pasted into a
+  chat, and its card in the game shows that address. The page keeps the
+  dark dark: a dark or scouted sector says nothing of what it holds, ships
+  are only counted, and log lines about wrecks, cargo and crew stay inside.
 - **Notices**: a ship back from an expedition, a siege on, a wreck of
   yours recovered. On the atlas page and on its card in the Games hub.
 

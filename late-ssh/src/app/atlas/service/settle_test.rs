@@ -6,12 +6,14 @@ use late_core::models::atlas::{
     AtlasCaptain, AtlasSiege, AtlasSiegeParams, AtlasWorld, AtlasWorldState,
 };
 use late_core::models::user::User;
+use tokio::time::Instant;
 use uuid::Uuid;
 
 use super::act::{self, Asked};
 use super::command::{CaptainCommand, CaptainDone, CaptainError, CaptainRefusal};
 use super::fixture::{House, a_nest, ended, house, post_cost, sector_with};
 use super::lease::LeaseId;
+use super::queue::PATIENCE;
 use super::rows;
 use crate::app::atlas::base::model::OutpostState;
 use crate::app::atlas::content::foes::FoeId;
@@ -593,6 +595,7 @@ async fn a_gift_that_finds_the_next_world_is_answered_by_its_rules() {
     let asked = Asked {
         me: CaptainId(kira.id),
         under: None,
+        until: Instant::now() + PATIENCE,
         clock: house.svc.clock(now),
     };
     let start = CaptainCommand::StartOutpost {

@@ -14,6 +14,10 @@
 //! Dropping the cockpit gives it up, with the fight as it stands: a page
 //! that is closed and a session that is gone are the same thing.
 //!
+//! A session that has not been heard for the length of the lease does not
+//! count on the helm any more: another one may have it. The fight stands
+//! still until the captain, once read, shows who has.
+//!
 //! **The fight** is played here from the moment the captain is in one, and
 //! ahead of the stored one until its end is on the captain. The end is sent
 //! until a captain comes back who is in no fight; the service counts it
@@ -34,7 +38,7 @@ use crate::app::atlas::fight::screen::ui::Drawn;
 use crate::app::atlas::service::command::{
     AskId, CaptainAnswer, CaptainCommand, CaptainEvent, CaptainRefusal, CaptainState,
 };
-use crate::app::atlas::service::lease::{HEARTBEAT, LeaseId, TakeOver};
+use crate::app::atlas::service::lease::{HEARTBEAT, LEASE, LeaseId, TakeOver};
 use crate::app::atlas::service::queue::{PATIENCE, Queue};
 use crate::app::atlas::service::rows::HouseSnapshot;
 use crate::app::atlas::ship::captain::{Captain, Whereabouts};
@@ -64,6 +68,8 @@ pub struct Cockpit {
     lease: Option<LeaseId>,
     /// When the session last said it is at the helm.
     last_word: DateTime<Utc>,
+    /// The last such word that is known to have come through.
+    kept_at: DateTime<Utc>,
     /// The one thing that is out.
     sent: Option<Sent>,
     /// Asked for by a page while something of the cockpit's own was out.
@@ -183,6 +189,7 @@ impl Cockpit {
             helm: Helm::Reaching,
             lease: None,
             last_word: now,
+            kept_at: now,
             sent: None,
             next: None,
             reach: Some(Reach {
@@ -207,8 +214,12 @@ impl Cockpit {
         // The events first: the map is read again before an answer is sent,
         // so the map read after them holds what they are about.
         self.hear(now, &mut tick);
+        self.doubt_the_helm(now, &mut tick);
         self.look(&mut tick);
         self.sit_down(&mut tick);
+        if self.helm != Helm::Ours {
+            self.hold_fight();
+        }
         if let Some(run) = &mut self.fight {
             tick.is_changed |= run.tick(passed);
         }
@@ -400,6 +411,11 @@ impl Cockpit {
                     self.take_captain(None, now, Read::ByItself, tick);
                 }
             }
+            CaptainEvent::HelmKept { lease, since, .. } => {
+                if self.lease == Some(lease) {
+                    self.kept_at = self.kept_at.max(since);
+                }
+            }
             CaptainEvent::HelmLost { lease, .. } => {
                 if self.lease == Some(lease) {
                     self.lose_the_helm(now, tick);
@@ -497,13 +513,17 @@ impl Cockpit {
             }
             Some(_) => match self.helm {
                 Helm::Ours => self.lose_the_helm(now, tick),
-                Helm::Reaching | Helm::Elsewhere => self.wait_for_the_helm(now),
+                Helm::Reaching | Helm::Elsewhere => {
+                    self.give_up_fight();
+                    self.wait_for_the_helm(now);
+                }
             },
             // The other session has left, or this is a new world.
             None => {
                 if self.helm == Helm::Ours {
                     self.helm = Helm::Reaching;
                 }
+                self.give_up_fight();
                 self.reach_if_free(now);
             }
         }
@@ -526,10 +546,7 @@ impl Cockpit {
         if self.helm == Helm::Ours {
             tick.news.push(News::HelmLost);
         }
-        // Its next beat is the other session's to play.
-        if self.fight.as_ref().is_some_and(|run| !run.is_settled()) {
-            self.drop_fight();
-        }
+        self.give_up_fight();
         // What needs no helm, like a name, still goes out.
         let dropped = self.next.take_if(|command| command.takes_the_helm());
         if dropped.is_some() {
@@ -540,9 +557,23 @@ impl Cockpit {
         self.wait_for_the_helm(now);
     }
 
+    /// Nothing this session said has come through for so long that the helm
+    /// is free for the taking.
+    fn doubt_the_helm(&mut self, now: DateTime<Utc>, tick: &mut Tick) {
+        let is_free = (now - self.kept_at)
+            .to_std()
+            .is_ok_and(|since| since >= LEASE);
+        if self.helm == Helm::Ours && is_free {
+            self.helm = Helm::Reaching;
+            self.is_stale = true;
+            tick.is_changed = true;
+        }
+    }
+
     fn have_the_helm(&mut self, now: DateTime<Utc>) {
         self.helm = Helm::Ours;
         self.last_word = now;
+        self.kept_at = now;
         self.reach = None;
     }
 
@@ -562,6 +593,13 @@ impl Cockpit {
                     not_before,
                 });
             }
+        }
+    }
+
+    /// The next beat of it is another session's to play, or was.
+    fn give_up_fight(&mut self) {
+        if self.fight.as_ref().is_some_and(|run| !run.is_settled()) {
+            self.drop_fight();
         }
     }
 
@@ -633,8 +671,8 @@ impl Cockpit {
             Some(fight)
         });
         match fight {
-            Some(fight) => self.svc.checkpoint_task(self.user_id, lease, fight),
-            None if is_due => self.svc.keep_helm_task(self.user_id, lease),
+            Some(fight) => self.svc.checkpoint_task(self.user_id, lease, fight, now),
+            None if is_due => self.svc.keep_helm_task(self.user_id, lease, now),
             None => return,
         }
         self.last_word = now;
@@ -661,14 +699,7 @@ impl Cockpit {
                 command,
             ))
         } else if let Some(command) = self.next.take() {
-            let lease = match command.takes_the_helm() {
-                true => self.lease,
-                false => None,
-            };
-            Request::Order(
-                self.svc
-                    .command_task(&self.queue, self.user_id, name(), lease, command),
-            )
+            Request::Order(self.send_order(command))
         } else if is_quiet {
             return;
         } else if let Some(reach) = self.reach.filter(|reach| reach.not_before <= now) {
@@ -687,10 +718,24 @@ impl Cockpit {
         self.is_stale = false;
         self.sent = Some(Sent { what, at: now });
     }
+
+    fn send_order(&self, command: CaptainCommand) -> AskId {
+        let lease = match command.takes_the_helm() {
+            true => self.lease,
+            false => None,
+        };
+        let name = self.username.clone();
+        self.svc
+            .command_task(&self.queue, self.user_id, name, lease, command)
+    }
 }
 
 impl Drop for Cockpit {
     fn drop(&mut self) {
+        // The page was told it is on its way.
+        if let Some(command) = self.next.take() {
+            self.send_order(command);
+        }
         // A lease that was asked for and not heard of may be theirs by now,
         // and an end that was sent may not have counted. Leaving waits
         // for both.

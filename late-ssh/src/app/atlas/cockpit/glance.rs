@@ -91,7 +91,9 @@ impl Glance {
                 | CaptainEvent::Answer { state, .. }
                 | CaptainEvent::HelmTaken { state, .. }
                 | CaptainEvent::HelmHeld { state, .. } => state,
-                CaptainEvent::HelmUnreached { .. } | CaptainEvent::HelmLost { .. } => None,
+                CaptainEvent::HelmUnreached { .. }
+                | CaptainEvent::HelmKept { .. }
+                | CaptainEvent::HelmLost { .. } => None,
             };
             if let Some(state) = state {
                 self.captain = Some(state);

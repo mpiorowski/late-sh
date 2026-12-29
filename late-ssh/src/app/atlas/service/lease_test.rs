@@ -1,6 +1,6 @@
 //! One session at a helm, and a fight that outlives it.
 
-use chrono::Duration;
+use chrono::{Duration, Utc};
 use late_core::models::atlas::{AtlasWorld, AtlasWreck, AtlasWreckParams};
 use uuid::Uuid;
 
@@ -232,7 +232,7 @@ async fn a_session_is_told_of_its_own_helm_and_of_losing_it() {
     let third = take(TakeOver::Always);
     assert!(matches!(next().await, CaptainEvent::HelmLost { lease, .. } if lease == first));
     assert!(matches!(next().await, CaptainEvent::HelmTaken { lease, .. } if lease == third));
-    house.svc.keep_helm_task(kira.id, first);
+    house.svc.keep_helm_task(kira.id, first, Utc::now());
     assert!(matches!(next().await, CaptainEvent::HelmLost { lease, .. } if lease == first));
 
     let asked = house.svc.command_task(

@@ -238,7 +238,8 @@ async fn find_handler(
     else {
         return Missing::Atlas.page();
     };
-    let Some(site) = parse_site(&site).filter(|_| number == atlas.number.to_string()) else {
+    let Some(site) = AtlasPublicSite::parse(&site).filter(|_| number == atlas.number.to_string())
+    else {
         return Missing::Find.page();
     };
     let mut finds = atlas.snapshot.finds.into_iter();
@@ -248,32 +249,9 @@ async fn find_handler(
     let picture = AtlasPublicPicture::find(&**client, atlas.world_id, site)
         .await
         .context("failed to load the picture of an atlas find")?
-        .with_context(|| format!("the atlas find {} has no picture", site_path(site)))?;
+        .with_context(|| format!("the atlas find {} has no picture", site.path(atlas.number)))?;
     let page = find_page(&state.config.public_base_url, atlas.number, find, picture);
     Ok(Html(page.render()?).into_response())
-}
-
-// Addresses
-
-fn find_path(number: i64, site: AtlasPublicSite) -> String {
-    format!("/atlas/{number}/{}", site_path(site))
-}
-
-/// Column, row, and which of the sector's sites: `41-12-0`.
-fn site_path(site: AtlasPublicSite) -> String {
-    format!("{}-{}-{}", site.at.x, site.at.y, site.slot)
-}
-
-fn parse_site(path: &str) -> Option<AtlasPublicSite> {
-    let mut parts = path.split('-').map(|part| part.parse::<u8>().ok());
-    let site = AtlasPublicSite {
-        at: AtlasPublicPlace {
-            x: parts.next()??,
-            y: parts.next()??,
-        },
-        slot: parts.next()??,
-    };
-    parts.next().is_none().then_some(site)
 }
 
 // The map's page
@@ -287,7 +265,7 @@ fn map_page(base: &str, atlas: AtlasPublic, now: DateTime<Utc>) -> MapPage {
     } = atlas;
     let is_lit = |cell: &&AtlasPublicCell| match cell {
         AtlasPublicCell::Lit { .. } => true,
-        AtlasPublicCell::Dark | AtlasPublicCell::Deep | AtlasPublicCell::Scouted => false,
+        AtlasPublicCell::Dark | AtlasPublicCell::Deep => false,
     };
     let lit = snapshot.rows.iter().flatten().filter(is_lit).count();
     let of = snapshot.rows.iter().map(Vec::len).sum::<usize>();
@@ -365,7 +343,7 @@ fn map_page(base: &str, atlas: AtlasPublic, now: DateTime<Utc>) -> MapPage {
             .finds
             .into_iter()
             .map(|find| FindItem {
-                href: find_path(number, find.site),
+                href: find.site.path(number),
                 name: find.name,
                 at: place(find.site.at),
                 kind: find.kind,
@@ -458,7 +436,7 @@ fn sectors(number: i64, snapshot: &AtlasPublicSnapshot) -> Vec<Vec<Sector>> {
         let finds = names.get(&at).map_or(&[][..], Vec::as_slice);
         Sector {
             link: finds.first().map(|first| SectorLink {
-                href: find_path(number, first.site),
+                href: first.site.path(number),
                 title: finds
                     .iter()
                     .map(|find| find.name.as_str())
@@ -486,7 +464,6 @@ fn draw(cell: AtlasPublicCell, is_named: bool) -> Sector {
     let (ground, text) = match cell {
         AtlasPublicCell::Dark => (Ground::Unlit("dark"), "· ".to_string()),
         AtlasPublicCell::Deep => (Ground::Unlit("deep"), "░ ".to_string()),
-        AtlasPublicCell::Scouted => (Ground::Unlit("scouted"), "○ ".to_string()),
         AtlasPublicCell::Lit { glow, stands } => {
             let (stands, over) = match stands {
                 Some(AtlasPublicMark::Home) => ('⌂', None),
@@ -528,7 +505,6 @@ fn legend() -> Vec<LegendItem> {
     [
         (AtlasPublicCell::Dark, false, "dark"),
         (AtlasPublicCell::Deep, false, "dark, past the wall"),
-        (AtlasPublicCell::Scouted, false, "visited, still dark"),
         (lit(FAINT, None), false, "lit, a faint signal"),
         (lit(LOUD, None), false, "lit, a loud one"),
         (lit(FAINT, None), true, "named"),
@@ -576,7 +552,7 @@ fn find_page(
     FindPage {
         card: Card::new(
             base,
-            &find_path(number, find.site),
+            &find.site.path(number),
             format!("{}, found by {finder}", find.name),
             format!(
                 "{} at {at} on the atlas, the dark map players of late.sh light up together. Found and named by {finder} on {}.",

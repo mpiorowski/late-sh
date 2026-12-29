@@ -5,13 +5,15 @@
 //!
 //! Private to `service/` and `svc.rs`.
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, anyhow};
 use chrono::{DateTime, Utc};
 use late_core::models::atlas::{
     AtlasCaptain, AtlasDeed, AtlasFind, AtlasGift, AtlasReport, AtlasSiege, AtlasWorld,
 };
+use late_core::models::atlas_public::AtlasPublic;
 use late_core::models::user::User;
 use rand_core::{OsRng, RngCore};
+use tokio::time::Instant;
 use tokio_postgres::{Client, IsolationLevel, Transaction};
 use uuid::Uuid;
 
@@ -37,6 +39,8 @@ pub(in crate::app::atlas) struct Asked {
     pub me: CaptainId,
     /// `None` from a session with no helm, which moves no ship.
     pub under: Option<UnderLease>,
+    /// Nobody counts on it from here on, and the player may have asked again.
+    pub until: Instant,
     pub clock: Clock,
 }
 
@@ -143,7 +147,7 @@ pub(in crate::app::atlas) async fn run(
     let mut ledger = Ledger::open(&tx, world, asked.clock).await?;
     let done = match command {
         CaptainCommand::Helm(order) => {
-            at_the_helm(&tx, world.id, asked).await?;
+            at_the_helm(&tx, world.id, asked, too_late()).await?;
             let luck = RollSeed(OsRng.next_u64());
             let (captain, map) = ledger.captain(me).await?;
             let HelmDone { deeds, told } = flight::act(captain, me, map, order, asked.clock, luck)?;
@@ -156,7 +160,7 @@ pub(in crate::app::atlas) async fn run(
             CaptainDone::Helm(told)
         }
         CaptainCommand::PassFuel { to, fuel } => {
-            at_the_helm(&tx, world.id, asked).await?;
+            at_the_helm(&tx, world.id, asked, too_late()).await?;
             let phase = ledger.map.phase;
             let HelmDone { deeds, told } = match ledger.pair(me, to).await? {
                 Some((captain, stranded)) => flight::pass_fuel(captain, stranded, phase, to, fuel)?,
@@ -169,18 +173,20 @@ pub(in crate::app::atlas) async fn run(
             finish_fight(&tx, &mut ledger, world.id, asked, &fight).await?
         }
         CaptainCommand::Dock(order) => {
-            at_the_helm(&tx, world.id, asked).await?;
+            at_the_helm(&tx, world.id, asked, too_late()).await?;
             let (captain, map) = ledger.captain(me).await?;
             dock::act(captain, map, order, now.date_naive())?;
             CaptainDone::Dock(order)
         }
         CaptainCommand::StartOutpost { at, salvage } => {
+            in_time(asked)?;
             let (captain, map) = ledger.captain(me).await?;
             let given = outpost::start(captain, map, at, salvage)?;
             AtlasCaptain::note_flown_in_tx(&tx, world.id, me.0, now).await?;
             paid(&mut ledger, me, at, given).await?
         }
         CaptainCommand::GiveOutpost { at, salvage } => {
+            in_time(asked)?;
             let (captain, map) = ledger.captain(me).await?;
             let given = outpost::give(captain, map, at, salvage)?;
             AtlasCaptain::note_flown_in_tx(&tx, world.id, me.0, now).await?;
@@ -200,22 +206,39 @@ pub(in crate::app::atlas) async fn run(
     Ok(Acted { done, log })
 }
 
-/// Hold the captain for the session at the helm; the number of the last
-/// command before this one.
+/// Hold the captain for the session at the helm. `overtaken` is the answer
+/// to a command that was sent before one that is already in: the player had
+/// no answer to it, and may have asked for the same thing again.
 async fn at_the_helm(
     tx: &Transaction<'_>,
     world_id: Uuid,
     asked: Asked,
-) -> Result<(UnderLease, i64), CaptainError> {
+    overtaken: CaptainError,
+) -> Result<(), CaptainError> {
     let not_theirs = CaptainError::Refused(CaptainRefusal::NotAtTheHelm);
     let Some(under) = asked.under else {
         return Err(not_theirs);
     };
     let write = under.write(world_id, asked.me, asked.clock.now);
     match AtlasCaptain::write_under_lease_in_tx(tx, write).await? {
-        Some(last_seq) => Ok((under, last_seq)),
+        Some(last_seq) if under.is_after(last_seq) => Ok(()),
+        Some(_) => Err(overtaken),
         None => Err(not_theirs),
     }
+}
+
+/// The same for what spends the bank without the helm, and so has no place
+/// in line. Asked with the world locked: whatever the player sends once
+/// nobody counts on this one comes after it, or finds it refused here.
+fn in_time(asked: Asked) -> Result<(), CaptainError> {
+    match Instant::now() < asked.until {
+        true => Ok(()),
+        false => Err(too_late()),
+    }
+}
+
+fn too_late() -> CaptainError {
+    CaptainError::Failed(anyhow!("the command came too late to be done"))
 }
 
 /// Apply the end of a fight, once: the ship is in no fight after it, and a
@@ -229,15 +252,12 @@ async fn finish_fight(
     fight: &Fight,
 ) -> Result<CaptainDone, CaptainError> {
     let (me, now) = (asked.me, asked.clock.now);
-    let (under, last_seq) = at_the_helm(tx, world_id, asked).await?;
-    let no_fight = CaptainError::Refused(CaptainRefusal::NoFight);
-    if !under.is_after(last_seq) {
-        return Err(no_fight);
-    }
+    let no_fight = CaptainRefusal::NoFight;
+    at_the_helm(tx, world_id, asked, CaptainError::Refused(no_fight)).await?;
     let (captain, map) = ledger.captain(me).await?;
     let Some(HelmDone { deeds, told }) = flight::fight_over(captain, me, map, fight, asked.clock)
     else {
-        return Err(no_fight);
+        return Err(CaptainError::Refused(no_fight));
     };
     ledger.write(Some(me), deeds, now).await?;
     AtlasCaptain::note_flown_in_tx(tx, world_id, me.0, now).await?;
@@ -312,6 +332,7 @@ pub(in crate::app::atlas) async fn read_house(
     };
     let rows = rows::SnapshotRows {
         map,
+        number: AtlasPublic::number_of(&tx, world.id).await?,
         gifts: AtlasGift::list(&tx, world.id).await?,
         defenders: AtlasSiege::list_defenders(&tx, world.id).await?,
         crew_lost: AtlasDeed::list_crew_lost(&tx, world.id).await?,

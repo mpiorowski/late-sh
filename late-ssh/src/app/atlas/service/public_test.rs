@@ -15,16 +15,18 @@ use super::public::{Hung, snapshot};
 use super::rows::{HouseSnapshot, Memorial, ShipOut, Trip};
 use crate::app::atlas::base::model::{OutpostLevel, OutpostState};
 use crate::app::atlas::content::foes::FoeId;
+use crate::app::atlas::content::signal::VoiceId;
 use crate::app::atlas::expedition::Salvage;
 use crate::app::atlas::house::ending;
-use crate::app::atlas::house::model::{Deed, LogLine, OutpostOnMap, OwnedWreck, Siege};
+use crate::app::atlas::house::model::{Deed, LogLine, OldSignal, OutpostOnMap, OwnedWreck, Siege};
 use crate::app::atlas::name::SiteName;
-use crate::app::atlas::records::{FindRecord, Giver, spot};
+use crate::app::atlas::records::{FindRecord, Giver, public_site, spot};
 use crate::app::atlas::ship::model::CrewName;
 use crate::app::atlas::unit::{CaptainId, SiegeId, Wins, WreckId};
 use crate::app::atlas::voyage::encounter;
 use crate::app::atlas::voyage::model::{Cargo, Encounter, Wreck};
 use crate::app::atlas::world::{Coord, HOME, SiteSlot};
+use crate::pg_listener::Signal;
 
 const IDA: CaptainId = CaptainId(Uuid::from_u128(2));
 const TOMEK: CaptainId = CaptainId(Uuid::from_u128(3));
@@ -68,6 +70,7 @@ fn light(house: &mut HouseSnapshot, at: Coord, name: Option<&str>) {
                 username: "ida".to_string(),
             }),
             found_at: now(),
+            web_path: public_site(at, SiteSlot::Main).path(1),
         }],
     );
 }
@@ -162,7 +165,6 @@ fn a_sector_nobody_lit_says_that_and_no_more() {
 
     let out = snapshot(&house);
 
-    assert_eq!(cell(&out, nest), AtlasPublicCell::Scouted);
     assert_eq!(cell(&out, far), AtlasPublicCell::Deep);
     assert_eq!(cell(&out, at(35, 16)), AtlasPublicCell::Dark);
     assert_eq!(out.signal, AtlasPublicSignal::Unfound);
@@ -177,12 +179,134 @@ fn a_sector_nobody_lit_says_that_and_no_more() {
     // The rest of it is as if nobody had been out at all.
     assert_eq!(
         AtlasPublicSnapshot {
-            rows: snapshot(&new_house()).rows,
             ships: AtlasPublicShips::default(),
             ..out
         },
         snapshot(&new_house())
     );
+}
+
+#[test]
+fn the_log_names_no_sector_that_is_not_lit() {
+    let mut house = new_house();
+    let nest = a_nest();
+    house.map.chart.scout(nest);
+    told(
+        &mut house,
+        Some(TOMEK),
+        Deed::WreckRecovered {
+            wreck: WreckId(Uuid::from_u128(9)),
+            at: nest,
+            owner: Some(IDA),
+            owed: Cargo::EMPTY,
+        },
+    );
+    told(
+        &mut house,
+        Some(TOMEK),
+        Deed::OutpostStarted { at: at(3, 3) },
+    );
+    assert_eq!(snapshot(&house).log, []);
+
+    house.map.chart.light(nest);
+    let out = snapshot(&house);
+    assert_eq!(out.log.len(), 1, "{:?}", out.log);
+    let place = format!("{},{}", nest.x(), nest.y());
+    assert_eq!(
+        out.log[0].words,
+        format!("tomek recovered ida's wreck at {place}.")
+    );
+}
+
+/// The fight there is everybody's to follow, and where it is stays with the
+/// house: not in a mark that turns up as the signal is found, not in a line.
+#[test]
+fn the_fight_at_the_source_is_told_without_its_place_until_it_is_lit() {
+    let mut house = new_house();
+    let source = Coord::all()
+        .find(|at| sky().is_source(*at))
+        .expect("a source");
+    let voice = VoiceId::ALL[0];
+    told(&mut house, Some(IDA), Deed::Scouted { at: source });
+    told(
+        &mut house,
+        Some(TOMEK),
+        Deed::WreckRecovered {
+            wreck: WreckId(Uuid::from_u128(9)),
+            at: source,
+            owner: Some(IDA),
+            owed: Cargo::EMPTY,
+        },
+    );
+    told(&mut house, Some(IDA), Deed::VoiceBeaten { voice });
+    told(&mut house, Some(IDA), Deed::HeartBeaten);
+    for deed in [
+        Deed::VoiceSilenced { voice },
+        Deed::VoiceReturned { voice },
+        Deed::HeartOpened { until: now() },
+        Deed::HeartShut,
+    ] {
+        told(&mut house, None, deed);
+    }
+    house.map.chart.scout(source);
+
+    let out = snapshot(&house);
+    let AtlasPublicSignal::Singing { voices } = &out.signal else {
+        panic!("the signal does not sing: {:?}", out.signal);
+    };
+    assert_eq!(voices[0].name, "the hum");
+    assert!(matches!(
+        voices[0].state,
+        AtlasPublicVoiceState::Sings { won: 0, .. }
+    ));
+    let words: Vec<&str> = out.log.iter().map(|line| line.words.as_str()).collect();
+    assert_eq!(
+        words,
+        [
+            "ida won against the hum.",
+            "ida won against the heart of the Old Signal.",
+            "The hum is silent.",
+            "The hum is back.",
+            "Every voice is silent. The heart of the Old Signal is open.",
+            "The heart is shut again, and the voices are back.",
+        ]
+    );
+    // And but for those two, it is the map of a house that never left home.
+    let untouched = snapshot(&new_house());
+    assert_eq!(
+        AtlasPublicSnapshot {
+            signal: AtlasPublicSignal::Unfound,
+            log: Vec::new(),
+            ..out
+        },
+        untouched
+    );
+
+    let until = now() + Duration::hours(40);
+    house.map.signal = OldSignal::Open {
+        until,
+        needs: Wins(3),
+        won_by: vec![IDA],
+    };
+    let open = AtlasPublicSignal::Open {
+        until,
+        won: 1,
+        needs: 3,
+    };
+    let out = snapshot(&house);
+    assert_eq!((out.signal, out.rows), (open, untouched.rows));
+
+    house.map.signal = OldSignal::Fallen { at: now() };
+    house.map.chart.light(source);
+    let out = snapshot(&house);
+    assert_eq!(out.signal, AtlasPublicSignal::Fallen { at: now() });
+    assert!(matches!(
+        cell(&out, source),
+        AtlasPublicCell::Lit {
+            stands: Some(AtlasPublicMark::Source),
+            ..
+        }
+    ));
 }
 
 #[test]
@@ -273,17 +397,12 @@ fn what_the_house_holds_together_goes_out_with_who_did_it() {
         opened_at: now(),
         closes_at: now() + Duration::hours(30),
     });
-    let source = Coord::all()
-        .find(|at| sky().is_source(*at))
-        .expect("a source");
-    house.map.chart.scout(source);
-
     let out = snapshot(&house);
 
     assert_eq!(
         [cell(&out, HOME), cell(&out, held), cell(&out, rising)].map(|cell| match cell {
             AtlasPublicCell::Lit { stands, .. } => stands,
-            AtlasPublicCell::Dark | AtlasPublicCell::Deep | AtlasPublicCell::Scouted => None,
+            AtlasPublicCell::Dark | AtlasPublicCell::Deep => None,
         }),
         [
             Some(AtlasPublicMark::Home),
@@ -291,16 +410,6 @@ fn what_the_house_holds_together_goes_out_with_who_did_it() {
             Some(AtlasPublicMark::Rising)
         ]
     );
-    // Found, and where it is stays with the house until it is lit.
-    assert_eq!(cell(&out, source), AtlasPublicCell::Scouted);
-    let AtlasPublicSignal::Singing { voices } = &out.signal else {
-        panic!("the signal does not sing: {:?}", out.signal);
-    };
-    assert_eq!(voices[0].name, "the hum");
-    assert!(matches!(
-        voices[0].state,
-        AtlasPublicVoiceState::Sings { won: 0, .. }
-    ));
     assert_eq!(
         out.outposts[0].state,
         AtlasPublicOutpostState::Standing {
@@ -388,4 +497,23 @@ async fn it_is_written_when_the_map_says_something_new_with_the_picture_first() 
         let across: usize = line.iter().map(|stroke| stroke.text.chars().count()).sum();
         assert_eq!(across, 32);
     }
+}
+
+/// Nobody asks for it: the worker that hears of a change writes it down.
+#[tokio::test]
+async fn the_worker_writes_it_after_it_read_the_map() {
+    let house = house().await;
+    let client = house.test_db.db.get().await.expect("db client");
+    let find = async || AtlasPublic::find_open(&**client).await.expect("find");
+    assert_eq!(find().await, None);
+
+    let (signals_tx, signals) = tokio::sync::mpsc::unbounded_channel();
+    let worker = house.svc.start_notify_worker(signals);
+    signals_tx.send(Signal::Resync).expect("a worker");
+    // It ends once it is through with what was sent.
+    drop(signals_tx);
+    worker.await.expect("worker");
+
+    let written = find().await.expect("written");
+    assert_eq!(written.snapshot.opened_at, house.start);
 }

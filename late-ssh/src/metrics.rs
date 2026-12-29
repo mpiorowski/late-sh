@@ -546,6 +546,7 @@ pub enum AtlasBeat {
     HelmFailed,
     CheckpointFailed,
     HouseSettleFailed,
+    PublicWriteFailed,
 }
 
 /// The Old Signal's chips after a kill (`fight/svc.rs::pay_mark`): `Paid`
@@ -2983,6 +2984,7 @@ mod inner {
             AtlasBeat::HelmFailed => "helm_failed",
             AtlasBeat::CheckpointFailed => "checkpoint_failed",
             AtlasBeat::HouseSettleFailed => "house_settle_failed",
+            AtlasBeat::PublicWriteFailed => "public_write_failed",
         }
     }
 

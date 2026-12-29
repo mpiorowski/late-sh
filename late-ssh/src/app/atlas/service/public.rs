@@ -23,8 +23,8 @@ use late_core::models::atlas::AtlasWorld;
 use late_core::models::atlas_public::{
     AtlasInk, AtlasPublic, AtlasPublicCell, AtlasPublicFind, AtlasPublicLine, AtlasPublicMark,
     AtlasPublicOutpost, AtlasPublicOutpostState, AtlasPublicPhase, AtlasPublicPicture,
-    AtlasPublicPlace, AtlasPublicShips, AtlasPublicSiege, AtlasPublicSignal, AtlasPublicSite,
-    AtlasPublicSnapshot, AtlasPublicStroke, AtlasPublicVoice, AtlasPublicVoiceState,
+    AtlasPublicShips, AtlasPublicSiege, AtlasPublicSignal, AtlasPublicSite, AtlasPublicSnapshot,
+    AtlasPublicStroke, AtlasPublicVoice, AtlasPublicVoiceState,
 };
 use ratatui::style::Color;
 use tokio_postgres::GenericClient;
@@ -36,7 +36,7 @@ use crate::app::atlas::content::signal::VoiceId;
 use crate::app::atlas::expedition::Survey;
 use crate::app::atlas::house::model::{Deed, LogLine, OldSignal, Voice, WorldPhase};
 use crate::app::atlas::picture::{self, Picture};
-use crate::app::atlas::records::FindRecord;
+use crate::app::atlas::records::{FindRecord, public_place, public_site};
 use crate::app::atlas::ui::{count, heat, player_name, sector_name};
 use crate::app::atlas::unit::CaptainId;
 use crate::app::atlas::world::{Coord, HEIGHT, HOME, Site, SiteSlot, WIDTH};
@@ -132,20 +132,24 @@ pub(in crate::app::atlas) fn snapshot(house: &HouseSnapshot) -> AtlasPublicSnaps
             .sieges
             .iter()
             .map(|siege| AtlasPublicSiege {
-                at: place(siege.at),
+                at: public_place(siege.at),
                 won: number(siege.won_by.len()),
                 needs: siege.needs.0.into(),
                 closes_at: siege.closes_at,
             })
             .collect(),
-        signal: match source {
-            Some(_) => signal(&house.map.signal),
-            None => AtlasPublicSignal::Unfound,
+        signal: match house.map.chart.survey(source) {
+            Survey::Dark => AtlasPublicSignal::Unfound,
+            Survey::Scouted | Survey::Lit { .. } => signal(&house.map.signal),
         },
         ships: ships(house),
         log: house
             .log
             .iter()
+            .filter(|line| match place(&line.deed) {
+                Some(at) => house.map.chart.is_lit(at),
+                None => true,
+            })
             .filter_map(|line| {
                 Some(AtlasPublicLine {
                     at: line.at,
@@ -166,20 +170,22 @@ fn named(house: &HouseSnapshot) -> impl Iterator<Item = (Coord, &FindRecord, &st
     })
 }
 
-/// Where the source is, once somebody has been there.
-fn source(house: &HouseSnapshot) -> Option<Coord> {
+/// Where the source is, found or not. That it was found goes out at once, and
+/// where it is only once its sector is lit.
+fn source(house: &HouseSnapshot) -> Coord {
     Coord::all()
-        .filter(|at| house.map.chart.survey(*at) != Survey::Dark)
         .find(|at| house.map.world.is_source(*at))
+        .expect("every world has its source")
 }
 
-fn cell(house: &HouseSnapshot, source: Option<Coord>, at: Coord) -> AtlasPublicCell {
+fn cell(house: &HouseSnapshot, source: Coord, at: Coord) -> AtlasPublicCell {
     match house.map.chart.survey(at) {
-        Survey::Dark => match at.is_deep() {
+        // One somebody has been to is as dark as the rest: a mark that turns
+        // up as the signal is found would say where the source is.
+        Survey::Dark | Survey::Scouted => match at.is_deep() {
             true => AtlasPublicCell::Deep,
             false => AtlasPublicCell::Dark,
         },
-        Survey::Scouted => AtlasPublicCell::Scouted,
         Survey::Lit { .. } => {
             let finds = house.finds.get(&at).into_iter().flatten();
             AtlasPublicCell::Lit {
@@ -193,11 +199,11 @@ fn cell(house: &HouseSnapshot, source: Option<Coord>, at: Coord) -> AtlasPublicC
     }
 }
 
-fn mark(house: &HouseSnapshot, source: Option<Coord>, at: Coord) -> Option<AtlasPublicMark> {
+fn mark(house: &HouseSnapshot, source: Coord, at: Coord) -> Option<AtlasPublicMark> {
     if at == HOME {
         return Some(AtlasPublicMark::Home);
     }
-    if source == Some(at) {
+    if at == source {
         return Some(AtlasPublicMark::Source);
     }
     let outpost = house.map.outposts.iter().find(|outpost| outpost.at == at)?;
@@ -223,7 +229,7 @@ fn outposts(house: &HouseSnapshot) -> Vec<AtlasPublicOutpost> {
         .map(|outpost| {
             let (at, state) = (outpost.at, outpost.state);
             AtlasPublicOutpost {
-                at: place(at),
+                at: public_place(at),
                 state: match state {
                     OutpostState::Standing { level, .. } => AtlasPublicOutpostState::Standing {
                         level: level_name(level).to_string(),
@@ -301,9 +307,43 @@ fn ships(house: &HouseSnapshot) -> AtlasPublicShips {
 
 // The log
 
+/// The sector a deed is of. A line of one that is not lit stays in the house,
+/// whatever the deed. `None` for a deed that says no place, whose sentence
+/// has none either: the source's is the house's to know until it is lit.
+fn place(deed: &Deed) -> Option<Coord> {
+    match deed {
+        Deed::Scouted { at }
+        | Deed::Lit { at }
+        | Deed::Found { at, .. }
+        | Deed::Named { at, .. }
+        | Deed::LockOpened { at, .. }
+        | Deed::CrewLost { at, .. }
+        | Deed::Wrecked { at, .. }
+        | Deed::WreckRecovered { at, .. }
+        | Deed::WentAdrift { at }
+        | Deed::FuelPassed { at, .. }
+        | Deed::OutpostStarted { at }
+        | Deed::OutpostGiven { at, .. }
+        | Deed::OutpostStood { at }
+        | Deed::OutpostRaised { at, .. }
+        | Deed::WaveBeaten { at, .. }
+        | Deed::SiegeOpened { at, .. }
+        | Deed::SiegeHeld { at, .. }
+        | Deed::SiegeLost { at, .. } => Some(*at),
+        Deed::VoiceBeaten { .. }
+        | Deed::VoiceSilenced { .. }
+        | Deed::VoiceReturned { .. }
+        | Deed::HeartBeaten
+        | Deed::HeartOpened { .. }
+        | Deed::HeartShut
+        | Deed::HeartFell
+        | Deed::WorldOpened => None,
+    }
+}
+
 /// A line of the news for whoever is not in the house. `None` for one that
-/// stays in it: what waits in a sector that is still dark, where a ship is or
-/// was lost, what it carried, who of a crew died.
+/// stays in it wherever it happened: where a ship is or was lost, what it
+/// carried, who of a crew died.
 fn sentence(house: &HouseSnapshot, line: &LogLine) -> Option<String> {
     let name = |captain: Option<CaptainId>| {
         let name = captain.and_then(|captain| house.captains.get(&captain));
@@ -426,20 +466,6 @@ fn opening(words: &str) -> String {
 }
 
 // Shapes
-
-fn place(at: Coord) -> AtlasPublicPlace {
-    AtlasPublicPlace {
-        x: at.x(),
-        y: at.y(),
-    }
-}
-
-fn public_site(at: Coord, slot: SiteSlot) -> AtlasPublicSite {
-    AtlasPublicSite {
-        at: place(at),
-        slot: slot.number(),
-    }
-}
 
 fn number(n: usize) -> u32 {
     u32::try_from(n).expect("fewer than the map has sites")

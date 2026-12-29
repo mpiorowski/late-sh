@@ -17,8 +17,8 @@ use crate::app::atlas::world::Dice;
 pub(super) fn charge_and_fire(fight: &mut Fight, side: Side, told: &mut Told) {
     let beat = fight.beat;
     let reading = gauge::read(fight.vessel(side), fight.condition);
+    let can_aim = gauge::can_aim(fight, side);
     let vessel = engine::vessel_mut(fight, side);
-    let sees = gauge::can_aim(vessel, &reading);
     let help = gauge::gun_help(vessel);
     let spare = gauge::spare(vessel, &reading);
     let speed = (100 + help + spare + reading.bends.faster_guns + reading.weather.faster_guns)
@@ -35,7 +35,7 @@ pub(super) fn charge_and_fire(fight: &mut Fight, side: Side, told: &mut Told) {
             gun.charge = Beats(0);
             continue;
         }
-        gun.charge = Beats((gun.charge.0 + charged).min(spec.charge.0));
+        gun.charge = Beats(gun.charge.0.saturating_add(charged).min(spec.charge.0));
         let goes = match gun.trigger {
             Trigger::Free | Trigger::Once => gun.charge >= spec.charge && !holds,
             Trigger::Held => false,
@@ -54,7 +54,7 @@ pub(super) fn charge_and_fire(fight: &mut Fight, side: Side, told: &mut Told) {
             gun.trigger = Trigger::Held;
         }
         // A part nobody can see any more is not aimed at.
-        let aim = if sees { gun.aim } else { Aim::Body };
+        let aim = if can_aim { gun.aim } else { Aim::Body };
         let (shots, flight, apart) = flight(spec.action);
         for shot in 0..shots {
             fired.push(Shot {
@@ -109,7 +109,7 @@ pub(super) fn flight(action: GunAction) -> (u8, u32, u32) {
 /// Every shot flies a beat, and those that are there come down.
 pub(super) fn fly(fight: &mut Fight, told: &mut Told) {
     for shot in &mut fight.shots {
-        shot.lands_in.0 -= 1;
+        shot.lands_in.0 = shot.lands_in.0.saturating_sub(1);
     }
     let down = fight
         .shots
@@ -354,7 +354,7 @@ fn jam(target: &mut Vessel, room: RoomId, power: Power, lasts: Beats) {
         None => (0, Beats(0)),
     };
     *jam = Some(Jam {
-        power: Power((before + power.0).min(most)),
+        power: Power(before.saturating_add(power.0).min(most)),
         left: left.max(lasts),
     });
 }

@@ -134,6 +134,8 @@ pub(super) struct MapRows {
 /// And what the snapshot has beside it.
 pub(super) struct SnapshotRows {
     pub map: MapRows,
+    /// Which atlas this is (`AtlasPublic::number`).
+    pub number: i64,
     pub gifts: Vec<AtlasGift>,
     pub defenders: Vec<AtlasDefender>,
     pub crew_lost: Vec<AtlasDeed>,
@@ -260,7 +262,7 @@ impl HouseSnapshot {
             None => Vec::new(),
         };
         Ok(HouseSnapshot {
-            finds: records::finds(&map.world, rows.map.finds)?,
+            finds: records::finds(&map.world, rows.number, rows.map.finds)?,
             map,
             opened_at: rows.map.world.opened_at,
             plates,

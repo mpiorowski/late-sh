@@ -21,7 +21,7 @@ use late_core::{
 };
 use tower::ServiceExt;
 
-use super::{left, parse_site, site_path};
+use super::left;
 
 fn router(test: &TestDb) -> axum::Router {
     crate::app(crate::AppState {
@@ -101,7 +101,7 @@ fn snapshot(now: DateTime<Utc>) -> AtlasPublicSnapshot {
             ],
             vec![
                 AtlasPublicCell::Dark,
-                AtlasPublicCell::Scouted,
+                AtlasPublicCell::Dark,
                 AtlasPublicCell::Lit {
                     glow: None,
                     stands: Some(AtlasPublicMark::Home),
@@ -198,7 +198,7 @@ async fn the_map_is_read_as_it_stands() {
         "2 places named",
         "1 ship out with a captain aboard",
         "3 ships flying on their own",
-        "░ ·  *▲!\n· ○ ⌂  *",
+        "░ ·  *▲!\n· · ⌂  *",
         "the hum 2 of 3 wins",
         "the dark is at outpost 3,0, 1d 6h left",
         "1 of 4 wins",
@@ -267,19 +267,6 @@ async fn with_no_map_written_there_is_nothing_to_see_yet() {
         let (status, html) = get(&router, uri).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
         assert!(read(&html).contains("nothing to see yet"), "{uri}");
-    }
-}
-
-#[test]
-fn an_address_is_a_column_a_row_and_a_site() {
-    let site = AtlasPublicSite {
-        at: place(41, 12),
-        slot: 2,
-    };
-    assert_eq!(site_path(site), "41-12-2");
-    assert_eq!(parse_site("41-12-2"), Some(site));
-    for bad in ["", "41-12", "41-12-2-9", "41-12-x", "400-12-0", "-1-12-0"] {
-        assert_eq!(parse_site(bad), None, "{bad}");
     }
 }
 

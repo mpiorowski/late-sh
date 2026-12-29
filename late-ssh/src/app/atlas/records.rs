@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use late_core::models::atlas::{AtlasFind, AtlasPlayer, AtlasSpot, AtlasWorld};
+use late_core::models::atlas_public::{AtlasPublicPlace, AtlasPublicSite};
 
 use super::expedition::Salvage;
 use super::name::SiteName;
@@ -23,6 +24,8 @@ pub struct FindRecord {
     /// `None` once the account is gone.
     pub finder: Option<AtlasPlayer>,
     pub found_at: DateTime<Utc>,
+    /// The path of its page on the web, which is there once it has a name.
+    pub web_path: String,
 }
 
 /// Somebody on an outpost's plate.
@@ -32,9 +35,11 @@ pub struct Giver {
     pub salvage: Salvage,
 }
 
-/// Every find, by sector.
+/// Every find, by sector. `number` is which atlas this is
+/// (`AtlasPublic::number`).
 pub(super) fn finds(
     world: &World,
+    number: i64,
     rows: Vec<AtlasFind>,
 ) -> Result<HashMap<Coord, Vec<FindRecord>>> {
     let mut finds: HashMap<Coord, Vec<FindRecord>> = HashMap::new();
@@ -47,6 +52,7 @@ pub(super) fn finds(
             name: row.name.map(SiteName::stored),
             finder: row.finder,
             found_at: row.found_at,
+            web_path: public_site(at, slot).path(number),
         });
     }
     Ok(finds)
@@ -60,6 +66,20 @@ pub(super) fn spot(at: Coord) -> AtlasSpot {
     AtlasSpot {
         x: i16::from(at.x()),
         y: i16::from(at.y()),
+    }
+}
+
+pub(super) fn public_place(at: Coord) -> AtlasPublicPlace {
+    AtlasPublicPlace {
+        x: at.x(),
+        y: at.y(),
+    }
+}
+
+pub(super) fn public_site(at: Coord, slot: SiteSlot) -> AtlasPublicSite {
+    AtlasPublicSite {
+        at: public_place(at),
+        slot: slot.number(),
     }
 }
 

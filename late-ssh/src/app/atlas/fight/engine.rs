@@ -56,7 +56,8 @@ const POSTS: [(RoomUse, Skill); 4] = [
 /// every system is asked for as far as the reactor goes (shields, guns,
 /// engines, scanner, then the medbay), every gun is held and aimed at the
 /// body, and the crew stand at the helm, the guns, the shields and the
-/// engines, whoever is best at each.
+/// engines, whoever is best at each. The scanner has shown nothing yet but
+/// what a part shows for nothing.
 pub fn start(setup: &FightSetup) -> Fight {
     let ship = &setup.ship;
     let hull = ship.design.spec();
@@ -75,7 +76,7 @@ pub fn start(setup: &FightSetup) -> Fight {
             spikes: ship.spikes,
         })
     };
-    let sight = gauge::sight(&gauge::read(&captain, setup.condition));
+    let sight = gauge::sight_for_nothing(&gauge::read(&captain, setup.condition));
     Fight {
         beat: Beats(0),
         condition: setup.condition,
@@ -176,6 +177,7 @@ fn fitted(from: Fitting<'_>) -> Vessel {
             leaving: false,
         },
         turning: Level(0),
+        coming_up: Beats(0),
         people: Vec::new(),
         lost: Vec::new(),
     };
@@ -303,10 +305,7 @@ pub(super) fn give(fight: &mut Fight, side: Side, order: Order) -> Result<(), Or
         Order::SwitchGun { gun, on } => switch_gun(vessel_mut(fight, side), gun, on, condition),
         Order::Aim { gun, at } => {
             let target = fight.vessel(other(side)).rooms.len();
-            let can_aim = match side {
-                Side::Captain => fight.sight > Level(0),
-                Side::Foe => gauge::can_aim(&fight.foe, &gauge::read(&fight.foe, condition)),
-            };
+            let can_aim = gauge::can_aim(fight, side);
             let gun = gun_mut(vessel_mut(fight, side), gun)?;
             check_aim(gun.gun.spec().action, at, target, can_aim)?;
             gun.aim = at;
@@ -499,7 +498,6 @@ pub fn beat(fight: &mut Fight) -> Vec<Moment> {
         // Hands may have brought something back.
         let reading = gauge::read(vessel, *condition);
         raise_layers(vessel, &reading, *beat);
-        turn_up(vessel, &reading, *beat);
         charge_drive(vessel, &reading, *beat, &mut told);
     });
     both_sides(|side| strike::charge_and_fire(fight, side, &mut told));
@@ -520,6 +518,7 @@ pub fn beat(fight: &mut Fight) -> Vec<Moment> {
             Side::Foe => foe,
         };
         let reading = gauge::read(vessel, *condition);
+        turn_up(vessel, &reading);
         noise::spread(vessel, &reading, *beat, dice, &mut told);
     });
     if rhythm::static_falls(&fight.foe, fight.beat) {
@@ -531,7 +530,7 @@ pub fn beat(fight: &mut Fight) -> Vec<Moment> {
         tell_systems(side, &before, &now, &mut told);
     }
     fight.sight = sight(fight);
-    fight.beat.0 += 1;
+    fight.beat.0 = fight.beat.0.saturating_add(1);
     fight.end = over(fight);
     if let Some(end) = fight.end {
         told.tell(Moment::Ended(end));
@@ -551,7 +550,7 @@ fn both_sides<T>(mut of: impl FnMut(Side) -> T) -> (T, T) {
 
 /// Layers there is no power behind go down, all but the spare ones.
 pub(super) fn drop_layers(shields: &mut Shields, reading: &Reading) {
-    let powered = shields.up.0 - shields.spare.0;
+    let powered = shields.up.0.saturating_sub(shields.spare.0);
     shields.up.0 = shields.spare.0 + powered.min(reading.layers_most());
 }
 
@@ -565,20 +564,28 @@ fn raise_layers(vessel: &mut Vessel, reading: &Reading, beat: Beats) {
         shields.charge = Beats(0);
         return;
     }
-    shields.charge.0 += gauge::share(beat, speed);
+    shields.charge.0 = shields.charge.0.saturating_add(gauge::share(beat, speed));
     if shields.charge.0 >= gauge::regrow(reading) {
         shields.charge = Beats(0);
         shields.up.0 += 1;
     }
 }
 
-/// Engines come up to what they are given a level at a time, and stop at
-/// once.
-fn turn_up(vessel: &mut Vessel, reading: &Reading, beat: Beats) {
+/// Engines come up to what they are given a level at a time, each after its
+/// beats under power, and stop at once. What came up works from the next beat
+/// on.
+fn turn_up(vessel: &mut Vessel, reading: &Reading) {
     let powered = reading.takes.engines;
-    let turning = vessel.turning.0.min(powered);
-    let faster = turning < powered && beat.0.is_multiple_of(numbers::TURNS_UP);
-    vessel.turning = Level(turning + u8::from(faster));
+    vessel.turning.0 = vessel.turning.0.min(powered);
+    if vessel.turning.0 == powered {
+        vessel.coming_up = Beats(0);
+        return;
+    }
+    vessel.coming_up.0 = vessel.coming_up.0.saturating_add(1);
+    if vessel.coming_up.0 >= numbers::TURNS_UP {
+        vessel.coming_up = Beats(0);
+        vessel.turning.0 += 1;
+    }
 }
 
 /// The drive charges while the engines have power and somebody steers.
@@ -668,14 +675,14 @@ fn over(fight: &Fight) -> Option<FightEnd> {
 }
 
 /// `ship` as the fight leaves it: hull, crew, skills and spikes. `ship` is
-/// the one the fight was set up from. The dead are not aboard, and a fight
-/// the captain left has taught nobody anything: or a crew would be drilled by
-/// flying into one, sitting behind the shields and jumping out again.
+/// the one the fight was set up from. The dead are not aboard. Only a won
+/// fight has taught anybody anything: any other can be had again as soon as
+/// it is over, and would be a school.
 pub fn aftermath(fight: &Fight, ship: &Ship) -> Ship {
     let teaches = match fight.end {
-        Some(FightEnd::Left) => false,
-        Some(FightEnd::Won | FightEnd::FoeLeft | FightEnd::HullLost | FightEnd::CrewLost)
-        | None => true,
+        Some(FightEnd::Won) => true,
+        Some(FightEnd::Left | FightEnd::FoeLeft | FightEnd::HullLost | FightEnd::CrewLost)
+        | None => false,
     };
     let crew = ship
         .crew

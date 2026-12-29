@@ -236,12 +236,13 @@ fn a_jump_stops_the_clock_for_a_second_look() {
 }
 
 #[test]
-fn every_alarm_can_be_switched_off() {
+fn every_alarm_can_be_switched() {
     let (fight, mut desk) = (fight(), desk());
     press(&mut desk, &fight, ch('a'));
     let frame = read(SMALL, &desk, &fight);
     assert!(frame.contains("1 system down on"), "{frame}");
-    for key in ['1', '2', '3'] {
+    assert!(frame.contains("4 rhythm      off"), "{frame}");
+    for key in ['1', '2', '3', '4'] {
         assert_eq!(press(&mut desk, &fight, ch(key)), Reply::Taken);
     }
     assert_eq!(
@@ -250,6 +251,7 @@ fn every_alarm_can_be_switched_off() {
             system_down: false,
             boarders: false,
             crew_hurt: false,
+            rhythm: true,
         }
     );
     let frame = read(SMALL, &desk, &fight);

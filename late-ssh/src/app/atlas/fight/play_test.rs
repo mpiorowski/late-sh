@@ -104,7 +104,7 @@ fn ahead(fight: &Fight, beats: u32) -> Option<&'static Phase> {
 }
 
 /// Beats to have the engines turning before the foe lets go.
-const LEAD: u32 = 12;
+const LEAD: u32 = 14;
 
 /// Whether the foe holds its fire, and still will when the engines are up.
 fn is_quiet(fight: &Fight) -> bool {

@@ -1,12 +1,12 @@
 //! A fight in plain words: what a beat brought, why an order was not taken,
 //! how it ended.
 
-use crate::app::atlas::content::model::Guard;
+use crate::app::atlas::content::model::{Air, Fire, Guard, Phase};
 use crate::app::atlas::fight::model::{
     Design, FightEnd, Moment, OrderRefusal, PersonId, Side, Vessel, Who,
 };
 use crate::app::atlas::fight::view::{FightView, FoeParts, FoeShape, FoeSight};
-use crate::app::atlas::ship::blueprint::{RoomId, System};
+use crate::app::atlas::ship::blueprint::{RoomId, RoomUse, System};
 use crate::app::atlas::unit::{BEAT, Beats, HullPoints, Level, Power};
 
 /// How a line is to be taken.
@@ -173,6 +173,118 @@ pub(super) fn ending(end: FightEnd, foe: &str) -> String {
         FightEnd::FoeLeft => format!("{foe} got away. Nothing is won."),
         FightEnd::HullLost => "The hull gives way. The fight is lost.".to_string(),
         FightEnd::CrewLost => "Nobody is left alive aboard. The fight is lost.".to_string(),
+    }
+}
+
+/// What a foe does otherwise from one phase to the next.
+pub(super) fn turned(before: &Phase, now: &Phase) -> String {
+    let guard = match (before.guard, now.guard) {
+        (Guard::Shut, Guard::Shut) | (Guard::Open, Guard::Open) | (Guard::Sound, Guard::Sound) => {
+            None
+        }
+        (_, Guard::Shut) => Some("Its shell shuts."),
+        (_, Guard::Open) => Some("Its shell opens."),
+        (Guard::Shut | Guard::Open, Guard::Sound) => Some("Its shell is as usual."),
+    };
+    let fire = match (before.fire, now.fire) {
+        (Fire::Holds, Fire::Holds) | (Fire::Fires, Fire::Fires) | (Fire::Pours, Fire::Pours) => {
+            None
+        }
+        (_, Fire::Holds) => Some("It holds its fire."),
+        (_, Fire::Fires) => Some("It fires."),
+        (_, Fire::Pours) => Some("It starts to pour."),
+    };
+    let air = match (before.air, now.air) {
+        (Air::Clear, Air::Clear) | (Air::Thick, Air::Thick) => None,
+        (Air::Clear, Air::Thick) => Some("The air turns thick."),
+        (Air::Thick, Air::Clear) => Some("The air clears."),
+    };
+    let changes: Vec<&str> = [guard, fire, air].into_iter().flatten().collect();
+    changes.join(" ")
+}
+
+/// What can be done about what set an alarm off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Advice {
+    ClearStatic,
+    Mend,
+    WaitForJam,
+    FightMotes,
+    Heal,
+}
+
+impl Advice {
+    /// `None` where there is nothing to be done, or it is no trouble.
+    /// `view` is the fight right after the moment.
+    pub(super) fn on(view: &FightView<'_>, moment: &Moment) -> Option<Advice> {
+        match moment {
+            Moment::Down {
+                on: Side::Captain,
+                system,
+            } => {
+                let rooms = view.ours.design.blueprint().rooms;
+                let at = rooms
+                    .iter()
+                    .position(|room| room.holds == RoomUse::System(*system))?;
+                let room = &view.ours.rooms[at];
+                // Static first: nobody mends anything in it.
+                if room.noise.is_some() {
+                    Some(Advice::ClearStatic)
+                } else if room.damage > Level(0) {
+                    Some(Advice::Mend)
+                } else {
+                    room.jam.map(|_| Advice::WaitForJam)
+                }
+            }
+            Moment::Boarded {
+                on: Side::Captain, ..
+            } => Some(Advice::FightMotes),
+            Moment::BadlyHurt { .. } => {
+                (view.ours.systems.medbay.level > Level(0)).then_some(Advice::Heal)
+            }
+            Moment::Down { on: Side::Foe, .. }
+            | Moment::Boarded { on: Side::Foe, .. }
+            | Moment::Fired { .. }
+            | Moment::Dodged { .. }
+            | Moment::Stopped { .. }
+            | Moment::Hit { .. }
+            | Moment::Up { .. }
+            | Moment::Jammed { .. }
+            | Moment::StaticTook { .. }
+            | Moment::StaticCrawled { .. }
+            | Moment::StaticGone { .. }
+            | Moment::BoardersGone { .. }
+            | Moment::Died { .. }
+            | Moment::Learned { .. }
+            | Moment::DriveReady { .. }
+            | Moment::Ended(_) => None,
+        }
+    }
+
+    /// For a row of its own.
+    pub(super) fn whole(self) -> &'static str {
+        match self {
+            Advice::ClearStatic => {
+                "Static: send someone in to clear it, or cut the room's power and it fades."
+            }
+            Advice::Mend => "Send someone to stand in the broken room, and they mend it.",
+            Advice::WaitForJam => "It is only jammed, and works again by itself in a few seconds.",
+            Advice::FightMotes => {
+                "Send crew into that room to fight them, more than one if you can."
+            }
+            Advice::Heal => "The medbay heals whoever stands in it, as long as it has power.",
+        }
+    }
+
+    /// For the rest of the clock's.
+    pub(super) fn short(self) -> &'static str {
+        match self {
+            Advice::ClearStatic => "Clear the static, or cut the power.",
+            Advice::Mend => "Crew in the room mend it.",
+            Advice::WaitForJam => "The jam wears off by itself.",
+            Advice::FightMotes => "Send crew in to fight them.",
+            Advice::Heal => "The medbay heals, with power.",
+        }
     }
 }
 

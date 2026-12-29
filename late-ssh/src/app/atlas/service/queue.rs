@@ -30,6 +30,8 @@ struct Last {
 /// A place in the queue, given up when it is dropped.
 pub(in crate::app::atlas) struct Turn {
     before: Option<Last>,
+    /// When nobody counts on it any more, and the one behind it goes ahead.
+    pub until: Instant,
     _is_over: oneshot::Sender<()>,
 }
 
@@ -38,13 +40,12 @@ impl Queue {
     /// the order things were sent in.
     pub(in crate::app::atlas) fn join(&self) -> Turn {
         let (sender, is_over) = oneshot::channel();
-        let me = Last {
-            is_over,
-            until: Instant::now() + PATIENCE,
-        };
+        let until = Instant::now() + PATIENCE;
+        let me = Last { is_over, until };
         let mut last = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         Turn {
             before: last.replace(me),
+            until,
             _is_over: sender,
         }
     }

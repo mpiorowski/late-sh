@@ -115,7 +115,7 @@ impl AtlasState {
             user_id,
             username,
             queue: Queue::default(),
-            alarms: Alarms::ALL_ON,
+            alarms: Alarms::AT_FIRST,
             show: Show::Nothing,
         }
     }
@@ -201,9 +201,10 @@ impl AtlasState {
         }
     }
 
-    pub fn draw(&self, frame: &mut Frame, area: Rect) {
+    /// `web_url` is the site's own address (`Config::web_url`).
+    pub fn draw(&self, frame: &mut Frame, area: Rect, web_url: &str) {
         match &self.show {
-            Show::Page(page) => page.draw(frame, area, Utc::now()),
+            Show::Page(page) => page.draw(frame, area, web_url, Utc::now()),
             Show::Nothing | Show::Card(_) => {}
         }
     }
@@ -276,7 +277,7 @@ impl Page {
         }
     }
 
-    fn draw(&self, frame: &mut Frame, area: Rect, now: DateTime<Utc>) {
+    fn draw(&self, frame: &mut Frame, area: Rect, web_url: &str, now: DateTime<Utc>) {
         let drawn = match stage(&self.cockpit, &self.pages, now) {
             Stage::Note(words) => {
                 draw_centered_note(frame, area, words);
@@ -301,7 +302,7 @@ impl Page {
                 if let Some(note) = note {
                     frame.render_widget(helm_note(), note);
                 }
-                Drawn::Pages(pages::ui::draw(frame, area, &self.pages, &scene))
+                Drawn::Pages(pages::ui::draw(frame, area, &self.pages, &scene, web_url))
             }
         };
         self.drawn.replace(drawn);

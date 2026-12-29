@@ -30,6 +30,7 @@ pub(super) fn draw(
     area: Rect,
     (pages, over): (&Pages, &Over),
     scene: &Scene<'_>,
+    web_url: &str,
     keys: &[Hint],
     drawn: &mut Drawn,
 ) {
@@ -90,7 +91,7 @@ pub(super) fn draw(
                 .map(|(at, row)| (at, Spot::Row(row)))
                 .collect();
         }
-        Over::Cards(deck) => card_ui::draw(frame, area, &deck.view(keys)),
+        Over::Cards(deck) => card_ui::draw(frame, area, &deck.view(web_url, keys)),
     }
 }
 

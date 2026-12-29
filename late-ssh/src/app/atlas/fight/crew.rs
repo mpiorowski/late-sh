@@ -322,8 +322,8 @@ fn learn(vessel: &mut Vessel, one: usize, skill: Skill, practice: u16, told: &mu
         Who::Crew {
             skills, learned, ..
         } => {
-            let practice = practice.min(numbers::PRACTICE_MOST - learned.0);
-            learned.0 += practice;
+            let practice = practice.min(numbers::PRACTICE_MOST.saturating_sub(learned.0));
+            learned.0 = learned.0.saturating_add(practice);
             let done = practice_mut(skills, skill);
             let before = done.mastery();
             done.0 = done.0.saturating_add(practice);

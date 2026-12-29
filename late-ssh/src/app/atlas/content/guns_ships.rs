@@ -200,7 +200,7 @@ pub(super) static COLD_SPIKE: GunSpec = GunSpec {
         },
     },
     power: Power(1),
-    charge: Beats(43),
+    charge: Beats(45),
     market: Market::Ships {
         price: Salvage(28),
         tier: Tier::Mid,

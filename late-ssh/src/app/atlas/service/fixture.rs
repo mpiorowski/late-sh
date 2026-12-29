@@ -12,10 +12,12 @@ use chrono::{DateTime, TimeZone, Utc};
 use late_core::models::atlas::{AtlasCaptain, AtlasRest, AtlasSector, AtlasWorld, AtlasWorldState};
 use late_core::models::user::User;
 use late_core::test_utils::{TestDb, create_test_user};
+use tokio::time::Instant;
 
 use super::act::Acted;
 use super::command::{CaptainCommand, CaptainDone, CaptainError, CaptainRefusal, CaptainState};
 use super::lease::{LeaseId, Reached, TakeOver, UnderLease};
+use super::queue::PATIENCE;
 use super::rows::{self, HouseSnapshot};
 use crate::app::atlas::base::model::OutpostState;
 use crate::app::atlas::base::outpost;
@@ -214,7 +216,12 @@ impl House {
         command: CaptainCommand,
         now: DateTime<Utc>,
     ) -> Result<CaptainDone, CaptainRefusal> {
-        match self.svc.command_at(user.id, under, command, now).await {
+        let until = Instant::now() + PATIENCE;
+        match self
+            .svc
+            .command_at(user.id, under, command, until, now)
+            .await
+        {
             Ok(Acted { done, .. }) => Ok(done),
             Err(CaptainError::Refused(refusal)) => Err(refusal),
             Err(CaptainError::Failed(error)) => panic!("the atlas failed: {error:?}"),

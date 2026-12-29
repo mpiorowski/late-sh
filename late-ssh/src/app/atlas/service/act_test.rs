@@ -3,10 +3,12 @@
 
 use late_core::models::atlas::ATLAS_CHANGED_CHANNEL;
 use late_core::models::user::User;
+use tokio::time::Instant;
 
-use super::command::{CaptainCommand, CaptainDone, CaptainRefusal};
+use super::command::{CaptainCommand, CaptainDone, CaptainError, CaptainRefusal};
 use super::fixture::{a_nest, ended, fight, house, post_cost, sector_with, sky, voyage};
 use super::lease::Checkpoint;
+use super::queue::PATIENCE;
 use crate::app::atlas::base::model::{DockOrder, DockRefusal, OutpostRefusal, OutpostState};
 use crate::app::atlas::expedition::{BadGround, Fuel, Salvage};
 use crate::app::atlas::fight::model::FightEnd;
@@ -286,6 +288,58 @@ async fn work_at_a_dock_is_paid_from_the_bank() {
     assert_eq!(after.ship.reactor.get(), before.ship.reactor.get() + 1);
     assert!(after.bank < before.bank);
     assert!(after.today.free_repair_used);
+}
+
+/// The player had no answer to the first one and asked again.
+#[tokio::test]
+async fn an_order_that_comes_after_a_later_one_does_nothing() {
+    let house = house().await;
+    let (kira, now) = (&house.kira, house.start);
+    let lease = house.helm(kira, now).await;
+    house
+        .edit(kira, now, |captain| captain.bank = Salvage(500))
+        .await;
+    let upgrade = CaptainCommand::Dock(DockOrder::UpgradeReactor);
+    let (first, again) = (house.under(lease), house.under(lease));
+    let done = house.ask_under(kira, Some(again), upgrade.clone(), now);
+    done.await.expect("the second try");
+    let paid_once = house.captain(kira, now).await.captain;
+
+    let until = Instant::now() + PATIENCE;
+    let late = house
+        .svc
+        .command_at(kira.id, Some(first), upgrade, until, now)
+        .await;
+    assert!(matches!(late, Err(CaptainError::Failed(_))), "{late:?}");
+    assert_eq!(house.captain(kira, now).await.captain, paid_once);
+}
+
+/// Salvage for an outpost needs no helm, and so has no place in line: it
+/// goes by the clock.
+#[tokio::test]
+async fn salvage_nobody_waits_for_any_more_is_not_paid() {
+    let house = house().await;
+    let (kira, now) = (&house.kira, house.start);
+    let at = Coord::new(HOME.x().into(), i32::from(HOME.y()) + 6).expect("on the map");
+    house.light([at], now).await;
+    house
+        .edit(kira, now, |captain| captain.bank = Salvage(100))
+        .await;
+    house.stand_at(kira, at, now).await;
+    let salvage = Salvage(10);
+    let start = CaptainCommand::StartOutpost { at, salvage };
+    let give = CaptainCommand::GiveOutpost { at, salvage };
+    let late = async |command| {
+        let told = house
+            .svc
+            .command_at(kira.id, None, command, Instant::now(), now)
+            .await;
+        assert!(matches!(told, Err(CaptainError::Failed(_))), "{told:?}");
+    };
+    late(start.clone()).await;
+    house.ask_under(kira, None, start, now).await.expect("paid");
+    late(give).await;
+    assert_eq!(house.captain(kira, now).await.captain.bank, Salvage(90));
 }
 
 #[tokio::test]

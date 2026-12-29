@@ -104,6 +104,7 @@
       "leaving": false
     },
     "turning": 0,
+    "coming_up": 0,
     "people": [
       {
         "id": 0,
@@ -250,6 +251,7 @@
       "leaving": false
     },
     "turning": 1,
+    "coming_up": 0,
     "people": [],
     "lost": []
   },

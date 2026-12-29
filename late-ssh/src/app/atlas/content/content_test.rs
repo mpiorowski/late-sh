@@ -6,15 +6,15 @@ use super::guns::GunId;
 use super::hulls::{FIRST_SHIP, HullId};
 use super::locks::LockId;
 use super::model::{
-    Effect, EventFoe, EventOutcome, FoeSpec, GunAction, Hit, Market, Nature, PartEffect, Rank,
-    Requirement, Tier,
+    ConditionRule, Effect, EventFoe, EventOutcome, FoeSpec, GunAction, Hit, Market, Nature,
+    PartEffect, Rank, Requirement, Tier,
 };
 use super::parts::PartId;
 use super::signal::{HEART_FOE, VoiceId};
 use crate::app::atlas::ship::blueprint::{
     ArtSize, Blueprint, FOE_ART, HULL_ART, RoomId, RoomUse, System, Tile,
 };
-use crate::app::atlas::unit::{Level, Power, Spikes};
+use crate::app::atlas::unit::{Beats, Level, Power, Spikes};
 
 /// The systems a hull has a room for, all of them.
 const SYSTEMS: [System; 5] = [
@@ -439,8 +439,21 @@ fn every_key_has_a_lock() {
 
 /// What the rules of a fight take for granted of every vessel: a line can be
 /// drawn from one room to another, and the guns fit in the bits of a number.
+/// Static falls every so many beats, and never every none.
 #[test]
 fn every_vessel_has_rooms_enough_and_no_more_guns_than_a_fight_counts() {
+    for id in ConditionId::ALL {
+        match id.spec().rule {
+            ConditionRule::FallingStatic(every) => assert!(every > Beats(0), "{id:?}"),
+            ConditionRule::HalfSight
+            | ConditionRule::NoDodging
+            | ConditionRule::MorePower(_)
+            | ConditionRule::SlowerShields(_)
+            | ConditionRule::FasterStatic(_)
+            | ConditionRule::FasterGuns(_)
+            | ConditionRule::SlowerMending(_) => {}
+        }
+    }
     let vessels = HullId::ALL
         .into_iter()
         .map(|id| {

@@ -9,7 +9,7 @@ use crate::app::atlas::base::dock;
 use crate::app::atlas::content::foes::FoeId;
 use crate::app::atlas::expedition::RollSeed;
 use crate::app::atlas::fight::engine;
-use crate::app::atlas::fight::model::{FightEnd, FightSetup};
+use crate::app::atlas::fight::model::{FightEnd, FightSetup, Side};
 use crate::app::atlas::fight::screen::state::Alarms;
 use crate::app::atlas::fight::screen::ui::{Drawn, draw};
 use crate::app::atlas::unit::{BEAT, Beats, CaptainId};
@@ -21,6 +21,7 @@ const QUIET: Alarms = Alarms {
     system_down: false,
     boarders: false,
     crew_hurt: false,
+    rhythm: false,
 };
 
 fn run() -> FightRun {
@@ -81,6 +82,33 @@ fn a_running_fight_is_stored_every_few_beats_and_on_a_stopped_clock() {
     assert!(run.to_store().is_none() && run.unstored().is_some());
     press_space(&mut run);
     assert_eq!(run.to_store().map(|fight| fight.beat), Some(Beats(6)));
+}
+
+/// Taking the helm from another session must not undo a bad beat.
+#[test]
+fn a_beat_that_hurt_the_ship_or_the_crew_is_stored_at_once() {
+    let mut run = run();
+    press_space(&mut run);
+    let whole = |run: &FightRun| {
+        let ship = &run.fight.captain;
+        let crew = ship.people.iter().filter(|one| one.side == Side::Captain);
+        let health: u32 = crew.map(|one| u32::from(one.health.0)).sum();
+        (ship.hull, health)
+    };
+    for _ in 0..500 {
+        run.stored();
+        let before = whole(&run);
+        run.tick(BEAT);
+        let after = whole(&run);
+        if after.0 < before.0 || after.1 < before.1 {
+            assert!(run.to_store().is_some());
+            run.stored();
+            assert!(run.to_store().is_none());
+            return;
+        }
+        assert!(run.to_store().is_none());
+    }
+    panic!("nothing hit the ship");
 }
 
 #[test]

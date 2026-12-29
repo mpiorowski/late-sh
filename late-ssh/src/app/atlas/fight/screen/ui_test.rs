@@ -15,10 +15,11 @@ use crate::app::atlas::content::hulls::HullId;
 use crate::app::atlas::content::model::{Guard, Phase};
 use crate::app::atlas::fight::engine;
 use crate::app::atlas::fight::model::{
-    Aim, Doing, Fight, FightEnd, GunSlot, Moment, Person, PersonId, Shot, Side, Trigger, Who,
+    Aim, Doing, Fight, FightEnd, GunSlot, Jam, Moment, Person, PersonId, Shot, Side, Trigger, Who,
 };
 use crate::app::atlas::fight::sight;
 use crate::app::atlas::ship::blueprint::{RoomId, System};
+use crate::app::atlas::ship::model::CrewName;
 use crate::app::atlas::unit::{Beats, Health, HullPoints, Layers, Level, Percent, Power};
 
 const GALLERY: &str = include_str!("gallery.txt");
@@ -83,6 +84,7 @@ fn mid_desk(fight: &Fight) -> Desk {
         system_down: false,
         boarders: true,
         crew_hurt: false,
+        rhythm: false,
     });
     desk.turn_clock();
     let view = sight::view(fight);
@@ -189,6 +191,23 @@ fn gallery() -> String {
         &boarded,
     );
 
+    let mut hissed = meeting(HullId::Skiff, FoeId::Hiss);
+    leave_static(&mut hissed, "shields", 60);
+    see(&mut hissed, 1);
+    let mut hand = desk();
+    hand.turn_clock();
+    let down = Moment::Down {
+        on: Side::Captain,
+        system: System::Shields,
+    };
+    hand.hear(&sight::view(&hissed), &[down]);
+    frame(
+        "static takes the shields and an alarm stops the clock, 80 by 24",
+        SMALL,
+        &hand,
+        &hissed,
+    );
+
     let mut ferry = meeting(HullId::Bell, FoeId::Ferry);
     see(&mut ferry, 3);
     frame(
@@ -217,6 +236,22 @@ fn gallery() -> String {
         LARGE,
         &hand,
         &howling,
+    );
+    let mut turning = phase(FoeId::Howler, 0, OPEN);
+    see(&mut turning, 2);
+    let mut hand = Desk::new(Alarms {
+        rhythm: true,
+        ..Alarms::AT_FIRST
+    });
+    hand.turn_clock();
+    hand.hear(&sight::view(&howling), &[]);
+    hand.hear(&sight::view(&turning), &[]);
+    hand.pick(Picked::Alarms);
+    frame(
+        "a howler opens and the rhythm's alarm stops the clock, the alarms on show, 80 by 24",
+        SMALL,
+        &hand,
+        &turning,
     );
     let mut moth = phase(FoeId::Moth, 10, OPEN);
     see(&mut moth, 3);
@@ -354,7 +389,9 @@ fn a_ship_shows_its_trouble_on_the_picture_and_on_the_board() {
     assert!(frame.contains('²'), "{frame}");
     assert!(frame.contains(">e"), "{frame}");
     assert!(frame.contains("clear"), "{frame}");
-    let whole = read(SMALL, &desk(), &super::scenes_test::fight());
+    let mut whole = super::scenes_test::fight();
+    look(&mut whole);
+    let whole = read(SMALL, &desk(), &whole);
     let noise = |frame: &str| frame.chars().filter(|ch| "░▒▓▚▞▖▗▘▝".contains(*ch)).count();
     assert_eq!(noise(&whole), 0, "static is nowhere else\n{whole}");
     assert!(noise(&frame) > 4, "and it eats the picture\n{frame}");
@@ -436,6 +473,7 @@ fn whole_fights_draw() {
         system_down: false,
         boarders: false,
         crew_hurt: false,
+        rhythm: false,
     });
     desk.turn_clock();
     for gun in &mut fight.captain.guns {
@@ -676,7 +714,9 @@ fn a_crew_there_is_no_room_for_is_named_by_digit() {
     let frame = read(SMALL, &desk(), &meeting(HullId::Bell, FoeId::Carrier));
     assert!(frame.contains("3 Teodra"), "{frame}");
     assert!(frame.contains(" and 4 5 6"), "{frame}");
-    let ferry = read(SMALL, &desk(), &meeting(HullId::Bell, FoeId::Ferry));
+    let mut ferry = meeting(HullId::Bell, FoeId::Ferry);
+    look(&mut ferry);
+    let ferry = read(SMALL, &desk(), &ferry);
     assert!(ferry.contains("6 Ingrid"), "{ferry}");
     assert!(ferry.contains("open, holds fire"), "{ferry}");
 }
@@ -695,6 +735,109 @@ fn a_gun_in_hand_is_marked_and_its_target_on_the_foe() {
         "{frame}"
     );
     assert!(frame.contains("▸E"), "the eyes are marked\n{frame}");
+}
+
+/// An alarm stops the clock for a new player too: beside what happened stands
+/// what can be done about it, whole, at the smallest size. Under the tallest
+/// foe it is on the clock's row and shorter.
+#[test]
+fn an_alarm_says_what_can_be_done() {
+    fn down(system: System) -> Moment {
+        Moment::Down {
+            on: Side::Captain,
+            system,
+        }
+    }
+    fn at(fight: &Fight, name: &str) -> usize {
+        usize::from(room(fight, name).0)
+    }
+    type Happens = fn(&mut Fight) -> Moment;
+    let noisy = |fight: &mut Fight| {
+        leave_static(fight, "shields", 60);
+        down(System::Shields)
+    };
+    let broken = |fight: &mut Fight| {
+        let engines = at(fight, "engines");
+        fight.captain.rooms[engines].damage = fight.captain.systems.engines.level;
+        down(System::Engines)
+    };
+    let jammed = |fight: &mut Fight| {
+        let scanner = at(fight, "scanner");
+        fight.captain.rooms[scanner].jam = Some(Jam {
+            power: Power(4),
+            left: Beats(9),
+        });
+        down(System::Scanner)
+    };
+    let boarded = |fight: &mut Fight| Moment::Boarded {
+        on: Side::Captain,
+        room: room(fight, "medbay"),
+        motes: 3,
+    };
+    let hurt = |_: &mut Fight| Moment::BadlyHurt { person: TEODRA };
+    let died = |fight: &mut Fight| Moment::Died {
+        name: CrewName("Abel".to_string()),
+        room: room(fight, "helm"),
+    };
+    let cases: [(Happens, &str, &str); 6] = [
+        (
+            noisy,
+            "Static: send someone in to clear it, or cut the room's power and it fades.",
+            "Clear the static, or cut the power.",
+        ),
+        (
+            broken,
+            "Send someone to stand in the broken room, and they mend it.",
+            "Crew in the room mend it.",
+        ),
+        (
+            jammed,
+            "It is only jammed, and works again by itself in a few seconds.",
+            "The jam wears off by itself.",
+        ),
+        (
+            boarded,
+            "Send crew into that room to fight them, more than one if you can.",
+            "Send crew in to fight them.",
+        ),
+        (
+            hurt,
+            "The medbay heals whoever stands in it, as long as it has power.",
+            "The medbay heals, with power.",
+        ),
+        (died, "", ""),
+    ];
+    for (happens, whole, short) in cases {
+        for (foe, words, other) in [(FoeId::Hiss, whole, short), (FoeId::Carrier, short, whole)] {
+            let mut fight = meeting(HullId::Skiff, foe);
+            let moment = happens(&mut fight);
+            let mut desk = desk();
+            desk.turn_clock();
+            desk.hear(&sight::view(&fight), &[moment]);
+            assert!(desk.is_paused());
+            let frame = read(SMALL, &desk, &fight);
+            assert!(frame.contains(words), "{words}\n{frame}");
+            assert!(other.is_empty() || !frame.contains(other), "{frame}");
+            desk.turn_clock();
+            let frame = read(SMALL, &desk, &fight);
+            assert!(words.is_empty() || !frame.contains(words), "{frame}");
+        }
+    }
+}
+
+/// What the pause says of a new phase is never cut.
+#[test]
+fn every_turn_of_a_rhythm_fits_beside_the_clock() {
+    for foe in FoeId::ALL {
+        let rhythm = foe.spec().rhythm;
+        for (at, now) in rhythm.iter().enumerate() {
+            let next = &rhythm[(at + 1) % rhythm.len()];
+            let words = words::turned(now, next);
+            assert!(!words.is_empty(), "{}: {}", foe.spec().name, next.name);
+            let room = usize::from(SMALL.0) - " ▮▮ PAUSED   ".chars().count();
+            assert!(words.len() <= room, "{}: {words}", foe.spec().name);
+        }
+    }
 }
 
 #[test]

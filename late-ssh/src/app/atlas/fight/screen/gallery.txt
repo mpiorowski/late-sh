@@ -1,30 +1,30 @@
 a fresh fight, 120 by 36
 | ▮▮ PAUSED   Look first. Space runs the clock. ───────────────────────────────────────────────────────────────────────
-| skiff ━━━━━━━━━━━━━━ 30/30  shield )                                  B lurk ━━━━━━━━━ 23/23 shield )
+| skiff ━━━━━━━━━━━━━━ 30/30  shield )                                  B lurk ━━━━━━━━━ 23/23
 |        .
 |           .
 |                                                      ·
 |   .           ' '    '                               ·
 |       .                                                            .                                ·
-|                · ┌e eng┬s shi┬g gun┐   ·      ╮                           ╭           .S%%%%%%%%:.
-|              ▐███│     │  3  │  2  ├h hel╮  ' │                           │     E@)(@):%%%%%%%%%%:.            ·
-|              ▐███│▮▮    ▮▮    ▮▮·        ╰╮ ' │                           │    /(@)(@):%%%%%%%%%%%:
-|                  ├── ──┼── ──┼c sca┤  1   ╞══ │  .   '  ·                 │   /  ::   ":"::::":"  `
-|              ▐███│     │                 ╭╯ · │        '·                 │  <TVVVVV:H{{{<3}}}:A=~~=~-_
-|              ▐███│·          │▮▮·  ├─────╯    │                           │   ^^^^^^:{{{{{}}}}:=~~=~~-
-|                  └d med┴b bun┴─────┘          ╯                           ╰     \\ \\    // //
+|                · ┌e eng┬s shi┬g gun┐   ·      ╮                                       ▓▖▘▚▝▘▚▘▘▘▓▞
+|              ▐███│     │  3  │  2  ├h hel╮  ' │                                 ▒▖▚▝▓▞▚▚▒▘▗▓▗▖▞▝▒▖▖            ·
+|              ▐███│▮▮    ▮▮    ▮▮·        ╰╮ ' │                           .    ▞▞░▓░▝░▓▒▓▞▚░▖▞▓░▘▖░
+|                  ├── ──┼── ──┼c sca┤  1   ╞══ │  .   '  ·                     ▗▓▖▘░▝▗▒▒▝▗▖░▝▝▞▘▖▘▒▓
+|              ▐███│     │                 ╭╯ · │        '·                    ▓▖▚▒▒▚▒▝▚▝▚▞▚▚▗▗▗▚▓▝▞▘▖▓▗▚
+|              ▐███│·          │▮▮·  ├─────╯    │                               ▒▖▚▒▖▚▘▖▒▚▗▖▚▒▖▓▒▒▝▞▞▚▘▞
+|                  └d med┴b bun┴─────┘          ╯                                 ▞▓▓▝▝▖▘▘▞▚▖░▓▒
 |               .  ·
 |                                            '                                                .
 |                                        '              ·      ·                                                '
 |                                                                                    ·
 |                                                     ·                                .               .
-| aim B body   E eyes   S shell   T throat   H heart   A tail
-| its guns   spit ────────  flick ────────
+| aim B body   Only a shape. Scanner power shows its parts.
+|
 |──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 | power 0 free of 8, guns +0%  │ f fire all                      j jump ─────  0% │ crew                       a alarms
 |▸s shields ▮▮ full            │▹light pulse     1 ──────────── body        hold  │ 1 Osk       ━━━━━━━━ helm
 | e engines ▮▮ dodge 21%       │ light pulse     1 ──────────── body        hold  │ 2 Marlo     ━━━━━━━━ guns
-| c scanner ▮▮· guns           │                                                  │ 3 Teodra    ━━━━━━━━ shields
+| c scanner ▮▮· blind          │                                                  │ 3 Teodra    ━━━━━━━━ shields
 | d medbay  · off              │                                                  │
 |
 |
@@ -185,10 +185,34 @@ boarders stop the clock and Osk is picked, 80 by 24
 | c scanner ▮▮· parts   │                                  │ 3 Teodra ━━━ at s
 | d medbay  · off       │                                  │
 | ▸ 3 motes are in the medbay.
-|
+| ▸ Send crew into that room to fight them, more than one if you can.
 |
 |
 | a-z the room they go to · Esc never mind
+
+static takes the shields and an alarm stops the clock, 80 by 24
+| ▮▮ PAUSED   Your shields are down. ──────────────────────────────────────────
+| skiff ━━━━━━━━━━━━━━ 30/30  shield )       B hiss ━━━━━━━━━ 16/16 shield ))
+|        ┌e eng▓s shi┬g gun┐          ╮       ╭        C░░▒▒▓▓▓▓▒▒░░
+|    ▐███│     │▚▒3  │  2  ├h hel╮    │       │      ░▒▓▓▀▀░░░░░░▀▀▓▓▒░
+|    ▐███│··    ▯▓  ░ ▮▮·        ╰╮   │       │ T ▗▄▄▒▓▀  ssSSSSss  ▀▓▒░
+|   .    ├── ──┼── ─▝┼c sca┤  1   ╞══ │       │  ▐▀ ▀▓▓ HsSS▓▓▓▓SSs  ▓▓▒
+|    ▐███│     │                 ╭╯   │       │  ▐▄ ▄▓▓▄  ssSSSSss  ▄▓▒░
+|    ▐███│·          │▮··  ├─────╯    │  ·    │ ~~< ░▒▓▓▄▄░░░░░░▄▄▓▓▒░
+|        └d med┴b bun┴─────┘          ╯       │ ~<     ░░▒▒▓▓▓▓▒A░░  ░░▒▒▒░
+|               ·                             ╰             ▀▀▓▓▒▒▒▒▒▒▒▓▓▀▀ .
+| aim B body   T throat   C coil   H heart   A tail
+| its guns   More scanner power shows its guns.
+|──────────────────────────────────────────────────────────────────────────────
+| free 3/8, guns +36%   │ f fire all      j jump ─────  0% │ crew      a alarms
+|▸s shields ▯▯ static   │▹light pulse 1 ────── body    hold│ 1 Osk    ━━━ helm
+| e engines ·· dodge 0% │ light pulse 1 ────── body    hold│ 2 Marlo  ━━━ guns
+| c scanner ▮·· parts   │                                  │ 3 Teodra ━━━ at s
+| d medbay  · off       │                                  │
+| ▸ Your shields are down.
+| ▸ Static: send someone in to clear it, or cut the room's power and it fades.
+|
+| Space clock · 1-9 crew · A-Z aim · arrows power · Enter fire · j jump
 
 a full bell meets a lost ferry, scanner 3, 80 by 24
 | ▮▮ PAUSED   Look first. Space runs the clock. ───────────────────────────────
@@ -249,6 +273,30 @@ a howler shut, a shot glancing off, scanner 3, 120 by 36
 |
 |
 | Space clock · 1-9 crew · A-Z aim · arrows power · Tab gun · Enter fire · r auto · f fire all · j jump · a alarms
+
+a howler opens and the rhythm's alarm stops the clock, the alarms on show, 80 by 24
+| ▮▮ PAUSED   Its shell opens. It holds its fire. ─────────────────────────────
+| skiff ━━━━━━━━━━━━━━ 30/30  shield )       B howler ━━━━━━━━━ 17/17 shield )
+|        .                                ╭┏          S ▄▄▄█████▄▄▄         ┓
+|           .                             │┃         ▄███▓▓▓▓▓▓▓▓███▄       ┃
+|       ┌e eng┬s shi┬g gun┐          ╮    │     )  ▄██▀▄▄▄▄▄▄▄▄▄▓▓▓▓██▄
+|   ▐███│     │  3  │  2  ├h hel╮    │    │   )  )▟█▀▟T ┌────┐ ▀▙▓L▓▓██▙
+|   ▐███│··    ▮▮    ▮▮·        ╰╮   │    │ )  ) )██▐▌ ┌┘(())└┐ ▐▌▓█▓█▓█H▓▒░
+|       ├── ──┼── ──┼c sca┤  1   ╞══ │   ·│ )  ) )██▐▌ │((()))│ ▐▌▓▓▀▓▓██▓▒░
+|   ▐███│     │                 ╭╯   │    │ )  ) )██▐▌ └┐(())┌┘ ▐▌▓█▄█▓██▓▒░
+|   ▐███│·          │▮▮·  ├─────╯    │    │   )  )▜█▄▜▄ └────┘ ▄▛▓▓▓▓██▛    .
+|       └d med┴b bun┴─────┘         .╯    │     )  ▀██▄▀▀▀▀▀▀▀▀▀▓▓▓▓██▀
+|                                         │┃  ·      ▀E██▓▓▓▓▓▓▓▓███▀       ┃
+|                                         ╰┗            ▀▀▀█████▀▀▀         ┛
+| rhythm     breathing in  open, holds fire ──────── 22s  then shut, pours
+| its guns   howl ────────  flick ────────
+| free 2/8, guns +24%   │ f fire all      j jump ─────  0% │ stop the clock on
+|▸s shields ▮▮ full     │▹light pulse 1 ────── body    hold│ 1 system down on
+| e engines ·· dodge 0% │ light pulse 1 ────── body    hold│ 2 boarders    on
+| c scanner ▮▮· guns    │                                  │ 3 crew hurt   on
+| d medbay  · off       │                                  │ 4 rhythm      on
+|
+| 1-4 switch an alarm · Esc never mind
 
 a moth open, scanner 3, 80 by 24
 | ▮▮ PAUSED   Look first. Space runs the clock. ───────────────────────────────

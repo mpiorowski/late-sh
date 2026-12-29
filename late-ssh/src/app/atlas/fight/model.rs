@@ -115,6 +115,8 @@ pub struct Vessel {
     /// Levels of the engines that have come up to speed. More power than this
     /// is in them, and does nothing yet.
     pub turning: Level,
+    /// Beats under power towards the next level of it.
+    pub coming_up: Beats,
     /// Everybody aboard, boarders included. The dead are not.
     pub people: Vec<Person>,
     /// Crew who died in this fight.

@@ -18,7 +18,7 @@ use ratatui::{
 };
 
 use super::state::{Alarm, Clock, Desk, Why};
-use super::words::{self, Tone};
+use super::words::{self, Advice, Tone};
 use super::{board_ui, input, vessel_ui};
 use crate::app::atlas::fight::model::{Dial, GunSlot, PersonId};
 use crate::app::atlas::fight::view::FightView;
@@ -275,7 +275,10 @@ fn clock_row(
     };
     let said = match (desk.said(), desk.clock()) {
         (Some(refusal), _) => Some((refusal, bad)),
-        (None, Clock::Stopped(Why::Alarm)) => Some((desk.trouble(), bad)),
+        (None, Clock::Stopped(Why::Alarm)) => desk.trouble().map(|trouble| {
+            let style = tone_style(trouble.said.tone).add_modifier(Modifier::BOLD);
+            (trouble.said.words.as_str(), style)
+        }),
         (None, Clock::Stopped(Why::Leaving)) => Some((
             "The ship jumps when the clock runs. j to stay after all.",
             Style::default().fg(theme::AMBER()),
@@ -286,6 +289,11 @@ fn clock_row(
     if let Some((words, style)) = said {
         pen.skip(1);
         pen.write(words, style);
+    }
+    // With no row for the log, what can be done stands here.
+    if let (true, None, Some(advice)) = (no_log, desk.said(), advice(desk)) {
+        pen.skip(1);
+        pen.write(advice.short(), Style::default().fg(theme::AMBER()));
     }
     pen.skip(1);
     // The storm at the far end, while there is room for its name.
@@ -310,10 +318,18 @@ fn clock_row(
     }
 }
 
-/// The last lines of what happened, the newest at the bottom.
+fn advice(desk: &Desk) -> Option<Advice> {
+    desk.trouble()?.advice
+}
+
+/// The last lines of what happened, the newest at the bottom, and under them
+/// what can be done about an alarm.
 fn log_rows(buf: &mut Buffer, area: Rect, desk: &Desk) {
-    let shown: Vec<_> = desk.log().rev().take(usize::from(area.height)).collect();
-    for (row, line) in area.rows().zip(shown.into_iter().rev()) {
+    let advice = advice(desk);
+    let most = usize::from(area.height).saturating_sub(usize::from(advice.is_some()));
+    let shown: Vec<_> = desk.log().rev().take(most).collect();
+    let mut rows = area.rows();
+    for (line, row) in shown.into_iter().rev().zip(rows.by_ref()) {
         let mut pen = Pen::new(buf, row);
         let style = match line.fresh {
             true => tone_style(line.said.tone),
@@ -324,6 +340,10 @@ fn log_rows(buf: &mut Buffer, area: Rect, desk: &Desk) {
         if line.times > 1 {
             pen.write(&format!(" x{}", line.times), style);
         }
+    }
+    if let (Some(advice), Some(row)) = (advice, rows.next()) {
+        let style = Style::default().fg(theme::AMBER());
+        Pen::new(buf, row).write(&format!(" ▸ {}", advice.whole()), style);
     }
 }
 

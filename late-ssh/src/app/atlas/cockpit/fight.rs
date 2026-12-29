@@ -6,18 +6,18 @@
 use std::time::Duration;
 
 use crate::app::atlas::fight::engine;
-use crate::app::atlas::fight::model::Fight;
+use crate::app::atlas::fight::model::{Fight, Side};
 use crate::app::atlas::fight::screen::input::{self, Reply};
 use crate::app::atlas::fight::screen::state::{Alarms, Desk};
 use crate::app::atlas::fight::screen::ui::Drawn;
 use crate::app::atlas::fight::sight;
 use crate::app::atlas::fight::view::FightView;
-use crate::app::atlas::unit::{BEAT, Beats};
+use crate::app::atlas::unit::{BEAT, Beats, HullPoints};
 use crate::app::input::ParsedInput;
 use crate::app::tick::HOT_TICK;
 
 /// Beats a session may lose of a fight if it is gone from one moment to the
-/// next: two seconds.
+/// next: two seconds, and none that hurt the ship or its crew.
 const STORED_EVERY: Beats = Beats(5);
 
 /// The running fight as its screen draws it.
@@ -36,6 +36,8 @@ pub(super) struct FightRun {
     waited: Duration,
     /// Beats played that are not stored.
     unstored: Beats,
+    /// One of them hurt the ship or its crew.
+    is_hurt: bool,
     /// An order was given that is not stored.
     is_touched: bool,
     /// The end is on the captain.
@@ -56,6 +58,7 @@ impl FightRun {
             desk,
             waited: Duration::ZERO,
             unstored: Beats(0),
+            is_hurt: false,
             is_touched: false,
             is_settled: false,
             is_moving: false,
@@ -88,7 +91,10 @@ impl FightRun {
             return self.is_moving;
         }
         self.waited = Duration::ZERO;
+        let before = condition(&self.fight);
         let moments = engine::beat(&mut self.fight);
+        let after = condition(&self.fight);
+        self.is_hurt |= after.0 < before.0 || after.1 < before.1;
         self.unstored.0 += 1;
         self.desk.hear(&sight::view(&self.fight), &moments);
         true
@@ -130,12 +136,14 @@ impl FightRun {
         self.desk.is_paused()
     }
 
-    /// The fight, when it is time to store it: every few beats, and on a
-    /// stopped clock whatever is not stored yet. An end is never due: it is
-    /// sent, and that is [`Self::to_finish`].
+    /// The fight, when it is time to store it: every few beats, after one
+    /// that hurt the captain's side, so that the next session cannot play it
+    /// again, and on a stopped clock whatever is not stored yet. An end is
+    /// never due: it is sent, and that is [`Self::to_finish`].
     pub(super) fn to_store(&self) -> Option<&Fight> {
-        let is_due =
-            self.unstored >= STORED_EVERY || (self.unstored > Beats(0) && self.desk.is_paused());
+        let is_due = self.unstored >= STORED_EVERY
+            || self.is_hurt
+            || (self.unstored > Beats(0) && self.desk.is_paused());
         (is_due && self.fight.end.is_none()).then_some(&self.fight)
     }
 
@@ -150,6 +158,7 @@ impl FightRun {
     /// It was sent off to be stored as it is now.
     pub(super) fn stored(&mut self) {
         self.unstored = Beats(0);
+        self.is_hurt = false;
         self.is_touched = false;
     }
 
@@ -175,4 +184,15 @@ impl FightRun {
             (true, false) => None,
         }
     }
+}
+
+/// The captain's hull, and the health of the crew aboard taken together.
+fn condition(fight: &Fight) -> (HullPoints, u32) {
+    let crew = fight
+        .captain
+        .people
+        .iter()
+        .filter(|person| person.side == Side::Captain);
+    let health = crew.map(|person| u32::from(person.health.0)).sum();
+    (fight.captain.hull, health)
 }

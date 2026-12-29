@@ -2811,7 +2811,10 @@ impl App {
                     .unwrap_or(crate::app::door::realm::ui::RealmChatPane::Absent),
                 terminal_images,
             ),
-            Screen::Atlas => ctx.atlas.draw(frame, inner),
+            Screen::Atlas => {
+                ctx.atlas
+                    .draw(frame, inner, ctx.chat_view.work_view.profile_base_url)
+            }
             Screen::HouseTable => crate::app::lobby::house::ui::draw(
                 frame,
                 inner,

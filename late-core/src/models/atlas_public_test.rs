@@ -5,8 +5,8 @@ use chrono::{DateTime, Duration, TimeZone, Utc};
 
 use super::atlas::{AtlasRest, AtlasWorld, AtlasWorldState};
 use super::atlas_public::{
-    AtlasPublic, AtlasPublicCell, AtlasPublicPhase, AtlasPublicShips, AtlasPublicSignal,
-    AtlasPublicSnapshot,
+    AtlasPublic, AtlasPublicCell, AtlasPublicPhase, AtlasPublicPlace, AtlasPublicShips,
+    AtlasPublicSignal, AtlasPublicSite, AtlasPublicSnapshot,
 };
 use crate::db::PooledClient;
 use crate::test_utils::test_db;
@@ -103,4 +103,21 @@ async fn the_next_world_has_a_number_of_its_own_and_starts_with_nothing() {
         .expect("find")
         .expect("a map");
     assert_eq!((found.world_id, found.number), (second.id, 2));
+    for (world, number) in [(first, 1), (second, 2)] {
+        let of = AtlasPublic::number_of(&**client, world.id).await;
+        assert_eq!(of.expect("number"), number);
+    }
+}
+
+#[test]
+fn the_path_of_a_find_is_read_back() {
+    let site = AtlasPublicSite {
+        at: AtlasPublicPlace { x: 41, y: 12 },
+        slot: 2,
+    };
+    assert_eq!(site.path(3), "/atlas/3/41-12-2");
+    assert_eq!(AtlasPublicSite::parse("41-12-2"), Some(site));
+    for bad in ["", "41-12", "41-12-2-9", "41-12-x", "400-12-0", "-1-12-0"] {
+        assert_eq!(AtlasPublicSite::parse(bad), None, "{bad}");
+    }
 }

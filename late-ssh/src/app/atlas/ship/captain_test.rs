@@ -79,6 +79,7 @@ fn vessel(design: Design) -> Vessel {
             leaving: false,
         },
         turning: Level(1),
+        coming_up: Beats(3),
         people: vec![
             Person {
                 id: PersonId(0),

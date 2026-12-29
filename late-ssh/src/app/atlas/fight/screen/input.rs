@@ -138,12 +138,13 @@ const LIST: &[Binding<Alarm>] = &[
     shown(
         &[Key(b'1')],
         Alarm::SystemDown,
-        "1-3",
+        "1-4",
         "switch an alarm",
         Always,
     ),
     quiet(&[Key(b'2')], Alarm::Boarders),
     quiet(&[Key(b'3')], Alarm::CrewHurt),
+    quiet(&[Key(b'4')], Alarm::Rhythm),
 ];
 
 const ROOMS: Hint = Hint {

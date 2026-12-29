@@ -5,11 +5,14 @@
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
+use tokio::task::JoinHandle;
 use uuid::Uuid;
 
 use super::session::{Asked, Cockpit, Helm, News, OwnCaptain};
+use crate::app::atlas::base::model::DockOrder;
 use crate::app::atlas::expedition::Salvage;
 use crate::app::atlas::fight::autopilot;
+use crate::app::atlas::fight::engine;
 use crate::app::atlas::fight::model::{Fight, FightEnd};
 use crate::app::atlas::fight::screen::state::Alarms;
 use crate::app::atlas::fight::screen::ui::Drawn;
@@ -18,6 +21,7 @@ use crate::app::atlas::service::command::{
     CaptainAnswer, CaptainCommand, CaptainDone, CaptainEvent,
 };
 use crate::app::atlas::service::fixture::{House, a_nest, fight, house, sector_with, voyage};
+use crate::app::atlas::service::lease::{HEARTBEAT, LEASE};
 use crate::app::atlas::service::queue::Queue;
 use crate::app::atlas::ship::captain::{Captain, Whereabouts};
 use crate::app::atlas::svc::AtlasService;
@@ -32,12 +36,17 @@ const QUIET: Alarms = Alarms {
     system_down: false,
     boarders: false,
     crew_hurt: false,
+    rhythm: false,
 };
 
 fn open(house: &House, now: DateTime<Utc>) -> Cockpit {
+    open_at(&house.svc, house, now)
+}
+
+fn open_at(svc: &AtlasService, house: &House, now: DateTime<Utc>) -> Cockpit {
     let kira = &house.kira;
     Cockpit::open(
-        house.svc.clone(),
+        svc.clone(),
         Queue::default(),
         kira.id,
         kira.username.clone(),
@@ -359,6 +368,33 @@ async fn a_clock_started_between_two_slow_ticks_owes_no_beat() {
 
 /// Another replica: a service of its own on the same database, which hears
 /// of the first one through Postgres and in no other way.
+struct Replica {
+    svc: AtlasService,
+    worker: JoinHandle<()>,
+    connection: JoinHandle<()>,
+}
+
+impl Replica {
+    fn start(house: &House) -> Replica {
+        let svc = AtlasService::new(house.test_db.db.clone(), Duration::from_secs(5));
+        let mut listener = PgListener::new();
+        let worker = svc.start_notify_worker(listener.subscribe(AtlasService::CHANNELS));
+        let connection = listener.start(house.test_db.db.config().clone());
+        Replica {
+            svc,
+            worker,
+            connection,
+        }
+    }
+}
+
+impl Drop for Replica {
+    fn drop(&mut self) {
+        self.connection.abort();
+        self.worker.abort();
+    }
+}
+
 #[tokio::test]
 async fn a_session_on_another_replica_hears_what_its_captain_did_elsewhere() {
     let house = house().await;
@@ -389,18 +425,8 @@ async fn a_session_on_another_replica_hears_what_its_captain_did_elsewhere() {
     let left = house.svc.leave_helm_at(kira.id, house.under(lease), None);
     left.await.expect("leave");
 
-    let replica = AtlasService::new(house.test_db.db.clone(), Duration::from_secs(5));
-    let mut listener = PgListener::new();
-    let worker = replica.start_notify_worker(listener.subscribe(AtlasService::CHANNELS));
-    let connection = listener.start(house.test_db.db.config().clone());
-    let mut cockpit = Cockpit::open(
-        replica,
-        Queue::default(),
-        kira.id,
-        kira.username.clone(),
-        QUIET,
-        now,
-    );
+    let replica = Replica::start(&house);
+    let mut cockpit = open_at(&replica.svc, &house, now);
     at_the_helm(&mut cockpit, now).await;
     let held = |cockpit: &Cockpit| match cockpit.captain() {
         OwnCaptain::Known(state) => (state.captain.bank, state.reports.len()),
@@ -424,6 +450,222 @@ async fn a_session_on_another_replica_hears_what_its_captain_did_elsewhere() {
         held(cockpit) == (Salvage(30), 0)
     })
     .await;
-    connection.abort();
-    worker.abort();
+}
+
+/// The clock stands still, so no heartbeat finds it out.
+#[tokio::test]
+async fn a_helm_taken_on_one_replica_is_lost_on_the_other_at_once() {
+    let house = house().await;
+    let now = Utc::now();
+    let replica = Replica::start(&house);
+    let mut cockpit = open_at(&replica.svc, &house, now);
+    at_the_helm(&mut cockpit, now).await;
+    house.helm(&house.kira, now).await;
+    let news = until(&mut cockpit, now, "the helm lost", |cockpit, _| {
+        cockpit.helm() == Helm::Elsewhere
+    })
+    .await;
+    assert_eq!(news, [News::HelmLost]);
+}
+
+/// Take the captains away from the service, or give them back: every word
+/// to the helm fails in between.
+async fn set_reachable(house: &House, is_reachable: bool) {
+    let client = house.test_db.db.get().await.expect("db client");
+    let (from, to) = match is_reachable {
+        true => ("atlas_captains_away", "atlas_captains"),
+        false => ("atlas_captains", "atlas_captains_away"),
+    };
+    client
+        .batch_execute(&format!("ALTER TABLE {from} RENAME TO {to}"))
+        .await
+        .expect("rename");
+}
+
+/// Tick on a clock that runs, a second at a time, until what is waited for
+/// is there; the news on the way.
+async fn in_time(
+    cockpit: &mut Cockpit,
+    now: &mut DateTime<Utc>,
+    label: &str,
+    wanted: impl Fn(&mut Cockpit) -> bool,
+) -> Vec<News> {
+    let mut news = Vec::new();
+    for _ in 0..1000 {
+        *now += Duration::from_secs(1);
+        news.extend(cockpit.tick(*now).news);
+        if wanted(cockpit) {
+            return news;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("timed out waiting for {label}, news: {news:?}");
+}
+
+/// An opened cockpit six beats into a fight, and a database that is gone for
+/// the length of the lease.
+async fn cut_off_in_a_fight(house: &House, now: &mut DateTime<Utc>) -> Cockpit {
+    house.left_in_a_fight(&house.kira, *now).await;
+    let mut cockpit = open(house, *now);
+    until(&mut cockpit, *now, "the fight", |cockpit, _| {
+        cockpit.fight().is_some()
+    })
+    .await;
+    press_space(&mut cockpit, *now);
+    play(&mut cockpit, now, 6).await;
+    let is_stored =
+        async || fight(&house.captain(&house.kira, *now).await.captain).beat == Beats(5);
+    wait_until(is_stored, "the checkpoint").await;
+    set_reachable(house, false).await;
+    *now += LEASE;
+    let _ = cockpit.tick(*now);
+    assert_eq!(cockpit.helm(), Helm::Reaching);
+    cockpit
+}
+
+#[tokio::test]
+async fn a_session_nobody_hears_stops_its_fight_and_goes_on_when_it_is_heard() {
+    let house = house().await;
+    let mut now = Utc::now();
+    let mut cockpit = cut_off_in_a_fight(&house, &mut now).await;
+    let left = running(&mut cockpit).clone();
+    assert_eq!(left.beat, Beats(6));
+    press_space(&mut cockpit, now);
+    now += BEAT;
+    let _ = cockpit.tick(now);
+    assert_eq!(running(&mut cockpit), &left, "it cannot be played on");
+
+    set_reachable(&house, true).await;
+    let news = in_time(&mut cockpit, &mut now, "the helm", |cockpit| {
+        cockpit.helm() == Helm::Ours
+    })
+    .await;
+    assert_eq!(news, []);
+    assert_eq!(running(&mut cockpit), &left);
+    press_space(&mut cockpit, now);
+    now += BEAT;
+    let _ = cockpit.tick(now);
+    assert_eq!(running(&mut cockpit).beat, Beats(7));
+}
+
+/// The other session has played on and closed its page: the fight goes on
+/// from there, and not from what this one still holds.
+#[tokio::test]
+async fn a_session_that_was_cut_off_does_not_write_over_the_one_after_it() {
+    let house = house().await;
+    let mut now = Utc::now();
+    let mut cockpit = cut_off_in_a_fight(&house, &mut now).await;
+    set_reachable(&house, true).await;
+    let kira = &house.kira;
+    let lease = house.helm(kira, now).await;
+    let mut further = fight(&house.captain(kira, now).await.captain).clone();
+    for _ in 0..4 {
+        let _ = engine::beat(&mut further);
+    }
+    house
+        .svc
+        .leave_helm_at(kira.id, house.under(lease), Some(&further))
+        .await
+        .expect("leave");
+
+    in_time(&mut cockpit, &mut now, "the fight as they left it", |it| {
+        it.fight.as_ref().is_some_and(|run| run.fight == further)
+    })
+    .await;
+    // What this one still held was never written.
+    assert_eq!(fight(&house.captain(kira, now).await.captain), &further);
+}
+
+#[tokio::test]
+async fn a_session_that_is_heard_keeps_the_helm() {
+    let house = house().await;
+    let mut now = Utc::now();
+    let mut events = house.svc.subscribe_captain_events();
+    let mut cockpit = open(&house, now);
+    at_the_helm(&mut cockpit, now).await;
+    let long = now + LEASE * 2;
+    while now < long {
+        now += HEARTBEAT;
+        let _ = cockpit.tick(now);
+        while !matches!(
+            events.recv().await.expect("an event"),
+            CaptainEvent::HelmKept { since, .. } if since == now
+        ) {}
+        let _ = cockpit.tick(now);
+        assert_eq!(cockpit.helm(), Helm::Ours);
+    }
+}
+
+/// What a page asked while the cockpit was reading goes out with the page.
+#[tokio::test]
+async fn an_order_that_waits_for_a_read_is_done_though_the_page_is_closed() {
+    let house = house().await;
+    let now = Utc::now();
+    let mut cockpit = open(&house, now);
+    at_the_helm(&mut cockpit, now).await;
+    house
+        .edit(&house.kira, now, |captain| {
+            captain.ship.hull = HullPoints(3);
+        })
+        .await;
+    let mut events = house.svc.subscribe_captain_events();
+    let elsewhere = CaptainCommand::Dock(DockOrder::Heal);
+    let _ = house.svc.command_task(
+        &Queue::default(),
+        house.kira.id,
+        house.kira.username.clone(),
+        None,
+        elsewhere,
+    );
+    while !matches!(
+        events.recv().await.expect("an event"),
+        CaptainEvent::Answer { .. }
+    ) {}
+    // It hears of that, and reads. What was read is heard on the next tick.
+    let _ = cockpit.tick(now);
+    let repair = CaptainCommand::Dock(DockOrder::Repair);
+    assert_eq!(cockpit.ask(repair, now), Asked::Taken);
+    drop(cockpit);
+    let is_free = async || house.captain(&house.kira, now).await.helm.is_none();
+    wait_until(is_free, "the helm to be left").await;
+    let ship = house.captain(&house.kira, now).await.captain.ship;
+    assert_eq!(ship.hull, ship.design.spec().hull);
+}
+
+/// The first try to leave fails, and nothing of the fight is lost by it.
+#[tokio::test]
+async fn an_end_is_stored_though_leaving_failed_at_first() {
+    let house = house().await;
+    let now = Utc::now();
+    house.left_in_a_fight(&house.kira, now).await;
+    let lease = house.helm(&house.kira, now).await;
+    let mut over = fight(&house.captain(&house.kira, now).await.captain).clone();
+    over.end = Some(FightEnd::Won);
+    // A sequence is not rolled back, so it fails once.
+    let client = house.test_db.db.get().await.expect("db client");
+    client
+        .batch_execute(
+            "CREATE SEQUENCE tries;
+             CREATE FUNCTION fail_once() RETURNS trigger AS $$
+             BEGIN
+                 IF nextval('tries') = 1 THEN RAISE EXCEPTION 'not now'; END IF;
+                 RETURN NEW;
+             END;
+             $$ LANGUAGE plpgsql;
+             CREATE TRIGGER fail_once BEFORE UPDATE ON atlas_captains
+                 FOR EACH ROW WHEN (NEW.lease_id IS NULL AND OLD.lease_id IS NOT NULL)
+                 EXECUTE FUNCTION fail_once();",
+        )
+        .await
+        .expect("a trigger");
+    house.svc.leave_helm_task(
+        &Queue::default(),
+        house.kira.id,
+        lease,
+        Some(Box::new(over)),
+    );
+    let is_free = async || house.captain(&house.kira, now).await.helm.is_none();
+    wait_until(is_free, "the helm to be left").await;
+    let captain = house.captain(&house.kira, now).await.captain;
+    assert_eq!(fight(&captain).end, Some(FightEnd::Won));
 }
