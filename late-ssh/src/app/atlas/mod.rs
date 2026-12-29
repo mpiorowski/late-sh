@@ -8,6 +8,7 @@ pub mod expedition;
 mod expedition_test;
 pub mod fight;
 pub mod house;
+pub mod landing_ui;
 mod map_ui;
 pub mod name;
 #[cfg(test)]

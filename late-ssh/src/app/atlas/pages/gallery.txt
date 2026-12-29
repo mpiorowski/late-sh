@@ -1,0 +1,857 @@
+the dock, 120 by 36
+| Ship  Fitting  Store  Crew  Chart  House  Log                                                 docked at home  bank 64
+| hull ━━━━━━━━── 22/30   fuel ━━━━──── 4/10   hurt Bruna 40
+|──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+|    ┌─────┬─────┬─────┐                     │ Make ready
+|▐███│eng 2│shi 2│gun 2├─────╮               │ ▸ Launch from home                                               ready
+|▐███│             2    helm ╰╮              │   Repair the hull                                           free today
+|    ├── ──┼── ──┼─────┤      ╞══            │   Fill the tank                                             free today
+|▐███│med 1│bunks sca 1  1   ╭╯              │   Heal the crew                                                   free
+|▐███│           │     ├─────╯               │ Hunts of the day
+|    └─────┴─────┴─────┘                     │   Lurk at 36,17                                                pays 10
+|                                            │   Burr at 31,18                                                pays 12
+|1 Bruna     ━━━─── able helm                │   Flicker at 39,17                                              pays 9
+|2 Hedda     ━━━━━━ able guns                │ Build
+|                                            │   reactor 6                                                 10 salvage
+|As a fight starts                           │   guns 2                                                    24 salvage
+|power   6, and 8 would be used              │   shields 2                                                 30 salvage
+|shields 1 layer                             │   engines 2                                                 24 salvage
+|dodge   23%                                 │   scanner 1                                                 16 salvage
+|scanner no power yet                        │   medbay 1                                                  12 salvage
+|guns    2 of 2 fed, 5 spikes                │ Your other hulls
+|hold    60 salvage, 2 things                │   lantern
+|                                            │ ────────────────────────────────────────────────────────────────────────
+|                                            │ Launch from home
+|                                            │ You at the helm, jump by jump. The tank holds 4 jumps.
+|                                            │ A dark sector you clear gives its jump back. The chart has other bases
+|                                            │ to leave from, and expeditions.
+|                                            │
+|                                            │
+|                                            │
+|                                            │
+|                                            │
+|                                            │
+|
+| ↑↓ pick · Enter launch · Tab next page · Esc back
+
+the dock, about to build, 80 by 24
+| Ship  Fitting  Store  Crew  Chart  House  Log         docked at home  bank 64
+| hull 22/30   fuel 4/10   hurt Bruna 40
+|──────────────────────────────────────────────────────────────────────────────
+|    ┌─────┬─────┬─────┐          │ Hunts of the day                          ↑
+|▐███│eng 2│shi 2│gun 2├─────╮    │   Lurk at 36,17                   pays 10
+|▐███│             2    helm ╰╮   │   Burr at 31,18                   pays 12
+|    ├── ──┼── ──┼─────┤      ╞══ │   Flicker at 39,17                 pays 9
+|▐███│med 1│bunks sca 1  1   ╭╯   │ Build
+|▐███│           │     ├─────╯    │   reactor 6                    10 salvage
+|    └─────┴─────┴─────┘          │   guns 2                       24 salvage
+|                                 │ ▸ shields 2                    30 salvage
+|1 Bruna     ━━━─── able helm     │   engines 2                    24 salvage ↓
+|2 Hedda     ━━━━━━ able guns     │ ───────────────────────────────────────────
+|                                 │ Shields, level 2 of 8
+|As a fight starts                │ layers 1 → 2
+|power   6, and 8 would be used   │ dodge 23% → 13%
+|shields 1 layer                  │ Layers round the ship. One stops one shot,
+|dodge   23%                      │ then comes back. Every other level is a new
+|scanner no power yet             │ layer, the ones between bring them back
+|guns    2 of 2 fed, 5 spikes     │ sooner.
+|
+| ↑↓ pick · Enter build · Tab next page · Esc back
+
+fitting, a gun in the locker, 120 by 36
+| Ship  Fitting  Store  Crew  Chart  House  Log                                                 docked at home  bank 64
+| hull ━━━━━━━━── 22/30   fuel ━━━━──── 4/10   hurt Bruna 40
+|──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+|    ┌─────┬─────┬─────┐                     │ Guns
+|▐███│eng 2│shi 2│gun 2├─────╮               │   light pulse, 1 power
+|▐███│             2    helm ╰╮              │   needle, 1 power
+|    ├── ──┼── ──┼─────┤      ╞══            │ Parts
+|▐███│med 1│bunks sca 1  1   ╭╯              │   free
+|▐███│           │     ├─────╯               │   free
+|    └─────┴─────┴─────┘                     │ Locker
+|                                            │ ▸ stutter                                                 no slot free
+|1 Bruna     ━━━─── able helm                │   long ear
+|2 Hedda     ━━━━━━ able guns                │   cutting arm
+|                                            │ ────────────────────────────────────────────────────────────────────────
+|As a fight starts                           │ Stutter
+|power   6, and 8 would be used              │ 1 power, ready in 21s. Good for stripping layers before a heavier shot.
+|shields 1 layer                             │ Three shots at the room you aim at, one after another. A layer stops
+|dodge   23%                                 │ each.
+|scanner no power yet                        │ Each takes 1 off the hull and 5 off anybody in it.
+|guns    2 of 2 fed, 5 spikes                │ Every gun slot is taken: one has to come out. Fitted now:
+|hold    60 salvage, 2 things                │ light pulse: 1 power, 14s, a shot, hull 2
+|                                            │ needle: 1 power, 30s, through shields, hull 4
+|                                            │ Sells for 12 salvage.
+|                                            │
+|                                            │
+|                                            │
+|                                            │
+|                                            │
+|                                            │
+|                                            │
+|                                            │
+|                                            │
+|
+| ↑↓ pick · Enter fit · x sell · Tab next page · Esc back
+
+the same, 80 by 24
+| Ship  Fitting  Store  Crew  Chart  House  Log         docked at home  bank 64
+| hull 22/30   fuel 4/10   hurt Bruna 40
+|──────────────────────────────────────────────────────────────────────────────
+|    ┌─────┬─────┬─────┐          │ Parts                                     ↑
+|▐███│eng 2│shi 2│gun 2├─────╮    │   free
+|▐███│             2    helm ╰╮   │   free
+|    ├── ──┼── ──┼─────┤      ╞══ │ Locker
+|▐███│med 1│bunks sca 1  1   ╭╯   │ ▸ stutter                    no slot free
+|▐███│           │     ├─────╯    │   long ear                                ↓
+|    └─────┴─────┴─────┘          │ ───────────────────────────────────────────
+|                                 │ Stutter
+|1 Bruna     ━━━─── able helm     │ 1 power, ready in 21s. Good for stripping
+|2 Hedda     ━━━━━━ able guns     │ layers before a heavier shot.
+|                                 │ Three shots at the room you aim at, one
+|As a fight starts                │ after another. A layer stops each.
+|power   6, and 8 would be used   │ Each takes 1 off the hull and 5 off anybody
+|shields 1 layer                  │ in it.
+|dodge   23%                      │ Every gun slot is taken: one has to come
+|scanner no power yet             │ out. Fitted now:
+|guns    2 of 2 fed, 5 spikes     │ ↓ 4 more lines, PgDn
+|
+| ↑↓ pick · Enter fit · x sell · Tab next page · Esc back
+
+another hull, 120 by 36
+| Ship  Fitting  Store  Crew  Chart  House  Log                                                 docked at home  bank 64
+| hull ━━━━━━━━── 22/30   fuel ━━━━──── 4/10   hurt Bruna 40
+|──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+|         ╷                   ╷   ╭─────╮    │ Make ready
+|  ▄▄┌────┼────┬────┬────┬────┼───┤lam  │▒   │   Launch from home                                               ready
+| ▐██│eng │med │bun │shi │guns│hel│     │▓▒  │   Repair the hull                                           free today
+| ▐██│                                  │▓▒  │   Fill the tank                                             free today
+|  ▀▀└────┼────┴────┴────┴────┼───┤     │▒   │   Heal the crew                                                   free
+|     ╰───╯                   ╰╮  ╰┬───┬╯    │ Hunts of the day
+|                              ╰───╯   ╵     │   Lurk at 36,17                                                pays 10
+|                                            │   Burr at 31,18                                                pays 12
+|1 Bruna     ━━━─── able helm                │   Flicker at 39,17                                              pays 9
+|2 Hedda     ━━━━━━ able guns                │ Build
+|                                            │   reactor 6                                                 10 salvage
+|As a fight starts                           │   guns 2                                                    24 salvage
+|power   6, and 8 would be used              │   shields 2                                                 30 salvage
+|shields 1 layer                             │   engines 2                                                 24 salvage
+|dodge   23%                                 │   scanner 1                                                 16 salvage
+|scanner no power yet                        │   medbay 1                                                  12 salvage
+|guns    2 of 2 fed, 5 spikes                │ Your other hulls
+|hold    60 salvage, 2 things                │ ▸ lantern
+|                                            │ ────────────────────────────────────────────────────────────────────────
+|                                            │ The lantern
+|                                            │ A long thin ship with a very large lamp.
+|                                            │ hull 28 (yours 30)
+|                                            │ gun slots 3 (yours 2)
+|                                            │ part slots 3 (yours 2)
+|                                            │ berths 3 (yours 3)
+|                                            │ tank 15 (yours 10)
+|                                            │ hold 70 (yours 60)
+|                                            │
+|                                            │
+|
+| ↑↓ pick · Enter fly this one · Tab next page · Esc back
+
+the hunts of the day, 120 by 36
+| Ship  Fitting  Store  Crew  Chart  House  Log                                                 docked at home  bank 64
+| hull ━━━━━━━━── 22/30   fuel ━━━━──── 4/10   hurt Bruna 40
+|──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+|    ┌─────┬─────┬─────┐                     │ Make ready
+|▐███│eng 2│shi 2│gun 2├─────╮               │   Launch from home                                               ready
+|▐███│             2    helm ╰╮              │   Repair the hull                                           free today
+|    ├── ──┼── ──┼─────┤      ╞══            │   Fill the tank                                             free today
+|▐███│med 1│bunks sca 1  1   ╭╯              │   Heal the crew                                                   free
+|▐███│           │     ├─────╯               │ Hunts of the day
+|    └─────┴─────┴─────┘                     │ ▸ Lurk at 36,17                                                pays 10
+|                                            │   Burr at 31,18                                                pays 12
+|1 Bruna     ━━━─── able helm                │   Flicker at 39,17                                              pays 9
+|2 Hedda     ━━━━━━ able guns                │ Build
+|                                            │   reactor 6                                                 10 salvage
+|As a fight starts                           │   guns 2                                                    24 salvage
+|power   6, and 8 would be used              │   shields 2                                                 30 salvage
+|shields 1 layer                             │   engines 2                                                 24 salvage
+|dodge   23%                                 │   scanner 1                                                 16 salvage
+|scanner no power yet                        │   medbay 1                                                  12 salvage
+|guns    2 of 2 fed, 5 spikes                │ Your other hulls
+|hold    60 salvage, 2 things                │   lantern
+|                                            │ ────────────────────────────────────────────────────────────────────────
+|                                            │ A hunt at 36,17
+|                                            │ Pays 10 salvage, and now and then something to fit.
+|                                            │ 4 jumps from the ship. The fight starts as you jump in.
+|                                            │ Lurk                                                             a glyph
+|                                            │ hull 23                                              shields 2 engines 1
+|                                            │ spit                                              a shot, hull 2, static
+|                                            │ flick                                                     a shot, hull 1
+|                                            │ Sheltered water: what lives here is half as fast, and slow to run
+|                                            │ The sector is lit already: a win lights nothing.
+|                                            │
+|
+| ↑↓ pick · Enter show on the chart · Tab next page · Esc back
+
+the same, 80 by 24
+| Ship  Fitting  Store  Crew  Chart  House  Log         docked at home  bank 64
+| hull 22/30   fuel 4/10   hurt Bruna 40
+|──────────────────────────────────────────────────────────────────────────────
+|    ┌─────┬─────┬─────┐          │   Repair the hull              free today ↑
+|▐███│eng 2│shi 2│gun 2├─────╮    │   Fill the tank                free today
+|▐███│             2    helm ╰╮   │   Heal the crew                      free
+|    ├── ──┼── ──┼─────┤      ╞══ │ Hunts of the day
+|▐███│med 1│bunks sca 1  1   ╭╯   │ ▸ Lurk at 36,17                   pays 10
+|▐███│           │     ├─────╯    │   Burr at 31,18                   pays 12 ↓
+|    └─────┴─────┴─────┘          │ ───────────────────────────────────────────
+|                                 │ A hunt at 36,17
+|1 Bruna     ━━━─── able helm     │ Pays 10 salvage, and now and then something
+|2 Hedda     ━━━━━━ able guns     │ to fit.
+|                                 │ 4 jumps from the ship. The fight starts as
+|As a fight starts                │ you jump in.
+|power   6, and 8 would be used   │ Lurk                                a glyph
+|shields 1 layer                  │ hull 23                 shields 2 engines 1
+|dodge   23%                      │ spit                 a shot, hull 2, static
+|scanner no power yet             │ flick                        a shot, hull 1
+|guns    2 of 2 fed, 5 spikes     │ ↓ 4 more lines, PgDn
+|
+| ↑↓ pick · Enter show on the chart · Tab next page · Esc back
+
+the store, 120 by 36
+| Ship  Fitting  Store  Crew  Chart  House  Log                                                 docked at home  bank 64
+| hull ━━━━━━━━── 22/30   fuel ━━━━──── 4/10   hurt Bruna 40
+|──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+|    ┌─────┬─────┬─────┐                     │ In store today
+|▐███│eng 2│shi 2│gun 2├─────╮               │ ▸ light pulse                                               12 salvage
+|▐███│             2    helm ╰╮              │   big hush                                                  42 salvage
+|    ├── ──┼── ──┼─────┤      ╞══            │   small jammer                                              20 salvage
+|▐███│med 1│bunks sca 1  1   ╭╯              │   digging claw                                              30 salvage
+|▐███│           │     ├─────╯               │   3 spikes                                                   6 salvage
+|    └─────┴─────┴─────┘                     │   Leif                                                      15 salvage
+|                                            │   Zoran                                                     15 salvage
+|1 Bruna     ━━━─── able helm                │ ────────────────────────────────────────────────────────────────────────
+|2 Hedda     ━━━━━━ able guns                │ Light pulse
+|                                            │ 1 power, ready in 14s. Good against one thin shell, or a hull laid bare.
+|As a fight starts                           │ One shot at the room you aim at. A shield layer stops it.
+|power   6, and 8 would be used              │ It takes 2 off the hull, 1 level off the room and 15 off anybody in it.
+|shields 1 layer                             │ Every gun slot is taken: one has to come out. Fitted now:
+|dodge   23%                                 │ light pulse: 1 power, 14s, a shot, hull 2
+|scanner no power yet                        │ needle: 1 power, 30s, through shields, hull 4
+|guns    2 of 2 fed, 5 spikes                │
+|hold    60 salvage, 2 things                │
+|                                            │
+|                                            │
+|                                            │
+|                                            │
+|                                            │
+|                                            │
+|                                            │
+|                                            │
+|                                            │
+|                                            │
+|                                            │
+|
+| ↑↓ pick · Enter buy · Tab next page · Esc back
+
+the crew, 80 by 24
+| Ship  Fitting  Store  Crew  Chart  House  Log         docked at home  bank 64
+| hull 22/30   fuel 4/10   hurt Bruna 40
+|──────────────────────────────────────────────────────────────────────────────
+|    ┌─────┬─────┬─────┐          │ Aboard
+|▐███│eng 2│shi 2│gun 2├─────╮    │   Bruna                         able helm
+|▐███│             2    helm ╰╮   │   Hedda                         able guns
+|    ├── ──┼── ──┼─────┤      ╞══ │ ▸ a free berth
+|▐███│med 1│bunks sca 1  1   ╭╯   │ ───────────────────────────────────────────
+|▐███│           │     ├─────╯    │ A free berth
+|    └─────┴─────┴─────┘          │ Stores have somebody looking for work, and
+|                                 │ so do some events.
+|1 Bruna     ━━━─── able helm     │
+|2 Hedda     ━━━━━━ able guns     │
+|                                 │
+|As a fight starts                │
+|power   6, and 8 would be used   │
+|shields 1 layer                  │
+|dodge   23%                      │
+|scanner no power yet             │
+|guns    2 of 2 fed, 5 spikes     │
+|
+| ↑↓ pick · Tab next page · Esc back
+
+out beside a scouted nest, 120 by 36
+| Chart  Ship  Fitting  Crew  House  Log                                                          out at 31,13  bank 15
+| hull ━━━━━━━─── 21/30   fuel ━━━━━─── 6/10   at risk 23/60 +1   3 jumps to home   hurt Hedda 58
+|──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+| ░░░░▒   ░ ░  ▒▒░  ▒   ▒░ ▒░░  ░  ░░░ ░   ░░ ░░░░ ░▒ ░▒▒░▒░░▒ ░ ░▒░ ░░░  ░│ Sector 30,12                       scouted
+|░░░▒ ▒ ░ ░░▒░▒ ░▒ ▒░ ░     ░▒░░░░▒  ░░ ░ ░░ ░ ▒ ▒░▒   ░ ░░░ ▒░░ ░▒░▒░░░░░ │ near space                 1 jump from you
+|▒░░░ ░▒  ░░░▒░░       ░░▒▒  ░ ░░  ~ ~ ~ · · ! ·  ░   ░░ ░  ░ ▒▒░ ░░░ ▒ ░▒ │ Hiss                               a glyph
+|▒  ▒░ ░ ░░░░░ ░▒░ ▒ ░▒░▒ ░ ▒! ! ! ~ ~ · ~ · · ~ ~ · ~  ▒░░░ ▒░ ▒ ░▒▒▒░ ▒░ │ hull 16                shields 3 engines 1
+|▒▒░▒    ░░   ▒ ▒░ ░    ░~ ! ~ ~ · ! · · ~ · · · ~ ~ ~ ~ ! ░░░░  ▒ ░░░░░░  │ breath                      a shot, static
+|    ▒▒░▒░    ░▒   ▒▒░░~ ! ~ ~ ~ ~ ! · ! ~ · · · ~ ~ ~ ~ ~ ~ ░    ▒░░ ░ ░ ░│ spit                a shot, hull 2, static
+| ░░▒ ░░ ▒░▒ ▒░▒  ░▒ ~ ~ · ~ · ~ ~ · ! ~ ~ · · ~ · ! · ~ ~ · · ▒░ ░░░▒  ░░ │ carries a long ear
+| ░░▒ ░▒▒░░▒▒░░   ░! · ~ · ! ~ · ~ · ~ ~ ! · · · ! ~ · ~ ! ~ ~ ~ ▒▒░ ░  ░▒ │ Shallows: what lives here is over a third
+|▒ ░▒    ░░░░ ░  · · ~ · ~ ~ ~ ~ ~ ~ ! · · ~ ~ ~ · ~ ~ ~ ~ ~ ! · · ▒▒░░ ▒▒▒│ slower
+| ░░  ░▒ ░  ░░░░ · · ~ ~ · · ! · ! ! · · · · ~ · · · · ~ ! ! ~ ~ ~ ░ ▒░░  ▒│
+|▒ ░▒░ ░▒ ░░░▒ ! · · ~ ~ ~ ~ ~ ~ ~ ~ ~ · ! ~ · · ~ · · ~ ~ ~ · ~ ~ · ▒▒ ░░ │ j jump into the dark at 30,12       1 fuel
+|░░░▒▒▒░   ░   ~ ~ ! ~ · ~ · ~ ~ ~ · ~ · ~ ! ~ ! ~ ~ ~ · ~ ~ · · ~ · ▒▒░░░ │ h let the ship fly home    2 fuel, 6 hours
+|▒▒░░ ▒░▒ ░░ ░ ~ ~ ! · ~ ~ ~ · ~ ~ ~ & · · ! · ~ ~ · · ~ ~ ! · ~ ~ ~ ░ ░  ░│
+|░░░░   ░░ ░▒! · ~ ~ ~ ~ · ~ ~ ~ ~ ~ ~  @  #›· ~ ~ ~ ~ ~ · ~ · · · ~ ~ ▒░░░│
+|▒ ▒░░░░ ░  ░! ! ~ · ~ ~ · · · · · ·  *   *   *· ~ ~ ~ · · ~ ~ ~ ! · · ░░░░│
+|░▒▒░░ ▒  ░ ░· · · · ! ~ ·  *△  *   *   *   *   *· · ~ · ~ ! ~ · ~ ! !  ░ ░│
+|░  ░░░▒░░░  · ~ ~ ! ~ ~ ! · · · ·    *  ⌂    *  ~ · · · ~ ~ ~ · ~ ~ ·  ░  │
+|  ░░ ░  ░▒░▒~ · · · · · · ~ ~ · ·  * % *   *   *◆  *▲!◆o· ~ ! ~ ~ · ~     │
+|░ ▒░░ ▒ ▒ ░░~ · ~ · ~ ~ · · ~ · · ·  *◆  *   *· · ~ · · ~ · ~ · · ! ·  ▒░░│
+|░░░▒░░▒░▒░ ░~ ~ ~ ~ ~ · · ~ ! · ~ · ·  *   *~ · ~ ~ · · ~ ~ · ~ · ~ ·  ░ ░│
+|▒ ░▒░░▒ ░  ▒▒░~ · · ~ ~ · · ~ · · ~ · ~ · · · ! · · · ~ ~ · ~ ! ~ ·  ░░▒░ │
+| ░░░ ░░░▒  ░▒▒· ! ~ ~ · · ~ · ~ ~ · ~ ~ · ~ · · · ! ~ ~ ~ ~ · ~ ~ ~ ░░░░▒░│
+|▒░   ░    ░░░ ~ · · · · · · ~ ~ ~ ~ ~ ~ · ~ ~ ! · ~ · ~ · ~ ~ · ~ · ░  ▒░ │
+|░░░░ ░░▒░░░░░  ▒· ~ ~ ~ ~ · · · ~ · ~ · · ~ ~ · ~ · ~ · ! ~ ~ ~ ~ ░░ ░░░ ░│
+|░░░ ▒░ ▒ ▒  ░░ ░! ! · ~ ~ · · · ~ ~ ~ · ~ · · · · ~ · · ~ ~ ~ ! · ▒  ▒ ░  │
+|▒░░ ░  ░░ ▒▒░ ░  ▒· · ~ ~ · ~ · · ! ~ · ~ ~ · · ! ~ ~ · ~ ~ · ~ ░░▒░ ░▒ ▒ │
+|  ▒ ░░▒▒░░░ ░░ ▒    ! ~ ~ · · · ~ ~ ! · ~ ~ ! · ~ ~ · · ~ ~ ~     ▒░ ▒░ ░░│
+|@ you  ◆ hunt  · quiet  ~ rough  ! storm  ! siege  & nest  # lock  ⌂ home │
+|▲ base  △ rising  % wreck  o adrift  › ship  * named                      │
+|
+| arrows look · Enter go · Space to the ship · Tab next page · Esc back
+
+the same, 80 by 24
+| Chart  Ship  Fitting  Crew  House  Log                  out at 31,13  bank 15
+| hull 21/30   fuel 6/10   at risk 23/60 +1   3 jumps to home   hurt Hedda 58
+|──────────────────────────────────────────────────────────────────────────────
+|▒   ▒▒░░~ ! ~ ~ ~ ~ ! · ! ~ · · · ~ ~ ~ ~ ~ │ Sector 30,12             scouted
+|▒  ░▒ ~ ~ · ~ · ~ ~ · ! ~ ~ · · ~ · ! · ~ ~ │ near space       1 jump from you
+|   ░! · ~ · ! ~ · ~ · ~ ~ ! · · · ! ~ · ~ ! │ Hiss                     a glyph
+|  · · ~ · ~ ~ ~ ~ ~ ~ ! · · ~ ~ ~ · ~ ~ ~ ~ │ hull 16      shields 3 engines 1
+|░ · · ~ ~ · · ! · ! ! · · · · ~ · · · · ~ ! │ breath            a shot, static
+|! · · ~ ~ ~ ~ ~ ~ ~ ~ ~ · ! ~ · · ~ · · ~ ~ │ spit      a shot, hull 2, static
+|~ ~ ! ~ · ~ · ~ ~ ~ · ~ · ~ ! ~ ! ~ ~ ~ · ~ │ carries a long ear
+|~ ~ ! · ~ ~ ~ · ~ ~ ~ & · · ! · ~ ~ · · ~ ~ │ Shallows: what lives here is
+|· ~ ~ ~ ~ · ~ ~ ~ ~ ~ ~  @  #›· ~ ~ ~ ~ ~ · │ over a third slower
+|! ~ · ~ ~ · · · · · ·  *   *   *· ~ ~ ~ · · │
+|· · · ! ~ ·  *△  *   *   *   *   *· · ~ · ~ │ j jump into the dark at 30,12
+|~ ~ ! ~ ~ ! · · · ·    *  ⌂    *  ~ · · · ~ │   1 fuel
+|· · · · · · ~ ~ · ·  * % *   *   *◆  *▲!◆o· │ h let the ship fly home
+|· ~ · ~ ~ · · ~ · · ·  *◆  *   *· · ~ · · ~ │   2 fuel, 6 hours
+|@ you  ◆ hunt  · quiet  ~ rough  ! storm    │
+|! siege  & nest  # lock  ⌂ home  ▲ base     │
+|△ rising  % wreck  o adrift  › ship  * named│
+|
+| arrows look · Enter go · Space to the ship · Tab next page · Esc back
+
+out beside a hunt, 120 by 36
+| Chart  Ship  Fitting  Crew  House  Log                                                          out at 35,16  bank 15
+| hull ━━━━━━━━━━ 30/30   fuel ━━━━━━━━ 10/10   at risk 0/60   3 jumps to home   crew 2 well
+|──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+| ▒ ▒░ ░    ░~ ! ~ ~ · ! · · ~ · · · ~ ~ ~ ~ ! ░░░░  ▒ ░░░░░░  ▒░░░  ░░░░ ░│ Sector 36,17                           lit
+| ░▒   ▒▒░░~ ! ~ ~ ~ ~ ! · ! ~ · · · ~ ~ ~ ~ ~ ~ ░    ▒░░ ░ ░ ░ ▒ ░░ ░░▒▒ ░│ near space                 1 jump from you
+|▒░▒  ░▒ ~ ~ · ~ · ~ ~ · ! ~ ~ · · ~ · ! · ~ ~ · · ▒░ ░░░▒  ░░    ▒░░ ░ ▒ ▒│ Your hunt: a fight waits here.
+|░░   ░! · ~ · ! ~ · ~ · ~ ~ ! · · · ! ~ · ~ ! ~ ~ ~ ▒▒░ ░  ░▒ ░     ▒░    │ pays 10 salvage             lights nothing
+| ░  · · ~ · ~ ~ ~ ~ ~ ~ ! · · ~ ~ ~ · ~ ~ ~ ~ ~ ! · · ▒▒░░ ▒▒▒░░ ░ ░░▒▒  ▒│ Lurk                               a glyph
+|░░░ · · ~ ~ · · ! · ! ! · · · · ~ · · · · ~ ! ! ~ ~ ~ ░ ▒░░  ▒░░▒░░    ▒ ▒│ hull 23                shields 2 engines 1
+|▒ ! · · ~ ~ ~ ~ ~ ~ ~ ~ ~ · ! ~ · · ~ · · ~ ~ ~ · ~ ~ · ▒▒ ░░ ░ ░ ░▒░▒░░▒ │ spit                a shot, hull 2, static
+|  ~ ~ ! ~ · ~ · ~ ~ ~ · ~ · ~ ! ~ ! ~ ~ ~ · ~ ~ · · ~ · ▒▒░░░ ░░░▒ ░░░▒  ▒│ flick                       a shot, hull 1
+|░ ~ ~ ! · ~ ~ ~ · ~ ~ ~ ! · · ! · ~ ~ · · ~ ~ ! · ~ ~ ~ ░ ░  ░▒░ ▒░ ▒░    │ Sheltered water: what lives here is half
+|! · ~ ~ ~ ~ · ~ ~ ~ ~ ~ ~  *  #›· ~ ~ ~ ~ ~ · ~ · · · ~ ~ ▒░░░ ▒░░ ░░▒░░ ░│ as fast, and slow to run
+|! ! ~ · ~ ~ · · · · · ·  *   *   *· ~ ~ ~ · · ~ ~ ~ ! · · ░░░░ ░▒ ▒▒ ▒░░ ░│ a ruin, no name yet                  tomek
+|· · · · ! ~ ·  *△  *   *   *   *   *· · ~ · ~ ! ~ · ~ ! !  ░ ░   ░  ░░░░ ░│
+|· ~ ~ ! ~ ~ ! · · · ·    *  ⌂    * @~ · · · ~ ~ ~ · ~ ~ ·  ░    ░     ░░ ▒│ j jump in and fight the lurk        1 fuel
+|~ · · · · · · ~ ~ · ·  * % *   *   *◆  *▲!◆o· ~ ! ~ ~ · ~     ░ ▒  ░░   ░ │ c see what was found here
+|~ · ~ · ~ ~ · · ~ · · ·  *◆  *   *· · ~ · · ~ · ~ · · ! ·  ▒░░░ ░░ ░▒    ░│ h let the ship fly home    2 fuel, 6 hours
+|~ ~ ~ ~ ~ · · ~ ! · ~ · ·  *   *~ · ~ ~ · · ~ ~ · ~ · ~ ·  ░ ░  ░▒▒░░░ ░  │
+|▒░~ · · ~ ~ · · ~ · · ~ · ~ · · · ! · · · ~ ~ · ~ ! ~ ·  ░░▒░ ░░   ░▒▒▒░░▒│
+|▒▒· ! ~ ~ · · ~ · ~ ~ · ~ ~ · ~ · · · ! ~ ~ ~ ~ · ~ ~ ~ ░░░░▒░ ░    ▒  ░░ │
+|░ ~ · · · · · · ~ ~ ~ ~ ~ ~ · ~ ~ ! · ~ · ~ · ~ ~ · ~ · ░  ▒░  ▒  ▒ ░ ░  ▒│
+|░  ▒· ~ ~ ~ ~ · · · ~ · ~ · · ~ ~ · ~ · ~ · ! ~ ~ ~ ~ ░░ ░░░ ░░▒░░▒ ░░    │
+|░░ ░! ! · ~ ~ · · · ~ ~ ~ · ~ · · · · ~ · · ~ ~ ~ ! · ▒  ▒ ░   ░░░  ▒▒▒  ▒│
+|░ ░  ▒· · ~ ~ · ~ · · ! ~ · ~ ~ · · ! ~ ~ · ~ ~ · ~ ░░▒░ ░▒ ▒ ░ ░   ░░  ░ │
+|░░ ▒    ! ~ ~ · · · ~ ~ ! · ~ ~ ! · ~ ~ · · ~ ~ ~     ▒░ ▒░ ░░▒░ ░▒░▒░ ░ ░│
+| ░  ░ ▒▒  · ! ! ~ · · ~ ~ ~ ~ · ! · · ~ ! · ~ ·   ░     ░▒░ ░░░░░▒░▒ ▒ ▒░░│
+| ▒░░  ░░░░░ · ~ · ! ~ ~ ~ ~ ~ ~ ~ ! ~ ! ! ~ ! ▒░░  ░░▒░ ░░░ ░  ░░░ ░ ░ ▒ ░│
+| ░▒░░    ░ ░▒░░░~ ~ ~ ! ! ~ · ~ · ~ ~ ~ ~  ░▒  ▒ ░▒ ▒░▒▒ ░▒░▒░▒ ░▒ ░░ ▒ ▒░│
+| ░ ░ ░ ░░  ▒░ ░▒░ ░▒ ░~ ! ~ · ~ ~ ~    ░  ░  ░     ▒░▒▒░  ▒░░▒░▒▒▒ ░░░░░░░│
+|@ you  ◆ hunt  · quiet  ~ rough  ! storm  ! siege  # lock  ⌂ home  ▲ base │
+|△ rising  % wreck  o adrift  › ship  * named                              │
+|
+| arrows look · Enter go · Space to the ship · Tab next page · Esc back
+
+the same, 80 by 24
+| Chart  Ship  Fitting  Crew  House  Log                  out at 35,16  bank 15
+| hull 30/30   fuel 10/10   at risk 0/60   3 jumps to home   crew 2 well
+|──────────────────────────────────────────────────────────────────────────────
+|~ ~ ~ ~ ~ ~ · ! ~ · · ~ · · ~ ~ ~ · ~ ~ · ▒▒│ Sector 36,17                 lit
+|· ~ ~ ~ · ~ · ~ ! ~ ! ~ ~ ~ · ~ ~ · · ~ · ▒▒│ near space       1 jump from you
+|~ · ~ ~ ~ ! · · ! · ~ ~ · · ~ ~ ! · ~ ~ ~ ░ │ Your hunt: a fight waits here.
+|~ ~ ~ ~ ~ ~  *  #›· ~ ~ ~ ~ ~ · ~ · · · ~ ~ │ pays 10 salvage   lights nothing
+|· · · · ·  *   *   *· ~ ~ ~ · · ~ ~ ~ ! · · │ Lurk                     a glyph
+| *△  *   *   *   *   *· · ~ · ~ ! ~ · ~ ! ! │ hull 23      shields 2 engines 1
+|· · · ·    *  ⌂    * @~ · · · ~ ~ ~ · ~ ~ · │ spit      a shot, hull 2, static
+|~ ~ · ·  * % *   *   *◆  *▲!◆o· ~ ! ~ ~ · ~ │ flick             a shot, hull 1
+|· ~ · · ·  *◆  *   *· · ~ · · ~ · ~ · · ! · │ Sheltered water: what lives here
+|~ ! · ~ · ·  *   *~ · ~ ~ · · ~ ~ · ~ · ~ · │ is half as fast, and slow to run
+|· ~ · · ~ · ~ · · · ! · · · ~ ~ · ~ ! ~ ·  ░│ a ruin, no name yet        tomek
+|~ · ~ ~ · ~ ~ · ~ · · · ! ~ ~ ~ ~ · ~ ~ ~ ░░│
+|· ~ ~ ~ ~ ~ ~ · ~ ~ ! · ~ · ~ · ~ ~ · ~ · ░ │ j jump in and fight the lurk
+|· · · ~ · ~ · · ~ ~ · ~ · ~ · ! ~ ~ ~ ~ ░░ ░│   1 fuel
+|@ you  ◆ hunt  · quiet  ~ rough  ! storm    │ c see what was found here
+|! siege  # lock  ⌂ home  ▲ base  △ rising   │ h let the ship fly home
+|% wreck  o adrift  › ship  * named          │   2 fuel, 6 hours
+|
+| arrows look · Enter go · Space to the ship · Tab next page · Esc back
+
+fitting on a trip, 120 by 36
+| Chart  Ship  Fitting  Crew  House  Log                                                          out at 34,16  bank 15
+| hull ━━━━━━━━━━ 30/30   fuel ━━━━━━━━ 10/10   at risk 0/60 +1   2 jumps to home   crew 2 well
+|──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+|    ┌─────┬─────┬─────┐                     │ Guns
+|▐███│eng 2│shi 2│gun 2├─────╮               │   light pulse, 1 power
+|▐███│             2    helm ╰╮              │   needle, 1 power
+|    ├── ──┼── ──┼─────┤      ╞══            │ Parts
+|▐███│med 1│bunks sca 1  1   ╭╯              │   free
+|▐███│           │     ├─────╯               │   free
+|    └─────┴─────┴─────┘                     │ In the hold
+|                                            │ ▸ long ear
+|1 Bruna     ━━━━━━ able helm                │ Locker
+|2 Hedda     ━━━━━━ able guns                │   cutting arm                                                at a base
+|                                            │ ────────────────────────────────────────────────────────────────────────
+|As a fight starts                           │ Long ear
+|power   6, and 8 would be used              │ sees only a shape → its parts
+|shields 1 layer                             │ The scanner sees 1 level further than its power, and even with none.
+|dodge   23%                                 │ Fitting is free out here too, but not in a fight or an event. The
+|scanner no power yet                        │ locker, the store, selling and repairs are at a base.
+|guns    2 of 2 fed, 5 spikes                │
+|hold    60 salvage, 2 things                │
+|                                            │
+|                                            │
+|                                            │
+|                                            │
+|                                            │
+|                                            │
+|                                            │
+|                                            │
+|                                            │
+|                                            │
+|                                            │
+|
+| ↑↓ pick · Enter fit · Tab next page · Esc back
+
+the same, 80 by 24
+| Chart  Ship  Fitting  Crew  House  Log                  out at 34,16  bank 15
+| hull 30/30   fuel 10/10   at risk 0/60 +1   2 jumps to home   crew 2 well
+|──────────────────────────────────────────────────────────────────────────────
+|    ┌─────┬─────┬─────┐          │ Guns
+|▐███│eng 2│shi 2│gun 2├─────╮    │   light pulse, 1 power
+|▐███│             2    helm ╰╮   │   needle, 1 power
+|    ├── ──┼── ──┼─────┤      ╞══ │ Parts
+|▐███│med 1│bunks sca 1  1   ╭╯   │   free
+|▐███│           │     ├─────╯    │   free
+|    └─────┴─────┴─────┘          │ In the hold
+|                                 │ ▸ long ear
+|1 Bruna     ━━━━━━ able helm     │ Locker                                    ↓
+|2 Hedda     ━━━━━━ able guns     │ ───────────────────────────────────────────
+|                                 │ Long ear
+|As a fight starts                │ sees only a shape → its parts
+|power   6, and 8 would be used   │ The scanner sees 1 level further than its
+|shields 1 layer                  │ power, and even with none.
+|dodge   23%                      │ Fitting is free out here too, but not in a
+|scanner no power yet             │ fight or an event. The locker, the store,
+|guns    2 of 2 fed, 5 spikes     │ selling and repairs are at a base.
+|
+| ↑↓ pick · Enter fit · Tab next page · Esc back
+
+an event, one choice out of reach, 120 by 36
+| Here  Ship  Fitting  Crew  House  Log                                                           out at 34,12  bank 15
+| hull ━━━━━━━━━━ 30/30   fuel ━━━━━━━━ 10/10   at risk 0/60   crew 2 well
+|──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+|    ┌─────┬─────┬─────┐                     │
+|▐███│eng 2│shi 2│gun 2├─────╮               │ Something is tapping
+|▐███│             2    helm ╰╮              │ at 34,12
+|    ├── ──┼── ──┼─────┤      ╞══            │
+|▐███│med 1│bunks sca 1  1   ╭╯              │ A dead hull, turning slowly. No lights.
+|▐███│           │     ├─────╯               │ Something inside it is tapping, evenly, and it stops when you
+|    └─────┴─────┴─────┘                     │ listen.
+|                                            │
+|1 Bruna     ━━━━━━ able helm                │   Dock and open it
+|2 Hedda     ━━━━━━ able guns                │   Listen first                             needs scanner level 2
+|                                            │   Mark it and take what is drifting outside
+|As a fight starts                           │
+|power   6, and 8 would be used              │
+|shields 1 layer                             │
+|dodge   23%                                 │
+|scanner no power yet                        │
+|guns    2 of 2 fed, 5 spikes                │
+|hold    60 salvage, 2 things                │
+|                                            │
+|                                            │
+|                                            │
+|                                            │
+|                                            │
+|                                            │
+|                                            │
+|                                            │
+|                                            │
+|                                            │
+|                                            │
+|
+| ↑↓ pick · Enter do it · Tab next page · Esc back
+
+the same, 80 by 24
+| Here  Ship  Fitting  Crew  House  Log                   out at 34,12  bank 15
+| hull 30/30   fuel 10/10   at risk 0/60   crew 2 well
+|──────────────────────────────────────────────────────────────────────────────
+|
+|  Something is tapping
+|  at 34,12
+|
+|  A dead hull, turning slowly. No lights.
+|  Something inside it is tapping, evenly, and it stops when you
+|  listen.
+|
+|    Dock and open it
+|    Listen first                             needs scanner level 2
+|    Mark it and take what is drifting outside
+|
+|
+|
+|
+|
+|
+|
+| ↑↓ pick · Enter do it · Tab next page · Esc back
+
+a fight won, 80 by 24
+| Chart  Ship  Fitting  Crew  House  Log                  out at 30,12  bank 15
+| hull 13/30   fuel 7/10   at risk 38/60 +1   4 jumps to home
+|──────────────────────────────────────────────────────────────────────────────
+|▒   ▒▒░░~ ! ~ ~ ~ ~ ! · ! ~ · · · ~ ~ ~ ~ ~ │ Sector 30,12                 lit
+|▒  ░▒ ~ ~ · ~ · ~ ~ · ! ~ ~ · · ~ · ! · ~ ~ │ near space          you are here
+|   ░! · ~ · ! ~ · ~ · ~ ~ ! · · · ! ~ · ~ ! │ an ice world, no name yet    You
+|  · · ~╭ Won ─────────────────────────────────────────────────────────╮
+|░ · · ~│ The hiss is beaten.                                          │ng
+|! · · ~│ In the hold: 15 salvage.                                     │
+|~ ~ ! ~│ 8 off the hull: 13 of 30 left.                               │
+|~ ~ ! ·│ Bruna is hurt, 35 of 100.                                    │e
+|· ~ ~ ~│ 30,12 is lit, for everyone.                                  │
+|! ~ · ~│ You are the first to see an ice world.                       │
+|· · · !│                                                              │
+|~ ~ ! ~│  Enter name it · Esc later                                   │
+|· · · ·╰──────────────────────────────────────────────────────────────╯
+|· ~ · ~ ~ · · ~ · · ·  *◆  *   *· · ~ · · ~ │
+|@ you  ◆ hunt  · quiet  ~ rough  ! storm    │
+|! siege  # lock  ⌂ home  ▲ base  △ rising   │
+|% wreck  o adrift  › ship  * named          │
+|
+
+a hunt won, 80 by 24
+| Chart  Ship  Fitting  Crew  House  Log                  out at 36,17  bank 15
+| hull 13/30   fuel 10/10   at risk 10/60   2 jumps to outpost 38,17
+|──────────────────────────────────────────────────────────────────────────────
+|~ ~ ~ ~ ~ ~ · ! ~ · · ~ · · ~ ~ ~ · ~ ~ · ▒▒│ Sector 36,17                 lit
+|· ~ ~ ~ · ~ · ~ ! ~ ! ~ ~ ~ · ~ ~ · · ~ · ▒▒│ near space          you are here
+|~ · ~ ~╭ Won ─────────────────────────────────────────────────────────╮  tomek
+|~ ~ ~ ~│ The lurk is beaten.                                          │
+|· · · ·│ In the hold: 10 salvage.                                     │ng
+| *△  * │ 17 off the hull: 13 of 30 left.                              │
+|· · · ·│ Bruna is hurt, 35 of 100.                                    │
+|~ ~ · ·│ That is what the hunt paid. It lit nothing: 36,17 was lit    │
+|· ~ · ·│ already.                                                     │
+|~ ! · ~│ 2 more to hunt today.                                        │
+|· ~ · ·│                                                              │
+|~ · ~ ~│  Enter go on                                                 │
+|· ~ ~ ~╰──────────────────────────────────────────────────────────────╯
+|· · · ~ · ~ · · ~ ~ · ~ · ~ · ! ~ ~ ~ ~ ░░ ░│
+|@ you  ◆ hunt  · quiet  ~ rough  ! storm    │
+|! siege  # lock  ⌂ home  ▲ base  △ rising   │
+|% wreck  o adrift  › ship  * named          │
+|
+
+naming what was there, 120 by 36
+| Chart  Ship  Fitting  Crew  House  Log                                                          out at 30,12  bank 15
+| hull ━━━━━───── 13/30   fuel ━━━━━━── 7/10   at risk 38/60 +1   4 jumps to home   hurt Bruna 35, Hedda 58
+|──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+| ░░░░▒   ░ ░  ▒▒░  ▒   ▒░ ▒░░  ░  ░░░ ░   ░░ ░░░░ ░▒ ░▒▒░▒░░▒ ░ ░▒░ ░░░  ░│ Sector 30,12                           lit
+|░░░▒ ▒ ░ ░░▒░▒ ░▒ ▒░ ░     ░▒░░░░▒  ░░ ░ ░░ ░ ▒ ▒░▒   ░ ░░░ ▒░░ ░▒░▒░░░░░ │ near space                    you are here
+|▒░░░ ░▒  ░░░▒░░       ░░▒▒  ░ ░░  ~ ~ ~ · · ! ·  ░   ░░ ░  ░ ▒▒░ ░░░ ▒ ░▒ │ an ice world, no name yet              You
+|▒  ▒░ ░ ░░░░░ ░▒░ ▒ ░▒░▒ ░ ▒! ! ! ~ ~ · ~ · · ~ ~ · ~  ▒░░░ ▒░ ▒ ░▒▒▒░ ▒░ │
+|▒▒░▒    ░░   ▒ ▒░ ░    ░~ ! ~ ~ · ! · · ┌ The atlas ────────────────── 30,12 ┐search here for something hidden  1 fuel
+|    ▒▒░▒░    ░▒   ▒▒░░~ ! ~ ~ ~ ~ ! · ! │                 ⢄⣀⠄⠁ ⢤⣶⢶⠖    ⠁⠄    │name what you found here
+| ░░▒ ░░ ▒░▒ ▒░▒  ░▒ ~ ~ · ~ · ~ ~ · ! ~ │               ⠄⠿⠋⠁   ⠁ ⠁   ⢀⣄⣀⢄⢁⠔  │let the ship fly home   2 fuel, 24 hours
+| ░░▒ ░▒▒░░▒▒░░   ░! · ~ · ! ~ · ~ · ~ ~ │             ⠄⢁⠄⠁     ⢀⠔⢁⠔⢁⠼⣿⣿⣿⢿⢿⠿  │
+|▒ ░▒    ░░░░ ░  · · ~ · ~ ~ ~ ~ ~ ~ ! · │           ⢀⠁⠐⠁⠄⠁ ⢀⠔⢥⠔⢁⠔⢡⣽⣵⣽⣿⣿⣅⠔⢁⠜  │
+| ░░  ░▒ ░  ░░░░ · · ~ ~ · · ! · ! ! · · │          ⢀⠇ ⢀⣥ ⢁⢴⢽⠝⢍⠝⠁⢽⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿  │
+|▒ ░▒░ ░▒ ░░░▒ ! · · ~ ~ ~ ~ ~ ~ ~ ~ ~ · │            ⠁⠌⠏ ⠁⢿⣽⠟⠁  ⢜⣽⣿⣿⣿⣿⠄ ⢽⣿⣿  │
+|░░░▒▒▒░   ░   ~ ~ ! ~ · ~ · ~ ~ ~ · ~ · │          ⠁  ⠄⠁ ⢀⢼⣽⠕⢁⠔⣵⢿⣽⣿⣿⣿⣿⣷⣵⣿⣿⣿  │
+|▒▒░░ ▒░▒ ░░ ░ ~ ~ ! · ~ ~ ~ · ~ ~ ~  @· │          ⠁  ⠄⢀⢴⣿⢿⣿⠟⢁⢼⣿⣿⣿⣿⣿⣿⣿⣿⣿⢿⣽⢿  │
+|░░░░   ░░ ░▒! · ~ ~ ~ ~ · ~ ~ ~ ~ ~ ~  *│          ⠁ ⣁⠄⢡⣿⣿⢿⣽⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⢿⢽⢿⣽⣿  │
+|▒ ▒░░░░ ░  ░! ! ~ · ~ ~ · · · · · ·  *  │           ⠔⢽⢷⣽⣿⣿⢿⣿⣿⠁ ⠈⢿⢿⢿⢿⢿⢽⢿⣽⣿⣿⣿  │
+|░▒▒░░ ▒  ░ ░· · · · ! ~ ·  *△  *   *   *│  `         ⠙⣽⣿⣿⠉⠈⢹⢿⣷⠄⢠⣴⣌⢝⢽⢿⣽⣿⣿⣿⣿⣿  │
+|░  ░░░▒░░░  · ~ ~ ! ~ ~ ! · · · ·    *  │       ,     ⠻⣝⠿⢅⠄ ⢿⣽⢧⢙⢛⢣⢿⣽⢿⣿⣿⣿⣿⣿⣿  │
+|  ░░ ░  ░▒░▒~ · · · · · · ~ ~ · ·  * % *│                                    │
+|░ ▒░░ ▒ ▒ ░░~ · ~ · ~ ~ · · ~ · · ·  *◆ │ Name: Henian 50                    │
+|░░░▒░░▒░▒░ ░~ ~ ~ ~ ~ · · ~ ! · ~ · ·  *│ ice world                   common │
+|▒ ░▒░░▒ ░  ▒▒░~ · · ~ ~ · · ~ · · ~ · ~ │ signal ██████████·············· 43 │
+| ░░░ ░░░▒  ░▒▒· ! ~ ~ · · ~ · ~ ~ · ~ ~ │ found by mat           14 Mar 2026 │
+|▒░   ░    ░░░ ~ · · · · · · ~ ~ ~ ~ ~ ~ └────────────────────────────────────┘
+|░░░░ ░░▒░░░░░  ▒· ~ ~ ~ ~ · · · ~ · ~ ·  Enter keep it · Esc later
+|░░░ ▒░ ▒ ▒  ░░ ░! ! · ~ ~ · · · ~ ~ ~ · ~ · · · · ~ · · ~ ~ ~ ! · ▒  ▒ ░  │
+|▒░░ ░  ░░ ▒▒░ ░  ▒· · ~ ~ · ~ · · ! ~ · ~ ~ · · ! ~ ~ · ~ ~ · ~ ░░▒░ ░▒ ▒ │
+|  ▒ ░░▒▒░░░ ░░ ▒    ! ~ ~ · · · ~ ~ ! · ~ ~ ! · ~ ~ · · ~ ~ ~     ▒░ ▒░ ░░│
+|@ you  ◆ hunt  · quiet  ~ rough  ! storm  ! siege  # lock  ⌂ home  ▲ base │
+|△ rising  % wreck  o adrift  › ship  * named                              │
+|
+
+a trip banked, 80 by 24
+| Ship  Fitting  Store  Crew  Chart  House  Log         docked at home  bank 38
+| hull 21/30   fuel 6/10   hurt Hedda 58
+|──────────────────────────────────────────────────────────────────────────────
+|    ┌─────┬─────┬─────┐          │ Make ready
+|▐███│eng 2│shi 2│gun 2├─────╮    │ ▸ Launch from home                  ready
+|▐███│             2    helm ╰╮   │   Repair the hull              free today
+|    ├── ──┼── ──┼─────┤      ╞══ │   Fill the tank                free today
+|▐███│me╭ Docked ──────────────────────────────────────────────────────╮ free
+|▐███│  │ The ship is safe at home.                                    │
+|    └──│ Yours now: 23 salvage and a needle.                          │ys 10
+|       │ 38 salvage in the bank.                                      │ys 12
+|1 Bruna│ This trip lit 2 sectors.                                     │ays 9
+|2 Hedda│                                                              │      ↓
+|       │  Enter go on                                                 │───────
+|As a fi╰──────────────────────────────────────────────────────────────╯
+|power   6, and 8 would be used   │ You at the helm, jump by jump. The tank
+|shields 1 layer                  │ holds 6 jumps.
+|dodge   23%                      │ A dark sector you clear gives its jump
+|scanner no power yet             │ back. The chart has other bases to leave
+|guns    2 of 2 fed, 5 spikes     │ from, and expeditions.
+|
+
+wrecked, 80 by 24
+| Ship  Fitting  Store  Crew  Chart  House  Log         docked at home  bank 15
+| hull 10/30   fuel 6/10   hurt Bruna 35, Hedda 58
+|──────────────────────────────────────────────────────────────────────────────
+|    ┌─────┬─────┬─────┐          │ Make ready
+|▐███│en╭ Lost ────────────────────────────────────────────────────────╮ready
+|▐███│  │ The hull gave way.                                           │today
+|    ├──│ Bruna is hurt, 35 of 100.                                    │today
+|▐███│me│                                                              │ free
+|▐███│  │ The hiss won. The ship was towed in.                         │
+|    └──│ 18 salvage and a long ear stayed at 30,12. Go back for it,   │ys 10
+|       │ or somebody else will: half is theirs then.                  │ys 12
+|1 Bruna│ The hull is patched to 10 of 30, and it can fly as it is.    │ays 9
+|2 Hedda│ A full repair is free today.                                 │      ↓
+|       │ Everything fitted is still yours.                            │───────
+|As a fi│                                                              │
+|power  │  Enter go on                                                 │ank
+|shields╰──────────────────────────────────────────────────────────────╯
+|dodge   23%                      │ A dark sector you clear gives its jump
+|scanner no power yet             │ back. The chart has other bases to leave
+|guns    2 of 2 fed, 5 spikes     │ from, and expeditions.
+|
+
+what an expedition did, 80 by 24
+| Ship  Fitting  Store  Crew  Chart  House  Log         docked at home  bank 15
+| hull 9/30   fuel 10/10   hurt Bruna 30
+|──────────────────────────────────────────────────────────────────────────────
+|    ┌─────┬─────┬─────┐          │ Make ready
+|▐███│eng 2│shi 2│gun 2├─────╮    │ ▸ Launch from home                  ready
+|▐███│  ╭ Expedition to 30,12 ─────────────────────────────────────────╮today
+|    ├──│ They met a hiss at 30,12 and had to turn back.               │ left
+|▐███│me│ The sector is scouted now: you know what waits there.        │ free
+|▐███│  │ They brought nothing back.                                   │
+|    └──│                                                              │ys 10
+|       │ The ship now                                                 │ys 12
+|1 Bruna│ Hull 9 of 30.                                                │ays 9
+|2 Hedda│ Bruna is badly hurt.                                         │      ↓
+|       │                                                              │───────
+|As a fi│  Enter go on                                                 │
+|power  ╰──────────────────────────────────────────────────────────────╯ank
+|shields 1 layer                  │ holds 10 jumps.
+|dodge   23%                      │ A dark sector you clear gives its jump
+|scanner no power yet             │ back. The chart has other bases to leave
+|guns    2 of 2 fed, 5 spikes     │ from, and expeditions.
+|
+
+a siege, 120 by 36
+| Ship  Fitting  Store  Crew  Chart  House  Log                                                 docked at home  bank 15
+| hull ━━━━━━━━━━ 30/30   fuel ━━━━━━━━ 10/10   crew 2 well
+|──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+|▸ Siege of 38,17                 1 of 4, 1d 19h   │ The dark is at outpost 38,17
+|  Outpost 38,17                            yard   │ ██████░░░░░░░░░░░░░░░░░░                                    1 of 4
+|  Outpost 26,15                67 salvage to go   │ 1d 19h left. If it is not held, the outpost falls and has to be
+|  tomek's wreck at 30,17 18 salvage and a long…   │ paid for again.
+|  tomek                         adrift at 39,17   │ Each captain's win counts once. Dock there or fly there, then
+|  ida                              out at 33,13   │ press w on the chart. You have one try a day.
+|                                                  │ Waves beaten by ida.
+|                                                  │
+|                                                  │ Every wave is
+|                                                  │ Hiss                                                       a glyph
+|                                                  │ hull 16                                        shields 3 engines 1
+|                                                  │ breath                                              a shot, static
+|                                                  │ spit                                        a shot, hull 2, static
+|                                                  │ carries a long ear
+|                                                  │
+|                                                  │
+|                                                  │
+|                                                  │
+|                                                  │
+|                                                  │
+|                                                  │
+|                                                  │
+|                                                  │
+|                                                  │
+|                                                  │
+|                                                  │
+|                                                  │
+|                                                  │
+|                                                  │
+|
+| ↑↓ pick · Enter show on the chart · Tab next page · Esc back
+
+the chart from the dock, 80 by 24
+| Ship  Fitting  Store  Crew  Chart  House  Log         docked at home  bank 15
+| hull 30/30   fuel 10/10   crew 2 well
+|──────────────────────────────────────────────────────────────────────────────
+|▒▒░░~ ! ~ ~ ~ ~ ! · ! ~ · · · ~ ~ ~ ~ ~ ~ ░ │ Sector 32,12                dark
+|▒ ~ ~ · ~ · ~ ~ · ! ~ ~ · · ~ · ! · ~ ~ · · │ near space      4 jumps from you
+|! · ~ · ! ~ · ~ · ~ ~ ! · · · ! ~ · ~ ! ~ ~ │ Forecast: quiet      for certain
+|· ~ · ~ ~ ~ ~ ~ ~ ! · · ~ ~ ~ · ~ ~ ~ ~ ~ ! │ An event, or only the site. Now
+|· ~ ~ · · ! · ! ! · · · · ~ · · · · ~ ! ! ~ │ and then a nest.
+|· ~ ~ ~ ~ ~ ~ ~ ~ ~ · ! ~ · · ~ · · ~ ~ ~ · │ to scan it: scanner 1    yours 1
+|! ~ · ~ · ~ ~ ~ · ~ · ~ ! ~ ! ~ ~ ~ · ~ ~ · │ Shallows: what lives here is
+|! · ~ ~ ~ · ~ ~ ~ ! · · ! · ~ ~ · · ~ ~ ! · │ over a third slower
+|~ ~ ~ · ~ ~ ~ ~ ~ ~  *  #›· ~ ~ ~ ~ ~ · ~ · │
+|· ~ ~ · · · · · ·  *   *   *· ~ ~ ~ · · ~ ~ │ e send an expedition, back in 24
+|· ! ~ ·  *△  *   *   *   *   *· · ~ · ~ ! ~ │   hours
+|! ~ ~ ! · · · ·    *  ⌂@   *  ~ · · · ~ ~ ~ │   4 fuel
+|· · · · ~ ~ · ·  * % *   *   *◆  *▲!◆o· ~ ! │
+|· ~ ~ · · ~ · · ·  *◆  *   *· · ~ · · ~ · ~ │
+|@ you  ◆ hunt  · quiet  ~ rough  ! storm    │
+|! siege  # lock  ⌂ home  ▲ base  △ rising   │
+|% wreck  o adrift  › ship  * named          │
+|
+| arrows look · Enter go · Space to the ship · Tab next page · Esc back
+
+an outpost, 80 by 24
+| Ship  Fitting  Store  Crew  Chart  House  Log         docked at home  bank 15
+| hull 30/30   fuel 10/10   crew 2 well
+|──────────────────────────────────────────────────────────────────────────────
+|  Siege of 38,17     1 of 4, 1d 19h   │ Outpost 38,17
+|▸ Outpost 38,17                yard   │ A yard: a store, and repairs at half
+|  Outpost 26,15    67 salvage to go   │ the price.
+|  tomek's wreck at 30,17 18 salvag…   │ Next: a beacon       144 salvage to go
+|  tomek             adrift at 39,17   │ It brings exact forecasts and free
+|  ida                  out at 33,13   │ scans around it.
+|                                      │
+|                                      │ Built by
+|                                      │ ida                         90 salvage
+|                                      │ You                         60 salvage
+|                                      │
+|                                      │
+|                                      │
+|                                      │
+|                                      │
+|                                      │
+|                                      │
+|
+| ↑↓ pick · Enter show on the chart · Tab next page · Esc back
+
+the log, 80 by 24
+| Ship  Fitting  Store  Crew  Chart  House  Log         docked at home  bank 15
+| hull 30/30   fuel 10/10   crew 2 well
+|──────────────────────────────────────────────────────────────────────────────
+|Today
+|17:15   tomek ran out of fuel at 39,17.
+|16:15   ida beat a wave at outpost 38,17.
+|15:15   The dark moved on outpost 38,17. Holding it takes 4 wins.
+|14:15   You lit 25,15 and found an ice world.
+|Yesterday
+|23:15   tomek gave 25 salvage to outpost 26,15.
+|23:15   tomek started an outpost at 26,15.
+|14:15   tomek lost to a lurk at 30,17 and left 18 salvage and a long ear
+|        there.
+|14:15   Marlo of tomek's crew died at 30,17.
+|00:15   Outpost 38,17 is a yard now.
+|12 March
+|18:15   ida named 33,17: Yistaera Reach.
+|10 March
+|20:15   A new map opened. All of it is dark.
+|
+|
+| ↑↓ scroll · Tab next page · Esc back
+
+the Old Signal, found, 120 by 36
+| Ship  Fitting  Store  Crew  Chart  House  Log                                                 docked at home  bank 15
+| hull ━━━━━━━━━━ 30/30   fuel ━━━━━━━━ 10/10   crew 2 well
+|──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+|▸ The Old Signal                  1 of 4 silent   │ The Old Signal, at 54,8
+|  Siege of 38,17                 1 of 4, 1d 19h   │ Four voices guard it. Each is silent for a while once enough
+|  Outpost 38,17                            yard   │ captains have won against it. All four silent at once open the
+|  Outpost 26,15               573 salvage to go   │ heart.
+|  tomek's wreck at 30,17 18 salvage and a long…   │
+|  tomek                         adrift at 39,17   │ The hum                                                0 of 1 wins
+|  ida                              out at 33,13   │ You had stopped noticing it, and that was the point.
+|                                                  │
+|                                                  │ The click                                         silent for 1d 6h
+|                                                  │ One of these for every second since the beginning.
+|                                                  │
+|                                                  │ The whisper                                            1 of 3 wins
+|                                                  │ It knows your name, and it is working through the others.
+|                                                  │ Won by you.
+|                                                  │
+|                                                  │ The carrier                                            0 of 1 wins
+|                                                  │ Everything else you heard out here was riding on it.
+|                                                  │
+|                                                  │
+|                                                  │
+|                                                  │
+|                                                  │
+|                                                  │
+|                                                  │
+|                                                  │
+|                                                  │
+|                                                  │
+|                                                  │
+|                                                  │
+|
+| ↑↓ pick · Enter show on the chart · Tab next page · Esc back
+
+which voice, 80 by 24
+| Chart  Ship  Fitting  Crew  House  Log                   out at 54,8  bank 15
+| hull 30/30   fuel 10/10   at risk 0/60   16 jumps to outpost 38,17
+|──────────────────────────────────────────────────────────────────────────────
+|▒░░ ░▒░▒░░░░░ ▒▒ ░ ░ ░ ░░  ▒░  ░░░░  ▒░░░ ▒▒│ Sector 54,8              scouted
+| ▒▒░ ░░╭ Whom do you face? ───────────────────────────────────────────╮re here
+|▒░ ▒ ░▒│ ▸ The hum                                      0 of 1 wins   │l is
+|░░  ▒ ░│   The click                               silent for 1d 6h   │
+|░    ▒░│   The whisper                        you have won this one   │e the
+|· ▒░ ░░│   The carrier                                  0 of 1 wins   │
+|~ ~ ▒▒░│                                                              │arges a
+|! · · ▒│ The hum                                              a glyph │
+|~ ~ ~ ░│ hull 43                                  shields 7 engines 0 │
+|· ~ ~ ·│ long note                                   jams 5 power 16s │
+|· · ~ ·│ drift                              5 at once, hull 1, static │
+|· ~ ~ ~│ verse                                        5 shots, hull 1 │
+|· · · ~│                                                              │
+|~ ~ ! ·│  ↑↓ pick · Enter fight it · Esc not now                      │
+|@ you  ╰──────────────────────────────────────────────────────────────╯
+|! siege  ◉ source  # lock  ⌂ home  ▲ base   │
+|△ rising  % wreck  o adrift  › ship  * named│
+|
+
+the last page, 80 by 24
+| The end  Chart  House  Log                            docked at home  bank 15
+| hull 30/30   fuel 10/10   crew 2 well
+|──────────────────────────────────────────────────────────────────────────────
+|
+|The atlas is finished.
+|3 captains lit 414 sectors and named 273 places.
+|The Old Signal fell on 14 March. A new map opens in 2d 20h, and all of it
+|will be dark.
+|
+|                                        lit      named built with   defended
+|ida                                     212        140        860          9
+|You                                     155        121       1240         12
+|tomek                                    47         12         90          1
+|
+|
+|
+|
+|
+|
+|
+|
+| ↑↓ scroll · Tab next page · Esc back
+
