@@ -252,7 +252,10 @@ async fn artboard_disclaimer_tour_choice_keeps_account_settings() {
     app.clubhouse.tutorial = Tutorial::VisitArtboard;
     app.set_screen(Screen::Artboard);
     let frame = render_plain(&mut app);
-    assert!(frame.contains("[S] show   [Enter] skip"), "frame={frame:?}");
+    assert!(
+        frame.contains("[S] show · [Enter] skip: the people"),
+        "frame={frame:?}"
+    );
     assert!(!frame.contains("Artboard may contain NSFW content"));
     assert!(!frame.contains("Always View"));
     assert!(!frame.contains("Mode       view"));
@@ -270,7 +273,10 @@ async fn artboard_disclaimer_tour_choice_keeps_account_settings() {
     assert!(app.profile_state.profile().artboard_disclaimer);
     wait_for_render_contains(&mut app, "Mode       view").await;
     let frame = render_plain(&mut app);
-    assert!(frame.contains("[Enter] next: people"), "frame={frame:?}");
+    assert!(
+        frame.contains("[Enter] next: the people"),
+        "frame={frame:?}"
+    );
     assert!(!frame.contains("Artboard may contain NSFW content"));
     let client = test_db.db.get().await.unwrap();
     let stored = User::get(&client, user.id).await.unwrap().unwrap();
@@ -303,7 +309,10 @@ async fn artboard_tour_stop_shows_the_board_when_the_disclaimer_is_off() {
     assert!(!app.artboard_disclaimer_visible());
     assert!(app.dartboard_state.is_some(), "seated on landing");
     let frame = render_plain(&mut app);
-    assert!(frame.contains("[Enter] next: people"), "frame={frame:?}");
+    assert!(
+        frame.contains("[Enter] next: the people"),
+        "frame={frame:?}"
+    );
     assert!(!frame.contains("[S] show"), "frame={frame:?}");
 
     app.handle_input(b"s");
@@ -3954,8 +3963,14 @@ async fn forced_tour_can_skip_artboard_without_viewing_it() {
     app.set_screen(Screen::Artboard);
 
     let frame = render_plain(&mut app);
-    assert!(frame.contains("Tour: artboard (page 4)"), "frame={frame:?}");
-    assert!(frame.contains("[S] show   [Enter] skip"), "frame={frame:?}");
+    assert!(
+        frame.contains("the tour · [4] the artboard"),
+        "frame={frame:?}"
+    );
+    assert!(
+        frame.contains("[S] show · [Enter] skip: the people"),
+        "frame={frame:?}"
+    );
     assert!(!frame.contains("Mode       view"));
     assert!(!frame.contains("Back to Chat"));
 
@@ -4033,10 +4048,10 @@ async fn forced_tour_skips_the_practice_table_on_a_small_terminal() {
 
     let frame = render_plain(&mut app);
     assert!(
-        frame.contains("This table needs a bigger window"),
+        frame.contains("this table needs a bigger window"),
         "frame={frame:?}"
     );
-    assert!(frame.contains("[Enter] next: big games"), "frame={frame:?}");
+    assert!(frame.contains("[Enter] next: the games"), "frame={frame:?}");
 
     app.handle_input(b"\r");
     assert_eq!(app.screen, Screen::Games);
@@ -4071,7 +4086,7 @@ async fn forced_tour_quit_confirm_shows_over_the_held_stations_modal() {
         frame.contains("Clicked by mistake, right?"),
         "frame={frame:?}"
     );
-    assert!(!frame.contains("Tour: radio"), "frame={frame:?}");
+    assert!(!frame.contains("the tour · the radio"), "frame={frame:?}");
 
     app.handle_input(b"\x1b");
     app.pending_escape_started_at = Some(std::time::Instant::now() - Duration::from_secs(1));
@@ -4081,7 +4096,7 @@ async fn forced_tour_quit_confirm_shows_over_the_held_stations_modal() {
         !frame.contains("Clicked by mistake, right?"),
         "frame={frame:?}"
     );
-    assert!(frame.contains("Tour: radio"), "frame={frame:?}");
+    assert!(frame.contains("the tour · the radio"), "frame={frame:?}");
     assert_eq!(app.clubhouse.tutorial, Tutorial::VisitMusic);
 }
 
@@ -4112,7 +4127,7 @@ async fn forced_tour_board_route_ends_in_the_chat_off_a_won_board() {
     assert_eq!(app.clubhouse.tutorial, Tutorial::Welcome);
     let frame = render_plain(&mut app);
     assert!(
-        frame.contains("This short tour shows you the chat and one puzzle."),
+        frame.contains("the chat, then the board is yours"),
         "frame={frame:?}"
     );
 
@@ -4142,7 +4157,7 @@ async fn forced_tour_board_route_ends_in_the_chat_off_a_won_board() {
     assert!(!app.chat.composing);
     let frame = render_plain(&mut app);
     assert!(
-        frame.contains("[Enter] next: try a puzzle"),
+        frame.contains("[Enter] next: today's board"),
         "frame={frame:?}"
     );
 
@@ -4164,9 +4179,12 @@ async fn forced_tour_board_route_ends_in_the_chat_off_a_won_board() {
     let today = chrono::Utc::now().date_naive();
     assert_eq!(app.netwalk_state.puzzle_date(), today);
     let frame = render_plain(&mut app);
-    assert!(frame.contains("Tour: try a puzzle"), "frame={frame:?}");
     assert!(
-        frame.contains("[arrows/hjkl] move   [Space] turn   [f] lock"),
+        frame.contains("the tour · today's board"),
+        "frame={frame:?}"
+    );
+    assert!(
+        frame.contains("[hjkl/arrows] move · [Space] turn · [f] lock"),
         "frame={frame:?}"
     );
 
@@ -4218,13 +4236,10 @@ async fn forced_tour_board_route_ends_in_the_chat_off_a_won_board() {
     assert_eq!(app.clubhouse.tutorial, Tutorial::VisitBoard);
     let frame = render_plain(&mut app);
     assert!(
-        frame.contains("Solved! You can see who else solved it"),
+        frame.contains("connected. that was day one."),
         "frame={frame:?}"
     );
-    assert!(
-        frame.contains("[Enter] next: the puzzle of the day"),
-        "frame={frame:?}"
-    );
+    assert!(frame.contains("[Enter] next: the week"), "frame={frame:?}");
 
     // The win is the Arcade's own: it lands in the day's wins.
     let client = test_db.db.get().await.expect("db client");
@@ -4250,12 +4265,12 @@ async fn forced_tour_board_route_ends_in_the_chat_off_a_won_board() {
     assert_eq!(app.screen, Screen::Arcade);
     assert!(!app.arcade.is_playing_game);
     let frame = render_plain(&mut app);
+    assert!(frame.contains("the tour · the week"), "frame={frame:?}");
+    assert!(frame.contains("tomorrow"), "frame={frame:?}");
     assert!(
-        frame.contains("Tour: the puzzle of the day"),
+        frame.contains("[Enter] finish the tour · then pick what's next"),
         "frame={frame:?}"
     );
-    assert!(frame.contains("tomorrow"), "frame={frame:?}");
-    assert!(frame.contains("[Enter] finish the tour"), "frame={frame:?}");
     app.handle_input(b"o]");
     assert_eq!(app.clubhouse.tutorial, Tutorial::VisitWeek);
     assert!(!app.arcade.solvers_open);
@@ -4308,9 +4323,12 @@ async fn forced_tour_board_can_be_skipped_after_a_confirmation() {
     app.handle_input(b"s");
     assert!(app.clubhouse.board_skip_asked);
     let frame = render_plain(&mut app);
-    assert!(frame.contains("Skip this puzzle?"), "frame={frame:?}");
     assert!(
-        frame.contains("[Enter] skip it   [Esc] back to the puzzle"),
+        frame.contains("leave the board unsolved?"),
+        "frame={frame:?}"
+    );
+    assert!(
+        frame.contains("[Enter] skip to the week · [Esc] back to the board"),
         "frame={frame:?}"
     );
     let cursor = app.netwalk_state.cursor();
@@ -4325,7 +4343,7 @@ async fn forced_tour_board_can_be_skipped_after_a_confirmation() {
     assert_eq!(app.clubhouse.tutorial, Tutorial::VisitBoard);
     assert!(app.arcade.is_playing_game);
     let frame = render_plain(&mut app);
-    assert!(frame.contains("Solve it to go on."), "frame={frame:?}");
+    assert!(frame.contains("solve it, then we go."), "frame={frame:?}");
 
     // Asked again and confirmed: the board goes unsolved, the week is up.
     app.handle_input(b"s\r");
@@ -4335,12 +4353,9 @@ async fn forced_tour_board_can_be_skipped_after_a_confirmation() {
     assert!(!app.arcade.is_playing_game);
     assert_eq!(app.screen, Screen::Arcade);
     let frame = render_plain(&mut app);
+    assert!(frame.contains("the tour · the week"), "frame={frame:?}");
     assert!(
-        frame.contains("Tour: the puzzle of the day"),
-        "frame={frame:?}"
-    );
-    assert!(
-        frame.contains("Every day we pick one puzzle for everyone."),
+        frame.contains("up at 00:00 UTC: your first star."),
         "frame={frame:?}"
     );
 }
@@ -4367,13 +4382,10 @@ async fn forced_tour_board_route_walks_past_what_a_small_terminal_cannot_show() 
     assert!(app.daily.board.is_none());
     let frame = render_plain(&mut app);
     assert!(
-        frame.contains("This puzzle needs a bigger window"),
+        frame.contains("this board needs a bigger window"),
         "frame={frame:?}"
     );
-    assert!(
-        frame.contains("[Enter] next: the puzzle of the day"),
-        "frame={frame:?}"
-    );
+    assert!(frame.contains("[Enter] next: the week"), "frame={frame:?}");
 
     app.handle_input(b"\r");
     assert_eq!(app.clubhouse.tutorial, Tutorial::VisitWeek);

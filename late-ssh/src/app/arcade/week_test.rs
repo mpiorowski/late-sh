@@ -171,8 +171,8 @@ fn the_panel_stacks_the_week_with_the_day_and_board_beside_each_badge() {
 }
 
 /// The tour's box: today's and tomorrow's badges at the lobby's size, the
-/// pitch beside them on the art rows, when the next one starts on the
-/// names' row, and no bare star count under them.
+/// pitch beside them on the art rows, where the rest is on the names' row,
+/// and nothing else.
 #[test]
 fn the_tour_shows_today_and_tomorrow_as_badges_with_the_pitch_beside() {
     let monday = day(2026, 11, 9);
@@ -183,7 +183,7 @@ fn the_tour_shows_today_and_tomorrow_as_badges_with_the_pitch_beside() {
         Uuid::from_u128(1),
     );
     let rows = plain(&week.tour_lines());
-    assert_eq!(rows.len(), LOBBY_COLUMN_ROWS - 1, "{rows:#?}");
+    assert_eq!(rows.len(), LOBBY_COLUMN_ROWS, "{rows:#?}");
     let netwalk = small_art(DailyPuzzle::Netwalk);
     assert_eq!(
         rows[0],
@@ -198,23 +198,23 @@ fn the_tour_shows_today_and_tomorrow_as_badges_with_the_pitch_beside() {
     assert_eq!(
         rows[2],
         format!(
-            "│ 5│ │3 │   ┃{}┃   Every day we pick one puzzle for everyone.",
+            "│ 5│ │3 │   ┃{}┃   up at 00:00 UTC: your first star.",
             netwalk[0]
         )
     );
     assert!(
-        rows[3].ends_with("┃   Solve it that day to get a star ✦"),
+        rows[3].ends_with("┃   one board a day, the same for everyone."),
         "{rows:#?}"
     );
     assert!(
-        rows[4].ends_with("┃   next to your name in chat."),
+        rows[4].ends_with("┃   win it on its day for the star ✦"),
         "{rows:#?}"
     );
     assert_eq!(rows[5], "└───────┘   ┗━━━━━━━┛");
     assert_eq!(
         rows[6],
         format!(
-            "{}   {}   The next one starts at 00:00 UTC.",
+            "{}   {}   the days after sit in the Arcade lobby, on The Week.",
             centered("sudoku", BADGE_WIDTH),
             centered("netwalk", BADGE_WIDTH)
         )
@@ -228,6 +228,7 @@ fn the_tour_shows_today_and_tomorrow_as_badges_with_the_pitch_beside() {
         )
         .trim_end()
     );
+    assert_eq!(rows[8], "   0 ✦");
     assert!(
         !rows.iter().any(|row| row.contains("and then")),
         "{rows:#?}"

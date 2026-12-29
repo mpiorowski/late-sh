@@ -236,30 +236,26 @@ impl Week {
 
     /// The tour's week stop: today and tomorrow at the lobby's badge size,
     /// tomorrow heavy and bright the way the lobby draws it, and beside
-    /// them what the rung and its star are in plain words. The days after
-    /// are not here: the lobby under the box carries the whole week.
+    /// them what the rung is in three short lines. The days after are not
+    /// here: the lobby under the box carries the whole week.
     pub(crate) fn tour_lines(&self) -> Vec<Line<'static>> {
         const GAP: &str = "   ";
         let text = Style::default().fg(theme::TEXT());
+        let dim = Style::default().fg(theme::TEXT_DIM());
 
         let today = self.lobby_column(&self.days[0]);
         let tomorrow = self.lobby_column(&self.days[1]);
 
-        // Beside the badges: what the star is on their three art rows, when
-        // the next one starts on the row of their names. One row short of
-        // the column, so the lobby's star count is left out: a bare number
-        // says nothing to somebody new.
-        let mut beside: Vec<Span<'static>> = vec![Span::raw(""); LOBBY_COLUMN_ROWS - 1];
+        // Beside the badges: the pitch on their three art rows, where the
+        // rest of the week is on the row of their names.
+        let mut beside: Vec<Span<'static>> = vec![Span::raw(""); LOBBY_COLUMN_ROWS];
         beside[2] = Span::styled(
-            "Every day we pick one puzzle for everyone.",
+            "up at 00:00 UTC: your first star.",
             text.add_modifier(Modifier::BOLD),
         );
-        beside[3] = Span::styled(
-            format!("Solve it that day to get a star {STAR_GLYPH}"),
-            text,
-        );
-        beside[4] = Span::styled("next to your name in chat.", text);
-        beside[6] = Span::styled("The next one starts at 00:00 UTC.", text);
+        beside[3] = Span::styled("one board a day, the same for everyone.", text);
+        beside[4] = Span::styled(format!("win it on its day for the star {STAR_GLYPH}"), text);
+        beside[6] = Span::styled("the days after sit in the Arcade lobby, on The Week.", dim);
 
         today
             .into_iter()

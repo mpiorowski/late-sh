@@ -20,9 +20,9 @@ const NAME_COLS: usize = 17;
 
 fn name(choice: Choice) -> &'static str {
     match choice {
-        Choice::HouseBoard(_) => "Shared puzzle",
+        Choice::HouseBoard(_) => "The house board",
         Choice::Puzzle { .. } => "Another puzzle",
-        Choice::Dungeon => "Dungeon games",
+        Choice::Dungeon => "A real dungeon",
         Choice::SayHi => "Say hi",
     }
 }
@@ -31,19 +31,19 @@ fn pitch(choice: Choice) -> String {
     match choice {
         Choice::HouseBoard(HouseBoard { game, moves_left }) => {
             let board = match game {
-                FieldGame::Minefield => "a minefield",
-                FieldGame::Mural => "a hidden picture",
-                FieldGame::Quilt => "a giant sudoku",
+                FieldGame::Minefield => "one minefield",
+                FieldGame::Mural => "one hidden picture",
+                FieldGame::Quilt => "one giant sudoku",
             };
             let moves = match moves_left {
-                1 => "1 move left".to_string(),
-                moves => format!("{moves} moves left"),
+                1 => "1 move".to_string(),
+                moves => format!("{moves} moves"),
             };
-            format!("{board} we solve together, {moves}")
+            format!("{board} we all work on, {moves} today")
         }
-        Choice::Puzzle { .. } => "today's Minesweeper, takes a few minutes".to_string(),
-        Choice::Dungeon => "DCSS, NetHack or Brogue".to_string(),
-        Choice::SayHi => "write in #lounge, the main chat room".to_string(),
+        Choice::Puzzle { .. } => "today's Minesweeper, a few minutes".to_string(),
+        Choice::Dungeon => "DCSS, NetHack or Brogue, right in this terminal".to_string(),
+        Choice::SayHi => "#lounge, tell us how you found the place".to_string(),
     }
 }
 
@@ -79,13 +79,13 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, menu: &Menu) {
             .collect(),
     };
     TourHeader {
-        title: "The tour is done. What next?",
+        title: "✦ that was the tour. what next?",
         lines,
         keys: vec![
             Span::styled("[↑↓] ", key),
-            Span::styled("pick   ", text),
+            Span::styled("pick · ", text),
             Span::styled("[Enter] ", key),
-            Span::styled("go   ", text),
+            Span::styled("go · ", text),
             Span::styled("[Esc] ", key),
             Span::styled("just look around", text),
         ],

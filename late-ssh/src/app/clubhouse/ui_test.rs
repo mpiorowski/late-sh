@@ -199,7 +199,10 @@ fn the_surface_stops_pitch_in_a_header_that_names_their_keys() {
         "{music:#?}"
     );
     assert!(
-        music.last().unwrap().contains("[Enter] next: arcade ──"),
+        music
+            .last()
+            .unwrap()
+            .contains("[Enter] next: the arcade ──"),
         "{music:#?}"
     );
 
@@ -217,7 +220,7 @@ fn the_surface_stops_pitch_in_a_header_that_names_their_keys() {
         lobby
             .last()
             .unwrap()
-            .contains("[Enter] next: one pool shot ──"),
+            .contains("[Enter] next: one shot of pool ──"),
         "{lobby:#?}"
     );
 
@@ -233,7 +236,7 @@ fn the_surface_stops_pitch_in_a_header_that_names_their_keys() {
         72,
     );
     assert!(
-        table.last().unwrap().contains("[Enter] shoot ──"),
+        table.last().unwrap().contains("[Enter] break ──"),
         "{table:#?}"
     );
     let struck = header_rows(
@@ -250,7 +253,7 @@ fn the_surface_stops_pitch_in_a_header_that_names_their_keys() {
         struck
             .last()
             .unwrap()
-            .contains("[Enter] next: big games ──"),
+            .contains("[Enter] next: the games ──"),
         "{struck:#?}"
     );
 
@@ -267,7 +270,7 @@ fn the_surface_stops_pitch_in_a_header_that_names_their_keys() {
     );
     assert!(small[1].contains("needs a bigger window"), "{small:#?}");
     assert!(
-        small.last().unwrap().contains("[Enter] next: big games ──"),
+        small.last().unwrap().contains("[Enter] next: the games ──"),
         "{small:#?}"
     );
 
@@ -306,12 +309,12 @@ fn a_page_stop_names_its_page_key_and_moves_on_with_enter() {
         .collect();
     assert!(
         rows.iter()
-            .any(|row| row.contains("Tour: big games (page 3)")),
+            .any(|row| row.contains("the tour · [3] the games")),
         "{rows:#?}"
     );
     assert!(
         rows.iter()
-            .any(|row| row.contains("[Enter] next: try a fight")),
+            .any(|row| row.contains("[Enter] next: a taste of the dungeon")),
         "{rows:#?}"
     );
 }
@@ -321,8 +324,8 @@ fn a_page_stop_names_its_page_key_and_moves_on_with_enter() {
 #[test]
 fn the_artboard_stop_offers_show_or_skip_until_the_art_is_shown() {
     for (hidden, breaker) in [
-        (true, "[S] show   [Enter] skip ──"),
-        (false, "[Enter] next: people ──"),
+        (true, "[S] show · [Enter] skip: the people"),
+        (false, "[Enter] next: the people"),
     ] {
         let backend = ratatui::backend::TestBackend::new(80, 24);
         let mut terminal = ratatui::Terminal::new(backend).unwrap();
@@ -345,7 +348,7 @@ fn the_artboard_stop_offers_show_or_skip_until_the_art_is_shown() {
             .collect();
         assert!(
             rows.iter()
-                .any(|row| row.contains("Tour: artboard (page 4)")),
+                .any(|row| row.contains("the tour · [4] the artboard")),
             "hidden={hidden} {rows:#?}"
         );
         assert!(
@@ -390,7 +393,7 @@ fn a_boxed_stop_ends_on_the_same_breaker_as_a_hosted_one() {
     assert!(
         breaker
             .trim_end()
-            .ends_with("[Enter] next: try a fight ──  │"),
+            .ends_with("[Enter] next: a taste of the dungeon ──  │"),
         "{rows:#?}"
     );
     assert!(breaker.trim_start().starts_with("│  ──"), "{rows:#?}");
@@ -444,7 +447,7 @@ fn the_dungeon_stop_fills_the_page_under_its_header() {
     }
     let rows = draw(&fight);
     assert!(
-        at(&rows, "[Enter] next: artboard ──").is_some(),
+        at(&rows, "[Enter] next: the artboard ──").is_some(),
         "{rows:#?}"
     );
     assert!(
@@ -478,7 +481,7 @@ fn the_board_route_names_the_board_as_what_comes_after_the_chat() {
         .collect();
     assert!(
         rows.iter()
-            .any(|row| row.contains("[Enter] next: try a puzzle")),
+            .any(|row| row.contains("[Enter] next: today's board")),
         "{rows:#?}"
     );
 }
@@ -496,25 +499,22 @@ fn the_board_stop_pitches_in_a_header_that_names_its_keys() {
         )
     };
     let open = header(BoardStop::Open);
-    assert!(open[0].contains("Tour: try a puzzle"), "{open:#?}");
+    assert!(open[0].contains("the tour · today's board"), "{open:#?}");
     assert!(
-        open[1].contains("Turn the tiles until all of them are connected."),
+        open[1].contains("everyone here gets this same board today"),
         "{open:#?}"
     );
     assert!(
         open.last()
             .unwrap()
-            .contains("[arrows/hjkl] move   [Space] turn   [f] lock   [s] skip ──"),
+            .contains("[hjkl/arrows] move · [Space] turn · [f] lock · [s] skip ──"),
         "{open:#?}"
     );
 
     let small = header(BoardStop::TooSmall);
     assert!(small[1].contains("needs a bigger window"), "{small:#?}");
     assert!(
-        small
-            .last()
-            .unwrap()
-            .contains("[Enter] next: the puzzle of the day ──"),
+        small.last().unwrap().contains("[Enter] next: the week ──"),
         "{small:#?}"
     );
 
@@ -524,22 +524,21 @@ fn the_board_stop_pitches_in_a_header_that_names_its_keys() {
         tomorrow: rung_for(monday),
     });
     assert!(
-        solved[1].contains("Solved! You can see who else solved it in the Arcade (page 2)."),
+        solved[1].contains("connected. that was day one."),
         "{solved:#?}"
     );
     assert!(
-        solved[2].contains("Tomorrow we all play medium Sudoku. It starts in 7 hours."),
+        solved[2].contains("tomorrow is your first star: medium Sudoku, up at 00:00 UTC, in 7 h."),
         "{solved:#?}"
     );
     assert!(
-        solved[4].contains("Press [?] on any page for help."),
+        solved[4].contains(
+            "it stays in the Arcade, under [2], with who else solved it. [?] is the guide, anywhere."
+        ),
         "{solved:#?}"
     );
     assert!(
-        solved
-            .last()
-            .unwrap()
-            .contains("[Enter] next: the puzzle of the day ──"),
+        solved.last().unwrap().contains("[Enter] next: the week ──"),
         "{solved:#?}"
     );
 }
@@ -620,11 +619,11 @@ fn the_week_stop_boxes_the_week_over_the_arcade_and_leads_to_the_chat() {
         .map(|y| (0..80).map(|x| buffer[(x, y)].symbol()).collect())
         .collect();
     let joined = rows.join("\n");
-    assert!(joined.contains("Tour: the puzzle of the day"), "{rows:#?}");
+    assert!(joined.contains("✦ the tour · the week"), "{rows:#?}");
     assert!(joined.contains("today"), "{rows:#?}");
     assert!(joined.contains("tomorrow"), "{rows:#?}");
     assert!(
-        joined.contains("Every day we pick one puzzle for everyone."),
+        joined.contains("up at 00:00 UTC: your first star."),
         "{rows:#?}"
     );
     // Today's and tomorrow's badges: the games on one row, their boards on
@@ -638,7 +637,10 @@ fn the_week_stop_boxes_the_week_over_the_arcade_and_leads_to_the_chat() {
         "{rows:#?}"
     );
     assert!(!joined.contains("and then"), "{rows:#?}");
-    assert!(joined.contains("[Enter] finish the tour ──"), "{rows:#?}");
+    assert!(
+        joined.contains("[Enter] finish the tour · then pick what's next ──"),
+        "{rows:#?}"
+    );
 
     // Off its page it draws nothing.
     let backend = ratatui::backend::TestBackend::new(80, 24);
