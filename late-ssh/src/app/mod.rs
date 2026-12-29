@@ -3,6 +3,7 @@ pub mod ai;
 pub mod arcade;
 pub mod artboard;
 pub mod ascii;
+pub mod atlas;
 pub mod audio;
 pub mod bonsai;
 pub mod calendar;
