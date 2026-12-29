@@ -13,6 +13,8 @@ mod habit_test;
 pub mod model;
 mod noise;
 mod numbers;
+#[cfg(test)]
+mod play_test;
 mod rhythm;
 #[cfg(test)]
 mod rhythm_test;

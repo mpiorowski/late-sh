@@ -1,3 +1,4 @@
+pub mod base;
 pub mod card_ui;
 #[cfg(test)]
 mod card_ui_test;
@@ -6,6 +7,7 @@ pub mod expedition;
 #[cfg(test)]
 mod expedition_test;
 pub mod fight;
+pub mod house;
 mod map_ui;
 pub mod name;
 #[cfg(test)]
@@ -18,6 +20,7 @@ pub mod ship;
 pub mod site;
 pub mod ui;
 pub mod unit;
+pub mod voyage;
 pub mod world;
 #[cfg(test)]
 mod world_test;
