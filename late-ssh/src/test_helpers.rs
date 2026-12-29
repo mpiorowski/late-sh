@@ -174,6 +174,8 @@ pub fn test_config(db_config: late_core::db::DbConfig) -> Config {
         max_conns_per_ip: 3,
         ssh_idle_timeout: 60,
         handoff_idle: std::time::Duration::from_secs(5 * 60),
+        atlas_enabled: true,
+        atlas_hour: std::time::Duration::from_secs(5),
         server_key_path: std::env::temp_dir().join(format!("late-ssh-test-key-{}", Uuid::now_v7())),
         frame_drop_log_every: 100,
         ssh_max_attempts_per_ip: 30,
@@ -470,6 +472,7 @@ pub fn test_app_state(db: Db, config: Config) -> State {
             db.clone(),
             crate::app::field::board::FieldRules::HOUSE,
         ),
+        atlas_service: test_atlas_service(db.clone()),
         house_registry: test_house_registry(db.clone()),
         dartboard_server,
         dartboard_provenance: test_dartboard_provenance(),
@@ -496,6 +499,11 @@ pub fn test_app_state(db: Db, config: Config) -> State {
         ws_pair_limiter,
         is_draining: Arc::new(std::sync::atomic::AtomicBool::new(false)),
     }
+}
+
+/// The atlas with no world raised and no listener running.
+fn test_atlas_service(db: Db) -> crate::app::atlas::svc::AtlasService {
+    crate::app::atlas::svc::AtlasService::new(db, Duration::from_secs(5))
 }
 
 pub fn make_app(db: Db, user_id: Uuid, session_token: &str) -> App {
@@ -571,6 +579,9 @@ pub struct SessionWorld {
     /// into the snapshot the session draws from; no listener runs here to
     /// do it. Unset gives the session its own, with no board standing.
     pub field_service: Option<crate::app::field::svc::FieldService>,
+    /// The atlas' service, so sessions share one map and a test can move its
+    /// clock on. Unset gives the session its own, with no map read.
+    pub atlas_service: Option<crate::app::atlas::svc::AtlasService>,
 }
 
 pub fn make_app_in_world(db: Db, user_id: Uuid, session_token: &str, world: SessionWorld) -> App {
@@ -739,6 +750,11 @@ fn make_app_with_chat_service_and_permissions(
                 crate::app::field::board::FieldRules::HOUSE,
             )
         }),
+        atlas_enabled: true,
+        atlas_service: world
+            .atlas_service
+            .clone()
+            .unwrap_or_else(|| test_atlas_service(db.clone())),
         house_registry: test_house_registry(db.clone()),
         dartboard_server: test_dartboard_server(),
         dartboard_provenance: test_dartboard_provenance(),
@@ -1071,6 +1087,8 @@ pub fn make_app_with_paired_client(
             db.clone(),
             crate::app::field::board::FieldRules::HOUSE,
         ),
+        atlas_enabled: true,
+        atlas_service: test_atlas_service(db.clone()),
         house_registry: test_house_registry(db.clone()),
         dartboard_server: test_dartboard_server(),
         dartboard_provenance: test_dartboard_provenance(),

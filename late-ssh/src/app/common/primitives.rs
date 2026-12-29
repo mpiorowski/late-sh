@@ -96,6 +96,9 @@ pub enum Screen {
     /// the house's standing world. Entered from the Games hub card or the
     /// live strip, absent from the Tab cycle; Esc returns to the hub.
     Realm,
+    /// The atlas: the shared dark map and the player's ship. Entered from
+    /// the Games hub card, absent from the Tab cycle; Esc returns to the hub.
+    Atlas,
     /// Paired live coding scratchpad. Entered only once both users have run
     /// `/pair @other`, absent from the Tab cycle; Esc leaves the pairing.
     Scratchpad,
@@ -134,8 +137,8 @@ impl Page {
 }
 
 impl Screen {
-    /// The page this screen belongs to: a page is its own, the doors and the
-    /// Realm belong to the Games hub, the Nightcap and the Undercity to the
+    /// The page this screen belongs to: a page is its own, the doors, the
+    /// Realm and the atlas belong to the Games hub, the Nightcap and the Undercity to the
     /// Clubhouse, the daily board, house tables and the scratchpad to Home.
     pub fn page(self) -> Page {
         match self {
@@ -157,7 +160,8 @@ impl Screen {
             | Screen::Usurper
             | Screen::GreenDragon
             | Screen::Darkroom
-            | Screen::Realm => Page::Games,
+            | Screen::Realm
+            | Screen::Atlas => Page::Games,
             Screen::Artboard => Page::Artboard,
             Screen::Profiles => Page::Profiles,
             Screen::Leaderboard => Page::Leaderboard,
@@ -258,6 +262,7 @@ pub fn draw_tabs(frame: &mut Frame, area: Rect, current: Screen) {
         Screen::DailyMatch => "Daily Match",
         Screen::HouseTable => "House Table",
         Screen::Realm => "Realm",
+        Screen::Atlas => "Atlas",
         Screen::Scratchpad => "Scratchpad",
     };
 

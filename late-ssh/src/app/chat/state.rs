@@ -269,6 +269,7 @@ impl ComposerCommands {
             | Screen::DailyMatch
             | Screen::HouseTable
             | Screen::Realm
+            | Screen::Atlas
             | Screen::Scratchpad => Self::Enabled,
         }
     }

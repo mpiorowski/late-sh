@@ -19,7 +19,7 @@
 //! card is the night city's front door, and Enter takes the same descent as
 //! `0` on the Lounge (`deadchannel/city/input.rs`). Realm is the house's
 //! standing world (`door/realm`): one season at a time, its card the way in
-//! for players and watchers alike.
+//! for players and watchers alike. Atlas is the shared dark map (`atlas`).
 
 use std::cell::Cell;
 
@@ -34,6 +34,7 @@ pub enum HubGame {
     NightCity,
     Lateania,
     Realm,
+    Atlas,
     Minecraft,
     VintageStory,
     Rebels,
@@ -85,10 +86,11 @@ impl HubGame {
     /// doors: Green Dragon (our native LORD remake, filed with the BBS doors
     /// it descends from) and the foreign upstream terminal games hosted on a
     /// PTY.
-    pub const ALL: [HubGame; 16] = [
+    pub const ALL: [HubGame; 17] = [
         HubGame::NightCity,
         HubGame::Lateania,
         HubGame::Realm,
+        HubGame::Atlas,
         HubGame::Dcss,
         HubGame::Nethack,
         HubGame::Brogue,
@@ -106,11 +108,15 @@ impl HubGame {
 
     /// The sidebar a session sees. Runners (`App::is_runner`) get every
     /// card with Night City on top; everyone else gets the rest, so the card
-    /// is not there to select, let alone launch.
-    pub fn roster(is_runner: bool) -> &'static [HubGame] {
-        match is_runner {
-            true => &HubGame::ALL,
-            false => &HubGame::ALL[1..],
+    /// is not there to select, let alone launch. The atlas' card is there
+    /// for nobody while its switch is off (`Config::atlas_enabled`).
+    pub fn roster(is_runner: bool, atlas_enabled: bool) -> &'static [HubGame] {
+        const NO_ATLAS: [HubGame; HubGame::ALL.len() - 1] = without_atlas();
+        match (is_runner, atlas_enabled) {
+            (true, true) => &HubGame::ALL,
+            (false, true) => &HubGame::ALL[1..],
+            (true, false) => &NO_ATLAS,
+            (false, false) => &NO_ATLAS[1..],
         }
     }
 
@@ -119,6 +125,7 @@ impl HubGame {
             HubGame::NightCity => "Night City",
             HubGame::Lateania => "Lateania",
             HubGame::Realm => "Realm",
+            HubGame::Atlas => "Atlas",
             HubGame::Minecraft => "Minecraft",
             HubGame::VintageStory => "Vintage Story",
             HubGame::Rebels => "Rebels",
@@ -145,6 +152,7 @@ impl HubGame {
             HubGame::NightCity => Some(DoorCard::NightCity),
             HubGame::Lateania => Some(DoorCard::Lateania),
             HubGame::Realm => Some(DoorCard::Realm),
+            HubGame::Atlas => Some(DoorCard::Atlas),
             HubGame::Minecraft | HubGame::VintageStory => None,
             HubGame::Rebels => Some(DoorCard::Rebels),
             HubGame::Nethack => Some(DoorCard::Nethack),
@@ -162,7 +170,9 @@ impl HubGame {
 
     pub fn group(self) -> HubGroup {
         match self {
-            HubGame::NightCity | HubGame::Lateania | HubGame::Realm => HubGroup::House,
+            HubGame::NightCity | HubGame::Lateania | HubGame::Realm | HubGame::Atlas => {
+                HubGroup::House
+            }
             HubGame::Dcss | HubGame::Nethack | HubGame::Brogue => HubGroup::Roguelikes,
             HubGame::Darkroom | HubGame::Zork | HubGame::Bashquest => HubGroup::Remakes,
             HubGame::Minecraft | HubGame::VintageStory => HubGroup::Servers,
@@ -185,6 +195,7 @@ impl HubGame {
             HubGame::NightCity
             | HubGame::Lateania
             | HubGame::Realm
+            | HubGame::Atlas
             | HubGame::Minecraft
             | HubGame::VintageStory
             | HubGame::Rebels
@@ -212,6 +223,7 @@ impl HubGame {
             HubGame::NightCity
             | HubGame::Lateania
             | HubGame::Realm
+            | HubGame::Atlas
             | HubGame::Minecraft
             | HubGame::VintageStory
             | HubGame::Rebels
@@ -244,7 +256,9 @@ impl HubGame {
     /// and Vintage Story have no session here at all, and Night City is not a door: the street
     /// keeps a runner standing on its own (`deadchannel/street`). The Realm
     /// board stays open across a hop, so an open board is the test;
-    /// `App::tick` closes it after the same window off screen.
+    /// `App::tick` closes it after the same window off screen. The atlas has
+    /// nothing to hop back to: its page closes on the way out and the ship
+    /// flies on without it.
     pub(crate) fn live_screen(self, app: &App) -> Option<Screen> {
         match self {
             HubGame::Lateania => app.lateania_recently_active().then_some(Screen::Lateania),
@@ -275,6 +289,7 @@ impl HubGame {
                 .is_some()
                 .then_some(Screen::GreenDragon),
             HubGame::NightCity
+            | HubGame::Atlas
             | HubGame::Minecraft
             | HubGame::VintageStory
             | HubGame::Usurper
@@ -286,6 +301,25 @@ impl HubGame {
     }
 }
 
+/// [`HubGame::ALL`] but for the atlas.
+const fn without_atlas() -> [HubGame; HubGame::ALL.len() - 1] {
+    let mut rest = [HubGame::NightCity; HubGame::ALL.len() - 1];
+    let (mut from, mut to) = (0, 0);
+    while from < HubGame::ALL.len() {
+        if !matches!(HubGame::ALL[from], HubGame::Atlas) {
+            rest[to] = HubGame::ALL[from];
+            to += 1;
+        }
+        from += 1;
+    }
+    rest
+}
+
+/// The sidebar of this session ([`HubGame::roster`]).
+pub(crate) fn roster_of(app: &App) -> &'static [HubGame] {
+    HubGame::roster(app.is_runner(), app.atlas_enabled)
+}
+
 // `roster` slices Night City off the front for non-runners: it must be the
 // first card, or the slice would hide some other game.
 const _: () = assert!(matches!(HubGame::ALL[0], HubGame::NightCity));
@@ -294,10 +328,14 @@ const _: () = assert!(matches!(HubGame::ALL[0], HubGame::NightCity));
 /// and flickers like the street it opens onto (`tick.rs` drives both).
 pub(crate) fn animates(app: &App) -> bool {
     app.screen == Screen::Games
-        && app
-            .games_hub_state
-            .selected_game(HubGame::roster(app.is_runner()))
-            == HubGame::NightCity
+        && app.games_hub_state.selected_game(roster_of(app)) == HubGame::NightCity
+}
+
+/// Whether the atlas' card is the one on show, which says what is new there
+/// while it is.
+pub(crate) fn shows_atlas(app: &App) -> bool {
+    app.screen == Screen::Games
+        && app.games_hub_state.selected_game(roster_of(app)) == HubGame::Atlas
 }
 
 /// The door games with a live session, by their live-game screens, in sidebar
