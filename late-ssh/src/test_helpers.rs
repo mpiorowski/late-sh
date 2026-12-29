@@ -174,6 +174,7 @@ pub fn test_config(db_config: late_core::db::DbConfig) -> Config {
         max_conns_per_ip: 3,
         ssh_idle_timeout: 60,
         handoff_idle: std::time::Duration::from_secs(5 * 60),
+        atlas_enabled: true,
         atlas_hour: std::time::Duration::from_secs(5),
         server_key_path: std::env::temp_dir().join(format!("late-ssh-test-key-{}", Uuid::now_v7())),
         frame_drop_log_every: 100,
@@ -494,13 +495,9 @@ pub fn test_app_state(db: Db, config: Config) -> State {
     }
 }
 
-/// The atlas with no world raised, no listener running and nobody a runner.
+/// The atlas with no world raised and no listener running.
 fn test_atlas_service(db: Db) -> crate::app::atlas::svc::AtlasService {
-    crate::app::atlas::svc::AtlasService::new(
-        db,
-        Duration::from_secs(5),
-        crate::app::deadchannel::runner::svc::fixed_looks_rx(HashMap::new()),
-    )
+    crate::app::atlas::svc::AtlasService::new(db, Duration::from_secs(5))
 }
 
 pub fn make_app(db: Db, user_id: Uuid, session_token: &str) -> App {
@@ -742,6 +739,7 @@ fn make_app_with_chat_service_and_permissions(
                 crate::app::field::board::FieldRules::HOUSE,
             )
         }),
+        atlas_enabled: true,
         atlas_service: world
             .atlas_service
             .clone()
@@ -1073,6 +1071,7 @@ pub fn make_app_with_paired_client(
             db.clone(),
             crate::app::field::board::FieldRules::HOUSE,
         ),
+        atlas_enabled: true,
         atlas_service: test_atlas_service(db.clone()),
         house_registry: test_house_registry(db.clone()),
         dartboard_server: test_dartboard_server(),

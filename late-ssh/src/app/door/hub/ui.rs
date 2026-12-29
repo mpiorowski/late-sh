@@ -57,6 +57,8 @@ pub struct HubView<'a> {
     pub realm_live: bool,
     /// What the Realm card reads: the standing world, as this session sees it.
     pub realm: &'a crate::app::door::realm::state::RealmState,
+    /// What the atlas' card reads: what is new for this session's captain.
+    pub atlas: &'a crate::app::atlas::session::AtlasState,
     /// Roguelike doors with a live detached game this session: the sidebar
     /// marks them and their landing offers resume instead of launch.
     pub nethack_live: bool,
@@ -334,7 +336,7 @@ pub fn draw_games_hub(frame: &mut Frame, area: Rect, view: &HubView<'_>) {
         HubGame::Realm => {
             crate::app::door::realm::landing_ui::draw_landing(frame, body[1], view.realm, scroll)
         }
-        HubGame::Atlas => crate::app::atlas::landing_ui::draw_landing(frame, body[1], scroll),
+        HubGame::Atlas => view.atlas.draw_card(frame, body[1], scroll),
         HubGame::Minecraft => crate::app::door::minecraft::ui::draw_landing(frame, body[1], scroll),
         HubGame::VintageStory => {
             crate::app::door::vintagestory::ui::draw_landing(frame, body[1], scroll)

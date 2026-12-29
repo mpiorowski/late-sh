@@ -250,6 +250,7 @@ pub struct SessionConfig {
     pub daily_service: crate::app::lobby::daily::svc::DailyService,
     pub realm_service: crate::app::door::realm::svc::RealmService,
     pub field_service: crate::app::field::svc::FieldService,
+    pub atlas_enabled: bool,
     pub atlas_service: crate::app::atlas::svc::AtlasService,
     pub house_registry: crate::app::lobby::house::registry::HouseTableRegistry,
     /// Shared in-proc dartboard server handle. Each session only connects,
@@ -1006,6 +1007,9 @@ pub struct App {
     pub(crate) daily: crate::app::lobby::daily::state::DailyState,
     /// Realm territory-conquest games: per-session snapshot + board state.
     pub(crate) realm: crate::app::door::realm::state::RealmState,
+    /// Whether the atlas has a card on the Games hub, which is the only way
+    /// in (`Config::atlas_enabled`).
+    pub(crate) atlas_enabled: bool,
     /// The atlas: the shared map, this player's ship, and its page.
     pub(crate) atlas: crate::app::atlas::session::AtlasState,
     /// The Arcade's shared board (`app/field`): the board as this session
@@ -2014,6 +2018,7 @@ impl App {
                 config.user_id,
                 username.clone(),
             ),
+            atlas_enabled: config.atlas_enabled,
             atlas: crate::app::atlas::session::AtlasState::new(
                 config.atlas_service.clone(),
                 config.user_id,
@@ -3117,6 +3122,7 @@ impl App {
         tracing::debug!(cols, rows, "window resized");
         self.size = (cols, rows);
         self.leaderboard_page.clear_hit_regions();
+        self.atlas.forget_drawn();
         if let Some(modal) = &self.paper.modal {
             modal.view.invalidate();
         }

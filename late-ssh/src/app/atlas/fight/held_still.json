@@ -1,0 +1,270 @@
+{
+  "beat": 140,
+  "condition": null,
+  "captain": {
+    "design": {
+      "hull": "skiff"
+    },
+    "hull": 10,
+    "hull_max": 30,
+    "reactor": 6,
+    "shields": {
+      "up": 0,
+      "spare": 0,
+      "charge": 0
+    },
+    "systems": {
+      "guns": 2,
+      "shields": {
+        "level": 2,
+        "asked": 2
+      },
+      "engines": {
+        "level": 2,
+        "asked": 0
+      },
+      "scanner": {
+        "level": 1,
+        "asked": 1
+      },
+      "medbay": {
+        "level": 1,
+        "asked": 1
+      }
+    },
+    "rooms": [
+      {
+        "damage": 0,
+        "mending": 0,
+        "jam": null,
+        "noise": null
+      },
+      {
+        "damage": 2,
+        "mending": 0,
+        "jam": null,
+        "noise": {
+          "strength": 54,
+          "crawls_in": 30
+        }
+      },
+      {
+        "damage": 0,
+        "mending": 0,
+        "jam": null,
+        "noise": null
+      },
+      {
+        "damage": 0,
+        "mending": 0,
+        "jam": null,
+        "noise": null
+      },
+      {
+        "damage": 0,
+        "mending": 0,
+        "jam": null,
+        "noise": null
+      },
+      {
+        "damage": 0,
+        "mending": 0,
+        "jam": null,
+        "noise": null
+      },
+      {
+        "damage": 0,
+        "mending": 0,
+        "jam": null,
+        "noise": null
+      }
+    ],
+    "guns": [
+      {
+        "gun": "light_pulse",
+        "on": true,
+        "charge": 27,
+        "aim": "body",
+        "trigger": "free"
+      },
+      {
+        "gun": "needle",
+        "on": false,
+        "charge": 0,
+        "aim": {
+          "room": 1
+        },
+        "trigger": "free"
+      }
+    ],
+    "parts": [],
+    "spikes": 4,
+    "drive": {
+      "charge": 22,
+      "leaving": false
+    },
+    "turning": 0,
+    "people": [
+      {
+        "id": 0,
+        "side": "captain",
+        "who": {
+          "crew": {
+            "id": 0,
+            "name": "hand 0",
+            "skills": {
+              "helm": 30,
+              "engines": 0,
+              "shields": 0,
+              "guns": 0,
+              "repair": 0,
+              "fighting": 0
+            },
+            "learned": 0
+          }
+        },
+        "health": 100,
+        "at": {
+          "x": 25,
+          "y": 3
+        },
+        "going": null,
+        "doing": "working"
+      },
+      {
+        "id": 1,
+        "side": "captain",
+        "who": {
+          "crew": {
+            "id": 1,
+            "name": "hand 1",
+            "skills": {
+              "helm": 0,
+              "engines": 0,
+              "shields": 0,
+              "guns": 32,
+              "repair": 0,
+              "fighting": 0
+            },
+            "learned": 2
+          }
+        },
+        "health": 89,
+        "at": {
+          "x": 19,
+          "y": 1
+        },
+        "going": null,
+        "doing": "working"
+      }
+    ],
+    "lost": []
+  },
+  "foe": {
+    "design": {
+      "foe": "lurk"
+    },
+    "hull": 19,
+    "hull_max": 23,
+    "reactor": 6,
+    "shields": {
+      "up": 1,
+      "spare": 0,
+      "charge": 0
+    },
+    "systems": {
+      "guns": 2,
+      "shields": {
+        "level": 2,
+        "asked": 1
+      },
+      "engines": {
+        "level": 1,
+        "asked": 1
+      },
+      "scanner": {
+        "level": 1,
+        "asked": 1
+      },
+      "medbay": {
+        "level": 0,
+        "asked": 0
+      }
+    },
+    "rooms": [
+      {
+        "damage": 0,
+        "mending": 0,
+        "jam": null,
+        "noise": null
+      },
+      {
+        "damage": 1,
+        "mending": 15,
+        "jam": null,
+        "noise": null
+      },
+      {
+        "damage": 0,
+        "mending": 0,
+        "jam": null,
+        "noise": null
+      },
+      {
+        "damage": 0,
+        "mending": 0,
+        "jam": null,
+        "noise": null
+      },
+      {
+        "damage": 0,
+        "mending": 0,
+        "jam": null,
+        "noise": null
+      }
+    ],
+    "guns": [
+      {
+        "gun": "spit",
+        "on": true,
+        "charge": 2,
+        "aim": {
+          "room": 1
+        },
+        "trigger": "free"
+      },
+      {
+        "gun": "flick",
+        "on": true,
+        "charge": 14,
+        "aim": {
+          "room": 1
+        },
+        "trigger": "free"
+      }
+    ],
+    "parts": [],
+    "spikes": 0,
+    "drive": {
+      "charge": 0,
+      "leaving": false
+    },
+    "turning": 1,
+    "people": [],
+    "lost": []
+  },
+  "against": "lurk",
+  "sight": 1,
+  "shots": [
+    {
+      "from": "foe",
+      "gun": "spit",
+      "aim": {
+        "room": 1
+      },
+      "lands_in": 1
+    }
+  ],
+  "end": null,
+  "dice": 15493392463729503480
+}

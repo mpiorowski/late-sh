@@ -31,6 +31,8 @@ pub(crate) struct View<'a> {
     pub moment: Moment,
     pub hears: bool,
     pub listen_url: &'a str,
+    /// The Games hub's cards as everyone has them.
+    pub hub: &'static [HubGame],
 }
 
 struct Box_ {
@@ -154,7 +156,7 @@ fn compose(view: &View<'_>) -> Box_ {
                 ),
             ])]
             .into_iter()
-            .chain(hub_lines(dim, name))
+            .chain(hub_lines(view.hub, dim, name))
             .chain(vec![
                 Line::default(),
                 Line::from(vec![
@@ -249,7 +251,7 @@ fn compose(view: &View<'_>) -> Box_ {
 /// The Games hub's roster by group, as the hub shows it to everyone (the
 /// runners' own card left off), from the hub's own roster so a door added
 /// or dropped shows up here without a copy.
-fn hub_lines(dim: Style, name: Style) -> Vec<Line<'static>> {
+fn hub_lines(hub: &[HubGame], dim: Style, name: Style) -> Vec<Line<'static>> {
     let groups = [
         HubGroup::House,
         HubGroup::Roguelikes,
@@ -260,7 +262,7 @@ fn hub_lines(dim: Style, name: Style) -> Vec<Line<'static>> {
     groups
         .into_iter()
         .map(|group| {
-            let names: Vec<&'static str> = HubGame::roster(false)
+            let names: Vec<&'static str> = hub
                 .iter()
                 .filter(|game| game.group() == group)
                 .map(|game| game.label())

@@ -1,0 +1,24 @@
+{% extends "pages/app.html" %}
+
+{% block title %}{{ heading }} - the atlas - late.sh{% endblock %}
+
+{% block content %}
+<div class="max-w-lg mx-auto pt-16 sm:pt-24">
+
+    <div class="mb-10 text-xs text-gray-400">
+        <a href="/" class="hover:text-gray-200">late.sh</a>
+        <span class="text-gray-500 mx-2">/</span>
+        <span class="text-gray-200">atlas</span>
+    </div>
+
+    <div class="mb-3 text-yellow-500 text-xs uppercase tracking-wider">404</div>
+    <h1 class="mb-4 text-2xl text-gray-100 tracking-tight">{{ heading }}</h1>
+    <p class="mb-12 text-sm text-gray-300 leading-relaxed">{{ words }}</p>
+
+    <a href="{{ back_href }}"
+       class="group block w-full text-left border border-gray-600 hover:border-green-700 px-5 py-4 bg-gray-900/20">
+        <span class="text-sm text-gray-300">← {{ back_words }}</span>
+    </a>
+
+</div>
+{% endblock %}

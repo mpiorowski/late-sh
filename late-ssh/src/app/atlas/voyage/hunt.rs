@@ -1,0 +1,189 @@
+//! Hunts: the wanderers a captain is offered in lit space, so there is a
+//! fight worth flying to on every day of the atlas, whatever the dark in
+//! reach has left. Pure.
+//!
+//! Nothing of them is stored but where one was won today
+//! (`Today::hunted`). The rest is worked out from the world, the captain and
+//! the day whenever somebody asks, so they are a captain's own and different
+//! every day. A trip keeps the hunts of the day it left on, past midnight
+//! too.
+//!
+//! Flying to one is `flight::act` with `HelmOrder::Jump`: the fight is on as
+//! soon as the ship is there.
+
+use std::collections::VecDeque;
+
+use chrono::{Datelike, NaiveDate};
+
+use super::encounter::{self, Belt};
+use super::spoils;
+use crate::app::atlas::base::{dock, outpost};
+use crate::app::atlas::content::foes::FoeId;
+use crate::app::atlas::content::model::Rank;
+use crate::app::atlas::expedition::Salvage;
+use crate::app::atlas::house::model::{HouseMap, WorldPhase};
+use crate::app::atlas::ship::captain::{Captain, Whereabouts};
+use crate::app::atlas::ship::model::Ship;
+use crate::app::atlas::unit::CaptainId;
+use crate::app::atlas::world::{Coord, Dice, Distance, HOME, Stream};
+
+/// How many there are in a day, the ones won included.
+pub const A_DAY: usize = 3;
+/// The farthest one is from the base nearest to it.
+const REACH: Distance = Distance(4);
+
+/// A glyph in a lit sector, there for one captain and for one day.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hunt {
+    pub at: Coord,
+    pub foe: FoeId,
+    /// What beating it pays, beside the part it sometimes leaves.
+    pub pays: Salvage,
+    /// Won already.
+    pub done: bool,
+}
+
+/// The captain's hunts of `today`, the ones they won first. Two are a match
+/// for the ship as it is built and one is from a belt farther out. Fewer than
+/// [`A_DAY`] while there is little light to have them in, none in a finished
+/// world.
+pub fn today(map: &HouseMap, me: CaptainId, today: NaiveDate, captain: &Captain) -> Vec<Hunt> {
+    match map.phase {
+        WorldPhase::Open => {}
+        WorldPhase::Closed { .. } => return Vec::new(),
+    }
+    let (day, just_lit): (NaiveDate, &[Coord]) = match &captain.whereabouts {
+        Whereabouts::Voyage(voyage) => (captain.today.day, &voyage.lit),
+        Whereabouts::Adrift(adrift) => (captain.today.day, &adrift.voyage.lit),
+        Whereabouts::Docked { .. } | Whereabouts::Expedition(_) | Whereabouts::Homeward(_) => {
+            (today, &[])
+        }
+    };
+    let seen = |at: Coord, done: bool| {
+        let mut dice = tracks(map, me, day, at);
+        let foes = encounter::foes(encounter::tier(&map.world, at), Rank::Plain);
+        let foe = *dice.pick(&foes);
+        Hunt {
+            at,
+            foe,
+            pays: spoils::bounty(foe, &captain.ship),
+            done,
+        }
+    };
+    let mut hunts: Vec<Hunt> = dock::had(captain, day)
+        .hunted
+        .into_iter()
+        .map(|at| seen(at, true))
+        .collect();
+    // Their order is luck too, and a sector keeps its place in it. What this
+    // trip has lit is left out, so a hunt does not move on under a captain
+    // who is on the way to it.
+    let mut grounds: Vec<(u64, Coord)> = grounds(map)
+        .into_iter()
+        .filter(|at| !just_lit.contains(at))
+        .map(|at| (tracks(map, me, day, at).next(), at))
+        .collect();
+    grounds.sort_unstable();
+    let fit = fit(&captain.ship);
+    let mut fresh: Vec<Hunt> = Vec::new();
+    let wanted = [fit, fit, beyond(fit)];
+    // The only lit sector there is stays free: it is the lit way out.
+    let room = match grounds.len() {
+        0 | 1 => 0,
+        lit => lit,
+    };
+    for wanted in wanted.into_iter().take(room) {
+        let of = |belt: Belt| {
+            grounds
+                .iter()
+                .filter(move |(_, at)| encounter::belt(*at) == belt)
+                .map(|(_, at)| seen(*at, false))
+                .filter(|hunt| fresh.iter().all(|other| other.at != hunt.at))
+        };
+        // Another kind than the ones before it, if there is one.
+        let another = |belt: Belt| {
+            of(belt)
+                .find(|hunt| fresh.iter().all(|other| other.foe != hunt.foe))
+                .or_else(|| of(belt).next())
+        };
+        let next = inward(wanted).iter().find_map(|belt| another(*belt));
+        fresh.extend(next);
+    }
+    fresh.retain(|hunt| hunts.iter().all(|won| won.at != hunt.at));
+    hunts.extend(fresh);
+    hunts.truncate(A_DAY);
+    hunts
+}
+
+/// The hunt that waits at `at`.
+pub(super) fn waiting(map: &HouseMap, me: CaptainId, captain: &Captain, at: Coord) -> Option<Hunt> {
+    if !map.chart.is_lit(at) {
+        return None;
+    }
+    today(map, me, captain.today.day, captain)
+        .into_iter()
+        .find(|hunt| hunt.at == at && !hunt.done)
+}
+
+/// The luck of one sector for one captain on one day.
+fn tracks(map: &HouseMap, me: CaptainId, day: NaiveDate, at: Coord) -> Dice {
+    let stream = Stream::Hunt {
+        day: day.num_days_from_ce().unsigned_abs(),
+        at,
+    };
+    let (high, low) = me.0.as_u64_pair();
+    Dice::new(map.world.dice(stream).next() ^ high ^ low, stream)
+}
+
+/// Where one can be: lit, joined to home through lit space and not far from
+/// a base.
+fn grounds(map: &HouseMap) -> Vec<Coord> {
+    let bases = outpost::bases(map);
+    let mut seen = vec![false; Coord::all().count()];
+    seen[HOME.index()] = true;
+    let mut open = VecDeque::from([HOME]);
+    let mut grounds = Vec::new();
+    while let Some(from) = open.pop_front() {
+        for at in from.neighbours().filter(|at| map.chart.is_lit(*at)) {
+            if std::mem::replace(&mut seen[at.index()], true) {
+                continue;
+            }
+            open.push_back(at);
+            let (_, away) = bases.nearest(at);
+            if away <= REACH && !outpost::is_base(map, at) && !map.world.is_source(at) {
+                grounds.push(at);
+            }
+        }
+    }
+    grounds
+}
+
+/// The belt whose plain glyphs a ship is a match for, by how far its reactor
+/// is built: what it is spent on is the captain's affair.
+pub(super) fn fit(ship: &Ship) -> Belt {
+    match ship.reactor.get() {
+        ..8 => Belt::Near,
+        8..12 => Belt::Mid,
+        12..16 => Belt::Far,
+        16.. => Belt::Deep,
+    }
+}
+
+fn beyond(belt: Belt) -> Belt {
+    match belt {
+        Belt::Near => Belt::Mid,
+        Belt::Mid => Belt::Far,
+        Belt::Far | Belt::Deep => Belt::Deep,
+    }
+}
+
+/// A belt and the ones nearer home, itself first.
+pub(super) fn inward(belt: Belt) -> &'static [Belt] {
+    const INWARD: [Belt; 4] = [Belt::Deep, Belt::Far, Belt::Mid, Belt::Near];
+    match belt {
+        Belt::Deep => &INWARD,
+        Belt::Far => &INWARD[1..],
+        Belt::Mid => &INWARD[2..],
+        Belt::Near => &INWARD[3..],
+    }
+}

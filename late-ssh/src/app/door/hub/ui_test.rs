@@ -19,7 +19,7 @@ fn clicks_select_games_and_ignore_chrome() {
     // (y=16), blank (y=17), "servers" header (y=18), Minecraft (y=19),
     // Vintage Story (y=20), blank (y=21), "doors" header (y=22), Green
     // Dragon (y=23).
-    let at = |y: u16| sidebar_hit_test(body, HubGame::roster(false), 0, 0, None, 5, y);
+    let at = |y: u16| sidebar_hit_test(body, HubGame::roster(false, true), 0, 0, None, 5, y);
     assert_eq!(at(1), None);
     assert_eq!(at(2), None);
     assert_eq!(at(3), None);
@@ -46,18 +46,18 @@ fn clicks_select_games_and_ignore_chrome() {
     assert_eq!(at(27), Some(RailEntry::Card(15)));
     // The rule column and the landing pane are not selectable.
     assert_eq!(
-        sidebar_hit_test(body, HubGame::roster(false), 0, 0, None, 18, 4),
+        sidebar_hit_test(body, HubGame::roster(false, true), 0, 0, None, 18, 4),
         None
     );
     assert_eq!(
-        sidebar_hit_test(body, HubGame::roster(false), 0, 0, None, 40, 4),
+        sidebar_hit_test(body, HubGame::roster(false, true), 0, 0, None, 40, 4),
         None
     );
     // A viewport under the hub's own too-small guard never hit-tests.
     assert_eq!(
         sidebar_hit_test(
             Rect::new(0, 0, 50, 24),
-            HubGame::roster(false),
+            HubGame::roster(false, true),
             0,
             0,
             None,
@@ -78,16 +78,16 @@ fn hit_test_follows_the_scroll_window() {
     // Window starts at row 19 (Vintage Story), so y=2 (the blank above
     // "doors") is dead and y=4 lands on Green Dragon...
     assert_eq!(
-        sidebar_hit_test(body, HubGame::roster(false), 15, 0, None, 5, 2),
+        sidebar_hit_test(body, HubGame::roster(false, true), 15, 0, None, 5, 2),
         None
     );
     assert_eq!(
-        sidebar_hit_test(body, HubGame::roster(false), 15, 0, None, 5, 4),
+        sidebar_hit_test(body, HubGame::roster(false, true), 15, 0, None, 5, 4),
         Some(RailEntry::Card(11))
     );
     // ...and the selected CodeKeep row is visible at the window's bottom.
     assert_eq!(
-        sidebar_hit_test(body, HubGame::roster(false), 15, 0, None, 5, 8),
+        sidebar_hit_test(body, HubGame::roster(false, true), 15, 0, None, 5, 8),
         Some(RailEntry::Card(15))
     );
 }
@@ -97,7 +97,7 @@ fn hit_test_follows_the_scroll_window() {
 #[test]
 fn runner_sidebar_puts_night_city_first_in_the_house() {
     let body = Rect::new(0, 0, 80, 30);
-    let runner = HubGame::roster(true);
+    let runner = HubGame::roster(true, true);
     // "the house" header (y=3), Night City (y=4), Lateania (y=5), Realm
     // (y=6), Atlas (y=7), blank (y=8), "roguelikes" (y=9), DCSS (y=10).
     assert_eq!(sidebar_hit_test(body, runner, 0, 0, None, 5, 3), None);
@@ -131,7 +131,7 @@ fn runner_sidebar_puts_night_city_first_in_the_house() {
 #[test]
 fn clicks_select_live_games_under_the_cards() {
     let body = Rect::new(0, 0, 80, 36);
-    let public = HubGame::roster(false);
+    let public = HubGame::roster(false, true);
     // The cards end with CodeKeep at y=27. Then the gap (y=28), the rule
     // (y=29), the header (y=30), the first game's name (y=31) and status
     // (y=32), the second game's (y=33, y=34).
@@ -167,7 +167,7 @@ fn a_short_rail_pins_the_live_section_under_scrolling_cards() {
     // Height 16: a 14-row rail. One live game takes five rows (gap, rule,
     // header, name, status), leaving nine for the 27 card rows.
     let body = Rect::new(0, 0, 80, 16);
-    let public = HubGame::roster(false);
+    let public = HubGame::roster(false, true);
     // The cards window starts at the top with the first card selected:
     // Lateania at y=4, and the ninth card row (DCSS, y=9) is the last;
     // the gap, the rule and the header follow it.
@@ -200,7 +200,7 @@ fn a_crowded_live_section_follows_the_watched_game() {
     // Height 22: a 20-row rail gives the section ten rows: gap, rule and
     // header, then three games on two rows each and the "more" line.
     let body = Rect::new(0, 0, 80, 22);
-    let public = HubGame::roster(false);
+    let public = HubGame::roster(false, true);
     // Nothing watched: the first three of nine. The section fills the last
     // ten rail rows, y=11..=20; names at y=14, 16, 18, "more" at y=20.
     assert_eq!(

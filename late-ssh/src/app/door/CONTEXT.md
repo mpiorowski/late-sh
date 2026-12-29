@@ -11,10 +11,11 @@ A grouped rail of game cards with the selected card's full landing rendered
 beside it (a selector, not a scroll). `HubGame` is the closed roster and
 `HubGroup` its display groups, in order:
 
-- **the house:** Night City (runners only: `HubGame::roster(App::is_runner())`;
+- **the house:** Night City (runners only: `HubGame::roster`;
   Enter takes the same descent as `0` on the Clubhouse,
   `app/deadchannel/CONTEXT.md`), Lateania, the Realm, Atlas (its own
-  domain, `app/atlas/CONTEXT.md`).
+  domain, `app/atlas/CONTEXT.md`; no card while `Config::atlas_enabled` is
+  off).
 - **roguelikes:** DCSS, NetHack, Brogue.
 - **remakes:** A Dark Room, Zork Trilogy, BashQuest.
 - **servers:** Minecraft, Vintage Story (info-only cards, Enter does nothing).

@@ -838,6 +838,16 @@ fn handle_parsed_input_inner(app: &mut App, event: ParsedInput) {
         return;
     }
 
+    // A name being typed on the atlas keeps every key, the chords included:
+    // they are the field's (end of line, undo) or would drop what is typed.
+    if app.atlas.is_typing()
+        && !app.foreground_overlay_open()
+        && !matches!(event, ParsedInput::Mouse(_))
+        && crate::app::atlas::session::handle_event(app, &event)
+    {
+        return;
+    }
+
     if handle_reserved_global_chord(app, &event) {
         return;
     }

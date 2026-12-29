@@ -44,7 +44,7 @@ async fn the_games_card_respects_the_enabled_gate() {
     use crate::app::input::ParsedInput;
     let (_test_db, mut app) = zork_app("zork-gate").await;
     app.games_hub_state
-        .select_game(HubGame::roster(app.is_runner()), HubGame::Zork);
+        .select_game(crate::app::door::hub::state::roster_of(&app), HubGame::Zork);
     app.zork_enabled = false;
 
     assert!(handle_event(&mut app, &ParsedInput::Byte(b'\r')));

@@ -38,7 +38,7 @@ minutes on day one held equal, chat predicts little about return).
    shows the paired box, which names the music keys, and Enter opens the
    Stations modal, what `v` then `r` does.
 2. **The big games** (`/comeback 2`). Page `3`, the Games hub: its roster
-   by group from `door::hub::state::HubGame::roster(false)` (the runners'
+   by group from `door::hub::state::HubGame::roster(false, ..)` (the runners'
    own card left off, so a door added or dropped shows up here without a
    copy), the Lobby on `Ctrl+G`, the hub's live rail, and two dim lines
    that something is moving in the static for those who stick around:

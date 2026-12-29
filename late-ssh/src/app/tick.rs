@@ -631,7 +631,12 @@ impl App {
         if self.screen == Screen::Realm {
             self.realm.touch_board();
         }
-        let atlas_tick = self.atlas.tick();
+        let is_atlas_card_on_show = crate::app::door::hub::state::shows_atlas(self);
+        let is_covered = self.foreground_overlay_open()
+            || self.show_splash
+            || self.screensaver().is_some()
+            || self.haunt.breakthrough_playing();
+        let atlas_tick = self.atlas.tick(is_atlas_card_on_show, is_covered);
         changed |= atlas_tick.changed;
         if let Some(b) = atlas_tick.banner {
             self.banner = Some(b);
@@ -1554,6 +1559,11 @@ impl App {
                 crate::app::ascii::piece::Cadence::Quarter => ANIM_QUARTER_TICK,
                 crate::app::ascii::piece::Cadence::Slow { .. } => IDLE_TICK,
             };
+        }
+        // A fight of the atlas runs on a clock, and its next beat may be due
+        // sooner than a hot tick; a stopped one waits.
+        if let Some(beat) = self.atlas.wakes_in() {
+            return beat;
         }
         let hot = self.show_splash
             || self.haunt.breakthrough_playing()

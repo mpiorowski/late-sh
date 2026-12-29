@@ -1057,6 +1057,7 @@ impl russh::server::Handler for ClientHandler {
             daily_service: self.state.daily_service.clone(),
             realm_service: self.state.realm_service.clone(),
             field_service: self.state.field_service.clone(),
+            atlas_enabled: self.state.config.atlas_enabled,
             atlas_service: self.state.atlas_service.clone(),
             house_registry: self.state.house_registry.clone(),
             dartboard_server: self.state.dartboard_server.clone(),

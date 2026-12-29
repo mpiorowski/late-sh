@@ -27,6 +27,9 @@ mod article_save_test;
 mod article_test;
 pub mod asterion;
 pub mod atlas;
+pub mod atlas_public;
+#[cfg(test)]
+mod atlas_public_test;
 pub mod audio_ban;
 pub mod bartender_memory;
 #[cfg(test)]

@@ -47,9 +47,10 @@ late-core/
   round's buyer, who made a room. `field_moves.user_id` is one of them:
   the house's board is shared, so a deleted account's cells stay open
   under a nameless hand (`late-ssh/src/app/field/CONTEXT.md`).
-  `atlas_trips.user_id` and `atlas_finds.finder_id` are two more: what a
-  deleted account's ship lit stays lit, its finder nameless
-  (`late-ssh/src/app/atlas/CONTEXT.md`).
+  `atlas_finds.finder_id` is another: what a deleted account's ship lit
+  stays lit, its finder nameless; so are
+  `atlas_wrecks.owner_id`, `atlas_wrecks.recovered_by`,
+  `atlas_siege_wins.user_id` and `atlas_deeds.captain_id` (`late-ssh/src/app/atlas/CONTEXT.md`).
   `field_boards.picture_id` has no `ON DELETE`: a picture that was played
   is part of that board.
 - **Migrations are forward only.** Never edit an applied migration. A table's
@@ -101,6 +102,11 @@ late-core/
   `period_kind = 'lifetime'` rows are invisible to the repeatable gates.
 - **`chat_*`.** Room kinds, DM canonical ordering and visibility rules:
   `late-ssh/src/app/chat/CONTEXT.md`.
+
+- **`atlas_public` and `atlas_public_pictures`.** What `late-ssh` writes for
+  `late-web`'s atlas pages. `models/atlas_public.rs` is the typed contract
+  between the two crates, stored as JSON: a new field needs
+  `#[serde(default)]`, since an old pod goes on writing while it drains.
 
 ## 4. Tests
 

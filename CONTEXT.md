@@ -32,7 +32,7 @@ changing a domain.
 |-------|-----------|---------|
 | `late-ssh` | SSH server (russh, port 2222), the TUI, HTTP API (4000), embedded IRC (6667 dev, 6697 TLS prod) | `late-ssh/CONTEXT.md` |
 | `late-core` | Models, migrations, DB pool, shared helpers | `late-core/CONTEXT.md` |
-| `late-web` | Web pages (axum, port 3000): landing, `/listen`, gallery, profiles, The Late Edition (`/paper`, with RSS), `/stream` proxy, `/live` | `late-web/CONTEXT.md` |
+| `late-web` | Web pages (axum, port 3000): landing, `/listen`, gallery, profiles, The Late Edition (`/paper`, with RSS), the atlas (`/atlas`), `/stream` proxy, `/live` | `late-web/CONTEXT.md` |
 | `late-cli` | The `late` companion: launches SSH, plays audio locally, pairs over WS, voice | `late-cli/CONTEXT.md` |
 | `late-webview` | The CLI's YouTube helper process (keeps WebKitGTK out of `late`) | `late-webview/CONTEXT.md` |
 | `late-{nethack,dcss,brogue,usurper,dopewars,bashquest,codekeep,zork}` | Standalone door hosts, one pod each | the door's context under `late-ssh/src/app/door/` |
@@ -218,7 +218,7 @@ otherwise.
 | `workspace` | The backtick cycle across live games |
 | `pot` | The weekly pot |
 | `field` | The shared board: one the whole house clears together, a few moves a day each, a minefield, a mural (a hidden picture in nonogram panels) or a quilt (sudokus joined at the corners), with a vote on the next one in between; the first card of the Arcade, and a backtick stop while it holds moves for a player. The pictures are in the database, never the repo (`scripts/murals.sh`) |
-| `atlas` | The shared dark map the house lights up together, one expedition a player at a time: ships that land by the clock whoever is watching, finds named by their finder, outposts built in common, a wall only a deadchannel runner passes |
+| `atlas` | The shared dark map the house lights up together, each player the captain of one small ship: trips by hand with fights on a clock that stops, expeditions that come home by the clock whoever is watching, finds named by their finder, outposts built and held in common; the map and every named find on the public web |
 | `referral` | Invites and their payouts |
 | `calendar` | The events board |
 | `clubhouse` | The tavern: crowd, seating, bubbles, the tour, the floor plan |

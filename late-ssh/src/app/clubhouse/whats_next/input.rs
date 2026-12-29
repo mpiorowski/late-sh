@@ -7,7 +7,7 @@ use chrono::Utc;
 use crate::app::chat::state::RoomSlot;
 use crate::app::clubhouse::state::TourStart;
 use crate::app::common::primitives::{Banner, Screen};
-use crate::app::door::hub::state::HubGame;
+use crate::app::door::hub::state::{HubGame, roster_of};
 use crate::app::input::{ParsedInput, switch_page_globally};
 use crate::app::state::App;
 
@@ -77,7 +77,7 @@ fn answer(app: &mut App, answer: Answer) {
         }
         Answer::Took(Choice::Dungeon) => {
             app.games_hub_state
-                .select_game(HubGame::roster(app.is_runner()), HubGame::Dcss);
+                .select_game(roster_of(app), HubGame::Dcss);
             switch_page_globally(app, Screen::Games);
         }
         Answer::Took(Choice::SayHi) => say_hi(app),

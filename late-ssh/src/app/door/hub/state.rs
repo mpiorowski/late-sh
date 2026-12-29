@@ -108,11 +108,15 @@ impl HubGame {
 
     /// The sidebar a session sees. Runners (`App::is_runner`) get every
     /// card with Night City on top; everyone else gets the rest, so the card
-    /// is not there to select, let alone launch.
-    pub fn roster(is_runner: bool) -> &'static [HubGame] {
-        match is_runner {
-            true => &HubGame::ALL,
-            false => &HubGame::ALL[1..],
+    /// is not there to select, let alone launch. The atlas' card is there
+    /// for nobody while its switch is off (`Config::atlas_enabled`).
+    pub fn roster(is_runner: bool, atlas_enabled: bool) -> &'static [HubGame] {
+        const NO_ATLAS: [HubGame; HubGame::ALL.len() - 1] = without_atlas();
+        match (is_runner, atlas_enabled) {
+            (true, true) => &HubGame::ALL,
+            (false, true) => &HubGame::ALL[1..],
+            (true, false) => &NO_ATLAS,
+            (false, false) => &NO_ATLAS[1..],
         }
     }
 
@@ -297,6 +301,25 @@ impl HubGame {
     }
 }
 
+/// [`HubGame::ALL`] but for the atlas.
+const fn without_atlas() -> [HubGame; HubGame::ALL.len() - 1] {
+    let mut rest = [HubGame::NightCity; HubGame::ALL.len() - 1];
+    let (mut from, mut to) = (0, 0);
+    while from < HubGame::ALL.len() {
+        if !matches!(HubGame::ALL[from], HubGame::Atlas) {
+            rest[to] = HubGame::ALL[from];
+            to += 1;
+        }
+        from += 1;
+    }
+    rest
+}
+
+/// The sidebar of this session ([`HubGame::roster`]).
+pub(crate) fn roster_of(app: &App) -> &'static [HubGame] {
+    HubGame::roster(app.is_runner(), app.atlas_enabled)
+}
+
 // `roster` slices Night City off the front for non-runners: it must be the
 // first card, or the slice would hide some other game.
 const _: () = assert!(matches!(HubGame::ALL[0], HubGame::NightCity));
@@ -305,10 +328,14 @@ const _: () = assert!(matches!(HubGame::ALL[0], HubGame::NightCity));
 /// and flickers like the street it opens onto (`tick.rs` drives both).
 pub(crate) fn animates(app: &App) -> bool {
     app.screen == Screen::Games
-        && app
-            .games_hub_state
-            .selected_game(HubGame::roster(app.is_runner()))
-            == HubGame::NightCity
+        && app.games_hub_state.selected_game(roster_of(app)) == HubGame::NightCity
+}
+
+/// Whether the atlas' card is the one on show, which says what is new there
+/// while it is.
+pub(crate) fn shows_atlas(app: &App) -> bool {
+    app.screen == Screen::Games
+        && app.games_hub_state.selected_game(roster_of(app)) == HubGame::Atlas
 }
 
 /// The door games with a live session, by their live-game screens, in sidebar

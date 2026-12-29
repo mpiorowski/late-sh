@@ -173,6 +173,9 @@ pub struct Config {
     /// radio survive the move, so a wrong guess costs a redraw and a scroll
     /// position.
     pub handoff_idle: std::time::Duration,
+    /// The one switch of the atlas (`app/atlas`), off until it is ready: no
+    /// card on the Games hub, no world opened and no loop run.
+    pub atlas_enabled: bool,
     /// How long an hour of flight takes in the atlas (`app/atlas`): a real
     /// one in prod, seconds where somebody is trying it out.
     pub atlas_hour: std::time::Duration,
@@ -453,6 +456,7 @@ impl Config {
             // Short, so a local rollout (`make start`) moves a native CLI
             // session within a minute of going quiet, not five.
             handoff_idle: std::time::Duration::from_secs(30),
+            atlas_enabled: true,
             // A day's flight lands in two minutes.
             atlas_hour: std::time::Duration::from_secs(5),
             server_key_path: PathBuf::from("/app/server_key"),
@@ -573,6 +577,7 @@ impl Config {
             max_conns_per_ip: 3,
             ssh_idle_timeout: 3600,
             handoff_idle: std::time::Duration::from_secs(5 * 60),
+            atlas_enabled: false,
             atlas_hour: std::time::Duration::from_secs(60 * 60),
             server_key_path: PathBuf::from("/app/keys/server_key"),
             frame_drop_log_every: 100,
@@ -767,8 +772,9 @@ impl Config {
             "limits: max simultaneous SSH sessions (global / per-IP), idle disconnect, quiet time before a drain handoff"
         );
         tracing::info!(
-            atlas_hour_secs = self.atlas_hour.as_secs(),
-            "atlas: real seconds an hour of flight takes"
+            enabled = self.atlas_enabled,
+            hour_secs = self.atlas_hour.as_secs(),
+            "atlas: whether it is there at all, real seconds an hour of flight takes"
         );
         tracing::info!(
             ssh_max_attempts = self.ssh_max_attempts_per_ip,

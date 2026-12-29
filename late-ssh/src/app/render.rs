@@ -318,6 +318,7 @@ struct DrawContext<'a> {
     lobby: &'a crate::app::lobby::state::LobbyState,
     daily: &'a crate::app::lobby::daily::state::DailyState,
     realm: &'a crate::app::door::realm::state::RealmState,
+    atlas_enabled: bool,
     atlas: &'a crate::app::atlas::session::AtlasState,
     /// The realm board's chat: shown in place of the rail, hidden with an
     /// unread count, or absent while the board has no room.
@@ -479,7 +480,7 @@ impl App {
             held: held_watchers,
         } = crate::app::door::spectate::chat::watcher_counts(self);
         let is_runner = self.is_runner();
-        let games_hub_roster = HubGame::roster(is_runner);
+        let games_hub_roster = HubGame::roster(is_runner, self.atlas_enabled);
         // Away with the Tweak on: the piece covers everything this frame.
         let screensaver = self.screensaver();
         let ascii_clock = crate::app::ascii::piece::clock_now();
@@ -1956,6 +1957,7 @@ impl App {
                         lobby: &self.lobby,
                         daily: &self.daily,
                         realm: &self.realm,
+                        atlas_enabled: self.atlas_enabled,
                         atlas: &self.atlas,
                         realm_chat: Some(realm_chat),
                         paper_modal: self.paper.modal.as_ref(),
@@ -2459,6 +2461,7 @@ impl App {
                         lateania_live: ctx.lateania_live,
                         realm_live: ctx.realm_live,
                         realm: ctx.realm,
+                        atlas: ctx.atlas,
                         nethack_live: ctx.nethack_live,
                         dcss_live: ctx.dcss_live,
                         brogue_live: ctx.brogue_live,
@@ -3068,6 +3071,7 @@ impl App {
                     moment,
                     hears: ctx.hears_music,
                     listen_url: ctx.listen_url,
+                    hub: crate::app::door::hub::state::HubGame::roster(false, ctx.atlas_enabled),
                 },
             );
         }

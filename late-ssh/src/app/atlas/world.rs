@@ -8,7 +8,12 @@
 //! two sectors, rounded to whole sectors. All eight neighbours of a sector
 //! are one away, and the wall is a circle.
 
+use std::ops::RangeInclusive;
+
+use serde::{Deserialize, Serialize};
+
 use super::site::{Rarity, SiteKind};
+use super::unit::Percent;
 
 /// Sectors across the map.
 pub const WIDTH: u8 = 64;
@@ -31,9 +36,10 @@ pub const FORECAST_EXACT_AT: u8 = 3;
 /// one, and with two.
 const FORECAST_ODDS: [u64; FORECAST_EXACT_AT as usize] = [50, 70, 85];
 
-/// The source is at least this far from home, and this far from the edge of
-/// the map, so there is sky all around it to read the signal from.
-const SOURCE_FROM_HOME: Distance = Distance(23);
+/// How far from home the source is: a narrow ring, so no house has a much
+/// longer way to go than another. And this far from the edge of the map, so
+/// there is sky all around it to read the signal from.
+const SOURCE_FROM_HOME: RangeInclusive<Distance> = Distance(23)..=Distance(24);
 const SOURCE_FROM_EDGE: u8 = 3;
 
 /// Signal lost per sector away from the source.
@@ -59,18 +65,33 @@ const NEVER_EMPTY_WITHIN: Distance = Distance(3);
 const HIDDEN_BONUS: u64 = 16;
 
 /// Which world this is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct WorldSeed(pub u64);
 
 /// Whole sectors, as [`Coord::distance`] counts them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Distance(pub u8);
 
 /// A sector's position, always on the map.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "(u8, u8)", into = "(u8, u8)")]
 pub struct Coord {
     x: u8,
     y: u8,
+}
+
+impl TryFrom<(u8, u8)> for Coord {
+    type Error = &'static str;
+
+    fn try_from((x, y): (u8, u8)) -> Result<Coord, &'static str> {
+        Coord::new(i32::from(x), i32::from(y)).ok_or("an atlas sector is off the map")
+    }
+}
+
+impl From<Coord> for (u8, u8) {
+    fn from(at: Coord) -> (u8, u8) {
+        (at.x, at.y)
+    }
 }
 
 impl Coord {
@@ -182,14 +203,14 @@ impl Signal {
 
 /// Which of a sector's sites: the main one, which the first ship there
 /// finds, or one a scanner has to turn up.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum SiteSlot {
     Main,
     Hidden(HiddenSlot),
 }
 
 /// Which of the two sites a scanner can turn up, in the order it does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum HiddenSlot {
     One,
     Two,
@@ -308,13 +329,24 @@ impl World {
     pub fn new(seed: WorldSeed) -> World {
         let hiding: Vec<Coord> = Coord::all()
             .filter(|at| {
-                at.distance(HOME) >= SOURCE_FROM_HOME
+                SOURCE_FROM_HOME.contains(&at.distance(HOME))
                     && (SOURCE_FROM_EDGE..WIDTH - SOURCE_FROM_EDGE).contains(&at.x)
                     && (SOURCE_FROM_EDGE..HEIGHT - SOURCE_FROM_EDGE).contains(&at.y)
             })
             .collect();
         let source = *Dice::new(seed.0, Stream::Source).pick(&hiding);
         World { seed, source }
+    }
+
+    /// Luck that is the world's own: the same roll for whoever asks.
+    pub(super) fn dice(&self, stream: Stream) -> Dice {
+        Dice::new(self.seed.0, stream)
+    }
+
+    /// Whether the source is at `at`. For the rules alone: a player learns
+    /// it by going there.
+    pub(super) fn is_source(&self, at: Coord) -> bool {
+        at == self.source
     }
 
     /// What is truly at `at`. Home is an empty, quiet sector. For the
@@ -466,8 +498,36 @@ pub(super) enum Stream {
     },
     Site,
     Name,
-    /// What a ship makes of the sector it reached (`expedition::resolve`).
-    Landing,
+    /// Everything that falls to luck in one fight (`fight::model::Fight`).
+    Fight,
+    /// Everything that falls to luck on one hand flown trip
+    /// (`voyage::model::Voyage`).
+    Voyage,
+    /// Everything that falls to luck on one expedition
+    /// (`voyage::expedition::land`).
+    Errand,
+    /// What a sector holds (`voyage::encounter::holds`).
+    Holds(Coord),
+    /// The shelf of one base on one day (`base::store::stock`), the day
+    /// counted from the common era.
+    Shelf {
+        base: Coord,
+        day: u32,
+    },
+    /// Whether and when the dark moves on one day (`house::siege::due`).
+    Siege {
+        day: u32,
+    },
+    /// Which outpost it moves on, and with what.
+    Raid,
+    /// Where a captain's hunts of one day are and what they are
+    /// (`voyage::hunt::today`), the day counted from the common era.
+    Hunt {
+        day: u32,
+        at: Coord,
+    },
+    /// The names of a captain's first crew (`base::dock::new_captain`).
+    Muster,
 }
 
 impl Stream {
@@ -478,13 +538,24 @@ impl Stream {
             Stream::Forecast(at) => (3 << 32) | at.index() as u64,
             Stream::Site => 4 << 32,
             Stream::Name => 5 << 32,
-            Stream::Landing => 6 << 32,
+            Stream::Fight => 8 << 32,
+            Stream::Voyage => 9 << 32,
+            Stream::Errand => 10 << 32,
+            Stream::Holds(at) => (11 << 32) | at.index() as u64,
+            Stream::Siege { day } => (12 << 32) | u64::from(day),
+            Stream::Muster => 13 << 32,
+            Stream::Raid => 14 << 32,
+            // Eleven bits hold every index.
+            Stream::Shelf { base, day } => (1 << 48) | (u64::from(day) << 11) | base.index() as u64,
+            Stream::Hunt { day, at } => (2 << 48) | (u64::from(day) << 11) | at.index() as u64,
             Stream::Bend { x, y } => (7 << 32) | (u64::from(y) << 8) | u64::from(x),
         }
     }
 }
 
-/// SplitMix64, as a stream.
+/// SplitMix64, as a stream. Stored with the fight or the trip whose luck it
+/// is, so one that is resumed rolls on from where it was.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Dice(u64);
 
 impl Dice {
@@ -509,6 +580,11 @@ impl Dice {
     /// Anywhere from -1 to 1.
     fn swing(&mut self) -> f64 {
         self.below(2001) as f64 / 1000.0 - 1.0
+    }
+
+    /// Whether something with this many chances in a hundred happens.
+    pub(super) fn chance(&mut self, odds: Percent) -> bool {
+        self.below(100) < u64::from(odds.0)
     }
 
     pub(super) fn pick<'a, T>(&mut self, from: &'a [T]) -> &'a T {

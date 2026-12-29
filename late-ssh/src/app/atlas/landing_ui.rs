@@ -1,6 +1,7 @@
-//! The atlas' card on the Games hub: what it is, how a trip goes, and the
-//! keys. Laid out like the other landings (`door/landing.rs`).
+//! The atlas' card on the Games hub: what is new for the captain, what the
+//! game is, how a trip goes, and the keys. Laid out like the other landings (`door/landing.rs`).
 
+use chrono::{DateTime, Duration, Utc};
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
@@ -9,16 +10,151 @@ use ratatui::{
     widgets::{Paragraph, Wrap},
 };
 
-use super::expedition::{OUTPOST_COST, ShipPoints};
-use super::world::WALL_RADIUS;
+use super::house::model::{Deed, WorldPhase};
+use super::house::siege::goes_on;
+use super::pages::scene::Scene;
+use super::ship::captain::Whereabouts;
+use super::ui::{sector_name, time_left};
+use super::world::Coord;
 use crate::app::common::theme;
 use crate::app::door::landing;
 
 const LABEL_PAD: usize = 9;
 
-/// Draw the card into `area`, scrolled `scroll` rows; returns how far it
-/// could scroll, which the hub clamps input to.
-pub fn draw_landing(frame: &mut Frame, area: Rect, scroll: u16) -> u16 {
+/// Something a captain should know before they open the atlas.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum News {
+    /// Expeditions that are back and not read.
+    Reports(usize),
+    Adrift {
+        tow_at: DateTime<Utc>,
+    },
+    /// The ship is out by hand, where they left it.
+    Out {
+        at: Coord,
+    },
+    Siege {
+        at: Coord,
+        closes_at: DateTime<Utc>,
+    },
+    /// Somebody brought half of it home.
+    WreckRecovered {
+        by: String,
+    },
+    /// The hull is broken: no launch before it is mended.
+    Broken,
+    Finished {
+        next_at: DateTime<Utc>,
+    },
+}
+
+/// How long a recovered wreck is news.
+const FRESH: Duration = Duration::days(1);
+
+/// What is new for a captain, what they should hurry for first.
+pub fn news(scene: &Scene<'_>) -> Vec<News> {
+    let now = scene.clock.now;
+    let map = &scene.house.map;
+    let mut news = Vec::new();
+    if let WorldPhase::Closed { next_at, .. } = map.phase {
+        news.push(News::Finished { next_at });
+    }
+    match &scene.captain.whereabouts {
+        Whereabouts::Adrift(adrift) => news.push(News::Adrift {
+            tow_at: adrift.tow_at,
+        }),
+        Whereabouts::Voyage(voyage) => news.push(News::Out { at: voyage.at }),
+        Whereabouts::Docked { .. } | Whereabouts::Expedition(_) | Whereabouts::Homeward(_) => {}
+    }
+    if !scene.reports.is_empty() {
+        news.push(News::Reports(scene.reports.len()));
+    }
+    let open = map.sieges.iter().filter(|siege| goes_on(siege, now));
+    news.extend(
+        open.filter(|siege| !siege.won_by.contains(&scene.me))
+            .map(|siege| News::Siege {
+                at: siege.at,
+                closes_at: siege.closes_at,
+            }),
+    );
+    let fresh = scene.house.log.iter().filter(|line| now - line.at < FRESH);
+    news.extend(fresh.filter_map(|line| {
+        let Deed::WreckRecovered { owner, .. } = &line.deed else {
+            return None;
+        };
+        if *owner != Some(scene.me) || line.captain == Some(scene.me) {
+            return None;
+        }
+        let by = line.captain.and_then(|by| scene.house.captains.get(&by));
+        Some(News::WreckRecovered {
+            by: by.map_or_else(|| "Somebody".to_string(), Clone::clone),
+        })
+    }));
+    if scene.captain.ship.hull.0 == 0 {
+        news.push(News::Broken);
+    }
+    news
+}
+
+fn news_line(news: &News, now: DateTime<Utc>) -> Line<'static> {
+    let (words, color) = match news {
+        News::Reports(n) => (
+            match n {
+                1 => "Your ship is back with a report.".to_string(),
+                n => format!("{n} reports to read."),
+            },
+            theme::SUCCESS(),
+        ),
+        News::Adrift { tow_at } => (
+            format!(
+                "Your ship is adrift. A tow takes half the cargo in {}.",
+                time_left(now, *tow_at)
+            ),
+            theme::ERROR(),
+        ),
+        News::Out { at } => (
+            format!("Your ship waits for you at {}.", sector_name(*at)),
+            theme::AMBER(),
+        ),
+        News::Siege { at, closes_at } => (
+            format!(
+                "Outpost {} is under siege, and you have not fought. {} left.",
+                sector_name(*at),
+                time_left(now, *closes_at)
+            ),
+            theme::ERROR(),
+        ),
+        News::WreckRecovered { by } => (
+            format!("{by} recovered your wreck. Half of it is in your bank."),
+            theme::SUCCESS(),
+        ),
+        News::Broken => (
+            "Your hull is broken. The first repair of the day is free.".to_string(),
+            theme::AMBER(),
+        ),
+        News::Finished { next_at } => (
+            format!(
+                "The Old Signal fell. A new map opens in {}.",
+                time_left(now, *next_at)
+            ),
+            theme::SUCCESS(),
+        ),
+    };
+    Line::from(Span::styled(
+        format!("  {words}"),
+        Style::default().fg(color),
+    ))
+}
+
+/// Draw the card into `area`, scrolled `scroll` rows: the news over what the
+/// game is. Returns how far it could scroll, which the hub clamps input to.
+pub fn draw_card(
+    frame: &mut Frame,
+    area: Rect,
+    scroll: u16,
+    news: &[News],
+    now: DateTime<Utc>,
+) -> u16 {
     let [_, inner, _] = Layout::horizontal([
         Constraint::Length(2),
         Constraint::Min(0),
@@ -28,18 +164,23 @@ pub fn draw_landing(frame: &mut Frame, area: Rect, scroll: u16) -> u16 {
     landing::render_scrolled(
         frame,
         inner,
-        Paragraph::new(lines()).wrap(Wrap { trim: false }),
+        Paragraph::new(card_lines(news, now)).wrap(Wrap { trim: false }),
         scroll,
     )
 }
 
-fn lines() -> Vec<Line<'static>> {
+fn card_lines(news: &[News], now: DateTime<Utc>) -> Vec<Line<'static>> {
     let stat = |label, words: &str| landing::stat(label, words, LABEL_PAD);
     let hint = |key, words| landing::hint(key, words, LABEL_PAD);
     let mut lines = vec![Line::raw("")];
     lines.extend(logo());
+    lines.push(Line::raw(""));
+    if !news.is_empty() {
+        lines.push(landing::heading("Right now"));
+        lines.extend(news.iter().map(|news| news_line(news, now)));
+        lines.push(Line::raw(""));
+    }
     lines.extend([
-        Line::raw(""),
         Line::from(Span::styled(
             "One dark map, and the whole house lights it up",
             Style::default()
@@ -47,58 +188,38 @@ fn lines() -> Vec<Line<'static>> {
                 .add_modifier(Modifier::BOLD),
         )),
         Line::from(Span::styled(
-            "Send your ship out, come back when it lands, and name what it found.",
+            "Fly a small ship into the dark, fight what lives there, and name what you find.",
             Style::default().fg(theme::TEXT_DIM()),
         )),
         Line::raw(""),
         landing::heading("A trip"),
-        stat(
-            "pack",
-            &format!(
-                "{} points to split: fuel to get there, a scanner for what is hidden, a hold for salvage",
-                ShipPoints::START.get()
-            ),
-        ),
-        stat("fly", "6 hours, a day or three days, by how far it is"),
-        stat(
-            "danger",
-            "the forecast can be wrong; short on fuel, the ship turns back empty",
-        ),
-        stat(
-            "report",
-            "the first ship to a sector gets its picture and its name",
-        ),
+        stat("dock", "mend, refuel, fit guns and parts, hire crew"),
+        stat("jump", "a sector at a time; the forecast can be a step out"),
+        stat("fight", "a fight stops whenever you want to think"),
+        stat("cargo", "nothing in the hold is yours before you dock"),
+        stat("away", "or send the ship alone, and read the report later"),
         Line::raw(""),
-        landing::heading("The map"),
+        landing::heading("The house"),
         stat("shared", "a sector anybody lights is lit for everyone"),
+        stat("outposts", "built with everybody's salvage, held together"),
         stat(
-            "outposts",
-            &format!(
-                "{} salvage from anybody's ship, and every ship can launch from there",
-                OUTPOST_COST.0
-            ),
+            "wrecks",
+            "a lost ship leaves its cargo for whoever goes there",
         ),
         stat(
             "signal",
-            "every find has a reading, and it rises toward the source",
-        ),
-        stat(
-            "wall",
-            &format!("{} sectors out the map turns to static", WALL_RADIUS.0),
+            "it rises toward the source, and something is there",
         ),
         Line::raw(""),
         landing::heading("Launch"),
         landing::action(">", "Enter", "open the atlas", theme::SUCCESS()),
         Line::raw(""),
         landing::heading("Once Inside"),
-        hint("arrows", "pick a sector (a click works too)"),
-        hint("Tab", "pack the ship"),
-        hint("Enter", "launch"),
-        hint("o", "open the report of a ship that is back"),
-        hint("f", "see what was found in a sector"),
-        hint("b  s", "start an outpost, give salvage to one"),
-        hint("u", "buy the ship another point"),
-        hint("Esc", "back to the hub; the ship flies on"),
+        hint("Tab", "from page to page"),
+        hint("arrows", "pick a row, or a sector (a click works too)"),
+        hint("Enter", "do it; the letters of the chart are beside it"),
+        hint("o", "read the report of a ship that is back"),
+        hint("Esc", "back, then to the hub; the ship stays where it is"),
     ]);
     lines
 }
