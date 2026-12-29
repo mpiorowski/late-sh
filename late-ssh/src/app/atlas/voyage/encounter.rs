@@ -15,7 +15,9 @@ use crate::app::atlas::content::model::{Effect, EventFoe, Habit, Rank, Tier};
 use crate::app::atlas::expedition::{Sky, Survey};
 use crate::app::atlas::house::model::HouseMap;
 use crate::app::atlas::unit::{Level, Percent};
-use crate::app::atlas::world::{Coord, DOORSTEP, Danger, Distance, HOME, SiteSlot, Stream, World};
+use crate::app::atlas::world::{
+    Coord, DOORSTEP, Danger, Distance, HOME, SHALLOWS, SiteSlot, Stream, World,
+};
 
 /// The farthest from home the near and the middle belt go. The far one ends
 /// at the wall.
@@ -38,7 +40,7 @@ pub fn holds(world: &World, at: Coord) -> Holds {
     let sector = world.sector(at);
     let mut dice = world.dice(Stream::Holds(at));
     let roll = dice.below(100);
-    let condition = *dice.pick(&ConditionId::ALL);
+    let condition = *dice.pick(&ConditionId::STORMS);
     let locked = dice.chance(LOCKED);
     let lock = *dice.pick(&LockId::ALL);
     let tier = tier(world, at);
@@ -71,7 +73,7 @@ pub fn holds(world: &World, at: Coord) -> Holds {
     Holds {
         encounter,
         condition: match sector.danger {
-            Danger::Quiet | Danger::Rough => None,
+            Danger::Quiet | Danger::Rough => sheltered(at),
             Danger::Storm => Some(condition),
         },
         lock: match encounter {
@@ -80,6 +82,29 @@ pub fn holds(world: &World, at: Coord) -> Holds {
                 (locked && at.distance(HOME) > NO_LOCK_WITHIN).then_some(lock)
             }
         },
+    }
+}
+
+/// What bends every fight this near to home that no storm bends: a slope from
+/// the doorstep over the shallows to open space. Everybody knows how far each
+/// goes.
+pub fn sheltered(at: Coord) -> Option<ConditionId> {
+    let out = at.distance(HOME);
+    if out <= DOORSTEP {
+        Some(ConditionId::ShelteredWater)
+    } else if out <= SHALLOWS {
+        Some(ConditionId::Shallows)
+    } else {
+        None
+    }
+}
+
+/// The shelter to show of a sector nobody has scanned: none where a storm is
+/// forecast, but on the doorstep, where there never is one.
+pub fn shelter_ahead(at: Coord, forecast: Danger) -> Option<ConditionId> {
+    match forecast {
+        Danger::Quiet | Danger::Rough => sheltered(at),
+        Danger::Storm => sheltered(at).filter(|_| at.distance(HOME) <= DOORSTEP),
     }
 }
 
@@ -164,7 +189,7 @@ pub(super) fn locals(world: &World, at: Coord) -> Vec<FoeId> {
 }
 
 /// What a captain can learn on, with the first ship.
-pub(super) fn gentle() -> Vec<FoeId> {
+pub(in crate::app::atlas) fn gentle() -> Vec<FoeId> {
     FoeId::ALL
         .into_iter()
         .filter(|foe| is_gentle(*foe))

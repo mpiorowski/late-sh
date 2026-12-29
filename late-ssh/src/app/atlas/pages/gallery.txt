@@ -184,8 +184,8 @@ the hunts of the day, 120 by 36
 |                                            │ hull 23                                              shields 2 engines 1
 |                                            │ spit                                              a shot, hull 2, static
 |                                            │ flick                                                     a shot, hull 1
+|                                            │ Sheltered water: what lives here is half as fast, and slow to run
 |                                            │ The sector is lit already: a win lights nothing.
-|                                            │
 |                                            │
 |
 | ↑↓ pick · Enter show on the chart · Tab next page · Esc back
@@ -210,7 +210,7 @@ the same, 80 by 24
 |shields 1 layer                  │ hull 23                 shields 2 engines 1
 |dodge   23%                      │ spit                 a shot, hull 2, static
 |scanner no power yet             │ flick                        a shot, hull 1
-|guns    2 of 2 fed, 5 spikes     │ ↓ 2 more lines, PgDn
+|guns    2 of 2 fed, 5 spikes     │ ↓ 4 more lines, PgDn
 |
 | ↑↓ pick · Enter show on the chart · Tab next page · Esc back
 
@@ -285,11 +285,11 @@ out beside a scouted nest, 120 by 36
 |▒▒░▒    ░░   ▒ ▒░ ░    ░~ ! ~ ~ · ! · · ~ · · · ~ ~ ~ ~ ! ░░░░  ▒ ░░░░░░  │ breath                      a shot, static
 |    ▒▒░▒░    ░▒   ▒▒░░~ ! ~ ~ ~ ~ ! · ! ~ · · · ~ ~ ~ ~ ~ ~ ░    ▒░░ ░ ░ ░│ spit                a shot, hull 2, static
 | ░░▒ ░░ ▒░▒ ▒░▒  ░▒ ~ ~ · ~ · ~ ~ · ! ~ ~ · · ~ · ! · ~ ~ · · ▒░ ░░░▒  ░░ │ carries a long ear
-| ░░▒ ░▒▒░░▒▒░░   ░! · ~ · ! ~ · ~ · ~ ~ ! · · · ! ~ · ~ ! ~ ~ ~ ▒▒░ ░  ░▒ │
-|▒ ░▒    ░░░░ ░  · · ~ · ~ ~ ~ ~ ~ ~ ! · · ~ ~ ~ · ~ ~ ~ ~ ~ ! · · ▒▒░░ ▒▒▒│ j jump into the dark at 30,12       1 fuel
-| ░░  ░▒ ░  ░░░░ · · ~ ~ · · ! · ! ! · · · · ~ · · · · ~ ! ! ~ ~ ~ ░ ▒░░  ▒│ h let the ship fly home    2 fuel, 6 hours
-|▒ ░▒░ ░▒ ░░░▒ ! · · ~ ~ ~ ~ ~ ~ ~ ~ ~ · ! ~ · · ~ · · ~ ~ ~ · ~ ~ · ▒▒ ░░ │
-|░░░▒▒▒░   ░   ~ ~ ! ~ · ~ · ~ ~ ~ · ~ · ~ ! ~ ! ~ ~ ~ · ~ ~ · · ~ · ▒▒░░░ │
+| ░░▒ ░▒▒░░▒▒░░   ░! · ~ · ! ~ · ~ · ~ ~ ! · · · ! ~ · ~ ! ~ ~ ~ ▒▒░ ░  ░▒ │ Shallows: what lives here is over a third
+|▒ ░▒    ░░░░ ░  · · ~ · ~ ~ ~ ~ ~ ~ ! · · ~ ~ ~ · ~ ~ ~ ~ ~ ! · · ▒▒░░ ▒▒▒│ slower
+| ░░  ░▒ ░  ░░░░ · · ~ ~ · · ! · ! ! · · · · ~ · · · · ~ ! ! ~ ~ ~ ░ ▒░░  ▒│
+|▒ ░▒░ ░▒ ░░░▒ ! · · ~ ~ ~ ~ ~ ~ ~ ~ ~ · ! ~ · · ~ · · ~ ~ ~ · ~ ~ · ▒▒ ░░ │ j jump into the dark at 30,12       1 fuel
+|░░░▒▒▒░   ░   ~ ~ ! ~ · ~ · ~ ~ ~ · ~ · ~ ! ~ ! ~ ~ ~ · ~ ~ · · ~ · ▒▒░░░ │ h let the ship fly home    2 fuel, 6 hours
 |▒▒░░ ▒░▒ ░░ ░ ~ ~ ! · ~ ~ ~ · ~ ~ ~ & · · ! · ~ ~ · · ~ ~ ! · ~ ~ ~ ░ ░  ░│
 |░░░░   ░░ ░▒! · ~ ~ ~ ~ · ~ ~ ~ ~ ~ ~  @  #›· ~ ~ ~ ~ ~ · ~ · · · ~ ~ ▒░░░│
 |▒ ▒░░░░ ░  ░! ! ~ · ~ ~ · · · · · ·  *   *   *· ~ ~ ~ · · ~ ~ ~ ! · · ░░░░│
@@ -321,13 +321,13 @@ the same, 80 by 24
 |░ · · ~ ~ · · ! · ! ! · · · · ~ · · · · ~ ! │ breath            a shot, static
 |! · · ~ ~ ~ ~ ~ ~ ~ ~ ~ · ! ~ · · ~ · · ~ ~ │ spit      a shot, hull 2, static
 |~ ~ ! ~ · ~ · ~ ~ ~ · ~ · ~ ! ~ ! ~ ~ ~ · ~ │ carries a long ear
-|~ ~ ! · ~ ~ ~ · ~ ~ ~ & · · ! · ~ ~ · · ~ ~ │
-|· ~ ~ ~ ~ · ~ ~ ~ ~ ~ ~  @  #›· ~ ~ ~ ~ ~ · │ j jump into the dark at 30,12
-|! ~ · ~ ~ · · · · · ·  *   *   *· ~ ~ ~ · · │   1 fuel
-|· · · ! ~ ·  *△  *   *   *   *   *· · ~ · ~ │ h let the ship fly home
-|~ ~ ! ~ ~ ! · · · ·    *  ⌂    *  ~ · · · ~ │   2 fuel, 6 hours
-|· · · · · · ~ ~ · ·  * % *   *   *◆  *▲!◆o· │
-|· ~ · ~ ~ · · ~ · · ·  *◆  *   *· · ~ · · ~ │
+|~ ~ ! · ~ ~ ~ · ~ ~ ~ & · · ! · ~ ~ · · ~ ~ │ Shallows: what lives here is
+|· ~ ~ ~ ~ · ~ ~ ~ ~ ~ ~  @  #›· ~ ~ ~ ~ ~ · │ over a third slower
+|! ~ · ~ ~ · · · · · ·  *   *   *· ~ ~ ~ · · │
+|· · · ! ~ ·  *△  *   *   *   *   *· · ~ · ~ │ j jump into the dark at 30,12
+|~ ~ ! ~ ~ ! · · · ·    *  ⌂    *  ~ · · · ~ │   1 fuel
+|· · · · · · ~ ~ · ·  * % *   *   *◆  *▲!◆o· │ h let the ship fly home
+|· ~ · ~ ~ · · ~ · · ·  *◆  *   *· · ~ · · ~ │   2 fuel, 6 hours
 |@ you  ◆ hunt  · quiet  ~ rough  ! storm    │
 |! siege  & nest  # lock  ⌂ home  ▲ base     │
 |△ rising  % wreck  o adrift  › ship  * named│
@@ -346,13 +346,13 @@ out beside a hunt, 120 by 36
 |░░░ · · ~ ~ · · ! · ! ! · · · · ~ · · · · ~ ! ! ~ ~ ~ ░ ▒░░  ▒░░▒░░    ▒ ▒│ hull 23                shields 2 engines 1
 |▒ ! · · ~ ~ ~ ~ ~ ~ ~ ~ ~ · ! ~ · · ~ · · ~ ~ ~ · ~ ~ · ▒▒ ░░ ░ ░ ░▒░▒░░▒ │ spit                a shot, hull 2, static
 |  ~ ~ ! ~ · ~ · ~ ~ ~ · ~ · ~ ! ~ ! ~ ~ ~ · ~ ~ · · ~ · ▒▒░░░ ░░░▒ ░░░▒  ▒│ flick                       a shot, hull 1
-|░ ~ ~ ! · ~ ~ ~ · ~ ~ ~ ! · · ! · ~ ~ · · ~ ~ ! · ~ ~ ~ ░ ░  ░▒░ ▒░ ▒░    │ a ruin, no name yet                  tomek
-|! · ~ ~ ~ ~ · ~ ~ ~ ~ ~ ~  *  #›· ~ ~ ~ ~ ~ · ~ · · · ~ ~ ▒░░░ ▒░░ ░░▒░░ ░│
-|! ! ~ · ~ ~ · · · · · ·  *   *   *· ~ ~ ~ · · ~ ~ ~ ! · · ░░░░ ░▒ ▒▒ ▒░░ ░│ j jump in and fight the lurk        1 fuel
-|· · · · ! ~ ·  *△  *   *   *   *   *· · ~ · ~ ! ~ · ~ ! !  ░ ░   ░  ░░░░ ░│ c see what was found here
-|· ~ ~ ! ~ ~ ! · · · ·    *  ⌂    * @~ · · · ~ ~ ~ · ~ ~ ·  ░    ░     ░░ ▒│ h let the ship fly home    2 fuel, 6 hours
-|~ · · · · · · ~ ~ · ·  * % *   *   *◆  *▲!◆o· ~ ! ~ ~ · ~     ░ ▒  ░░   ░ │
-|~ · ~ · ~ ~ · · ~ · · ·  *◆  *   *· · ~ · · ~ · ~ · · ! ·  ▒░░░ ░░ ░▒    ░│
+|░ ~ ~ ! · ~ ~ ~ · ~ ~ ~ ! · · ! · ~ ~ · · ~ ~ ! · ~ ~ ~ ░ ░  ░▒░ ▒░ ▒░    │ Sheltered water: what lives here is half
+|! · ~ ~ ~ ~ · ~ ~ ~ ~ ~ ~  *  #›· ~ ~ ~ ~ ~ · ~ · · · ~ ~ ▒░░░ ▒░░ ░░▒░░ ░│ as fast, and slow to run
+|! ! ~ · ~ ~ · · · · · ·  *   *   *· ~ ~ ~ · · ~ ~ ~ ! · · ░░░░ ░▒ ▒▒ ▒░░ ░│ a ruin, no name yet                  tomek
+|· · · · ! ~ ·  *△  *   *   *   *   *· · ~ · ~ ! ~ · ~ ! !  ░ ░   ░  ░░░░ ░│
+|· ~ ~ ! ~ ~ ! · · · ·    *  ⌂    * @~ · · · ~ ~ ~ · ~ ~ ·  ░    ░     ░░ ▒│ j jump in and fight the lurk        1 fuel
+|~ · · · · · · ~ ~ · ·  * % *   *   *◆  *▲!◆o· ~ ! ~ ~ · ~     ░ ▒  ░░   ░ │ c see what was found here
+|~ · ~ · ~ ~ · · ~ · · ·  *◆  *   *· · ~ · · ~ · ~ · · ! ·  ▒░░░ ░░ ░▒    ░│ h let the ship fly home    2 fuel, 6 hours
 |~ ~ ~ ~ ~ · · ~ ! · ~ · ·  *   *~ · ~ ~ · · ~ ~ · ~ · ~ ·  ░ ░  ░▒▒░░░ ░  │
 |▒░~ · · ~ ~ · · ~ · · ~ · ~ · · · ! · · · ~ ~ · ~ ! ~ ·  ░░▒░ ░░   ░▒▒▒░░▒│
 |▒▒· ! ~ ~ · · ~ · ~ ~ · ~ ~ · ~ · · · ! ~ ~ ~ ~ · ~ ~ ~ ░░░░▒░ ░    ▒  ░░ │
@@ -382,15 +382,15 @@ the same, 80 by 24
 | *△  *   *   *   *   *· · ~ · ~ ! ~ · ~ ! ! │ hull 23      shields 2 engines 1
 |· · · ·    *  ⌂    * @~ · · · ~ ~ ~ · ~ ~ · │ spit      a shot, hull 2, static
 |~ ~ · ·  * % *   *   *◆  *▲!◆o· ~ ! ~ ~ · ~ │ flick             a shot, hull 1
-|· ~ · · ·  *◆  *   *· · ~ · · ~ · ~ · · ! · │ a ruin, no name yet        tomek
-|~ ! · ~ · ·  *   *~ · ~ ~ · · ~ ~ · ~ · ~ · │
-|· ~ · · ~ · ~ · · · ! · · · ~ ~ · ~ ! ~ ·  ░│ j jump in and fight the lurk
-|~ · ~ ~ · ~ ~ · ~ · · · ! ~ ~ ~ ~ · ~ ~ ~ ░░│   1 fuel
-|· ~ ~ ~ ~ ~ ~ · ~ ~ ! · ~ · ~ · ~ ~ · ~ · ░ │ c see what was found here
-|· · · ~ · ~ · · ~ ~ · ~ · ~ · ! ~ ~ ~ ~ ░░ ░│ h let the ship fly home
-|@ you  ◆ hunt  · quiet  ~ rough  ! storm    │   2 fuel, 6 hours
-|! siege  # lock  ⌂ home  ▲ base  △ rising   │
-|% wreck  o adrift  › ship  * named          │
+|· ~ · · ·  *◆  *   *· · ~ · · ~ · ~ · · ! · │ Sheltered water: what lives here
+|~ ! · ~ · ·  *   *~ · ~ ~ · · ~ ~ · ~ · ~ · │ is half as fast, and slow to run
+|· ~ · · ~ · ~ · · · ! · · · ~ ~ · ~ ! ~ ·  ░│ a ruin, no name yet        tomek
+|~ · ~ ~ · ~ ~ · ~ · · · ! ~ ~ ~ ~ · ~ ~ ~ ░░│
+|· ~ ~ ~ ~ ~ ~ · ~ ~ ! · ~ · ~ · ~ ~ · ~ · ░ │ j jump in and fight the lurk
+|· · · ~ · ~ · · ~ ~ · ~ · ~ · ! ~ ~ ~ ~ ░░ ░│   1 fuel
+|@ you  ◆ hunt  · quiet  ~ rough  ! storm    │ c see what was found here
+|! siege  # lock  ⌂ home  ▲ base  △ rising   │ h let the ship fly home
+|% wreck  o adrift  › ship  * named          │   2 fuel, 6 hours
 |
 | arrows look · Enter go · Space to the ship · Tab next page · Esc back
 
@@ -710,12 +710,12 @@ the chart from the dock, 80 by 24
 |· ~ · ~ ~ ~ ~ ~ ~ ! · · ~ ~ ~ · ~ ~ ~ ~ ~ ! │ An event, or only the site. Now
 |· ~ ~ · · ! · ! ! · · · · ~ · · · · ~ ! ! ~ │ and then a nest.
 |· ~ ~ ~ ~ ~ ~ ~ ~ ~ · ! ~ · · ~ · · ~ ~ ~ · │ to scan it: scanner 1    yours 1
-|! ~ · ~ · ~ ~ ~ · ~ · ~ ! ~ ! ~ ~ ~ · ~ ~ · │
-|! · ~ ~ ~ · ~ ~ ~ ! · · ! · ~ ~ · · ~ ~ ! · │ e send an expedition, back in 24
-|~ ~ ~ · ~ ~ ~ ~ ~ ~  *  #›· ~ ~ ~ ~ ~ · ~ · │   hours
-|· ~ ~ · · · · · ·  *   *   *· ~ ~ ~ · · ~ ~ │   4 fuel
-|· ! ~ ·  *△  *   *   *   *   *· · ~ · ~ ! ~ │
-|! ~ ~ ! · · · ·    *  ⌂@   *  ~ · · · ~ ~ ~ │
+|! ~ · ~ · ~ ~ ~ · ~ · ~ ! ~ ! ~ ~ ~ · ~ ~ · │ Shallows: what lives here is
+|! · ~ ~ ~ · ~ ~ ~ ! · · ! · ~ ~ · · ~ ~ ! · │ over a third slower
+|~ ~ ~ · ~ ~ ~ ~ ~ ~  *  #›· ~ ~ ~ ~ ~ · ~ · │
+|· ~ ~ · · · · · ·  *   *   *· ~ ~ ~ · · ~ ~ │ e send an expedition, back in 24
+|· ! ~ ·  *△  *   *   *   *   *· · ~ · ~ ! ~ │   hours
+|! ~ ~ ! · · · ·    *  ⌂@   *  ~ · · · ~ ~ ~ │   4 fuel
 |· · · · ~ ~ · ·  * % *   *   *◆  *▲!◆o· ~ ! │
 |· ~ ~ · · ~ · · ·  *◆  *   *· · ~ · · ~ · ~ │
 |@ you  ◆ hunt  · quiet  ~ rough  ! storm    │

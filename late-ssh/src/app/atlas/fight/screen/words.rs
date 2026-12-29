@@ -349,7 +349,9 @@ impl Advice {
             Advice::ClearStatic => {
                 "Static: send someone in to clear it, or cut the room's power and it fades."
             }
-            Advice::Mend => "Send someone to stand in the broken room, and they mend it.",
+            Advice::Mend => {
+                "Send someone into the broken room to mend it, and back to their post after."
+            }
             Advice::WaitForJam => "It is only jammed, and works again by itself in a few seconds.",
             Advice::FightMotes => {
                 "Send crew into that room to fight them, more than one if you can."

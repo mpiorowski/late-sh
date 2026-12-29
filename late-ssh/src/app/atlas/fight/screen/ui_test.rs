@@ -884,7 +884,7 @@ fn an_alarm_says_what_can_be_done() {
         ),
         (
             broken,
-            "Send someone to stand in the broken room, and they mend it.",
+            "Send someone into the broken room to mend it, and back to their post after.",
             "Crew in the room mend it.",
         ),
         (

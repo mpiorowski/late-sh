@@ -6,6 +6,7 @@ use super::hunt::{A_DAY, Hunt, today};
 use super::spoils;
 use crate::app::atlas::base::model::{OutpostLevel, OutpostState};
 use crate::app::atlas::base::{dock, outpost};
+use crate::app::atlas::content::conditions::ConditionId;
 use crate::app::atlas::content::model::{Habit, Rank, Tier};
 use crate::app::atlas::expedition::{Salvage, ShipPoints};
 use crate::app::atlas::house::ending;
@@ -186,9 +187,17 @@ fn the_hunts_of_a_first_ship_are_gentle() {
             })
             .count()
     };
+    let sheltered = |captain: &Captain| {
+        let hunts = today(&map, me(1), day(0), captain);
+        hunts
+            .iter()
+            .all(|hunt| hunt.condition == Some(ConditionId::ShelteredWater))
+    };
     assert_eq!(smothers(&captain), 0);
+    assert!(sheltered(&captain));
     captain.ship.guns.pop();
     assert_eq!(smothers(&captain), 0, "less is no more");
     captain.ship.systems.shields = Level(3);
     assert!(smothers(&captain) > 0);
+    assert!(!sheltered(&captain));
 }

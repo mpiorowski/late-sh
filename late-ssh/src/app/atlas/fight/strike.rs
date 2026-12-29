@@ -24,7 +24,8 @@ pub(super) fn charge_and_fire(fight: &mut Fight, side: Side, told: &mut Told) {
     let speed = (100 + help + spare + reading.bends.faster_guns + reading.weather.faster_guns)
         * gauge::pulse(vessel)
         * rhythm::pace(vessel, beat)
-        / 10_000;
+        / 100
+        / (100 + reading.weather.slower_guns);
     let holds = rhythm::holds(vessel, beat);
     let charged = gauge::share(beat, speed);
     let mut fired: Vec<Shot> = Vec::new();

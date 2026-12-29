@@ -18,6 +18,7 @@ use chrono::{Datelike, NaiveDate};
 use super::encounter::{self, Belt};
 use super::spoils;
 use crate::app::atlas::base::{dock, outpost};
+use crate::app::atlas::content::conditions::ConditionId;
 use crate::app::atlas::content::foes::FoeId;
 use crate::app::atlas::content::model::Rank;
 use crate::app::atlas::expedition::Salvage;
@@ -37,6 +38,8 @@ const REACH: Distance = Distance(4);
 pub struct Hunt {
     pub at: Coord,
     pub foe: FoeId,
+    /// What bends the fight: there is one for as long as they are gentle.
+    pub condition: Option<ConditionId>,
     /// What beating it pays, beside the part it sometimes leaves.
     pub pays: Salvage,
     /// Won already.
@@ -45,7 +48,7 @@ pub struct Hunt {
 
 /// The captain's hunts of `today`, the ones they won first. Two are a match
 /// for the ship as it is built and one is from a belt farther out, and until
-/// there is anything built or bought all three are gentle. Fewer than
+/// there is anything built or bought all three are gentle and in sheltered water. Fewer than
 /// [`A_DAY`] while there is little light to have them in, none in a finished
 /// world.
 pub fn today(map: &HouseMap, me: CaptainId, today: NaiveDate, captain: &Captain) -> Vec<Hunt> {
@@ -63,14 +66,18 @@ pub fn today(map: &HouseMap, me: CaptainId, today: NaiveDate, captain: &Captain)
     let is_first = dock::is_first_ship(&captain.ship);
     let seen = |at: Coord, done: bool| {
         let mut dice = tracks(map, me, day, at);
-        let foes = match is_first {
-            true => encounter::gentle(),
-            false => encounter::foes(encounter::tier(&map.world, at), Rank::Plain),
+        let (foes, condition) = match is_first {
+            true => (encounter::gentle(), Some(ConditionId::ShelteredWater)),
+            false => (
+                encounter::foes(encounter::tier(&map.world, at), Rank::Plain),
+                None,
+            ),
         };
         let foe = *dice.pick(&foes);
         Hunt {
             at,
             foe,
+            condition,
             pays: spoils::bounty(foe, &captain.ship),
             done,
         }

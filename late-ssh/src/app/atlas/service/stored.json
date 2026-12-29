@@ -28,7 +28,9 @@
     "thin_air",
     "long_cold",
     "crackling_air",
-    "snowfall"
+    "snowfall",
+    "sheltered_water",
+    "shallows"
   ],
   "deeds": [
     {"scouted":{"at":[30,15]}},

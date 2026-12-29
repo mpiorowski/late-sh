@@ -369,7 +369,7 @@ fn jump(captain: &mut Captain, me: CaptainId, map: &HouseMap, to: Coord) -> Done
     voyage.at = to;
     if let Some(hunt) = hunt {
         let luck = RollSeed(voyage.dice.next());
-        voyage.now = fight(ship, hunt.foe, None, luck, Stakes::Hunt);
+        voyage.now = fight(ship, hunt.foe, hunt.condition, luck, Stakes::Hunt);
         return Ok((Vec::new(), Told::Faced { foe: hunt.foe }));
     }
     if map.chart.is_lit(to) {
@@ -671,7 +671,9 @@ fn defend(
     }
     let Helm { ship, voyage, .. } = helm(captain)?;
     // The outpost's own sector is lit, so no storm bends it.
-    voyage.now = fight(ship, siege.foe, None, luck, Stakes::Siege { siege: id });
+    let condition = encounter::sheltered(at);
+    let stakes = Stakes::Siege { siege: id };
+    voyage.now = fight(ship, siege.foe, condition, luck, stakes);
     Ok((Vec::new(), Told::Faced { foe: siege.foe }))
 }
 

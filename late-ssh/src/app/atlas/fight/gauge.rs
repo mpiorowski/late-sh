@@ -87,13 +87,15 @@ pub(super) struct Weather {
     pub slower_shields: u32,
     pub faster_static: u32,
     pub faster_guns: u32,
+    pub slower_guns: u32,
+    pub slower_drive: u32,
     pub slower_mending: u32,
     /// Beats between two falls of static.
     pub static_falls: Option<u32>,
 }
 
 impl Weather {
-    fn over(condition: Option<ConditionId>, halved: bool) -> Weather {
+    fn over(condition: Option<ConditionId>, halved: bool, side: Side) -> Weather {
         let calm = Weather {
             sight: 100,
             dodge: 100,
@@ -101,6 +103,8 @@ impl Weather {
             slower_shields: 0,
             faster_static: 0,
             faster_guns: 0,
+            slower_guns: 0,
+            slower_drive: 0,
             slower_mending: 0,
             static_falls: None,
         };
@@ -140,6 +144,19 @@ impl Weather {
             ConditionRule::FallingStatic(every) => Weather {
                 static_falls: Some(if halved { every.0 * 2 } else { every.0 }),
                 ..calm
+            },
+            ConditionRule::DrowsyFoe {
+                slower,
+                slower_away,
+            } => match side {
+                Side::Captain => calm,
+                Side::Foe => Weather {
+                    slower_guns: bent(u32::from(slower.0)),
+                    slower_shields: bent(u32::from(slower.0)),
+                    slower_mending: bent(u32::from(slower.0)),
+                    slower_drive: bent(u32::from(slower_away.0)),
+                    ..calm
+                },
             },
         }
     }
@@ -238,7 +255,7 @@ pub(super) fn layers_of(power: u8) -> u8 {
 
 pub(super) fn read(vessel: &Vessel, condition: Option<ConditionId>) -> Reading {
     let bends = Bends::of(vessel);
-    let weather = Weather::over(condition, bends.halves_condition);
+    let weather = Weather::over(condition, bends.halves_condition, owner(vessel));
     // What is broken or jammed takes no power. Static does not stop a room
     // from taking it: that is what it feeds on.
     let mut holds = PerSystem {

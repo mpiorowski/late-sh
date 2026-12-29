@@ -2,7 +2,7 @@ use super::arena_test::{Kit, first_ship, ship};
 use super::engine::{aftermath, beat, give, start};
 use super::model::{
     Aim, Dial, Doing, Drive, Fed, Fight, FightEnd, FightSetup, GunSlot, GunState, Jam, Moment,
-    Order, OrderRefusal, Person, PersonId, Shot, Side, Static, Trigger, Who,
+    Order, OrderRefusal, Person, PersonId, Shot, Side, Static, Trigger, Vessel, Who,
 };
 use super::sight::view;
 use super::{gauge, numbers};
@@ -1001,6 +1001,30 @@ fn a_flood_of_power_hurries_the_guns_of_both() {
     let (ours, theirs) = charges(None);
     let (ours_hot, theirs_hot) = charges(Some(ConditionId::PowerFlood));
     assert!(ours_hot > ours && theirs_hot > theirs);
+}
+
+/// The water around home is kind to one side: what lives there is slower at
+/// all it does, and the captain's ship is as it always is.
+#[test]
+fn sheltered_water_slows_the_foe_and_nobody_else() {
+    let after = |condition| {
+        let mut fight = start(&FightSetup {
+            condition,
+            ..setup()
+        });
+        for vessel in [&mut fight.captain, &mut fight.foe] {
+            vessel.shields.up = Layers(0);
+            vessel.guns.truncate(1);
+        }
+        beats(&mut fight, 16);
+        let done = |vessel: &Vessel| (vessel.guns[0].charge.0, vessel.shields.charge.0);
+        (done(&fight.captain), done(&fight.foe))
+    };
+    let (ours, theirs) = after(None);
+    let (ours_there, theirs_there) = after(Some(ConditionId::ShelteredWater));
+    assert_eq!(ours_there, ours);
+    assert_eq!(theirs_there.0, theirs.0 / 2);
+    assert!(theirs_there.1 <= theirs.1);
 }
 
 #[test]

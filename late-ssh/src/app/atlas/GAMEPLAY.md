@@ -279,8 +279,15 @@ Arriving in a dark or scouted sector starts what it holds:
 - **The doorstep.** Within two jumps of home there are no storms, and a
   nest holds only a plain kind whose lesson is aim and shields: nothing
   that smothers rooms with static and no strong one. The hunts offered to
-  a ship that is still as it started follow the same rule. From three
-  jumps out the dark is what it is.
+  a ship that is still as it started follow the same rule. All of these
+  fights are in **sheltered water**: what lives there charges, regrows and
+  mends at half the pace and is slower still to run, while the captain's
+  ship is as fast as ever, so a first fight flown carelessly is won, and one
+  flown well costs less. Three and four jumps out are **the shallows**:
+  every plain kind from around home, over a third slower at all it does, and
+  storms with no shelter at all. There a captain who is still careless gets
+  hurt and wins about half, and one who aims wins. From five jumps out the
+  dark is what it is. A siege is fought in the shelter of its base's ground.
 - **An event.** A few lines in the announcer's voice and two or three
   choices. Some choices only appear for a ship with the right part, system
   level or crew skill, and one with a price only to a ship that has it
@@ -440,13 +447,17 @@ one the next day; winning is not limited.
 
 - A hand flown trip: 20 to 40 minutes, three to six dark sectors.
 - A new captain wins the first fights with care and loses a ship in the
-  first week if careless.
+  first week if careless. Measured with the first ship and a careless
+  hand (guns set once and forgotten, the gunner sent to every broken
+  room): 92 fights won in 100 on the doorstep with 1 ship lost, 63 won and
+  19 lost in the shallows, 1 won and 89 lost in open near space. A hand
+  that aims wins every fight in sheltered ground.
 - A house of thirty daily captains reaches the wall in about three weeks
   and the source in ten to twelve. A house of eight does the same within
   two weeks more. Two worlds differ by no more than three weeks.
   Measured over 48 worlds flown on the autopilot, which plays worse than
-  a person: the wall on day 22 for thirty and day 31 for eight, the source
-  on day 74 and about day 82. The spread is wider than the target: the
+  a person: the wall on day 22 for thirty and day 27 for eight, the source
+  on day 69 and day 90. The spread is wider than the target: the
   middle half of the worlds reach the source between day 60 and day 80
   for thirty, and between day 65 and day 115 for eight. One world in 48
   of thirty and four in 48 of eight do not reach it in 140 days, mostly

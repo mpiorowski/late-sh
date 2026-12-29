@@ -12,6 +12,7 @@ use super::model::{
 };
 use crate::app::atlas::base::model::{DockOrder, Good, OutpostLevel, OutpostState, WareSlot};
 use crate::app::atlas::base::{dock, store, stowage};
+use crate::app::atlas::content::conditions::ConditionId;
 use crate::app::atlas::content::model::{PartEffect, Requirement};
 use crate::app::atlas::content::parts::PartId;
 use crate::app::atlas::content::signal::VoiceId;
@@ -399,10 +400,11 @@ fn a_hunt_won_is_paid_once_and_lights_nothing() {
     let done = into_the_hunt(&mut captain, &map, hunt);
     assert_eq!(done.told, Told::Faced { foe: hunt.foe });
     assert_eq!(done.deeds, []);
-    let Situation::Fight { stakes, .. } = &voyage(&mut captain).now else {
+    let Situation::Fight { stakes, fight } = &voyage(&mut captain).now else {
         panic!("the fight should be on");
     };
     assert_eq!(*stakes, Stakes::Hunt);
+    assert_eq!(fight.condition, Some(ConditionId::ShelteredWater));
 
     let won = over(&mut captain, &map, FightEnd::Won);
     assert_eq!(won.deeds, []);
@@ -788,6 +790,38 @@ fn a_wreck_is_recovered_for_half_the_salvage() {
     share(Some(other()), half(11, &[]), half(10, &cargo.items));
     share(Some(me()), cargo.clone(), Cargo::EMPTY);
     share(None, cargo.clone(), Cargo::EMPTY);
+}
+
+#[test]
+fn a_siege_is_fought_in_the_shelter_of_its_ground() {
+    let fought_at = |out| {
+        let at = Coord::all()
+            .find(|at| at.distance(HOME) == Distance(out))
+            .expect("a sector that far out");
+        let mut map = house();
+        map.chart.light(at);
+        map.outposts.push(standing(at, OutpostLevel::Post));
+        let id = SiegeId(Uuid::from_u128(3));
+        map.sieges.push(Siege {
+            id,
+            at,
+            foe: crate::app::atlas::content::foes::FoeId::ALL[0],
+            needs: Wins(2),
+            won_by: vec![],
+            opened_at: now(),
+            closes_at: now() + TimeDelta::hours(1),
+        });
+        let mut captain = captain();
+        captain.whereabouts = Whereabouts::Docked { at };
+        ask(&mut captain, &map, HelmOrder::Defend { siege: id }).expect("docked right there");
+        match &voyage(&mut captain).now {
+            Situation::Fight { fight, .. } => fight.condition,
+            other => panic!("the fight should be on: {other:?}"),
+        }
+    };
+    assert_eq!(fought_at(2), Some(ConditionId::ShelteredWater));
+    assert_eq!(fought_at(4), Some(ConditionId::Shallows));
+    assert_eq!(fought_at(5), None);
 }
 
 #[test]

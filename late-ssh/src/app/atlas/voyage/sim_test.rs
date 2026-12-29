@@ -49,7 +49,7 @@ fn a_run_is_the_same_every_time() {
 #[test]
 fn the_helm_is_far_ahead_and_the_autopilot_gets_there() {
     const HOUSE: [Play; 4] = [Play::Helm, Play::Helm, Play::Send, Play::Send];
-    let runs = on_worlds(&HOUSE, 1..=6, 70);
+    let runs = on_worlds(&HOUSE, 1..=6, 84);
     let sum = |day: usize, play: Play, of: fn(&Record) -> u32| -> u32 {
         runs.iter()
             .flat_map(|run| run[day - 1].records.iter().zip(HOUSE))
@@ -72,10 +72,10 @@ fn the_helm_is_far_ahead_and_the_autopilot_gets_there() {
         "{helm} lit at the helm, {send} by the autopilot"
     );
 
-    // What the one has put into their ship in two weeks the other has a few
-    // weeks after, and not at once.
+    // What the one has put into their ship in two weeks the other has weeks
+    // after, and not at once: on day 68 over 48 worlds.
     let ship = sum(14, Play::Helm, |record| record.built);
-    let later = (1..=70).find(|day| sum(*day, Play::Send, |record| record.built) >= ship);
+    let later = (1..=84).find(|day| sum(*day, Play::Send, |record| record.built) >= ship);
     assert!(
         later.is_some_and(|day| day >= 21),
         "{ship} by day 14 at the helm, on autopilot by day {later:?}"

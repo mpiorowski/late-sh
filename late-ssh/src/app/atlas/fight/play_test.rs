@@ -6,19 +6,27 @@ use std::fmt::Write as _;
 
 use super::arena_test::{TIERS, first_ship, foes, kits, ship};
 use super::autopilot::{fly, fly_at};
-use super::model::{Dial, Fight, FightEnd, FightSetup, Order, Side, Trigger};
+use super::model::{
+    Aim, Dial, Fight, FightEnd, FightSetup, Moment, Order, PersonId, Side, Trigger,
+};
 use super::{engine, gauge, rhythm, strike};
+use crate::app::atlas::content::conditions::ConditionId;
 use crate::app::atlas::content::foes::FoeId;
-use crate::app::atlas::content::model::{Air, Fire, Guard, Phase, Tier};
+use crate::app::atlas::content::model::{Air, Fire, Guard, Phase, Rank, Tier};
 use crate::app::atlas::expedition::RollSeed;
 use crate::app::atlas::ship::blueprint::{RoomUse, System};
 use crate::app::atlas::ship::model::Ship;
 use crate::app::atlas::unit::{Beats, Health, Layers, Percent, Power};
+use crate::app::atlas::voyage::encounter;
 use crate::app::atlas::world::{Dice, Stream};
 
 /// How a fight is flown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Play {
+    /// Somebody's first evening: some power for the scanner, both guns left to
+    /// themselves on one part, the gunner sent into whatever goes down, and
+    /// nothing else.
+    Careless,
     /// The routine as it is.
     Autopilot,
     /// The same power, every gun at the weak point, a volley held for the
@@ -64,10 +72,11 @@ fn weak(foe: FoeId) -> RoomUse {
     RoomUse::System(system)
 }
 
-/// The captain's orders for one beat.
-fn play(fight: &mut Fight, how: Play) {
+/// The captain's orders for one beat, by what the one before it told.
+fn play(fight: &mut Fight, how: Play, told: &[Moment]) {
     let weak = weak(fight.against);
     match how {
+        Play::Careless => learn_the_hard_way(fight, told),
         Play::Autopilot => fly(fight),
         Play::Aim => {
             fly_at(fight, weak);
@@ -81,6 +90,44 @@ fn play(fight: &mut Fight, how: Play) {
         }
     }
 }
+
+/// What a new player did on their first evening, order for order, and not to
+/// be improved on. Every alarm is a pause and a press of space.
+fn learn_the_hard_way(fight: &mut Fight, told: &[Moment]) {
+    match fight.beat {
+        Beats(0) => {
+            set(fight, Dial::Engines, 1);
+            set(fight, Dial::Scanner, 1);
+        }
+        // The scanner shows a throat to shoot at.
+        Beats(1) => {
+            let throat = gauge::room_of(&fight.foe, RoomUse::System(System::Guns));
+            let at = Aim::Room(throat.expect("it fires with something"));
+            for slot in 0..fight.captain.guns.len() {
+                let gun = gauge::slot(slot);
+                let trigger = Trigger::Free;
+                engine::order(fight, Order::Aim { gun, at }).expect("it is seen");
+                engine::order(fight, Order::SetTrigger { gun, trigger }).expect("a gun it has");
+            }
+        }
+        Beats(_) => {}
+    }
+    for moment in told {
+        if let Moment::Down {
+            on: Side::Captain,
+            system,
+        } = moment
+        {
+            let to = gauge::room_of(&fight.captain, RoomUse::System(*system));
+            let to = to.expect("a ship has all of them");
+            // Nobody is sent once the gunner is dead.
+            let _ = engine::order(fight, Order::Send { person: GUNNER, to });
+        }
+    }
+}
+
+/// The second name on the list of the crew.
+const GUNNER: PersonId = PersonId(1);
 
 fn starve_static(fight: &mut Fight) {
     let rooms = fight.captain.design.blueprint().rooms;
@@ -244,32 +291,35 @@ impl Score {
 /// Every fight of `ships` against a foe, each way: the luck is the same for
 /// all of them.
 fn flown(foe: FoeId, ships: &[Ship]) -> [Score; 3] {
-    PLAYS.map(|how| {
-        let mut score = Score::default();
-        for (luck, ship) in ships.iter().enumerate() {
-            let mut fight = engine::start(&FightSetup {
-                ship: ship.clone(),
-                foe,
-                condition: None,
-                luck: RollSeed(luck as u64),
-            });
-            while fight.end.is_none() && fight.beat < Beats(1000) {
-                play(&mut fight, how);
-                engine::beat(&mut fight);
-            }
-            score.fights += 1;
-            match fight.end {
-                Some(FightEnd::Won) => {
-                    let left = u32::from(fight.captain.hull.0) * 100;
-                    score.won += 1;
-                    score.cost += 100 - left / u32::from(ship.hull.0);
-                }
-                Some(FightEnd::HullLost | FightEnd::CrewLost) => score.lost += 1,
-                Some(FightEnd::Left | FightEnd::FoeLeft) | None => {}
-            }
+    PLAYS.map(|how| flown_by(how, foe, ships, None))
+}
+
+fn flown_by(how: Play, foe: FoeId, ships: &[Ship], condition: Option<ConditionId>) -> Score {
+    let mut score = Score::default();
+    for (luck, ship) in ships.iter().enumerate() {
+        let mut fight = engine::start(&FightSetup {
+            ship: ship.clone(),
+            foe,
+            condition,
+            luck: RollSeed(luck as u64),
+        });
+        let mut told = Vec::new();
+        while fight.end.is_none() && fight.beat < Beats(1000) {
+            play(&mut fight, how, &told);
+            told = engine::beat(&mut fight);
         }
-        score
-    })
+        score.fights += 1;
+        match fight.end {
+            Some(FightEnd::Won) => {
+                let left = u32::from(fight.captain.hull.0) * 100;
+                score.won += 1;
+                score.cost += 100 - left / u32::from(ship.hull.0);
+            }
+            Some(FightEnd::HullLost | FightEnd::CrewLost) => score.lost += 1,
+            Some(FightEnd::Left | FightEnd::FoeLeft) | None => {}
+        }
+    }
+    score
 }
 
 /// So many ships of a tier, by luck.
@@ -283,6 +333,68 @@ fn summed(scores: impl IntoIterator<Item = [Score; 3]>) -> [Score; 3] {
     scores.into_iter().fold([Score::default(); 3], |sum, one| {
         [0, 1, 2].map(|place| sum[place].plus(one[place]))
     })
+}
+
+/// The first evening, near home: whoever does everything wrong wins all the
+/// same, and has a ship to fly on with.
+#[test]
+fn nobody_loses_their_first_fights_by_being_careless() {
+    let ships = vec![first_ship(); 200];
+    let scores = encounter::gentle().into_iter().map(|foe| {
+        let score = flown_by(
+            Play::Careless,
+            foe,
+            &ships,
+            Some(ConditionId::ShelteredWater),
+        );
+        (
+            foe,
+            score.won_percent(),
+            score.lost * 100 / score.fights,
+            score.cost_each(),
+        )
+    });
+    let hard: Vec<_> = scores
+        .filter(|(_, won, lost, cost)| *won < 70 || *lost > 5 || *cost > 50)
+        .collect();
+    assert!(hard.is_empty(), "won, lost, hull a win cost: {hard:?}");
+}
+
+/// The step after: whoever still does everything wrong in the shallows gets
+/// hurt, wins about half and seldom loses the ship, and whoever has learned
+/// to aim wins. Held over all that lives there together, for the kinds are
+/// not alike: a lurk is beaten by any fire at all, and a hiss is won or lost.
+#[test]
+fn the_shallows_hurt_the_careless_and_let_aim_win() {
+    let ships = vec![first_ship(); 200];
+    let there = encounter::foes(Tier::Near, Rank::Plain);
+    let [careless, aim] = [Play::Careless, Play::Aim].map(|how| {
+        there
+            .iter()
+            .map(|foe| flown_by(how, *foe, &ships, Some(ConditionId::Shallows)))
+            .fold(Score::default(), Score::plus)
+    });
+    assert!((35..=65).contains(&careless.won_percent()), "{careless:?}");
+    assert!(careless.lost * 100 <= careless.fights * 20, "{careless:?}");
+    assert!(aim.won_percent() >= 85, "{aim:?}");
+}
+
+/// There is something to find out all the same: an aim at the weak point
+/// wins more often than that, or keeps clearly more of the hull.
+#[test]
+fn aim_pays_on_the_first_evening_too() {
+    let ships = vec![first_ship(); 200];
+    let water = Some(ConditionId::ShelteredWater);
+    for foe in encounter::gentle() {
+        let [careless, aim] =
+            [Play::Careless, Play::Aim].map(|how| flown_by(how, foe, &ships, water));
+        let more = aim.won_percent() >= careless.won_percent() + 10;
+        let cheaper = 3 * aim.cost_each() <= 2 * careless.cost_each();
+        assert!(
+            aim.won >= careless.won && (more || cheaper),
+            "{foe:?}: {careless:?} {aim:?}"
+        );
+    }
 }
 
 #[test]
@@ -357,6 +469,25 @@ fn play_report() {
     let ships = vec![first_ship(); 200];
     for foe in foes(Tier::Near) {
         line(&format!("first {foe:?}"), &flown(foe, &ships));
+    }
+    for foe in encounter::foes(Tier::Near, Rank::Plain) {
+        for water in [
+            Some(ConditionId::ShelteredWater),
+            Some(ConditionId::Shallows),
+            None,
+        ] {
+            for how in [Play::Careless, Play::Autopilot, Play::Aim] {
+                let score = flown_by(how, foe, &ships, water);
+                writeln!(
+                    out,
+                    "{foe:?} {water:?} {how:?} {:3} {:3} {:3}",
+                    score.won_percent(),
+                    score.lost * 100 / score.fights,
+                    score.cost_each()
+                )
+                .expect("a string grows");
+            }
+        }
     }
     println!("{out}");
 }

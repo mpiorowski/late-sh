@@ -451,7 +451,8 @@ fn every_vessel_has_rooms_enough_and_no_more_guns_than_a_fight_counts() {
             | ConditionRule::SlowerShields(_)
             | ConditionRule::FasterStatic(_)
             | ConditionRule::FasterGuns(_)
-            | ConditionRule::SlowerMending(_) => {}
+            | ConditionRule::SlowerMending(_)
+            | ConditionRule::DrowsyFoe { .. } => {}
         }
     }
     let vessels = HullId::ALL

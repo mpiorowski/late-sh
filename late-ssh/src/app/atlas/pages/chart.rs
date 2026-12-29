@@ -10,8 +10,9 @@ use super::scene::{Place, Scene, jumps};
 use super::words::{self, Said, Tone, said};
 use crate::app::atlas::base::model::{DockOrder, OutpostRefusal, OutpostState};
 use crate::app::atlas::base::{outpost, stowage};
+use crate::app::atlas::content::conditions::ConditionId;
 use crate::app::atlas::content::foes::FoeId;
-use crate::app::atlas::content::model::Nature;
+use crate::app::atlas::content::model::{ConditionRule, Nature};
 use crate::app::atlas::content::signal::VoiceId;
 use crate::app::atlas::expedition::{Flight, Survey};
 use crate::app::atlas::house::model::{OldSignal, Voice};
@@ -513,6 +514,7 @@ pub(super) fn card(scene: &Scene<'_>, at: Coord) -> Vec<Row> {
             said(Tone::Faint, "lights nothing"),
         ));
         rows.extend(foe_rows(hunt.foe));
+        rows.extend(hunt.condition.map(bend));
     }
     match known {
         _ if at == HOME => {}
@@ -600,7 +602,7 @@ fn dark(scene: &Scene<'_>, at: Coord, forecast: Danger, exact: bool) -> Vec<Row>
         Belt::Near | Belt::Mid | Belt::Far => encounter::scan_needs(tier),
     };
     let have = stowage::scanner(scene.ship());
-    vec![
+    let mut rows = vec![
         Row::Pair(
             said(
                 match forecast {
@@ -629,7 +631,9 @@ fn dark(scene: &Scene<'_>, at: Coord, forecast: Danger, exact: bool) -> Vec<Row>
                 format!("yours {}", have.0),
             ),
         ),
-    ]
+    ];
+    rows.extend(encounter::shelter_ahead(at, forecast).map(bend));
+    rows
 }
 
 fn scouted(holds: Holds) -> Vec<Row> {
@@ -651,13 +655,7 @@ fn scouted(holds: Holds) -> Vec<Row> {
             say(Tone::Faint, "Nobody takes it alone. See the house page."),
         ],
     };
-    if let Some(condition) = holds.condition {
-        let spec = condition.spec();
-        rows.push(say(
-            Tone::Bad,
-            format!("{}: {}", words::opening(spec.name), spec.blurb),
-        ));
-    }
+    rows.extend(holds.condition.map(bend));
     if let Some(lock) = holds.lock {
         rows.push(say(
             Tone::Plain,
@@ -669,6 +667,26 @@ fn scouted(holds: Holds) -> Vec<Row> {
         ));
     }
     rows
+}
+
+/// What bends a fight, and whether that is good news.
+pub(super) fn bend(condition: ConditionId) -> Row {
+    let spec = condition.spec();
+    let tone = match spec.rule {
+        ConditionRule::DrowsyFoe { .. } => Tone::Good,
+        ConditionRule::HalfSight
+        | ConditionRule::NoDodging
+        | ConditionRule::MorePower(_)
+        | ConditionRule::SlowerShields(_)
+        | ConditionRule::FasterStatic(_)
+        | ConditionRule::FasterGuns(_)
+        | ConditionRule::SlowerMending(_)
+        | ConditionRule::FallingStatic(_) => Tone::Bad,
+    };
+    say(
+        tone,
+        format!("{}: {}", words::opening(spec.name), spec.blurb),
+    )
 }
 
 /// An enemy to plan against: what it takes, what it fires, what protects it.

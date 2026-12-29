@@ -1,6 +1,7 @@
-use super::encounter::{foes, holds, known, locals, tier};
+use super::encounter::{foes, holds, known, locals, shelter_ahead, tier};
 use super::model::{Encounter, Known};
 use crate::app::atlas::base::model::{OutpostLevel, OutpostState};
+use crate::app::atlas::content::conditions::ConditionId;
 use crate::app::atlas::content::foes::FoeId;
 use crate::app::atlas::content::model::{Effect, EventFoe, Habit, Rank, Tier};
 use crate::app::atlas::expedition::Salvage;
@@ -17,15 +18,38 @@ fn sectors() -> impl Iterator<Item = (World, Coord)> {
 }
 
 #[test]
+fn a_storm_ahead_takes_the_shelter_of_the_shallows_and_not_the_doorsteps() {
+    let ahead = |out, forecast| {
+        let at = Coord::all().find(|at| at.distance(HOME) == Distance(out));
+        shelter_ahead(at.expect("a sector that far out"), forecast)
+    };
+    let (doorstep, shallows) = (ConditionId::ShelteredWater, ConditionId::Shallows);
+    for forecast in [Danger::Quiet, Danger::Rough, Danger::Storm] {
+        assert_eq!(ahead(2, forecast), Some(doorstep));
+        assert_eq!(ahead(5, forecast), None);
+    }
+    assert_eq!(ahead(3, Danger::Rough), Some(shallows));
+    assert_eq!(ahead(4, Danger::Storm), None);
+}
+
+#[test]
 fn every_sector_holds_what_its_danger_and_its_place_allow() {
     for (world, at) in sectors() {
         let holds = holds(&world, at);
         let sector = world.sector(at);
-        assert_eq!(
-            holds.condition.is_some(),
-            sector.danger == Danger::Storm,
-            "only a storm bends a fight: {at:?}"
-        );
+        let storm = sector.danger == Danger::Storm;
+        match (storm, at.distance(HOME).0) {
+            (true, out) => {
+                assert!(out > 2, "no storm on the doorstep: {at:?}");
+                let storm = holds.condition.expect("a storm bends its fights");
+                assert!(ConditionId::STORMS.contains(&storm), "{at:?}");
+            }
+            (false, 0..=2) => {
+                assert_eq!(holds.condition, Some(ConditionId::ShelteredWater), "{at:?}");
+            }
+            (false, 3..=4) => assert_eq!(holds.condition, Some(ConditionId::Shallows), "{at:?}"),
+            (false, _) => assert_eq!(holds.condition, None, "{at:?}"),
+        }
         match holds.encounter {
             Encounter::OldSignal => assert_eq!(tier(&world, at), Tier::Source),
             Encounter::Nest(foe) => {
@@ -126,7 +150,6 @@ fn the_doorstep_is_for_learning() {
         for at in Coord::all().filter(|at| at.distance(HOME) <= Distance(2)) {
             assert_ne!(world.sector(at).danger, Danger::Storm, "{at:?}");
             let holds = holds(&world, at);
-            assert_eq!(holds.condition, None);
             match holds.encounter {
                 Encounter::Nest(foe) => {
                     assert!(is_gentle(foe), "{foe:?} at {at:?}");

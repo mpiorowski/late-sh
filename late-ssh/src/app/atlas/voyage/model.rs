@@ -177,7 +177,7 @@ pub enum ExpeditionEnd {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Holds {
     pub encounter: Encounter,
-    /// Only a storm sector has one, and every storm sector does.
+    /// Every storm sector has one, and so has the doorstep.
     pub condition: Option<ConditionId>,
     /// Stays when the sector is lit, until somebody opens it.
     pub lock: Option<LockId>,

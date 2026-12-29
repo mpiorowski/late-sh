@@ -1040,6 +1040,7 @@ fn hunt_lines(scene: &Scene<'_>, hunt: Hunt) -> Vec<Row> {
         },
     ));
     rows.extend(chart::foe_rows(hunt.foe));
+    rows.extend(hunt.condition.map(chart::bend));
     rows.push(say(
         Tone::Faint,
         "The sector is lit already: a win lights nothing.",

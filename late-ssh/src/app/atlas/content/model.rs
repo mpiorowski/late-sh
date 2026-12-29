@@ -295,7 +295,7 @@ pub struct Loot {
     pub item: Percent,
 }
 
-/// How a storm bends the fight in it, for both sides.
+/// How a storm, or the quiet around home, bends the fight in it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ConditionSpec {
     pub name: &'static str,
@@ -322,6 +322,12 @@ pub enum ConditionRule {
     SlowerMending(Percent),
     /// Static settles in a room of each side, any room, this often.
     FallingStatic(Beats),
+    /// The foe, and it alone, takes this much longer over its guns, its shell
+    /// and its mending, and over its way out.
+    DrowsyFoe {
+        slower: Percent,
+        slower_away: Percent,
+    },
 }
 
 /// A few lines and a choice.

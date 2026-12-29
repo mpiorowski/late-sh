@@ -1,4 +1,5 @@
-//! Every way a storm bends a fight.
+//! Every way a place bends the fights in it: the storms, and the water around
+//! home.
 
 use serde::{Deserialize, Serialize};
 
@@ -25,10 +26,27 @@ pub enum ConditionId {
     CracklingAir,
     /// Static comes from outside: somebody has to walk, on both sides.
     Snowfall,
+    /// Around home, and no storm: time to find out what the keys do.
+    ShelteredWater,
+    Shallows,
 }
 
 impl ConditionId {
-    pub const ALL: [ConditionId; 8] = [
+    pub const ALL: [ConditionId; 10] = [
+        ConditionId::StaticStorm,
+        ConditionId::DeadCalm,
+        ConditionId::Surge,
+        ConditionId::PowerFlood,
+        ConditionId::ThinAir,
+        ConditionId::LongCold,
+        ConditionId::CracklingAir,
+        ConditionId::Snowfall,
+        ConditionId::ShelteredWater,
+        ConditionId::Shallows,
+    ];
+
+    /// The ones a storm can bring.
+    pub const STORMS: [ConditionId; 8] = [
         ConditionId::StaticStorm,
         ConditionId::DeadCalm,
         ConditionId::Surge,
@@ -49,6 +67,8 @@ impl ConditionId {
             ConditionId::LongCold => &LONG_COLD,
             ConditionId::CracklingAir => &CRACKLING_AIR,
             ConditionId::Snowfall => &SNOWFALL,
+            ConditionId::ShelteredWater => &SHELTERED_WATER,
+            ConditionId::Shallows => &SHALLOWS,
         }
     }
 }
@@ -99,4 +119,22 @@ static SNOWFALL: ConditionSpec = ConditionSpec {
     name: "snowfall",
     blurb: "static settles in a room of each side, over and over",
     rule: ConditionRule::FallingStatic(Beats(130)),
+};
+
+static SHELTERED_WATER: ConditionSpec = ConditionSpec {
+    name: "sheltered water",
+    blurb: "what lives here is half as fast, and slow to run",
+    rule: ConditionRule::DrowsyFoe {
+        slower: Percent(100),
+        slower_away: Percent(250),
+    },
+};
+
+static SHALLOWS: ConditionSpec = ConditionSpec {
+    name: "shallows",
+    blurb: "what lives here is over a third slower",
+    rule: ConditionRule::DrowsyFoe {
+        slower: Percent(60),
+        slower_away: Percent(60),
+    },
 };

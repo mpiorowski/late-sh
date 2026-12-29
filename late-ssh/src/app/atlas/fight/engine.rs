@@ -603,7 +603,8 @@ fn charge_drive(vessel: &mut Vessel, reading: &Reading, beat: Beats, told: &mut 
         false => numbers::DRIVE_PER_ENGINE,
     };
     let rate = numbers::DRIVE_BASE + level * engines;
-    let charged = gauge::share(beat, rate * (100 + reading.bends.faster_drive) / 100);
+    let rate = rate * (100 + reading.bends.faster_drive) / (100 + reading.weather.slower_drive);
+    let charged = gauge::share(beat, rate);
     let charge = (u32::from(vessel.drive.charge.0) + charged).min(u32::from(DRIVE_FULL.0));
     vessel.drive.charge = Percent(charge as u8);
     if vessel.drive.charge == DRIVE_FULL {

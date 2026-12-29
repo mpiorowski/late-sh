@@ -46,6 +46,10 @@ const SOURCE_FROM_EDGE: u8 = 3;
 /// here is what a first ship can learn on (`voyage::encounter::locals`).
 pub const DOORSTEP: Distance = Distance(2);
 
+/// The shallows, past the doorstep: what lives here is less drowsy,
+/// and there may be storms. Past them the dark is what it is.
+pub const SHALLOWS: Distance = Distance(4);
+
 /// Signal lost per sector away from the source.
 const SIGNAL_PER_SECTOR: f64 = 2.0;
 /// Noise, per sector from the source: wide out here, next to nothing close
