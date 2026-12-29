@@ -222,7 +222,7 @@ pub enum BoardStop {
     /// the board go unsolved. Enter skips, Esc goes back to playing.
     SkipAsked,
     /// Connected: the send-off, with the hours until the next board and
-    /// the rung it brings, the first star.
+    /// the rung it brings.
     Solved { hours_left: u32, tomorrow: Rung },
 }
 

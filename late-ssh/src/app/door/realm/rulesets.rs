@@ -80,9 +80,6 @@ pub const PACES: &[RealmPace] = &[
     },
 ];
 
-/// The reference tempo: the pace whose pot is the plain per-player rate.
-pub const DEFAULT_PACE: &str = "normal";
-
 pub fn pace_by_id(id: &str) -> Option<&'static RealmPace> {
     PACES.iter().find(|p| p.id == id)
 }

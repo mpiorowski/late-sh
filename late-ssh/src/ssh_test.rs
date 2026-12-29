@@ -704,7 +704,7 @@ async fn closing_token_exec_channel_does_not_close_interactive_shell() {
         .data(&b"\x1b"[..])
         .await
         .expect("dismiss splash after token close");
-    expect_shell_data_contains(&mut shell_channel, b"welcome to the late lounge").await;
+    expect_shell_data_contains(&mut shell_channel, b"Welcome to the Late Lounge").await;
 
     // A brand-new account runs the forced tour, which swallows every key but
     // Enter: one walks from the door to Home's chat stop. The route is
@@ -713,7 +713,11 @@ async fn closing_token_exec_channel_does_not_close_interactive_shell() {
         .data(&b"\r"[..])
         .await
         .expect("send shell input after token close");
-    expect_shell_data_contains(&mut shell_channel, b"all the chat is here").await;
+    expect_shell_data_contains(
+        &mut shell_channel,
+        b"All rooms, threads and private messages are here",
+    )
+    .await;
 
     // A further post-close interaction proves the first frame was not merely
     // the render loop's final draw while shutting down: one more Enter opens
@@ -722,7 +726,11 @@ async fn closing_token_exec_channel_does_not_close_interactive_shell() {
         .data(&b"\r"[..])
         .await
         .expect("send tour input after token close");
-    expect_shell_data_contains(&mut shell_channel, b"today's board").await;
+    expect_shell_data_contains(
+        &mut shell_channel,
+        b"Turn the tiles until all of them are connected",
+    )
+    .await;
 
     client
         .disconnect(russh::Disconnect::ByApplication, "", "en")

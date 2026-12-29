@@ -62,7 +62,7 @@ fn the_line_says_when_the_wall_closes_and_where_the_month_stands() {
         ),
         "🎨 November's wall closes in 7 days.\n\
          14 pieces hang and the leader has 6 applause. 4 are one applause short of counting.\n\
-         Enter on this message shows them one by one: v applauds, → is the next piece.\n\
+         Enter on this message opens the vote: v applauds the piece you are on.\n\
          1st takes ART1 and 40,000 chips, 2nd 15,000, 3rd 10,000."
     );
     assert_eq!(
@@ -79,7 +79,7 @@ fn the_line_says_when_the_wall_closes_and_where_the_month_stands() {
         ),
         "🎨 November's wall closes at midnight UTC.\n\
          1 piece hangs and none has the 3 applause a prize takes yet. 1 is one applause short of counting.\n\
-         Enter on this message shows them one by one: v applauds, → is the next piece.\n\
+         Enter on this message opens the vote: v applauds the piece you are on.\n\
          1st takes ART1 and 40,000 chips, 2nd 15,000, 3rd 10,000."
     );
 }

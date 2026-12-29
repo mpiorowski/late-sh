@@ -3,14 +3,14 @@ use std::num::NonZeroU8;
 use chrono::{Duration, Utc};
 use late_core::{
     models::{
-        realm_game::RealmGame,
+        realm_game::{RealmGame, RealmSettlement, RealmStatus},
         user::{User, UserParams},
     },
     test_utils::{TestDb, create_test_user},
 };
 use uuid::Uuid;
 
-use crate::app::activity::event::{ActivityEvent, ActivityKind, RealmWinner};
+use crate::app::activity::event::{ActivityEvent, ActivityGame, ActivityKind};
 use crate::app::activity::lounge::{SYSTEM_FINGERPRINT, SYSTEM_USERNAME};
 use crate::app::activity::publisher::ActivityPublisher;
 use crate::app::door::realm::map::TerritoryId;
@@ -295,7 +295,7 @@ async fn a_world_is_live_from_its_opening_and_takes_comers() {
     let game = open(&svc, &test_db, &spec(18)).await;
     // No waiting room and no starting gun: it is being played already, by
     // nobody yet. The row is the house's and the season is numbered.
-    assert_eq!(game.status, RealmGame::STATUS_ACTIVE);
+    assert_eq!(game.status, RealmStatus::Active);
     assert_eq!(game.season, 1, "the first world the house opened");
     assert_eq!(game.reset_hour_utc, 18, "the chosen hour is persisted");
     let state = parse_state(&game.state).expect("state");
@@ -368,7 +368,7 @@ async fn the_house_raises_the_next_world_when_none_stands() {
         .expect("live")
         .expect("the first world stands");
     assert_eq!(first.season, 1);
-    assert_eq!(first.status, RealmGame::STATUS_ACTIVE);
+    assert_eq!(first.status, RealmStatus::Active);
     assert_eq!(first.reset_hour_utc, HOUSE_RESET_HOUR_UTC);
     let state = parse_state(&first.state).expect("state");
     assert_eq!(
@@ -702,7 +702,7 @@ async fn the_final_table_is_what_the_pot_actually_paid() {
         .await
         .expect("act");
     let row = svc.load_game(game_id).await.expect("load").expect("row");
-    assert_eq!(row.status, RealmGame::STATUS_FINISHED);
+    assert_eq!(row.status, RealmStatus::Finished);
     for place in &table {
         let paid = wait_for_payout(&test_db, place.user_id).await;
         if place.chips > 0 {
@@ -720,50 +720,237 @@ async fn the_final_table_is_what_the_pot_actually_paid() {
 }
 
 #[tokio::test]
-async fn a_finished_realm_lingers_a_day_and_then_leaves_the_lobby() {
+async fn the_last_season_stays_listed_until_the_next_one_ends() {
     let test_db = new_test_db().await;
     let svc = realm_service(&test_db);
-    let (game_id, _) = started_game(&svc, &test_db, &["realm_gone_x", "realm_gone_y"]).await;
     let client = test_db.db.get().await.expect("client");
-
-    client
-        .execute(
-            "UPDATE realm_games SET status = 'finished', updated = current_timestamp
-             WHERE id = $1",
-            &[&game_id],
-        )
-        .await
-        .expect("finish it");
-    let listed =
-        RealmGame::list_finished_recent(&client, crate::app::door::realm::svc::REALM_RESULTS_HOURS)
+    // Ended `days_ago`, which is no matter: only a newer end replaces it.
+    let end = async |game_id: Uuid, days_ago: i32| {
+        client
+            .execute(
+                "UPDATE realm_games
+                 SET status = 'finished',
+                     updated = current_timestamp - make_interval(days => $2::int)
+                 WHERE id = $1",
+                &[&game_id, &days_ago],
+            )
             .await
-            .expect("list");
-    assert!(
-        listed.iter().any(|g| g.id == game_id),
-        "a result you can still read"
+            .expect("finish it");
+    };
+    let last = async || {
+        RealmGame::last_finished(&client)
+            .await
+            .expect("read")
+            .map(|game| game.id)
+    };
+    assert_eq!(last().await, None);
+
+    let (first, _) = started_game(&svc, &test_db, &["realm_gone_x", "realm_gone_y"]).await;
+    assert_eq!(last().await, None, "a standing world has not ended");
+    end(first, 20).await;
+    let (second, _) = started_game(&svc, &test_db, &["realm_gone_z"]).await;
+    assert_eq!(
+        last().await,
+        Some(first),
+        "weeks into the next season it is still the last one that ended"
     );
+    end(second, 0).await;
+    assert_eq!(last().await, Some(second));
+}
 
-    // A day older, and the Lobby is about games being played again.
+/// `r` on the standing world's board opens how the last season ended, `t`
+/// there plays it from day one to its last day, and leaving it goes back to
+/// the standing world.
+#[tokio::test]
+async fn the_last_season_opens_over_the_standing_world_and_plays_back() {
+    use crate::app::common::primitives::Screen;
+    use crate::app::door::realm::state::{
+        Playback, RealmState, RealmView, TIMELAPSE_STEP, ViewerRole,
+    };
+
+    let test_db = new_test_db().await;
+    let svc = realm_service(&test_db);
+    let (old, ids) = started_game(&svc, &test_db, &["realm_tl_a", "realm_tl_b"]).await;
+    let alice = ids[0];
+    // More days than the archive's one page of fourteen.
+    for ahead in 0..16 {
+        let at = Utc::now() + Duration::days(ahead);
+        let state = load_state(&svc, old).await;
+        let target = nearest_free(&state, alice);
+        svc.act_at(alice, old, RealmAction::Claim { target }, at)
+            .await
+            .expect("claim");
+        svc.sweep(at + Duration::days(1)).await.expect("roll");
+    }
+    let client = test_db.db.get().await.expect("client");
     client
         .execute(
-            "UPDATE realm_games
-             SET updated = current_timestamp - make_interval(hours => $2::int)
-             WHERE id = $1",
-            &[
-                &game_id,
-                &(crate::app::door::realm::svc::REALM_RESULTS_HOURS as i32 + 1),
-            ],
+            "UPDATE realm_games SET status = 'finished', winner_user_id = $2 WHERE id = $1",
+            &[&old, &alice],
         )
         .await
-        .expect("age it");
-    let listed =
-        RealmGame::list_finished_recent(&client, crate::app::door::realm::svc::REALM_RESULTS_HOURS)
-            .await
-            .expect("list");
-    assert!(!listed.iter().any(|g| g.id == game_id));
-    // The row itself is still there: the history and its logs outlive the
-    // listing.
-    assert!(svc.load_game(game_id).await.expect("load").is_some());
+        .expect("end it");
+    let (standing, _) = started_game(&svc, &test_db, &["realm_tl_c", "realm_tl_d"]).await;
+    let (worker, signals) = tokio::sync::mpsc::unbounded_channel();
+    let _worker = svc.start_notify_worker(signals);
+    let mut snapshot = svc.subscribe_snapshot();
+    snapshot.borrow_and_update();
+    notified(&worker, &mut snapshot).await;
+
+    let mut session = RealmState::new(svc.clone(), alice, "realm_tl_a".to_string());
+    session.open_board(standing, Screen::Games);
+    let on = |session: &RealmState, game_id: Uuid| {
+        session
+            .board
+            .as_ref()
+            .is_some_and(|b| b.game_id == game_id && b.detail.is_some())
+    };
+    assert!(wait_for_tick(&mut session, |s| on(s, standing)).await);
+
+    assert!(session.show_last_season());
+    // Impatient keys before it loads: a second `r` is the same board, not
+    // one opened over itself, and a `t` does not play under the card.
+    assert!(session.show_last_season());
+    session.timelapse_toggle();
+    assert!(wait_for_tick(&mut session, |s| on(s, old)).await);
+    let board = session.board.as_ref().expect("board");
+    assert!(board.results_open);
+    assert!(matches!(board.playback, Playback::Idle));
+    assert_eq!(board.opened_over, Some(standing));
+    assert_eq!(session.viewer_role(), ViewerRole::Settled);
+    // A world that ended stopped counting days, however long ago that was.
+    let detail = board.detail.as_ref().expect("detail");
+    assert_eq!(detail.today(), detail.last_resolved_day);
+    assert_ne!(detail.today(), realm_day(Utc::now(), RESET_HOUR));
+
+    session.close_results();
+    session.timelapse_toggle();
+    assert_eq!(
+        session.board.as_ref().expect("board").view,
+        RealmView::History
+    );
+    assert!(wait_for_tick(&mut session, |s| !s.history_loading()).await);
+    let total = session.history_days().len();
+    assert!(total > 14, "the whole run is in, got {total}");
+    // Its own clock, a step at a time, so nothing here waits on a real one.
+    let mut now = std::time::Instant::now() + TIMELAPSE_STEP;
+    assert_eq!(session.history_position(), Some((0, total)), "from day one");
+    for step in 1..total {
+        now += TIMELAPSE_STEP;
+        assert!(session.advance_timelapse(now));
+        assert_eq!(session.history_position(), Some((step, total)));
+        assert!(!session.advance_timelapse(now), "one day a step");
+    }
+    now += TIMELAPSE_STEP;
+    assert!(session.advance_timelapse(now));
+    assert!(matches!(
+        session.board.as_ref().expect("board").playback,
+        Playback::Idle
+    ));
+    assert_eq!(session.history_position(), Some((total - 1, total)));
+
+    // Again from the last day is again from the first; Esc holds it.
+    session.timelapse_toggle();
+    assert_eq!(session.history_position(), Some((0, total)));
+    assert!(session.peel_overlay());
+    assert!(!session.peel_overlay());
+
+    // The card over a playing timelapse holds it.
+    session.timelapse_toggle();
+    assert!(session.show_last_season());
+    let board = session.board.as_ref().expect("board");
+    assert!(board.results_open);
+    assert!(matches!(board.playback, Playback::Idle));
+    session.close_results();
+
+    assert!(session.back_to_opened_over());
+    assert!(wait_for_tick(&mut session, |s| on(s, standing)).await);
+    assert!(!session.board.as_ref().expect("board").results_open);
+    assert!(!session.back_to_opened_over());
+}
+
+/// A world that ends under a session that had already read its history
+/// reads it again: the write that ended it archived the deciding day, and a
+/// history kept from before would stop one day short of it.
+#[tokio::test]
+async fn a_finish_under_a_read_history_brings_the_deciding_day_in() {
+    use crate::app::common::primitives::Screen;
+    use crate::app::door::realm::state::{RealmState, RealmView};
+
+    let test_db = new_test_db().await;
+    let svc = realm_service(&test_db);
+    let (game_id, ids) = started_game(&svc, &test_db, &["realm_fin_a", "realm_fin_b"]).await;
+    let (alice, bob) = (ids[0], ids[1]);
+    let day_one = realm_day(Utc::now(), RESET_HOUR);
+    let tomorrow = Utc::now() + Duration::days(1);
+    let state = load_state(&svc, game_id).await;
+    let target = nearest_free(&state, alice);
+    svc.act(alice, game_id, RealmAction::Claim { target })
+        .await
+        .expect("claim");
+    svc.sweep(tomorrow).await.expect("roll");
+    let (worker, signals) = tokio::sync::mpsc::unbounded_channel();
+    let _worker = svc.start_notify_worker(signals);
+    let mut snapshot = svc.subscribe_snapshot();
+    snapshot.borrow_and_update();
+    notified(&worker, &mut snapshot).await;
+
+    let mut session = RealmState::new(svc.clone(), alice, "realm_fin_a".to_string());
+    session.open_board(game_id, Screen::Games);
+    assert!(
+        wait_for_tick(&mut session, |s| {
+            s.board.as_ref().is_some_and(|b| b.detail.is_some())
+        })
+        .await
+    );
+    session.show_view(RealmView::History);
+    assert!(wait_for_tick(&mut session, |s| !s.history_loading()).await);
+    let last_day = |session: &RealmState| session.history_days().last().map(|day| day.day());
+    assert_eq!(last_day(&session), Some(day_one));
+
+    // Alice has played her week and holds all but one territory; the last
+    // one ends the world, on the day after the one the session read.
+    let mut state = load_state(&svc, game_id).await;
+    let bar = state.ruleset.min_active_days_to_win;
+    for player in &mut state.players {
+        player.active_days = bar;
+        if player.user_id == bob {
+            player.status = RealmPlayerStatus::Eliminated;
+            player.exit_day = Some(day_one);
+        }
+    }
+    let map =
+        crate::app::door::realm::map::map_handle(&state.ruleset.map_id, None).expect("the map");
+    let last = map.territories.len() as u16 - 1;
+    state.ownership.clear();
+    for territory in 0..last {
+        state.ownership.insert(territory, alice);
+    }
+    stand(&test_db, game_id, &mut state).await;
+    svc.act_at(
+        alice,
+        game_id,
+        RealmAction::Claim { target: last },
+        tomorrow,
+    )
+    .await
+    .expect("the last territory");
+    let row = svc.load_game(game_id).await.expect("load").expect("row");
+    assert_eq!(row.status, RealmStatus::Finished);
+    assert_eq!(row.last_resolved_day, day_one + 1);
+    notified(&worker, &mut snapshot).await;
+
+    assert!(
+        wait_for_tick(&mut session, |s| {
+            s.board.as_ref().is_some_and(|b| b.results_open)
+                && !s.history_loading()
+                && last_day(s) == Some(day_one + 1)
+        })
+        .await,
+        "the card is up: {}, and the history ends on {:?}",
+        session.board.as_ref().is_some_and(|b| b.results_open),
+        last_day(&session)
+    );
 }
 
 #[tokio::test]
@@ -989,7 +1176,7 @@ async fn a_game_nobody_plays_dissolves_without_paying() {
         .await
         .expect("sweep");
     let row = svc.load_game(game_id).await.expect("load").expect("row");
-    assert_eq!(row.status, RealmGame::STATUS_FINISHED);
+    assert_eq!(row.status, RealmStatus::Finished);
     assert_eq!(row.winner_user_id, None);
     for id in ids {
         assert_eq!(wait_for_payout(&test_db, id).await, None);
@@ -1068,7 +1255,7 @@ async fn the_last_player_can_pack_the_realm_up() {
         .await
         .expect("alice packs up");
     let row = svc.load_game(game.id).await.expect("load").expect("row");
-    assert_eq!(row.status, RealmGame::STATUS_CANCELLED);
+    assert_eq!(row.status, RealmStatus::Cancelled);
 }
 
 #[tokio::test]
@@ -1127,7 +1314,7 @@ async fn a_conquest_after_a_week_of_play_pays_the_pot() {
         .expect("act");
 
     let row = svc.load_game(game_id).await.expect("load").expect("row");
-    assert_eq!(row.status, RealmGame::STATUS_FINISHED);
+    assert_eq!(row.status, RealmStatus::Finished);
     assert_eq!(row.winner_user_id, Some(alice));
 
     // Three players at start: the whole pot, winner takes all.
@@ -1146,25 +1333,22 @@ async fn a_conquest_after_a_week_of_play_pays_the_pot() {
     assert_eq!(wait_for_payout(&test_db, bob).await, None);
     assert_eq!(wait_for_payout(&test_db, carol).await, None);
 
-    // The house hears the world fell: who took it and what it paid, and
-    // the row's last moment is the end, for the strip.
-    let fell = activity_where(&mut activity, |event| {
-        matches!(event.kind, ActivityKind::RealmSeasonEnded { game_id: g, .. } if g == game_id)
+    // The conqueror's win goes out for their own session, and #lounge is
+    // told nothing: the row's last moment is the end, for the strip, the
+    // hub card and the board.
+    let won = activity_where(&mut activity, |event| {
+        matches!(
+            event.kind,
+            ActivityKind::GameWon {
+                game: ActivityGame::Realm,
+                ..
+            }
+        )
     })
     .await;
-    assert_eq!(
-        fell.kind,
-        ActivityKind::RealmSeasonEnded {
-            game_id,
-            season: row.season,
-            winner: Some(RealmWinner {
-                username: "realm_p_a".to_string(),
-                took_it: "conquered the realm",
-            }),
-            pot,
-            players: 3,
-        }
-    );
+    assert_eq!(won.user_id, Some(alice));
+    assert!(!crate::app::activity::filter::lounge_includes(&won));
+    assert_eq!(crate::app::activity::filter::lounge_headline(&won), None);
     let state = load_state(&svc, game_id).await;
     assert_eq!(
         state.news.map(|n| n.kind),
@@ -1214,7 +1398,7 @@ async fn conquering_everyone_early_does_not_end_the_game() {
     let row = svc.load_game(game_id).await.expect("load").expect("row");
     assert_eq!(
         row.status,
-        RealmGame::STATUS_ACTIVE,
+        RealmStatus::Active,
         "holding the field is not winning until the week is in"
     );
     assert_eq!(wait_for_payout(&test_db, alice).await, None);
@@ -1711,7 +1895,7 @@ async fn an_empty_world_stands_until_somebody_marches_in() {
         let standing = RealmGame::live(&client).await.expect("live");
         assert_eq!(
             standing.map(|g| (g.id, g.status)),
-            Some((game.id, RealmGame::STATUS_ACTIVE.to_string())),
+            Some((game.id, RealmStatus::Active)),
             "the same world still stands {later} on"
         );
     }
@@ -1767,7 +1951,7 @@ async fn a_world_is_live_from_its_own_insert() {
     .await
     .expect("insert")
     .expect("no world was standing");
-    assert_eq!(game.status, RealmGame::STATUS_ACTIVE);
+    assert_eq!(game.status, RealmStatus::Active);
 }
 
 /// Opening a season is claimed in the database before anything is spent on
@@ -2241,7 +2425,7 @@ async fn a_pot_that_could_not_be_paid_is_settled_by_the_sweeper() {
         .await
         .expect("act");
     let row = svc.load_game(game_id).await.expect("load").expect("row");
-    assert_eq!(row.status, RealmGame::STATUS_FINISHED);
+    assert_eq!(row.status, RealmStatus::Finished);
 
     let ledger_rows = || async {
         client
@@ -2273,7 +2457,7 @@ async fn a_pot_that_could_not_be_paid_is_settled_by_the_sweeper() {
         .expect("restore the template");
     svc.sweep(Utc::now()).await.expect("sweep");
     let row = svc.load_game(game_id).await.expect("load").expect("row");
-    assert_eq!(row.payout.as_deref(), Some(RealmGame::PAYOUT_PAID));
+    assert_eq!(row.payout, Some(RealmSettlement::Paid));
     let pot: i64 = crate::app::door::realm::svc::payout_plan(
         3,
         state.ruleset.pot_scale,
@@ -2328,7 +2512,7 @@ async fn a_corrupt_row_leaves_the_listing_without_taking_it_down() {
         .borrow()
         .active_games
         .iter()
-        .chain(snapshot.borrow().finished_games.iter())
+        .chain(snapshot.borrow().last_finished.iter())
         .map(|g| g.id)
         .collect();
     assert!(listed.contains(&sound), "the readable game is still listed");
@@ -2484,8 +2668,9 @@ async fn each_world_talks_in_its_own_public_room() {
     assert_eq!(row.chat_room_id, Some(second_room));
 }
 
-/// A finished world's room outlives its day on the hub by a month, then goes;
-/// the world's row stays, and a recent or standing world keeps its room.
+/// A world's room goes a month after the world ended, unless it is the last
+/// season, which is still listed; the world's row stays, and a recent or
+/// standing world keeps its room.
 #[tokio::test]
 async fn a_finished_worlds_room_is_cleared_after_a_month() {
     use late_core::models::chat_room::ChatRoom;
@@ -2503,11 +2688,35 @@ async fn a_finished_worlds_room_is_cleared_after_a_month() {
         )
         .await
         .expect("backdate");
+    // Two seasons that ended over a month ago: only the later one is still
+    // the last season.
+    let mut ended = Vec::new();
+    for _ in 0..2 {
+        let game = open(&svc, &test_db, &spec(RESET_HOUR)).await;
+        client
+            .execute(
+                "UPDATE realm_games
+                 SET status = 'finished', updated = current_timestamp - INTERVAL '31 days'
+                 WHERE id = $1",
+                &[&game.id],
+            )
+            .await
+            .expect("end it long ago");
+        ended.push(game);
+    }
+    let (before_last, last_season) = (&ended[0], &ended[1]);
     let recent = open(&svc, &test_db, &spec(RESET_HOUR)).await;
     RealmGame::cancel(&client, recent.id).await.expect("cancel");
     let standing = open(&svc, &test_db, &spec(RESET_HOUR)).await;
 
     svc.sweep(Utc::now()).await.expect("sweep");
+
+    let row = svc
+        .load_game(before_last.id)
+        .await
+        .expect("load")
+        .expect("row");
+    assert_eq!(row.chat_room_id, None, "an older season's room is gone");
 
     let stale_room = stale.chat_room_id.expect("room");
     assert!(
@@ -2523,7 +2732,7 @@ async fn a_finished_worlds_room_is_cleared_after_a_month() {
         .expect("load")
         .expect("the world's row stays");
     assert_eq!(row.chat_room_id, None);
-    for game in [&recent, &standing] {
+    for game in [last_season, &recent, &standing] {
         let row = svc.load_game(game.id).await.expect("load").expect("row");
         assert_eq!(row.chat_room_id, game.chat_room_id, "kept its room");
         assert!(row.chat_room_id.is_some());
@@ -2845,7 +3054,7 @@ async fn the_season_clock_gives_the_world_to_the_biggest_share_and_pays() {
         .await
         .expect("sweep");
     let row = svc.load_game(game_id).await.expect("load").expect("row");
-    assert_eq!(row.status, RealmGame::STATUS_FINISHED);
+    assert_eq!(row.status, RealmStatus::Finished);
     assert_eq!(row.winner_user_id, Some(biggest));
     let state = load_state(&svc, game_id).await;
     assert!(
@@ -2872,9 +3081,9 @@ async fn the_season_clock_gives_the_world_to_the_biggest_share_and_pays() {
 }
 
 #[tokio::test]
-async fn a_domination_headlines_the_lounge_with_how_it_was_won() {
+async fn a_domination_ends_the_world_and_says_how_it_was_won() {
     let test_db = new_test_db().await;
-    let (svc, mut activity) = realm_service_watching(&test_db);
+    let svc = realm_service(&test_db);
     let (game_id, ids) = started_on(
         &svc,
         &test_db,
@@ -2908,20 +3117,6 @@ async fn a_domination_headlines_the_lounge_with_how_it_was_won() {
         .expect("sweep");
     let row = svc.load_game(game_id).await.expect("load").expect("row");
     assert_eq!(row.winner_user_id, Some(alice));
-    let fell = activity_where(&mut activity, |event| {
-        matches!(event.kind, ActivityKind::RealmSeasonEnded { game_id: g, .. } if g == game_id)
-    })
-    .await;
-    assert!(matches!(
-        fell.kind,
-        ActivityKind::RealmSeasonEnded {
-            winner: Some(RealmWinner {
-                took_it: "dominated the realm",
-                ..
-            }),
-            ..
-        }
-    ));
     let state = load_state(&svc, game_id).await;
     assert!(matches!(
         state.news.map(|n| n.kind),

@@ -56,189 +56,159 @@ fn compose(view: &View<'_>) -> Box_ {
         .trim_start_matches("http://")
         .to_string();
     let web = listen.trim_end_matches("/listen").to_string();
+    let say = |line: &'static str| Line::from(Span::styled(line, text));
+    let music = Line::from(vec![
+        Span::styled(format!("{stations} radio stations"), name),
+        Span::styled(" and a ", text),
+        Span::styled("YouTube jukebox", name),
+        Span::styled(", playing all day:", text),
+    ]);
     match (view.moment, view.hears) {
         (Moment::HearIt, false) => Box_ {
-            title: " ☾ the house has a radio ☽ ",
-            lines: vec![Line::from(vec![
-                Span::styled(format!("{stations} radio stations"), name),
-                Span::styled(" and a ", text),
-                Span::styled("YouTube booth", name),
-                Span::styled(", all night, the same for everyone.", text),
-            ])]
-            .into_iter()
-            .chain(roster.clone())
-            .chain(vec![
-                Line::from(Span::styled("over plain ssh you hear none of it.", text)),
-                Line::default(),
-                Line::from(vec![
-                    Span::styled("the ", text),
-                    Span::styled("late", name),
-                    Span::styled(
-                        " CLI plays it in your terminal, the chat and the boards beside it:",
-                        text,
-                    ),
-                ]),
-                Line::from(Span::styled(format!("    {SHELL_INSTALL_COMMAND}"), name)),
-                Line::from(vec![
-                    Span::styled("then run ", text),
-                    Span::styled("late", name),
-                    Span::styled(" instead of ", text),
-                    Span::styled("ssh late.sh", name),
-                    Span::styled(".", text),
-                ]),
-                Line::default(),
-                Line::from(vec![
-                    Span::styled("no install? ", text),
-                    Span::styled(listen, name),
-                    Span::styled(" plays it in any browser, on a phone too.", text),
-                ]),
-            ])
-            .collect(),
+            title: "late.sh has music",
+            lines: vec![music]
+                .into_iter()
+                .chain(roster)
+                .chain(vec![
+                    Line::default(),
+                    say("You cannot hear it over plain ssh."),
+                    Line::from(vec![
+                        Span::styled("Install the ", text),
+                        Span::styled("late", name),
+                        Span::styled(" app to hear it in your terminal:", text),
+                    ]),
+                    Line::from(Span::styled(format!("    {SHELL_INSTALL_COMMAND}"), name)),
+                    Line::from(vec![
+                        Span::styled("Then run ", text),
+                        Span::styled("late", name),
+                        Span::styled(" instead of ", text),
+                        Span::styled("ssh late.sh", name),
+                        Span::styled(".", text),
+                    ]),
+                    Line::default(),
+                    Line::from(vec![
+                        Span::styled("Or listen in any browser: ", text),
+                        Span::styled(listen, name),
+                    ]),
+                ])
+                .collect(),
             keys: vec![
                 Span::styled("[Enter] ", key),
-                Span::styled("the install guide, with a QR for your phone · ", text),
+                Span::styled("how to install   ", text),
                 Span::styled("[Esc] ", key),
                 Span::styled("later", text),
             ],
         },
         (Moment::HearIt, true) => Box_ {
-            title: " ☾ the house has a radio ☽ ",
-            lines: vec![Line::from(vec![
-                Span::styled(format!("{stations} radio stations"), name),
-                Span::styled(" and a ", text),
-                Span::styled("YouTube booth", name),
-                Span::styled(", all night, the same for everyone.", text),
-            ])]
-            .into_iter()
-            .chain(roster)
-            .chain(vec![
-                Line::from(vec![
-                    Span::styled("you are on the ", text),
-                    Span::styled("late", name),
-                    Span::styled(" CLI, so you can hear it.", text),
-                ]),
-                Line::default(),
-                Line::from(vec![
-                    Span::styled("[m] ", key),
-                    Span::styled("mute and unmute · ", text),
-                    Span::styled("[v] ", key),
-                    Span::styled("then ", text),
-                    Span::styled("[r] ", key),
-                    Span::styled("picks a station", text),
-                ]),
-                Line::from(vec![
-                    Span::styled("[v] ", key),
-                    Span::styled("then ", text),
-                    Span::styled("[v] ", key),
-                    Span::styled("opens the ", text),
-                    Span::styled("Music Booth", name),
-                    Span::styled(": queue a track for the house, for chips.", text),
-                ]),
-            ])
-            .collect(),
+            title: "late.sh has music",
+            lines: vec![music]
+                .into_iter()
+                .chain(roster)
+                .chain(vec![
+                    Line::default(),
+                    Line::from(vec![
+                        Span::styled("You are using the ", text),
+                        Span::styled("late", name),
+                        Span::styled(" app, so you can hear it.", text),
+                    ]),
+                    Line::default(),
+                    Line::from(vec![
+                        Span::styled("[m]          ", key),
+                        Span::styled("turn the sound on or off", text),
+                    ]),
+                    Line::from(vec![
+                        Span::styled("[v] then [r] ", key),
+                        Span::styled("pick a station", text),
+                    ]),
+                    Line::from(vec![
+                        Span::styled("[v] then [v] ", key),
+                        Span::styled("add a YouTube song for everyone, earns chips", text),
+                    ]),
+                ])
+                .collect(),
             keys: vec![
                 Span::styled("[Enter] ", key),
-                Span::styled("pick a station · ", text),
+                Span::styled("pick a station   ", text),
                 Span::styled("[Esc] ", key),
                 Span::styled("later", text),
             ],
         },
         (Moment::BigGames, false | true) => Box_ {
-            title: " ☾ the big games ☽ ",
+            title: "Big games",
             lines: vec![Line::from(vec![
-                Span::styled("page ", text),
+                Span::styled("Page ", text),
                 Span::styled("[3]", key),
-                Span::styled(
-                    " is the Games hub: whole games, your save kept between nights.",
-                    text,
-                ),
+                Span::styled(" has bigger games that save your progress:", text),
             ])]
             .into_iter()
             .chain(hub_lines(dim, name))
             .chain(vec![
                 Line::default(),
+                say("You can also watch other people play there."),
+                Line::default(),
                 Line::from(vec![
-                    Span::styled("the ", text),
-                    Span::styled("Lobby", name),
-                    Span::styled(", ", text),
+                    Span::styled("Press ", text),
                     Span::styled("[Ctrl+G]", key),
-                    Span::styled(" from anywhere: chess, poker, pool, snooker,", text),
+                    Span::styled(" on any page to play with other people:", text),
                 ]),
-                Line::from(Span::styled("blackjack, with whoever is up.", text)),
-                Line::from(vec![
-                    Span::styled("a run in progress shows on the hub's live rail: ", text),
-                    Span::styled("[Enter]", key),
-                    Span::styled(" on it watches.", text),
-                ]),
+                say("chess, poker, pool, snooker, blackjack and more."),
                 Line::default(),
                 Line::from(Span::styled(
-                    "and one the hub does not list. something is moving in the static,",
+                    "There is also a hidden game. Stay a while and it may find you.",
                     dim,
                 )),
-                Line::from(Span::styled("for those who stick around.", dim)),
             ])
             .collect(),
             keys: vec![
                 Span::styled("[Enter] ", key),
-                Span::styled("open the Games hub · ", text),
+                Span::styled("open the games page   ", text),
                 Span::styled("[Esc] ", key),
                 Span::styled("later", text),
             ],
         },
         (Moment::People, false | true) => Box_ {
-            title: " ☾ the people ☽ ",
+            title: "People",
             lines: vec![
                 Line::from(vec![
-                    Span::styled("page ", text),
+                    Span::styled("Page ", text),
                     Span::styled("[5]", key),
-                    Span::styled(" is People, three shelves: ", text),
+                    Span::styled(" shows who is here. Press ", text),
                     Span::styled("[", key),
                     Span::styled(" and ", text),
                     Span::styled("]", key),
-                    Span::styled(" walk them.", text),
+                    Span::styled(" to switch between:", text),
                 ]),
                 Line::default(),
                 Line::from(vec![
-                    Span::styled(format!("  {:<11}", "Map"), dim),
-                    Span::styled(
-                        "who is here, on the Earth: online, this month, ever (",
-                        text,
-                    ),
-                    Span::styled("[m]", key),
-                    Span::styled(").", text),
+                    Span::styled(format!("  {:<11}", "Map"), name),
+                    Span::styled("which countries people are from", text),
                 ]),
                 Line::from(vec![
-                    Span::styled(format!("  {:<11}", "Profiles"), dim),
-                    Span::styled(
-                        "work cards: what people do and know, and their projects (",
-                        text,
-                    ),
+                    Span::styled(format!("  {:<11}", "Profiles"), name),
+                    Span::styled("what people do, press ", text),
                     Span::styled("[w]", key),
-                    Span::styled(").", text),
+                    Span::styled(" to add yours", text),
                 ]),
                 Line::from(vec![
-                    Span::styled(format!("  {:<11}", "Jobs"), dim),
-                    Span::styled(
-                        "remote postings, new every night, matched to your card (",
-                        text,
-                    ),
+                    Span::styled(format!("  {:<11}", "Jobs"), name),
+                    Span::styled("remote jobs, press ", text),
                     Span::styled("[/]", key),
-                    Span::styled(").", text),
+                    Span::styled(" to see the ones that fit you", text),
                 ]),
                 Line::default(),
                 Line::from(vec![
-                    Span::styled("your card is a page on the web too: ", text),
+                    Span::styled("Your profile is also on the web: ", text),
                     Span::styled(format!("{web}/profiles"), name),
-                    Span::styled(".", text),
                 ]),
                 Line::from(vec![
+                    Span::styled("Press ", text),
                     Span::styled("[p]", key),
-                    Span::styled(" on any name in chat opens theirs.", text),
+                    Span::styled(" on a message in chat to see who wrote it.", text),
                 ]),
             ],
             keys: vec![
                 Span::styled("[Enter] ", key),
-                Span::styled("open People · ", text),
+                Span::styled("open the people page   ", text),
                 Span::styled("[Esc] ", key),
                 Span::styled("later", text),
             ],
@@ -267,7 +237,7 @@ fn hub_lines(dim: Style, name: Style) -> Vec<Line<'static>> {
                 .collect();
             Line::from(vec![
                 Span::styled(format!("  {:<11}", group.label()), dim),
-                Span::styled(names.join(" · "), name),
+                Span::styled(names.join(", "), name),
             ])
         })
         .collect()
@@ -279,13 +249,18 @@ fn roster_lines(style: Style) -> Vec<Line<'static>> {
     let mut lines: Vec<String> = Vec::new();
     for label in RadioStation::enabled().map(RadioStation::label) {
         match lines.last_mut() {
+            // Room for the separator before it and the comma after it.
             Some(line)
                 if text_layout::width(line) + 3 + text_layout::width(label) <= ROSTER_WIDTH =>
             {
-                line.push_str(" · ");
+                line.push_str(", ");
                 line.push_str(label);
             }
-            Some(_) | None => lines.push(format!("  {label}")),
+            Some(line) => {
+                line.push(',');
+                lines.push(format!("  {label}"));
+            }
+            None => lines.push(format!("  {label}")),
         }
     }
     lines

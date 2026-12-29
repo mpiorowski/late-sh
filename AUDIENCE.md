@@ -459,8 +459,8 @@ which the room sees after the public flip.
   economy. The streak is the strongest "tomorrow" the site owns; the
   ladder (section 5) now puts it beside the
   name in chat as a moon that fills, on the profile modal with the stars,
-  and the tour's week stop names tomorrow's board as the newcomer's first
-  star.
+  and the tour's week stop shows tomorrow's board beside today's and says
+  what a star is.
 - **deadchannel works for everyone in it and is out of people.** Thirteen
   of sixteen runners touch it on a given day, the wire doubled Home's
   attention on the room, and about 20 eligible people remain. The gates

@@ -6,6 +6,7 @@
 use crate::app::common::text_layout;
 
 use chrono::Utc;
+use late_core::models::realm_game::RealmStatus;
 use ratatui::{
     Frame,
     layout::Rect,
@@ -22,7 +23,7 @@ use super::log_ui::draw_log_view;
 use super::map_ui::{RAIL_WIDTH, draw_map_view};
 use super::overview_ui::draw_overview_view;
 use super::results_ui::draw_results;
-use super::state::{RealmState, RealmView, points_left};
+use super::state::{Playback, RealmState, RealmView, points_left};
 use super::svc::{next_reset, reset_hour_label};
 use super::targets_ui::draw_targets_view;
 
@@ -145,10 +146,10 @@ pub(crate) fn draw(
                 ),
                 Style::default().fg(theme::TEXT_DIM()),
             ));
-            match detail.row_status.as_str() {
+            match detail.row_status {
                 // Frozen while it musters: no points to report and no refill
                 // to wait for, only the clock everyone is waiting on.
-                "active" if detail.muster_left().is_some() => {
+                RealmStatus::Active if detail.muster_left().is_some() => {
                     let left = detail.muster_left().unwrap_or_default();
                     spans.push(Span::styled(
                         format!(
@@ -159,7 +160,7 @@ pub(crate) fn draw(
                         bright,
                     ));
                 }
-                "active" if role.acts() => {
+                RealmStatus::Active if role.acts() => {
                     // The clock that matters is the night: it resolves the
                     // orders and brings the points back.
                     let clock = season_label(state, detail.today())
@@ -184,7 +185,7 @@ pub(crate) fn draw(
                 }
                 // A visitor has no points and no refill to wait for; tell
                 // them what they are looking at instead.
-                "active" => {
+                RealmStatus::Active => {
                     let map_size = detail.map().map(|m| m.territories.len()).unwrap_or(0);
                     let clock = season_label(state, detail.today())
                         .map(|label| format!(" · {label}"))
@@ -200,7 +201,7 @@ pub(crate) fn draw(
                         dim,
                     ));
                 }
-                "finished" => {
+                RealmStatus::Finished => {
                     let winner = detail
                         .winner_user_id
                         .and_then(|w| state.player(w))
@@ -213,8 +214,8 @@ pub(crate) fn draw(
                         bright,
                     ));
                 }
-                other => {
-                    spans.push(Span::styled(other.to_string(), dim));
+                RealmStatus::Open | RealmStatus::Cancelled => {
+                    spans.push(Span::styled(detail.row_status.as_str(), dim));
                 }
             }
         }
@@ -286,16 +287,38 @@ pub(crate) fn draw(
     }
 
     // Footer.
-    let history_hints = match board.replay {
-        Some(_) => "p play/hold · . , step the night · esc stop · [ ] walk the days".to_string(),
-        None if realm.replay_available() => {
-            "p play the night · [ ] or ←/→ walk the days · g/G first/last · tab view · q back"
-                .to_string()
+    let back = match board.opened_over {
+        Some(_) => "q back to the standing world",
+        None => "q back",
+    };
+    let last_season = match (board.is_finished(), realm.snapshot.last_finished.as_ref()) {
+        (false, Some(_)) => "r last season · ",
+        (true, _) | (false, None) => "",
+    };
+    let history_hints = match board.playback {
+        Playback::Season(_) => "t hold · [ ] walk the days · esc stop".to_string(),
+        Playback::Night(_) => {
+            "p play/hold · . , step the night · esc stop · [ ] walk the days".to_string()
         }
-        None => "[ ] or ←/→ walk the days · g/G first/last · tab view · q back".to_string(),
+        Playback::Idle if realm.replay_available() => format!(
+            "t timelapse · p play the night · [ ] or ←/→ walk the days · g/G first/last · tab view · {back}"
+        ),
+        Playback::Idle => {
+            format!("t timelapse · [ ] or ←/→ walk the days · g/G first/last · tab view · {back}")
+        }
     };
     let hints = if board.prompt.is_some() {
         "+/- or 1-9 size it · enter place · esc cancel".to_string()
+    } else if board.is_finished() {
+        match board.view {
+            RealmView::History => history_hints,
+            RealmView::Map => {
+                format!("r results · t timelapse · arrows/drag pan · +/- zoom · tab view · {back}")
+            }
+            RealmView::Targets | RealmView::Orders | RealmView::Overview | RealmView::Log => {
+                format!("r results · t timelapse · tab view · {back}")
+            }
+        }
     } else if role.acts() {
         // The orders lead on every view: what is left to order is the
         // number a player acts on.
@@ -304,8 +327,9 @@ pub(crate) fn draw(
             .unwrap_or_default();
         let keys = match board.view {
             RealmView::Map => {
-                "arrows/drag pan · +/- zoom · a take · f dig in · n next of yours · tab view · q back"
-                    .to_string()
+                format!(
+                    "arrows/drag pan · +/- zoom · a take · f dig in · n next of yours · {last_season}tab view · q back"
+                )
             }
             RealmView::Targets => {
                 "j/k move · enter/a take · f dig in · g show on map · tab view · q back".to_string()
@@ -321,21 +345,17 @@ pub(crate) fn draw(
             RealmView::History => history_hints,
         };
         format!("{orders}{keys}")
-    } else if board
-        .detail
-        .as_ref()
-        .is_some_and(|d| d.row_status == "finished")
-    {
-        "r results · arrows/drag pan · tab view · q back".to_string()
     } else {
         // Nothing here acts, so nothing here offers to, except the way in
         // while the gates are open.
         match board.view {
             RealmView::Map if realm.can_join() => {
-                "j take your spot · arrows/drag pan · +/- zoom · tab view · q back".to_string()
+                format!(
+                    "j take your spot · arrows/drag pan · +/- zoom · {last_season}tab view · q back"
+                )
             }
             RealmView::Map => {
-                "watching · arrows/drag pan · +/- zoom · tab view · q back".to_string()
+                format!("watching · arrows/drag pan · +/- zoom · {last_season}tab view · q back")
             }
             RealmView::Targets => {
                 "watching · j/k move · g show on map · tab view · q back".to_string()

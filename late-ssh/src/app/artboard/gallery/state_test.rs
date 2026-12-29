@@ -27,7 +27,6 @@ fn the_rail_shrinks_to_board_and_archives_while_the_gallery_is_off() {
             RailRow::Board,
             RailRow::Gallery(GallerySection::Newest),
             RailRow::Gallery(GallerySection::Vote),
-            RailRow::Gallery(GallerySection::ThisMonth),
             RailRow::Gallery(GallerySection::HallOfFame),
             RailRow::Gallery(GallerySection::Mine),
             RailRow::Hang,
@@ -35,14 +34,6 @@ fn the_rail_shrinks_to_board_and_archives_while_the_gallery_is_off() {
             RailRow::Archive(ArtboardSnapshotKind::Monthly),
             RailRow::Archive(ArtboardSnapshotKind::Curated),
         ]
-    );
-}
-
-#[test]
-fn the_ranking_hint_names_each_place_badge_and_prize() {
-    assert_eq!(
-        GallerySection::ThisMonth.hint(),
-        "this month's pieces by applause; at month end 1st ART1 + 40,000 chips, 2nd ART2 + 15,000 chips, 3rd ART3 + 10,000 chips"
     );
 }
 

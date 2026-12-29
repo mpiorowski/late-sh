@@ -518,12 +518,11 @@ async fn a_due_vote_call_posts_one_line_in_lounge() {
     assert!(service.subscribe_vote_calls().borrow().contains(&line.id));
 }
 
-/// Enter on a vote call's line walks the month: the Artboard's Vote
-/// listing full frame (after the content disclaimer, for a viewer who has
-/// not answered it), where `v` applauds and the last piece says it is the
-/// last.
+/// Enter on a vote call's line opens the Artboard's Vote listing (after
+/// the content disclaimer, for a viewer who has not answered it), with the
+/// keys in the list, where `v` applauds.
 #[tokio::test]
-async fn enter_on_a_vote_call_opens_the_vote_listing_full_frame() {
+async fn enter_on_a_vote_call_opens_the_vote_listing() {
     use crate::app::artboard::gallery::state::{Focus, GallerySection};
     use crate::app::common::primitives::Screen;
     use crate::test_helpers::{SessionWorld, make_app_in_world, wait_for_render_contains};
@@ -566,11 +565,11 @@ async fn enter_on_a_vote_call_opens_the_vote_listing_full_frame() {
     assert!(app.artboard_disclaimer_visible());
     app.handle_input(b"A");
 
-    // The piece's caption: the listing has landed and the frame is up.
+    // The piece's caption: the listing has landed and the preview is up.
     wait_for_render_contains(&mut app, "\"dusk\" by @").await;
     let gallery = app.dartboard_state.as_ref().expect("the board").gallery();
     assert_eq!(gallery.viewed_section(), Some(GallerySection::Vote));
-    assert_eq!(gallery.focus(), Focus::Piece);
+    assert_eq!(gallery.focus(), Focus::List);
     assert_eq!(
         gallery.selected_piece().map(|shown| shown.id),
         Some(piece.id)
@@ -584,6 +583,4 @@ async fn enter_on_a_vote_call_opens_the_vote_listing_full_frame() {
             .unwrap(),
         1
     );
-    app.handle_input(b"\x1b[C");
-    wait_for_render_contains(&mut app, "That was the last piece of the month.").await;
 }
