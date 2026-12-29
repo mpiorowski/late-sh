@@ -209,9 +209,9 @@ room is the chat surface, and the full history lives in #lounge on Home.
   plain ssh with nothing to hear), no pool break (on this route it lost
   36% of the newcomers who reached it, `AUDIENCE.md` section 3), no
   homecoming box: the solved board's
-  header is the send-off and names tomorrow (a new board at 00:00 UTC
-  with the hours left, the board kept in the Arcade under `2`, `?` the
-  guide). The two
+  header is the send-off and names tomorrow (what we all play next and
+  the hours until it, who else solved this one in the Arcade, `?` for
+  help). The two
   routes share every stop, the gate and the headers; the route only
   decides where Enter goes from the chat stop
   (`State::tutorial_advance`), and the welcome box's and the chat stop's
@@ -284,8 +284,8 @@ room is the chat surface, and the full history lives in #lounge on Home.
 - **Boxed stops** (`TourHeader::draw_box`): the welcome and homecoming
   boxes in the tavern (`ui::draw_tutorial`) and the page stops, centered
   over the real page (`ui::draw_tour_overlay`, called from `render.rs`). A
-  page stop's title carries the page's own key (`Tour: big games (page 3)`), since
-  the newcomer never presses it.
+  page stop's title carries the page's own key
+  (`Tour: big games (page 3)`), since the newcomer never presses it.
 - **Surface stops** hold a real surface open and take the header at its
   top (`ui::tour_header`). The music stop holds the Stations modal, the
   lobby stop holds the Lobby modal (`State::tour_modal`, kept in step by
@@ -346,11 +346,10 @@ room is the chat surface, and the full history lives in #lounge on Home.
   the lobby, and beside them what the rung is in plain words: one puzzle
   picked every day for everyone, solving it that day earns the star next
   to your name in chat, and the next one starts at 00:00 UTC. The lobby's
-  star count is left off, a bare number says nothing to somebody new. The rest of the
-  week is the lobby's, visible around the box. Look only: the gate
-  swallows every key but Enter and `q`, and its breaker reads
-  `finish the tour`, the one stop whose Enter is not a
-  "next".
+  star count is left off, a bare number says nothing to somebody new. The
+  rest of the week is the lobby's, visible around the box. Look only: the
+  gate swallows every key but Enter and `q`, and its breaker reads
+  `finish the tour`, the one stop whose Enter is not a "next".
   The widget is the Arcade's (`arcade/week.rs`, `arcade/CONTEXT.md`, the
   week); `render.rs` reads the `Week` for the frame and hands it to
   `ui::draw_tour_overlay`, which only places it.

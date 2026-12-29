@@ -185,8 +185,8 @@ impl RealmGame {
         Ok(rows.into_iter().map(Self::from).collect())
     }
 
-    /// The last world that ended, however long ago: what the hub card, the
-    /// board's `r` and the live strip show until the next one ends.
+    /// The last world that ended, however long ago: it stays listed until the
+    /// next one ends.
     pub async fn last_finished(client: &Client) -> Result<Option<Self>> {
         let row = client
             .query_opt(
@@ -396,9 +396,8 @@ impl RealmGame {
     }
 
     /// Hard-delete the chat rooms (and their voice channels) of worlds that
-    /// finished or were cancelled over 30 days ago, long after the 24h the
-    /// board stays listed, so the talk outlives every surface that could
-    /// show it. Chat FK cascades remove memberships and messages;
+    /// finished or were cancelled over 30 days ago, whether or not the world
+    /// is still listed. Chat FK cascades remove memberships and messages;
     /// `realm_games.chat_room_id` goes NULL via ON DELETE SET NULL, so the
     /// world keeps its row. Voice channels have no FK to their polymorphic
     /// target and go alongside, the `DailyMatch::delete_stale_chat_rooms`

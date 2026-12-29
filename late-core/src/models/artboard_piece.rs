@@ -53,8 +53,8 @@ pub const PIECE_TITLE_MAX_CHARS: usize = 40;
 /// Applause a piece needs before it counts toward the monthly award at all.
 /// Two friends clapping is not a competition.
 pub const GALLERY_AWARD_MIN_APPLAUSE: i64 = 3;
-/// How many pieces one listing returns. The month's board and the newest
-/// list both stop here; the gallery is a wall, not an archive.
+/// How many pieces one listing returns. The vote, the newest list and the
+/// viewer's own all stop here; the gallery is a wall, not an archive.
 pub const GALLERY_LISTING_LIMIT: i64 = 100;
 /// How many past months the hall of fame walks back.
 pub const HALL_OF_FAME_MONTHS: i64 = 36;

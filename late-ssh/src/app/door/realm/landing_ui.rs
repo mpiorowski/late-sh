@@ -1,9 +1,10 @@
 //! The Realm card on the Games hub: the standing world as this session sees
 //! it (which season, on what world, how far along, whether the gates are
-//! open, the muster clock while it runs), how the last world ended, what the pot pays, and the keys before and after Enter.
-//! Drawn from the snapshot every session already holds, so a frame never
-//! queries. Laid out like the other door landings (DCSS is the reference):
-//! logo, pitch, a scrap of the game, then headed sections.
+//! open, the muster clock while it runs), how the last world ended, what
+//! the pot pays, and the keys before and after Enter. Drawn from the
+//! snapshot every session already holds, so a frame never queries. Laid out
+//! like the other door landings (DCSS is the reference): logo, pitch, a
+//! scrap of the game, then headed sections.
 
 use chrono::Utc;
 use ratatui::{

@@ -92,10 +92,10 @@ fn handle_chat_key(app: &mut App, room_id: Uuid, byte: u8) -> bool {
 
 /// A lone Esc on the board (`app/input.rs` `dispatch_escape`; it never
 /// reaches the board's own keys) puts away what is on top: the colour
-/// picker, the results card, the order prompt, a replaying night
-/// (`RealmState::peel_overlay`), then a picked chat message, then the chat
-/// itself, handing the board its keys back. Only with all of that gone does
-/// it close the board.
+/// picker, the results card, the order prompt, a replaying night or a
+/// playing timelapse (`RealmState::peel_overlay`), then a picked chat
+/// message, then the chat itself, handing the board its keys back. Only
+/// with all of that gone does it close the board.
 pub(crate) fn handle_escape(app: &mut App) {
     if app.realm.peel_overlay() {
         return;
@@ -647,14 +647,7 @@ pub(crate) fn close_board(app: &mut App) {
 /// or the last world's while the next one is being raised. A board already
 /// open on it (hopped away from) is resumed as it was.
 pub(crate) fn open_realm(app: &mut App) {
-    let game_id = app.realm.live().map(|game| game.id).or_else(|| {
-        app.realm
-            .snapshot
-            .last_finished
-            .as_ref()
-            .map(|game| game.id)
-    });
-    let Some(game_id) = game_id else {
+    let Some(game_id) = app.realm.snapshot.listed().next().map(|game| game.id) else {
         app.banner = Some(crate::app::common::primitives::Banner::info(
             "Realm: the next world is being raised, try again in a moment",
         ));

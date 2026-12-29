@@ -835,11 +835,11 @@ impl RealmState {
     /// card, on the standing world's the last season's board, which raises
     /// its card as it loads. `false` when no world has ended yet.
     pub fn show_last_season(&mut self) -> bool {
-        let Some(board) = self.board.as_ref() else {
+        let Some(board) = self.board.as_mut() else {
             return false;
         };
         if board.is_finished() {
-            self.show_results();
+            board.results_open = true;
             return true;
         }
         let Some(last) = self.snapshot.last_finished.as_ref().map(|game| game.id) else {
@@ -1170,15 +1170,6 @@ impl RealmState {
                 true
             }
             _ => false,
-        }
-    }
-
-    /// Call the result back up — `r` on a finished board.
-    pub fn show_results(&mut self) {
-        if let Some(board) = self.board.as_mut()
-            && board.is_finished()
-        {
-            board.results_open = true;
         }
     }
 
@@ -1673,14 +1664,13 @@ impl RealmState {
         if self.timelapse_stop() {
             return;
         }
-        let at_the_end = self
-            .history_position()
-            .is_none_or(|(index, len)| index + 1 == len);
-        let resumes = !at_the_end
+        let resumes = self
+            .board
+            .as_ref()
+            .is_some_and(|board| board.view == RealmView::History)
             && self
-                .board
-                .as_ref()
-                .is_some_and(|board| board.view == RealmView::History);
+                .history_position()
+                .is_some_and(|(index, len)| index + 1 < len);
         self.show_view(RealmView::History);
         if let Some(board) = self.board.as_mut() {
             if !resumes {
@@ -1703,11 +1693,18 @@ impl RealmState {
     /// then its first day is only the oldest one so far. True when the
     /// frame changed.
     pub(super) fn advance_timelapse(&mut self, now: Instant) -> bool {
-        let Some(last_step) = self.board.as_ref().and_then(|board| board.timelapse) else {
+        let loading = self.history_loading();
+        let Some(board) = self.board.as_mut() else {
             return false;
         };
-        let loading = self.history_loading();
-        if !loading && now.saturating_duration_since(last_step) < TIMELAPSE_STEP {
+        let Some(last_step) = board.timelapse else {
+            return false;
+        };
+        if loading {
+            board.timelapse = Some(now);
+            return false;
+        }
+        if now.saturating_duration_since(last_step) < TIMELAPSE_STEP {
             return false;
         }
         let next = self
@@ -1716,21 +1713,14 @@ impl RealmState {
         let Some(board) = self.board.as_mut() else {
             return false;
         };
-        match (loading, next) {
-            (true, _) => {
-                board.timelapse = Some(now);
-                false
-            }
-            (false, Some(day)) => {
+        match next {
+            Some(day) => {
                 board.history_day = Some(day);
                 board.timelapse = Some(now);
-                true
             }
-            (false, None) => {
-                board.timelapse = None;
-                true
-            }
+            None => board.timelapse = None,
         }
+        true
     }
 
     /// How many fights the playing replay has.

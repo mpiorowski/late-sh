@@ -1582,9 +1582,10 @@ impl RealmService {
 
     /// What the write that finished a game does, once: the conqueror's win
     /// and the pot. The house is not told in #lounge: the hub card, the
-    /// board and the live strip read the end off the row. The finish is durable before this runs, so the chips are settled from the
-    /// stored row in a task of their own, and anything that stops them is
-    /// picked up by the sweeper (`list_finished_unpaid`) rather than lost.
+    /// board and the live strip read the end off the row. The finish is
+    /// durable before this runs, so the chips are settled from the stored
+    /// row in a task of their own, and anything that stops them is picked
+    /// up by the sweeper (`list_finished_unpaid`) rather than lost.
     fn on_finished(&self, game: &RealmGame, state: &RealmGameState, winner: Option<Uuid>) {
         let game_id = game.id;
         let name = display_name(game, state);
@@ -2675,8 +2676,8 @@ fn derive_events(
         }
     }
     // Gone from the listing: cancelled, or a finished world a newer end
-    // took the place of.
-    // A board still open on it reloads and reads the row as it is.
+    // took the place of. A board still open on it reloads and reads the row
+    // as it is.
     for game_id in before.keys() {
         if !after.contains_key(game_id) {
             events.push(RealmEvent::GameChanged { game_id: *game_id });
