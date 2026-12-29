@@ -2,6 +2,7 @@ pub mod base;
 pub mod card_ui;
 #[cfg(test)]
 mod card_ui_test;
+pub mod cockpit;
 pub mod content;
 pub mod expedition;
 #[cfg(test)]
