@@ -27,7 +27,7 @@ use super::{
         CraftView, InvView, LeaderboardEntry, LogKind, MobView, PetView, PlayerView, QuestKind,
         QuestView, SectionRow, ShopView,
     },
-    world::{Dir, RoomId},
+    world::{Dir, FeatureKind, RoomId},
 };
 
 const SIDE_WIDE: u16 = 34;
@@ -637,6 +637,7 @@ fn biome_style(biome: super::world::Biome) -> (char, Color) {
         Biome::Ash => ('%', Color::Rgb(165, 85, 70)),
         Biome::Cavern => ('\u{00b7}', Color::Rgb(125, 115, 135)), // ·
         Biome::Badlands => (':', Color::Rgb(165, 125, 80)),
+        Biome::Snow => ('*', Color::Rgb(215, 230, 240)),
     }
 }
 
@@ -720,6 +721,14 @@ fn field_ground(biome: super::world::Biome, hx: i32, hy: i32) -> (char, Color) {
             3..=5 => (',', Color::Rgb(150, 115, 74)),
             _ => ('.', Color::Rgb(135, 104, 68)),
         },
+        // Frostfjords: drifted snow, pressure-ice and the odd black pool.
+        Biome::Snow => match b {
+            0 => ('\u{2744}', Color::Rgb(225, 240, 250)), // ❄
+            1 => ('\u{2248}', Color::Rgb(60, 80, 110)),   // ≈ black water
+            2..=3 => ('*', Color::Rgb(200, 215, 230)),
+            4..=6 => ('\'', Color::Rgb(180, 195, 212)),
+            _ => ('.', Color::Rgb(165, 180, 198)),
+        },
     }
 }
 
@@ -727,7 +736,6 @@ fn field_ground(biome: super::world::Biome, hx: i32, hy: i32) -> (char, Color) {
 /// crafting station, or an actionable feature (stable, portal, bank, quest
 /// board, housing clerk, fountain). All static, so this costs no snapshot data.
 fn is_service_room(id: u32) -> bool {
-    use super::world::FeatureKind;
     super::items::shop_at(id).is_some()
         || !super::world::craft_stations_at(id).is_empty()
         || super::world::features_at(id).iter().any(|f| {
@@ -740,6 +748,9 @@ fn is_service_room(id: u32) -> bool {
                     | FeatureKind::Housing
                     | FeatureKind::Portal
                     | FeatureKind::CraftStation(_)
+                    | FeatureKind::Smith
+                    | FeatureKind::Alms
+                    | FeatureKind::QuestGiver
             )
         })
 }
@@ -1243,6 +1254,12 @@ const PLACES: &[Place] = &[
         row: 12,
         at: At::Centered(39),
     },
+    // North out of the same chamber as Kaelmyr, so drawn off the Reaches.
+    Place {
+        region: "Kaldervik, the Frostfjords",
+        row: 9,
+        at: At::Starts(54),
+    },
 ];
 
 const ROADS: &[Road] = &[
@@ -1335,6 +1352,12 @@ const ROADS: &[Road] = &[
         b: "Kaelmyr, the Ashen Reach",
         from: (10, 39),
         legs: &[Leg::Down(1)],
+    },
+    Road {
+        a: "The Sundered Reaches",
+        b: "Kaldervik, the Frostfjords",
+        from: (9, 51),
+        legs: &[Leg::Right(2)],
     },
     Road {
         a: "Embergate & the King's Road",
@@ -2203,7 +2226,7 @@ fn draw_world_map(frame: &mut Frame, area: Rect, state: &State, view: &PlayerVie
         }
     }
     // Fixed order so the key doesn't reshuffle as you pan.
-    const BIOME_ORDER: [(Biome, &str); 9] = [
+    const BIOME_ORDER: [(Biome, &str); 10] = [
         (Biome::Heartland, "heartland"),
         (Biome::Plains, "plains"),
         (Biome::Urban, "town"),
@@ -2213,6 +2236,7 @@ fn draw_world_map(frame: &mut Frame, area: Rect, state: &State, view: &PlayerVie
         (Biome::Ash, "ash"),
         (Biome::Cavern, "caves"),
         (Biome::Badlands, "badlands"),
+        (Biome::Snow, "snow"),
     ];
     let mut key: Vec<Span> = vec![Span::styled(
         "terrain  ",
@@ -2963,6 +2987,7 @@ fn draw_side(
         Panel::Map => (atlas_panel(view), None),
         Panel::Leaderboard => (leaderboard_panel(view, usernames), None),
         Panel::Board => board_panel(view, state.cursor()),
+        Panel::Services => services_panel(view, state.cursor()),
     };
     let off = scroll_offset(
         state.list_scroll(),
@@ -4420,7 +4445,7 @@ fn draw_board_screen(frame: &mut Frame, area: Rect, state: &State, view: &Player
     frame.render_widget(
         Paragraph::new(vec![
             Line::from(Span::styled(
-                "Quest Board",
+                board.title.clone(),
                 Style::default()
                     .fg(theme::AMBER_GLOW())
                     .add_modifier(Modifier::BOLD),
@@ -4875,16 +4900,12 @@ fn room_panel(
         lines.push(section("Of note"));
         for feat in &view.features {
             // Actionable things get a diamond marker so they pop like loot.
-            let label = if is_actionable_feature(&feat.kind) {
+            let label = if is_actionable_feature(feat.kind) {
                 format!("◆ {}", feat.name)
             } else {
                 format!("· {}", feat.name)
             };
-            lines.extend(side_text_wrap(
-                &label,
-                interactable_color(&feat.kind),
-                width,
-            ));
+            lines.extend(side_text_wrap(&label, interactable_color(feat.kind), width));
         }
     }
     if !view.mobs.is_empty() {
@@ -6041,12 +6062,12 @@ fn examine_panel(view: &PlayerView, cursor: usize) -> (Vec<Line<'static>>, Optio
             sel_line = Some(lines.len());
         }
         let marker = if selected { ">" } else { " " };
-        let tag = if feat.kind.is_empty() {
+        let tag = if feat.kind.tag().is_empty() {
             String::new()
         } else {
-            format!(" [{}]", feat.kind)
+            format!(" [{}]", feat.kind.tag())
         };
-        let actionable = is_actionable_feature(&feat.kind);
+        let actionable = is_actionable_feature(feat.kind);
         let style = if selected {
             Style::default()
                 .fg(theme::TEXT_BRIGHT())
@@ -6054,10 +6075,10 @@ fn examine_panel(view: &PlayerView, cursor: usize) -> (Vec<Line<'static>>, Optio
                 .add_modifier(Modifier::BOLD)
         } else if actionable {
             Style::default()
-                .fg(interactable_color(&feat.kind))
+                .fg(interactable_color(feat.kind))
                 .add_modifier(Modifier::BOLD)
         } else {
-            Style::default().fg(interactable_color(&feat.kind))
+            Style::default().fg(interactable_color(feat.kind))
         };
         let bullet = if actionable { "◆" } else { marker };
         lines.push(Line::from(Span::styled(
@@ -6531,7 +6552,7 @@ fn board_panel(view: &PlayerView, cursor: usize) -> (Vec<Line<'static>>, Option<
     };
     let mut sel_line = None;
     let mut lines = vec![Line::from(Span::styled(
-        "Quest Board",
+        board.title.clone(),
         Style::default()
             .fg(theme::AMBER_GLOW())
             .add_modifier(Modifier::BOLD),
@@ -7049,6 +7070,87 @@ fn housing_panel(view: &PlayerView, cursor: usize) -> (Vec<Line<'static>>, Optio
     lines.push(Line::raw(""));
     lines.push(hint("w/s", "select  Enter buy"));
     lines.push(hint("n", "close ledger"));
+    (lines, sel_line)
+}
+
+/// The gold-service ledger: the master smith's tempering (one row per gear
+/// slot) or the temple's patronage roll (one row per title).
+fn services_panel(view: &PlayerView, cursor: usize) -> (Vec<Line<'static>>, Option<usize>) {
+    let Some(services) = &view.services else {
+        return (
+            vec![Line::from(Span::styled(
+                "No one here takes gold for that.",
+                Style::default().fg(theme::TEXT_DIM()),
+            ))],
+            None,
+        );
+    };
+    let mut sel_line = None;
+    let mut lines = vec![
+        Line::from(Span::styled(
+            services.title.clone(),
+            Style::default()
+                .fg(theme::AMBER_GLOW())
+                .add_modifier(Modifier::BOLD),
+        )),
+        Line::from(Span::styled(
+            format!(
+                "your gold: {}",
+                crate::app::common::primitives::thousands(view.gold)
+            ),
+            Style::default().fg(theme::TEXT_DIM()),
+        )),
+        Line::from(Span::styled(
+            text_layout::ellipsize(&services.intro, 60),
+            Style::default().fg(theme::TEXT_DIM()),
+        )),
+        Line::raw(""),
+    ];
+    for (i, e) in services.entries.iter().enumerate() {
+        let selected = i == cursor;
+        if selected {
+            sel_line = Some(lines.len());
+        }
+        let marker = if selected { ">" } else { " " };
+        let name_style = if selected {
+            Style::default()
+                .fg(theme::TEXT_BRIGHT())
+                .patch(theme::selection_style())
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(theme::TEXT_BRIGHT())
+        };
+        let (price, price_color) = match e.price {
+            _ if e.done => ("  done".to_string(), theme::SUCCESS()),
+            Some(p) => (
+                format!("  {}g", crate::app::common::primitives::thousands(p)),
+                if e.ready {
+                    theme::BADGE_GOLD()
+                } else {
+                    theme::ERROR()
+                },
+            ),
+            None => (String::new(), theme::TEXT_DIM()),
+        };
+        lines.push(Line::from(vec![
+            Span::styled(format!("{marker} {}", e.name), name_style),
+            Span::styled(
+                format!("  {}", e.status),
+                Style::default().fg(theme::TEXT_DIM()),
+            ),
+            Span::styled(price, Style::default().fg(price_color)),
+        ]));
+        lines.push(Line::from(Span::styled(
+            format!("    {}", text_layout::ellipsize(&e.detail, 46)),
+            Style::default().fg(theme::TEXT_DIM()),
+        )));
+    }
+    lines.push(Line::raw(""));
+    let action = match services.kind {
+        super::svc::ServiceKind::Temper => "select  Enter temper",
+        super::svc::ServiceKind::Patronage => "select  Enter give",
+    };
+    lines.push(hint("w/s", action));
     (lines, sel_line)
 }
 
@@ -8102,34 +8204,44 @@ fn rarity_color(rarity: &str) -> Color {
 /// from plain room text the way loot does. A fountain you drink from reads
 /// green; vendors and usables you trade/act at read gold; purely lookable
 /// scenery (a plaque, a vista) reads a softer cyan "examine me".
-fn interactable_color(kind: &str) -> ratatui::style::Color {
+fn interactable_color(kind: FeatureKind) -> ratatui::style::Color {
     match kind {
-        "fountain" => theme::SUCCESS(),
-        "bank" | "board" | "stable" | "clerk" => theme::AMBER_GLOW(),
+        FeatureKind::Fountain => theme::SUCCESS(),
+        FeatureKind::Bank
+        | FeatureKind::Board
+        | FeatureKind::Stable
+        | FeatureKind::Housing
+        | FeatureKind::CraftStation(_)
+        | FeatureKind::QuestGiver
+        | FeatureKind::Smith
+        | FeatureKind::Alms => theme::AMBER_GLOW(),
         // Villagers (Genesys) get their own colour so they stand out at a
         // glance from every other lookable thing in the room.
-        "villager" => theme::BOT(),
-        _ if is_craft_station(kind) => theme::AMBER_GLOW(),
-        _ => theme::MENTION(),
+        FeatureKind::Villager => theme::BOT(),
+        FeatureKind::Scenery | FeatureKind::Plaque | FeatureKind::Vista | FeatureKind::Portal => {
+            theme::MENTION()
+        }
     }
-}
-
-/// The craft-station feature tags (see `CraftSkill::station`), which read as
-/// actionable like the other vendors.
-fn is_craft_station(kind: &str) -> bool {
-    matches!(
-        kind,
-        "forge" | "workbench" | "tannery" | "alchemy lab" | "cooking fire"
-    )
 }
 
 /// Whether a feature kind is something you actively use/trade at (vs. just look
 /// at). Drives a brighter, bolder treatment so actionable things pop.
-fn is_actionable_feature(kind: &str) -> bool {
-    matches!(
-        kind,
-        "fountain" | "bank" | "board" | "stable" | "clerk" | "villager"
-    ) || is_craft_station(kind)
+fn is_actionable_feature(kind: FeatureKind) -> bool {
+    match kind {
+        FeatureKind::Fountain
+        | FeatureKind::Bank
+        | FeatureKind::Board
+        | FeatureKind::Stable
+        | FeatureKind::Housing
+        | FeatureKind::CraftStation(_)
+        | FeatureKind::Villager
+        | FeatureKind::QuestGiver
+        | FeatureKind::Smith
+        | FeatureKind::Alms => true,
+        FeatureKind::Scenery | FeatureKind::Plaque | FeatureKind::Vista | FeatureKind::Portal => {
+            false
+        }
+    }
 }
 
 #[cfg(test)]

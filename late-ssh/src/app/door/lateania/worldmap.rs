@@ -23,7 +23,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::LazyLock;
 
-use super::world::{Dir, RoomId, World, region_layout, seed_world};
+use super::world::{Dir, Region, RoomId, World, region_layout, seed_world};
 
 /// The world graph, built once. Deterministic, so it is stable for the whole
 /// process and shared by every session's map (coords, exits, POIs all read it).
@@ -105,7 +105,7 @@ pub fn derive_coords(world: &World) -> HashMap<RoomId, Coord> {
     // 1. Generated regions: group rooms by (region, zone) and place each zone in
     //    its own reserved column-block at exact cell offsets. Keys are sorted
     //    (BTreeMap) so the field is stable across boots.
-    let mut zones: BTreeMap<(&'static str, u32), (i32, Vec<RoomId>)> = BTreeMap::new();
+    let mut zones: BTreeMap<(Region, u32), (i32, Vec<RoomId>)> = BTreeMap::new();
     for &id in &ids {
         if let Some(p) = region_layout(id) {
             zones

@@ -17,7 +17,7 @@ use super::classes::Class;
 use super::stats::AbilityScores;
 use super::world::RoomId;
 
-const SCHEMA_VERSION: u32 = 21;
+const SCHEMA_VERSION: u32 = 22;
 const WORLD_SCHEMA_VERSION: u32 = 1;
 
 pub struct SavedCharacterInit {
@@ -70,6 +70,11 @@ pub struct SavedCharacterInit {
     /// The player's ability-bar order as ability ids. Empty means the natural
     /// unlock order (see `abilities::ordered_for`).
     pub ability_order: Vec<u32>,
+    /// The master smith's temper per gear slot as (slot label, rank) pairs;
+    /// untempered slots are omitted.
+    pub tempers: Vec<(String, u8)>,
+    /// Lifetime gold given at the alms-coffer.
+    pub patronage: i64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -204,6 +209,14 @@ pub struct SavedCharacter {
     /// which simply use the natural unlock order.
     #[serde(default)]
     pub ability_order: Vec<u32>,
+    /// The master smith's temper per gear slot as (slot label, rank) pairs;
+    /// empty for pre-v22 saves (nothing tempered). Unknown labels are dropped
+    /// on load and ranks are clamped to `services::TEMPER_MAX`.
+    #[serde(default)]
+    pub tempers: Vec<(String, u8)>,
+    /// Lifetime gold given at the alms-coffer; 0 for pre-v22 saves.
+    #[serde(default)]
+    pub patronage: i64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -306,6 +319,8 @@ impl SavedCharacter {
             starter_stage: init.starter_stage,
             starter_kills: init.starter_kills,
             ability_order: init.ability_order,
+            tempers: init.tempers,
+            patronage: init.patronage,
         }
     }
 
