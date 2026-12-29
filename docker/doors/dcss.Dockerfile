@@ -2,8 +2,8 @@
 #
 # dcss door-game build image. The stage below moved verbatim from the root
 # Dockerfile so the recipe rebuilds only when this file changes, not on every
-# image build. Built and pushed by .github/workflows/dcss.yml as
-# ghcr.io/mpiorowski/late-sh/door-dcss:0.34.1-r2; the root Dockerfile pins that
+# image build. Built and pushed by .github/workflows/doors.yml as
+# ghcr.io/mpiorowski/late-sh/door-dcss:0.35.0-r1; the root Dockerfile pins that
 # image as its dcss-build stage. Bump the tag there on any recipe change.
 
 ARG DEBIAN_VERSION=bookworm
@@ -15,10 +15,10 @@ ARG DEBIAN_VERSION=bookworm
 # this stage builds the console (non-tiles) binary, which is copied into
 # runtime-dcss for prod (and base for dev-dcss). We build from the official
 # release tarball rather than installing the distro "crawl" package because the
-# Debian package lags well behind upstream (bookworm ships 0.29; we want 0.34).
+# Debian package lags well behind upstream (bookworm ships 0.29; we want 0.35).
 #
 # The tarball SHA-256 is verified BEFORE the build (downloaded + hashed
-# 2026-07-18 from the GitHub release); `sha256sum -c` fails the build closed on
+# 2026-12-28 from the GitHub release); `sha256sum -c` fails the build closed on
 # any mismatch. Build recipe follows the release's own INSTALL.md ("Installing
 # For All Users"): `make install prefix=...` produces the console build by
 # default (tiles needs an explicit TILES=y, which we do not pass) and bakes
@@ -27,10 +27,10 @@ ARG DEBIAN_VERSION=bookworm
 # LATE_DCSS_DATA_DIR playground), keyed by the `-name` the host passes.
 FROM debian:${DEBIAN_VERSION}-slim AS dcss-build
 
-ARG DCSS_VERSION=0.34.1
-ARG DCSS_TARBALL=stone_soup-0.34.1.tar.xz
-ARG DCSS_URL=https://github.com/crawl/crawl/releases/download/0.34.1/stone_soup-0.34.1.tar.xz
-ARG DCSS_SHA256=473b9cdc16be0b537ac11e43c6c77db4b290000e4a17f72a842eba59c6b7be2a
+ARG DCSS_VERSION=0.35.0
+ARG DCSS_TARBALL=stone_soup-0.35.0.tar.xz
+ARG DCSS_URL=https://github.com/crawl/crawl/releases/download/0.35.0/stone_soup-0.35.0.tar.xz
+ARG DCSS_SHA256=a1583900c885dc81bd43d50e71a51a341e27a776807314ebac666abea00f718f
 # Everything (binary + read-only data) installs under this prefix; the runtime
 # stages copy the whole tree and symlink the binary to /usr/games/crawl (the
 # LATE_DCSS_BIN default).
@@ -62,6 +62,18 @@ RUN curl -fsSL -o "${DCSS_TARBALL}" "${DCSS_URL}" \
     && rm "${DCSS_TARBALL}"
 
 WORKDIR /build/stone_soup-${DCSS_VERSION}/source
+# Never return to crawl's startup menu. A console build reopens it whenever a
+# menu is aborted (Esc at species select is enough) or an rc sets
+# `restart_after_game`, and it lists every save in the shared playground and
+# loads whichever name is typed, so any player could open another's game.
+# crawl_should_restart() already answers "no" for dgamelaunch servers; take that
+# branch without defining DGAMELAUNCH wholesale. The process then exits and the
+# door closes. The grep fails the build closed if a version bump moves the
+# function; the smoke script proves the behavior. The launch-time way in
+# (`name_bypasses_menu`) is pinned by late-dcss (host.rs::crawl_args).
+RUN sed -i '/^bool crawl_should_restart/,/^}/ s|^#ifdef DGAMELAUNCH$|#if 1 /* late.sh: never return to the startup menu */|' end.cc \
+    && sed -n '/^bool crawl_should_restart/,/^}/p' end.cc | grep -q '^#if 1 '
+
 # With a bare `prefix`, crawl's Makefile installs the binary to $prefix/bin and
 # the read-only data tree to $prefix/data (NOT the $prefix/share/crawl the
 # INSTALL.md mentions -- verified from the actual install log), baking that

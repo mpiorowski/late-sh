@@ -290,6 +290,11 @@ pub fn test_app_state(db: Db, config: Config) -> State {
         crate::app::ai::translate::TranslationService::new(db.clone(), ai_service.clone());
     let summary_service =
         crate::app::ai::summary::SummaryService::new(db.clone(), ai_service.clone());
+    let video_blurb_service = crate::app::ai::video_blurb::VideoBlurbService::new(
+        db.clone(),
+        ai_service.clone(),
+        crate::app::audio::youtube::YoutubeClient::new(None),
+    );
     let paper_service = crate::app::paper::svc::PaperService::new(db.clone(), ai_service.clone());
     let herald_service = crate::app::herald::svc::HeraldService::new(
         db.clone(),
@@ -394,6 +399,7 @@ pub fn test_app_state(db: Db, config: Config) -> State {
         ai_service,
         translation_service,
         summary_service,
+        video_blurb_service,
         paper_service,
         herald_service,
         jobs_service,
@@ -620,6 +626,11 @@ fn make_app_with_chat_service_and_permissions(
         summary_service: crate::app::ai::summary::SummaryService::new(
             db.clone(),
             AiService::new(false, None),
+        ),
+        video_blurb_service: crate::app::ai::video_blurb::VideoBlurbService::new(
+            db.clone(),
+            AiService::new(false, None),
+            crate::app::audio::youtube::YoutubeClient::new(None),
         ),
         paper_service: crate::app::paper::svc::PaperService::new(
             db.clone(),
@@ -949,6 +960,11 @@ pub fn make_app_with_paired_client(
         summary_service: crate::app::ai::summary::SummaryService::new(
             db.clone(),
             AiService::new(false, None),
+        ),
+        video_blurb_service: crate::app::ai::video_blurb::VideoBlurbService::new(
+            db.clone(),
+            AiService::new(false, None),
+            crate::app::audio::youtube::YoutubeClient::new(None),
         ),
         paper_service: crate::app::paper::svc::PaperService::new(
             db.clone(),

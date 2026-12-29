@@ -6675,6 +6675,7 @@ async fn home_s_then_a_digit_opens_the_now_tiles_row() {
             title: "The terminal renaissance".to_string(),
             summary: "• terminals are back".to_string(),
             ascii_art: "############\n#  late.sh #\n############".to_string(),
+            blurb: None,
         },
     )
     .await
@@ -6732,6 +6733,7 @@ async fn home_clicks_under_the_open_tile_picker_reach_nothing() {
             title: "Under the picker".to_string(),
             summary: "• a link the strip shows".to_string(),
             ascii_art: "####\n####".to_string(),
+            blurb: None,
         },
     )
     .await

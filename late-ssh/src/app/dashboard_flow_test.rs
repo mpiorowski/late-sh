@@ -623,6 +623,7 @@ async fn enter_on_a_lounge_card_opens_the_reader() {
             title: "The terminal renaissance".to_string(),
             summary: "• terminals are back".to_string(),
             ascii_art: "############\n#  late.sh #\n############".to_string(),
+            blurb: None,
         },
     )
     .await
@@ -921,6 +922,7 @@ async fn r_in_the_reader_replies_to_the_storys_lounge_card() {
             title: "The terminal renaissance".to_string(),
             summary: "• terminals are back".to_string(),
             ascii_art: "############\n#  late.sh #\n############".to_string(),
+            blurb: None,
         },
     )
     .await
@@ -1007,6 +1009,7 @@ async fn enter_on_a_news_card_opens_the_reader_and_c_copies_the_link() {
             title: "The terminal renaissance".to_string(),
             summary: "• terminals are back".to_string(),
             ascii_art: "####\n####".to_string(),
+            blurb: None,
         },
     )
     .await
@@ -1075,6 +1078,7 @@ async fn r_on_a_news_story_replies_in_lounge_with_its_title_quoted() {
             title: "The terminal renaissance".to_string(),
             summary: "• terminals are back".to_string(),
             ascii_art: "############\n#  late.sh #\n############".to_string(),
+            blurb: None,
         },
     )
     .await
@@ -1140,6 +1144,7 @@ async fn s_in_the_news_room_saves_the_selected_story() {
             title: "Dogs agree bouba is round".to_string(),
             summary: "• dogs and shapes".to_string(),
             ascii_art: String::new(),
+            blurb: None,
         },
     )
     .await
@@ -1690,6 +1695,7 @@ async fn opening_a_shares_modal_marks_that_article_read() {
         title: title.to_string(),
         summary: "• summary".to_string(),
         ascii_art: "#".to_string(),
+        blurb: None,
     };
     Article::create_by_user_id(
         &client,
@@ -2057,6 +2063,7 @@ async fn news_room_with_a_video(
             title: "Never gonna give you up".to_string(),
             summary: "• a song".to_string(),
             ascii_art: String::new(),
+            blurb: None,
         },
     )
     .await

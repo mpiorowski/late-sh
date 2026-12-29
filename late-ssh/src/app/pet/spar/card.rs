@@ -280,7 +280,7 @@ fn start_banner(outcome: &SparStartOutcome) -> Banner {
             settled_restless,
         } => {
             let mut note = format!(
-                "⚔ {} vs {} in #lounge: first beat in {WEIGH_IN_SECS}s",
+                "🥊 {} vs {} in #lounge: first beat in {WEIGH_IN_SECS}s",
                 card.bout.fighter(SparCorner::Challenger).name,
                 card.bout.fighter(SparCorner::Defender).name
             );

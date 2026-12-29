@@ -37,7 +37,9 @@ use crate::app::ai::summary::{
     SummaryBasis, SummaryEvent, SummaryOutcome, SummaryService, SummaryWindow,
 };
 use crate::app::ai::translate::{TranslationEvent, TranslationOutcome, TranslationService};
+use crate::app::ai::video_blurb::{VideoBlurbEvent, VideoBlurbService};
 use crate::app::artboard::gallery::card::state::LoungeCardState;
+use crate::app::chat::news::state::{CardForm, card_form};
 use crate::app::common::overlay::{Overlay, OverlayInk, OverlayLine, OverlaySpan};
 
 use crate::app::common::{
@@ -107,6 +109,7 @@ pub(crate) type InlineImageRenderSettings =
 pub(crate) type InlineImageRenderResult = (
     Uuid,
     InlineImageRenderSettings,
+    InlinePreviewSource,
     Result<InlinePreview, String>,
 );
 pub(crate) type TerminalImageRenderResult = (
@@ -1022,6 +1025,15 @@ pub struct ChatState {
     /// This session's `/summary` requests still waiting for an answer. The
     /// feed carries every session's results; only these are taken.
     pub(crate) summary_requests: HashSet<Uuid>,
+    /// What a chat YouTube link is about, handle + result feed
+    /// (`app/ai/video_blurb.rs`), the same fire-and-forget contract.
+    video_blurb_service: VideoBlurbService,
+    video_blurb_rx: tokio::sync::broadcast::Receiver<VideoBlurbEvent>,
+    /// The videos this session asked about, once each, with the line that
+    /// came back: `None` until it does, for good when there is nothing to
+    /// say. A preview takes its line when it lands and when the line does,
+    /// whichever is later.
+    video_blurbs: HashMap<String, Option<String>>,
     /// This session's translations for the current target language, keyed by
     /// message id. Cleared when the target language changes.
     pub(crate) translations: HashMap<Uuid, TranslationDisplay>,
@@ -1233,7 +1245,9 @@ pub struct ChatState {
         Option<tokio::sync::mpsc::UnboundedReceiver<InlineImageRenderResult>>,
     pub(crate) inline_image_tx: Option<tokio::sync::mpsc::UnboundedSender<InlineImageRenderResult>>,
     pub(crate) inline_image_cache: HashMap<uuid::Uuid, InlinePreview>,
-    pub(crate) inline_image_requested: HashSet<uuid::Uuid>,
+    /// The previews still being fetched, each with the link it was asked
+    /// for: an answer for any other link is not this message's any more.
+    pub(crate) inline_image_requested: HashMap<uuid::Uuid, InlinePreviewSource>,
     inline_image_failures: HashMap<uuid::Uuid, InlineImageFailure>,
     inline_image_render_settings: InlineImageRenderSettings,
     inline_image_tracked_order: VecDeque<uuid::Uuid>,
@@ -1317,6 +1331,7 @@ pub(crate) struct ChatServices {
     pub chat: ChatService,
     pub translation: crate::app::ai::translate::TranslationService,
     pub summary: crate::app::ai::summary::SummaryService,
+    pub video_blurbs: crate::app::ai::video_blurb::VideoBlurbService,
     pub notifications: NotificationService,
     pub articles: news::svc::ArticleService,
     pub feeds: feeds::svc::FeedService,
@@ -1350,6 +1365,7 @@ impl ChatState {
             chat: service,
             translation: translation_service,
             summary: summary_service,
+            video_blurbs: video_blurb_service,
             notifications: notification_service,
             articles: article_service,
             feeds: feed_service,
@@ -1445,6 +1461,9 @@ impl ChatState {
             summary_rx: summary_service.subscribe(),
             summary_service,
             summary_requests: HashSet::new(),
+            video_blurb_rx: video_blurb_service.subscribe(),
+            video_blurb_service,
+            video_blurbs: HashMap::new(),
             translations: HashMap::new(),
             translation_hidden: HashSet::new(),
             spoilers_revealed: HashSet::new(),
@@ -1548,7 +1567,7 @@ impl ChatState {
             inline_image_rx: Some(inline_image_rx),
             inline_image_tx: Some(inline_image_tx),
             inline_image_cache: HashMap::new(),
-            inline_image_requested: HashSet::new(),
+            inline_image_requested: HashMap::new(),
             inline_image_failures: HashMap::new(),
             inline_image_render_settings: InlineImageRenderSettings::default(),
             inline_image_tracked_order: VecDeque::new(),
@@ -2016,6 +2035,38 @@ impl ChatState {
             }
         }
         banner
+    }
+
+    /// Drain the lines written about chat's videos, each onto the previews
+    /// of its video. The feed carries every session's; only the videos this
+    /// one asked about are taken. A line lost to a lagging feed is only a
+    /// preview without one.
+    fn drain_video_blurbs(&mut self) {
+        loop {
+            let event = match self.video_blurb_rx.try_recv() {
+                Ok(event) => event,
+                Err(TryRecvError::Lagged(_)) => continue,
+                Err(TryRecvError::Empty | TryRecvError::Closed) => break,
+            };
+            let Some(line) = self.video_blurbs.get_mut(&event.video_id) else {
+                continue;
+            };
+            // Another session asked about a video this one has its line
+            // for: the same words, so no rows to rebuild.
+            if line.as_deref() == Some(event.blurb.as_str()) {
+                continue;
+            }
+            for preview in self.inline_image_cache.values_mut() {
+                match preview {
+                    InlinePreview::Video(video) if video.video_id == event.video_id => {
+                        video.blurb = Some(event.blurb.clone());
+                        self.context_epoch += 1;
+                    }
+                    InlinePreview::Video(_) | InlinePreview::Image(_) => {}
+                }
+            }
+            *line = Some(event.blurb);
+        }
     }
 
     /// Drain `/summary` results. A ready summary opens the shared overlay
@@ -3201,10 +3252,10 @@ impl ChatState {
         // The oEmbed title rides with the thumbnail; until it lands, or
         // when YouTube would not name the video, the player says so plainly.
         let title = match self.inline_image_cache.get(&message.id) {
-            Some(InlinePreview::Video {
+            Some(InlinePreview::Video(VideoPreview {
                 title: Some(title), ..
-            }) => title.clone(),
-            Some(InlinePreview::Video { title: None, .. })
+            })) => title.clone(),
+            Some(InlinePreview::Video(VideoPreview { title: None, .. }))
             | Some(InlinePreview::Image(_))
             | None => "YouTube video".to_string(),
         };
@@ -5634,15 +5685,27 @@ impl ChatState {
         }
 
         let mut received_ids = Vec::new();
-        for (msg_id, completed_settings, result) in completed {
+        for (msg_id, completed_settings, source, result) in completed {
             if completed_settings != settings {
                 continue;
             }
+            // An edit changed the message's link while this was out, or the
+            // message left what is tracked: the answer is for another link.
+            match self.inline_image_requested.get(&msg_id) {
+                Some(asked) if *asked == source => {}
+                Some(_) | None => continue,
+            }
             self.inline_image_requested.remove(&msg_id);
             match result {
-                Ok(lines) => {
+                Ok(mut preview) => {
+                    match &mut preview {
+                        InlinePreview::Video(video) => {
+                            video.blurb = self.video_blurbs.get(&video.video_id).cloned().flatten();
+                        }
+                        InlinePreview::Image(_) => {}
+                    }
                     self.inline_image_failures.remove(&msg_id);
-                    self.inline_image_cache.insert(msg_id, lines);
+                    self.inline_image_cache.insert(msg_id, preview);
                     self.context_epoch += 1;
                 }
                 Err(error) => {
@@ -5696,15 +5759,40 @@ impl ChatState {
             now,
         );
 
-        for (msg_id, source) in requests {
-            self.inline_image_requested.insert(msg_id);
+        // A video link already folded draws no picture, so none is fetched
+        // for it.
+        let now_utc = Utc::now();
+        let forms: Vec<CardForm> = requests
+            .iter()
+            .map(|(msg_id, _)| {
+                let message = messages
+                    .iter()
+                    .find(|message| message.id == *msg_id)
+                    .expect("a candidate is one of the scanned messages");
+                card_form(message.created, now_utc)
+            })
+            .collect();
+        let blurbs_allowed = self
+            .room_by_id(room_id)
+            .is_some_and(|room| room_takes_video_blurbs(room.kind));
+        for ((msg_id, source), form) in requests.into_iter().zip(forms) {
+            match &source {
+                InlinePreviewSource::Video { video_id }
+                    if blurbs_allowed && !self.video_blurbs.contains_key(video_id) =>
+                {
+                    self.video_blurbs.insert(video_id.clone(), None);
+                    self.video_blurb_service.request(video_id.clone());
+                }
+                InlinePreviewSource::Video { .. } | InlinePreviewSource::Image(_) => {}
+            }
+            self.inline_image_requested.insert(msg_id, source.clone());
             self.track_inline_image_id(msg_id);
             let tx_clone = tx.clone();
             tokio::spawn(async move {
-                let result = fetch_inline_preview(source, settings)
+                let result = fetch_inline_preview(source.clone(), settings, form)
                     .await
                     .map_err(|e| e.to_string());
-                let _ = tx_clone.send((msg_id, settings, result));
+                let _ = tx_clone.send((msg_id, settings, source, result));
             });
         }
     }
@@ -5816,9 +5904,19 @@ impl ChatState {
         self.inline_image_failures.clear();
     }
 
+    /// Drop what was fetched for a message whose words changed: its link
+    /// may be another now, and the scan asks again for the one it has.
+    fn forget_inline_preview(&mut self, message_id: Uuid) {
+        self.inline_image_requested.remove(&message_id);
+        self.inline_image_failures.remove(&message_id);
+        if self.inline_image_cache.remove(&message_id).is_some() {
+            self.context_epoch += 1;
+        }
+    }
+
     fn track_inline_image_id(&mut self, msg_id: Uuid) {
         if !self.inline_image_cache.contains_key(&msg_id)
-            && !self.inline_image_requested.contains(&msg_id)
+            && !self.inline_image_requested.contains_key(&msg_id)
             && !self.inline_image_failures.contains_key(&msg_id)
             && !self.terminal_image_cache.contains_key(&msg_id)
             && !self.terminal_image_requested.contains(&msg_id)
@@ -5857,7 +5955,8 @@ impl ChatState {
             || !self.event_rx.is_empty()
             || !self.moderation_event_rx.is_empty()
             || !self.translation_rx.is_empty()
-            || !self.summary_rx.is_empty();
+            || !self.summary_rx.is_empty()
+            || !self.video_blurb_rx.is_empty();
         self.drain_username_directory();
         let changed = self.drain_snapshot() || changed;
         let banner = self.drain_events();
@@ -5867,6 +5966,7 @@ impl ChatState {
         let changed = self.pins.expire(Utc::now()) || changed;
         let translation_banner = self.drain_translation_events();
         let (summary_banner, summary_overlay_promoted) = self.drain_summary_events();
+        self.drain_video_blurbs();
         let moderation_banner = self.drain_moderation_events();
         let feeds_tick = self.feeds.tick();
         let news_tick = self.news.tick(Utc::now());
@@ -7704,13 +7804,16 @@ impl ChatState {
         };
 
         // A reveal was of the words then on screen: a body that comes back
-        // changed (an edit this session missed) is hidden again.
+        // changed (an edit this session missed) is hidden again, and its
+        // preview was of the old words' link.
+        let mut edited = Vec::new();
         for message in &messages {
             if stored
                 .iter()
                 .any(|known| known.id == message.id && known.body != message.body)
             {
                 self.spoilers_revealed.remove(&message.id);
+                edited.push(message.id);
             }
         }
 
@@ -7740,12 +7843,16 @@ impl ChatState {
         if changed {
             self.bump_room_version(room_id);
         }
+        for message_id in edited {
+            self.forget_inline_preview(message_id);
+        }
     }
 
     fn replace_message(&mut self, message: ChatMessage) {
         let room_id = message.room_id;
         let message_id = message.id;
         let mut replaced = false;
+        let mut reworded = false;
         if let Some((_, messages)) = self
             .rooms
             .iter_mut()
@@ -7755,6 +7862,7 @@ impl ChatState {
             // A reveal was of the old words; an edit hides the message again.
             if existing.body != message.body {
                 self.spoilers_revealed.remove(&message_id);
+                reworded = true;
             }
             *existing = message;
             replaced = true;
@@ -7762,6 +7870,10 @@ impl ChatState {
         if replaced {
             self.forget_translation(message_id);
             self.bump_room_version(room_id);
+        }
+        // The preview was of the old words' link.
+        if reworded {
+            self.forget_inline_preview(message_id);
         }
     }
 
@@ -7952,12 +8064,38 @@ fn message_is_ignored_in(ignored: &HashSet<Uuid>, message: &ChatMessage) -> bool
 pub enum InlinePreview {
     /// An image link's picture.
     Image(InlineImagePreview),
-    /// A YouTube link's thumbnail, and the video's title when YouTube's
-    /// oEmbed named it (a private or deleted video has none).
-    Video {
-        picture: InlineImagePreview,
-        title: Option<String>,
-    },
+    /// A YouTube link's video.
+    Video(VideoPreview),
+}
+
+/// What a YouTube link's preview shows.
+#[derive(Clone, Debug)]
+pub struct VideoPreview {
+    pub video_id: String,
+    pub picture: InlineImagePreview,
+    /// Its title, when YouTube's oEmbed named it (a private or deleted
+    /// video has none).
+    pub title: Option<String>,
+    /// One line on what it is about (`app/ai/video_blurb.rs`), once there
+    /// is one.
+    pub blurb: Option<String>,
+}
+
+/// Whether a video linked in a room of this kind is asked about: only in
+/// the rooms anyone may walk into. What people link in a DM, a private room
+/// or the two hidden rooms never leaves for the AI.
+fn room_takes_video_blurbs(kind: RoomKind) -> bool {
+    match kind {
+        RoomKind::Lounge
+        | RoomKind::Language
+        | RoomKind::Topic(RoomVisibility::Public)
+        | RoomKind::Game(RoomVisibility::Public) => true,
+        RoomKind::Topic(RoomVisibility::Private)
+        | RoomKind::Game(RoomVisibility::Private)
+        | RoomKind::Dm
+        | RoomKind::Deadchannel
+        | RoomKind::Nightcap => false,
+    }
 }
 
 impl InlinePreview {
@@ -7965,16 +8103,18 @@ impl InlinePreview {
     pub fn picture(&self) -> &InlineImagePreview {
         match self {
             Self::Image(picture) => picture,
-            Self::Video { picture, .. } => picture,
+            Self::Video(video) => &video.picture,
         }
     }
 }
 
 /// Fetch and render one message's preview. A video's thumbnail and title
-/// load together; the title is optional, so its failure only drops it.
+/// load together; the title is optional, so its failure only drops it. A
+/// video link already folded (`form`) shows no picture, so none is fetched.
 async fn fetch_inline_preview(
     source: InlinePreviewSource,
     settings: InlineImageRenderSettings,
+    form: CardForm,
 ) -> anyhow::Result<InlinePreview> {
     let picture = crate::app::files::inline_image::fetch_and_render_image(
         source.fetch_url(),
@@ -7985,10 +8125,14 @@ async fn fetch_inline_preview(
     match source {
         InlinePreviewSource::Image(_) => Ok(InlinePreview::Image(picture.await?)),
         InlinePreviewSource::Video { video_id } => {
-            let (picture, title) = tokio::join!(
-                picture,
-                crate::app::audio::youtube::fetch_oembed_title(&video_id)
-            );
+            let title = crate::app::audio::youtube::fetch_oembed_title(&video_id);
+            let (picture, title) = match form {
+                CardForm::Fresh => {
+                    let (picture, title) = tokio::join!(picture, title);
+                    (picture?, title)
+                }
+                CardForm::Folded => (InlineImagePreview::new(), title.await),
+            };
             let title = match title {
                 Ok(title) => Some(title),
                 Err(error) => {
@@ -7996,10 +8140,12 @@ async fn fetch_inline_preview(
                     None
                 }
             };
-            Ok(InlinePreview::Video {
-                picture: picture?,
+            Ok(InlinePreview::Video(VideoPreview {
+                video_id,
+                picture,
                 title,
-            })
+                blurb: None,
+            }))
         }
     }
 }
@@ -8042,14 +8188,14 @@ pub(crate) fn inline_preview_source_in_body(body: &str) -> Option<InlinePreviewS
 fn inline_image_request_candidates(
     messages: &[ChatMessage],
     spoilers_revealed: &HashSet<Uuid>,
-    requested: &HashSet<Uuid>,
+    requested: &HashMap<Uuid, InlinePreviewSource>,
     cached: &HashMap<Uuid, InlinePreview>,
     failures: &HashMap<Uuid, InlineImageFailure>,
     now: Instant,
 ) -> Vec<(Uuid, InlinePreviewSource)> {
     let mut requests = Vec::new();
     for msg in messages.iter().take(INLINE_IMAGE_SCAN_LIMIT) {
-        if requested.contains(&msg.id) || cached.contains_key(&msg.id) {
+        if requested.contains_key(&msg.id) || cached.contains_key(&msg.id) {
             continue;
         }
         if let Some(failure) = failures.get(&msg.id)

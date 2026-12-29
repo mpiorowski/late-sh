@@ -1,8 +1,9 @@
 use crate::app::ai::ghost::GRAYBEARD_MENTION_COOLDOWN;
+use crate::app::chat::news::state::CARD_FRESH_FOR;
 use crate::app::common::primitives::thousands;
 use crate::app::common::qr::{Barcode, HalfBlock};
 use late_core::models::{
-    article::{NEWS_SHARE_COOLDOWN, NEWS_SHARE_MAX_PAID_PER_DAY, NEWS_SHARE_REWARD_CHIPS},
+    article::{NEWS_SHARE_MAX_PAID_PER_DAY, NEWS_SHARE_REWARD_CHIPS},
     article_save::NEWS_SAVED_LIMIT,
     asterion::ASTERION_DAILY_ESCAPE_PAYOUT,
     chat_message_gild::GildTier,
@@ -507,7 +508,6 @@ fn chips_help_lines() -> Vec<String> {
         "  A link that is already in News cannot be shared again, so a story only ever pays its first sharer.".to_string(),
         "  You are paid once per link. Deleting your own story and re-sharing it pays nothing the second time.".to_string(),
         format!("  At most {NEWS_SHARE_MAX_PAID_PER_DAY} shares a day (UTC) are paid. Shares past that still publish, for nothing."),
-        format!("  One share every {} minutes a person, paid or not. Deleting your last share gives the wait back.", NEWS_SHARE_COOLDOWN.as_secs() / 60),
         "".to_string(),
         "8. Bringing music".to_string(),
         format!("  Queueing a YouTube track in the Music Booth (v then v) pays {SONG_QUEUE_REWARD_CHIPS} chips."),
@@ -899,7 +899,6 @@ fn social_help_lines() -> Vec<String> {
         "  d                 dismiss selected entry",
         "  r                 refresh RSS now",
         "  After sharing, the URL becomes a public News article and its card goes up in #lounge.",
-        "  A share inside the News cooldown is refused and the entry stays.",
         "",
         "Cyberspace",
         "  cyberspace.online is a small, human social network like ours; late.sh",
@@ -1276,7 +1275,10 @@ fn lateania_help_lines() -> Vec<String> {
         "  g                 raise a fallen adventurer (Cleric/Paladin/Druid)",
         "  :                 set a personal waypoint",
         "  /                 warp to your waypoint, for gold",
-        "  o                 read a quest board, or look at anything here",
+        "  o                 read a quest board, meet a quest-giver, or look at anything here",
+        "    quest-givers    named townsfolk; their quests pay an item on top of the gold",
+        "    master smith    Market Row: gold tempers a gear slot, whatever you wear in it",
+        "    alms-coffer     Temple of the Dawn: gold given earns patron titles, no power",
         "",
         "Persistence",
         "  Your Lateania character is saved when you leave and periodically while present.",
@@ -1646,12 +1648,18 @@ fn news_help_lines() -> Vec<String> {
         "  A link already in News cannot be shared again, so only the first sharer is paid.".to_string(),
         "  You are paid once per link: deleting your own story and re-sharing it pays nothing.".to_string(),
         format!("  At most {NEWS_SHARE_MAX_PAID_PER_DAY} shares a day (UTC) are paid; the rest still publish, for nothing."),
-        format!("  One share every {} minutes a person, paid or not; deleting your last share gives the wait back.", NEWS_SHARE_COOLDOWN.as_secs() / 60),
         "  Full chip rules live in the Chips tab.".to_string(),
         "".to_string(),
     ];
     let saved_shelf_line = format!(
         "  s keeps up to {NEWS_SAVED_LIMIT} stories on your own shelf, on any device you sign in from."
+    );
+    let fresh_minutes = CARD_FRESH_FOR.num_minutes();
+    let video_fold_line = format!(
+        "  from the video's own description. After {fresh_minutes} minutes the thumbnail folds away and those stay."
+    );
+    let card_fold_line = format!(
+        "     after {fresh_minutes} minutes it folds to its title, one line on what it is about, and where it is from"
     );
     lines.extend(
         [
@@ -1690,7 +1698,9 @@ fn news_help_lines() -> Vec<String> {
             "  Esc               stop and close",
             "  Close partway through and the card reads where you left it; w resumes there.",
             "  A YouTube link in chat plays the same way: Enter (or a click) on its message.",
-            "  Its thumbnail carries the video's title. A reply quoting the link has no thumbnail:",
+            "  Its preview has the video's title and, in public rooms, a line on what it is about, written by AI",
+            video_fold_line.as_str(),
+            "  A reply quoting the link has no preview:",
             "  Enter on it jumps to the original message, and Enter again plays it.",
             "  Closed partway, Enter on it again picks up there until you log off.",
             "",
@@ -1716,7 +1726,7 @@ fn news_help_lines() -> Vec<String> {
             "  2. ASCII art / preview is generated when possible",
             "  3. the story lands in the shared feed for everyone",
             "  4. its card goes up in #lounge as your line: title, summary, art (Enter on it opens the story);",
-            "     once your cooldown is over it folds to its title and where it is from",
+            card_fold_line.as_str(),
             "  5. the chips land in your balance",
             "  6. late.sh fetches the page's text for the reader (not for videos or X posts)",
             "",
@@ -2276,7 +2286,7 @@ fn bonsai_help_lines() -> Vec<String> {
         "                    and it only sleeps (a restless one stays up), and it is glad when you are back",
         "  nothing to feed   it reads your session: a win makes it proud for half an hour, a loss makes it sulk for ten minutes,",
         "                    a message you send makes it chatty, music makes it vibe, ten quiet minutes and it sleeps",
-        "  restless          three days together with nobody playing with it and it paces, eyes o.O, and will not sleep. Your",
+        "  restless          three days together with nobody playing with it and it is sad, eyes T_T, whatever else happens. Your",
         "                    profile says so to everyone (no play in 3 days). Five fetches of a toy in a day, or a spar you start,",
         "                    is a play and settles it. No treat or stage goes, but on the rug it is one down on the first tied",
         "                    beat (spar style, below), in the spar that settles it too",

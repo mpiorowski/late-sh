@@ -24,9 +24,9 @@ ARG DEBIAN_VERSION=bookworm
 # bump and its recipe change ship in the same commit and cannot drift apart.
 # Bump the pin whenever a door's recipe or upstream version changes; the same
 # tag must never be re-pushed with new content.
-FROM ghcr.io/mpiorowski/late-sh/door-nethack:5.0.0-r3 AS nethack-build
+FROM ghcr.io/mpiorowski/late-sh/door-nethack:5.0.1-r1 AS nethack-build
 FROM ghcr.io/mpiorowski/late-sh/door-dopewars:1.6.2-r1 AS dopewars-build
-FROM ghcr.io/mpiorowski/late-sh/door-dcss:0.34.1-r2 AS dcss-build
+FROM ghcr.io/mpiorowski/late-sh/door-dcss:0.35.0-r1 AS dcss-build
 FROM ghcr.io/mpiorowski/late-sh/door-usurper:0.25-r1 AS usurper-build
 FROM ghcr.io/mpiorowski/late-sh/door-brogue:1.15.1-r3 AS brogue-build
 FROM ghcr.io/mpiorowski/late-sh/door-codekeep:1.0.9-r1 AS codekeep-build
@@ -68,7 +68,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # writable state (saves/bones/locks/record) lives in /var/games/nethack-var via
 # the baked-in VAR_PLAYGROUND. We copy both trees and symlink the binary to
 # /usr/games/nethack (the LATE_NETHACK_BIN default). Dev runs as root, so the
-# writable dir is world-writable; prod chowns it on the PVC (infra/nethack.tf).
+# writable dir is world-writable; prod chowns it on the PVC (infra/doors.tf).
 COPY --from=nethack-build /var/games/nethack /var/games/nethack
 COPY --from=nethack-build /var/games/nethack-var /var/games/nethack-var
 RUN mkdir -p /usr/games \

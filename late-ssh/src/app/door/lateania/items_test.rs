@@ -420,9 +420,9 @@ fn crafted_gear_climbs_every_tier_and_clears_the_shop_ceiling() {
 }
 
 #[test]
-fn wildbound_adds_132_regional_finds_with_unique_resolvable_ids() {
+fn the_catalog_holds_156_regional_finds_with_unique_resolvable_ids() {
     let finds = regional_finds();
-    assert_eq!(finds.len(), 132, "14+20+12+20 zones x 2 pieces each");
+    assert_eq!(finds.len(), 156, "14+20+12+20+12 zones x 2 pieces each");
     let mut ids: Vec<u32> = finds.iter().map(|it| it.id).collect();
     ids.sort_unstable();
     let n = ids.len();
@@ -770,4 +770,32 @@ fn a_cooked_meal_says_the_regen_it_leaves_behind_as_well_as_the_heal() {
             it.name
         );
     }
+}
+
+#[test]
+fn frostfjord_finds_ride_the_shared_realm_slot_curve_as_legendaries() {
+    // Kaldervik's ice finds sit at t=57..68, from the top of Kaelmyr's ladder
+    // into the bottom of the Archipelago's, on the same shared slot table.
+    let mut ids = std::collections::HashSet::new();
+    for zone in 0..FROSTFJORD_ZONE_WORDS.len() {
+        let t = 57 + zone as i32;
+        for id in frostfjord_find_ids(zone) {
+            assert!(ids.insert(id), "find {id} is listed twice");
+            let it = item(id).expect("frostfjord find resolves");
+            assert_eq!(it.rarity, Rarity::Legendary);
+            let slot = it.slot().expect("a frostfjord find is equipment");
+            assert_eq!(
+                (it.mods.attack, it.mods.max_hp, it.mods.armor),
+                realm_slot_stats(slot, t),
+                "{} ({slot:?} at t={t}) should ride the shared realm slot curve",
+                it.name
+            );
+        }
+    }
+    assert_eq!(ids.len(), 24, "two ice finds per fjord zone");
+    assert!(
+        ids.iter()
+            .all(|id| (FROSTFJORD_FIND_BASE..FROSTFJORD_FIND_BASE + 100).contains(id)),
+        "the finds keep to their own id band"
+    );
 }

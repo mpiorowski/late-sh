@@ -101,6 +101,7 @@ async fn an_entry_already_in_news_reads_as_shared() {
             title: "Already in News".to_string(),
             summary: "Old summary".to_string(),
             ascii_art: "...".to_string(),
+            blurb: None,
         },
     )
     .await

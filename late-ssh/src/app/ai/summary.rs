@@ -327,7 +327,13 @@ impl SummaryService {
         // frees the slot so `/summary` stays its own retry.
         match &result {
             Ok(Resolution::Ready { .. }) => self.finish_slot(user_id, room_id),
-            _ => self.release_slot(user_id, room_id),
+            Ok(Resolution::Empty { .. })
+            | Ok(Resolution::InFlight)
+            | Ok(Resolution::Cooldown(_))
+            | Ok(Resolution::CapExhausted)
+            | Ok(Resolution::Unavailable)
+            | Ok(Resolution::NoText)
+            | Err(_) => self.release_slot(user_id, room_id),
         }
         result
     }

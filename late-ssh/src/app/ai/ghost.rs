@@ -1779,17 +1779,6 @@ fn bartender_order_schema() -> serde_json::Value {
     })
 }
 
-/// Strip a wrapping markdown code fence, which Gemini sometimes adds even in
-/// JSON mode.
-fn strip_code_fence(raw: &str) -> &str {
-    let trimmed = raw.trim();
-    let Some(rest) = trimmed.strip_prefix("```") else {
-        return trimmed;
-    };
-    let rest = rest.strip_prefix("json").unwrap_or(rest);
-    rest.trim().strip_suffix("```").unwrap_or(rest).trim()
-}
-
 /// Pull one `"field": "value"` string out of not-quite-valid JSON by hand,
 /// decoding the common escapes and stopping at the first *unescaped* closing
 /// quote. Tolerant of the model's usual slips — a stray extra quote, junk after
@@ -1887,10 +1876,9 @@ enum BartenderTab {
 }
 
 fn parse_bartender_order(raw: &str, tab: BartenderTab, bot_username: &str) -> BartenderDecision {
-    let cleaned = strip_code_fence(raw);
-    let order = match serde_json::from_str::<BartenderOrderRaw>(cleaned) {
+    let order = match serde_json::from_str::<BartenderOrderRaw>(raw) {
         Ok(order) => order,
-        Err(_) => match recover_bartender_order(cleaned) {
+        Err(_) => match recover_bartender_order(raw) {
             Some(order) => {
                 tracing::warn!(
                     raw_len = raw.len(),

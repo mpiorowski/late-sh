@@ -115,6 +115,7 @@ In `ROOMS.md`, DB contracts: room kinds and visibility, derived ownership, game 
 - `last_read_at` drives unread counts and nothing else (`MARKS.md`).
 - Messages are hard-deleted; tails are newest-first (`created DESC, id DESC`), deltas ascending after `(created, id)`.
 - `message_translations` rows are written only by `TranslationService` and deleted by edits and the FK cascade.
+- `video_blurbs` rows are written only by `VideoBlurbService`, by video id: they belong to no message and outlive the ones that link the video.
 - A send that did not land is a `SendError` (`Refused(SendRefusal)` or `Failed`), accounted once in `account_send_error`.
 
 ---

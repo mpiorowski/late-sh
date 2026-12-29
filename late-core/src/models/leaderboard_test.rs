@@ -194,6 +194,7 @@ async fn top_chat_one_news_item_counts_once_and_its_card_never_counts_as_chat() 
             title: "A story".into(),
             summary: "summary".into(),
             ascii_art: String::new(),
+            blurb: None,
         },
     )
     .await

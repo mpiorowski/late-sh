@@ -64,6 +64,27 @@ fn crawl_args_never_reforce_macro_dir_or_save_dir_as_extra_opts() {
 }
 
 #[test]
+fn crawl_args_keep_a_pushed_rc_from_opening_the_startup_menu() {
+    // crawl's startup menu lists every save in the shared playground behind an
+    // editable name field, so whoever reaches it can open another player's
+    // game. An rc `name_bypasses_menu = false` line asks for that menu at
+    // launch; only an `-extra-opt-last` is applied after the rc.
+    for rc in [Some("/data/rc/alice.rc"), None] {
+        let args = crawl_args(
+            "alice",
+            "/data/.crawl/macros/alice",
+            "/data/.crawl/morgue/alice",
+            rc,
+        );
+        assert!(
+            args.windows(2)
+                .any(|pair| pair == ["-extra-opt-last", "name_bypasses_menu=true"]),
+            "the menu bypass must be forced after the rc; args={args:?}"
+        );
+    }
+}
+
+#[test]
 fn rc_paths_are_distinct_per_playname() {
     assert_eq!(rc_path("/data", "alice"), "/data/rc/alice.rc");
     assert_eq!(rc_path("/data/", "bob"), "/data/rc/bob.rc");

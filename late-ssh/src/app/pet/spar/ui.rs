@@ -9,13 +9,14 @@ use ratatui::{
     text::{Line, Span},
 };
 
+use crate::app::chat::news::state::{CardForm, card_form};
 use crate::app::common::{primitives::thousands, text_layout, theme};
 use crate::app::pet::spar::state::{
     BeatResult, CHEER_PERCENT, CHEER_PERCENT_CAP, Fighter, Finish, Opening, PAYOUT_TIMES, RUG_EDGE,
     STAKE_CHIPS, Scene, SparReplay, TitlePay, style_of, title_pays,
 };
 use crate::app::pet::spar::svc::{SparCard, defenses_label};
-use crate::app::pet::ui::{Portrait, portrait_lines};
+use crate::app::pet::ui::{Portrait, portrait_eyes, portrait_lines};
 
 /// The most columns one step on the rug moves the pets.
 const STEP_COLS: i32 = 5;
@@ -48,21 +49,21 @@ fn ok() -> Style {
     Style::default().fg(theme::SUCCESS())
 }
 
-/// Render a pet spar's chat card in `width` columns, seven rows:
-/// what it is for and where it stands, both pets where they meet, the rug
-/// with a name at each end, the beat on screen (or who fights how, or how
-/// it ended, each with what the challenger staked on a shot at the rug),
-/// and who backs whom with what each corner is worth.
+/// Render a pet spar's chat card in `width` columns, every row from the
+/// card's left edge. Whole, it is seven rows: what it is for and where it
+/// stands, both pets where they meet, the rug with a name at each end, the
+/// beat on screen (or who fights how, or how it ended, each with what the
+/// challenger staked on a shot at the rug), and who backs whom with what
+/// each corner is worth. A settled card posted ten minutes ago is old
+/// news and folds to two rows (`card_form`, the News card's clock, on this
+/// card's `created`, so one playing again is whole until that ends): the
+/// first, then both pets' eyes and how it ended.
 pub(crate) fn lounge_card_lines(
     card: &SparCard,
     width: usize,
     now_utc: DateTime<Utc>,
 ) -> Vec<Line<'static>> {
     let scene = card.scene(now_utc).coarse();
-    let (a, d) = (
-        card.bout.fighter(SparCorner::Challenger),
-        card.bout.fighter(SparCorner::Defender),
-    );
 
     // What it is for, then where it stands.
     let (status, status_style) = match scene {
@@ -81,6 +82,59 @@ pub(crate) fn lounge_card_lines(
         ],
         width,
     ));
+
+    let mut lines = vec![header];
+    match (scene, card_form(card.created, now_utc)) {
+        (Scene::Settled { replay }, CardForm::Folded) => {
+            lines.push(folded_row(card, scene, replay, width));
+        }
+        (Scene::Settled { .. }, CardForm::Fresh)
+        | (Scene::WeighIn { .. } | Scene::Live { .. }, CardForm::Fresh | CardForm::Folded) => {
+            lines.extend(whole_rows(card, scene, width));
+        }
+    }
+    lines
+}
+
+/// A folded card's row under its header: the row of each pet's drawing that
+/// holds its eyes, as the bout left them, then how it ended.
+fn folded_row(
+    card: &SparCard,
+    scene: Scene<'_>,
+    replay: &SparReplay,
+    width: usize,
+) -> Line<'static> {
+    let (mood_a, mood_d) = corner_moods(scene);
+    let shown = scene.shown();
+    let eyes = |corner: SparCorner, mood: PetMood, tick: usize| {
+        let fighter = card.bout.fighter(corner);
+        portrait_eyes(
+            Portrait::new(fighter.species, fighter.form, mood, fighter.treat),
+            tick,
+        )
+    };
+    Line::from(text_layout::clip_spans(
+        vec![
+            eyes(SparCorner::Challenger, mood_a, shown * 7),
+            Span::raw("  "),
+            eyes(SparCorner::Defender, mood_d, shown * 7 + 3),
+            Span::raw("  "),
+            Span::styled(
+                format!("{}{}", replay.summary, challenger_stake_note(card, scene)),
+                ok(),
+            ),
+        ],
+        width,
+    ))
+}
+
+/// A whole card's rows under its header: the pets on the rug, the beat on
+/// screen, and the keys or who backs whom.
+fn whole_rows(card: &SparCard, scene: Scene<'_>, width: usize) -> Vec<Line<'static>> {
+    let (a, d) = (
+        card.bout.fighter(SparCorner::Challenger),
+        card.bout.fighter(SparCorner::Defender),
+    );
 
     // The beat on screen, or what there is to know before and after, the
     // challenger's own stake last.
@@ -105,7 +159,7 @@ pub(crate) fn lounge_card_lines(
         ),
     };
     let text = Line::from(Span::styled(
-        text_layout::ellipsize(&format!("  {text}"), width),
+        text_layout::ellipsize(&text, width),
         text_style,
     ));
 
@@ -113,7 +167,7 @@ pub(crate) fn lounge_card_lines(
     // worth, then the stake and what it wins, then who stands where, which
     // is what a narrow card cuts. After the bell: who backs whom.
     let key = |k: &'static str| Span::styled(k, Style::default().fg(theme::AMBER_DIM()));
-    let mut footer = vec![Span::styled("  ", faint())];
+    let mut footer = Vec::new();
     match scene {
         Scene::WeighIn { .. } => {
             let crowd = card.crowd_in(scene);
@@ -152,18 +206,17 @@ pub(crate) fn lounge_card_lines(
     }
     let footer = Line::from(text_layout::clip_spans(footer, width));
 
-    let mut lines = vec![header];
-    lines.extend(card_stage(card, scene, width));
+    let mut lines = card_stage(card, scene, width);
     lines.extend([text, footer]);
     lines
 }
 
 /// The pets where they meet and the rug under them, a name at each end of
-/// it and a crown by the one that holds the rug: a pet pushed off stands
-/// over its own name. A step is as many columns as `width` leaves room for,
-/// up to `STEP_COLS`.
+/// it and a crown after the one that holds the rug: a pet pushed off stands
+/// over its own name. The challenger's name starts the row, level with the
+/// rows around it. A step is as many columns as `width` leaves room for, up
+/// to `STEP_COLS`.
 fn card_stage(card: &SparCard, scene: Scene<'_>, width: usize) -> Vec<Line<'static>> {
-    const INDENT: i32 = 2;
     let (a, d) = (
         card.bout.fighter(SparCorner::Challenger),
         card.bout.fighter(SparCorner::Defender),
@@ -177,27 +230,26 @@ fn card_stage(card: &SparCard, scene: Scene<'_>, width: usize) -> Vec<Line<'stat
         None => Opening::of(card.stake).rug(),
     };
     let label_a = match holder == Some(a.user_id) {
-        true => format!("👑 {}", a.name),
+        true => format!("{} 👑", a.name),
         false => a.name.clone(),
     };
     let label_d = match holder == Some(d.user_id) {
         true => format!("{} 👑", d.name),
         false => d.name.clone(),
     };
-    // Room for a crown at either end whoever wears it, so the rug does
-    // not move when the crown does.
+    // Room for a crown after either name whoever wears it, so the rug
+    // does not move when the crown does.
     let name_a = text_layout::width(&a.name) as i32 + CROWN_COLS;
     let name_d = text_layout::width(&d.name) as i32 + CROWN_COLS;
     // What is needed past each end of the rug: the name, or a pet a step
     // off.
     let fits = |step: &i32| {
-        let needed =
-            INDENT + (name_a + 1).max(*step) + rug_half(*step) * 2 + (name_d + 1).max(*step);
+        let needed = (name_a + 1).max(*step) + rug_half(*step) * 2 + (name_d + 1).max(*step);
         needed <= width as i32
     };
     let step = (1..=STEP_COLS).rev().find(fits).unwrap_or(1);
     let half = rug_half(step);
-    let rug_start = INDENT + (name_a + 1).max(step);
+    let rug_start = (name_a + 1).max(step);
     let center = rug_start + half;
 
     let meet = center + i32::from(rug) * step;
@@ -224,9 +276,10 @@ fn card_stage(card: &SparCard, scene: Scene<'_>, width: usize) -> Vec<Line<'stat
         })
         .collect();
 
-    let lead = rug_start as usize - 1 - text_layout::width(&label_a);
+    // The name, then blanks up to the rug.
+    let gap = rug_start as usize - text_layout::width(&label_a);
     let mut floor = vec![Span::styled(
-        format!("{}{label_a} ", " ".repeat(lead)),
+        format!("{label_a}{}", " ".repeat(gap)),
         glow(),
     )];
     floor.extend(rug_floor(scene, rug, step));
@@ -275,8 +328,8 @@ fn rug_half(step: i32) -> i32 {
 
 fn stake_title(stake: SparStake) -> &'static str {
     match stake {
-        SparStake::Friendly => "⚔ pet spar",
-        SparStake::Claim | SparStake::Title => "⚔ rug bout",
+        SparStake::Friendly => "🥊 pet spar",
+        SparStake::Claim | SparStake::Title => "🥊 rug bout",
     }
 }
 
@@ -465,7 +518,7 @@ fn backer_spans(card: &SparCard, scene: Scene<'_>) -> Vec<Span<'static>> {
 }
 
 /// How each pet looks in `scene`: the one that took the beat on screen is
-/// proud, the other rattled, and a pet off the rug or beaten lies down.
+/// proud, the other sad, and a pet off the rug or beaten lies down.
 fn corner_moods(scene: Scene<'_>) -> (PetMood, PetMood) {
     let by_corner = |by: SparCorner, winner: PetMood, loser: PetMood| match by {
         SparCorner::Challenger => (winner, loser),
