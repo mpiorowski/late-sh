@@ -720,6 +720,56 @@ rules, day by day, with nothing of the service or the database in it.
 - It says what went wrong in plain lines: a captain with nothing to do, a
   captain who cannot get going again, a day with no front, a station
   nobody could reach, a house going backwards.
+- Its captains choose a ship for the source the way a house would learn
+  it: trial fights by their own hand rank the sets they could field, the
+  ship they will really bring is tried as it is before a costly move, and
+  a set somebody won with is copied first. A captain whose ship stands no
+  chance at a voice stays away for a week and tries again.
+
+## Known and not yet put right
+
+What the arena and the simulation have shown and nobody has fixed. Each
+is a fact about the game as it is, with the number behind it.
+
+- **The whisper is too easy for a captain who aims and does not keep
+  time.** 55 in 100 without its answer in an outrigger (hammer, torch,
+  big hush) and 72 in a barge with it, against targets of 15 to 30 and 35
+  to 55. Measured in a copy of the fight, not in the arena. The voices
+  report (`fight/shelf_test.rs`) flies the timing pilot alone, so it does
+  not see this. It should fly both hands and hold the better one.
+- **The timing pilot holds a jammer back from its volley**
+  (`time_guns` in `fight/pilots.rs`), which is why it wins 0 with the ship
+  the aiming pilot wins the whisper with. Freeing it moves the voices:
+  the whisper then fits its bands only at hull 91, and narrowly (72 at
+  hull 90, 26 at hull 93), and a knife wins the click 42 in 100 without
+  the knock. So the pilot and the two voices have to be done together.
+- **The patient knock works beside a spike gun and beside little else.**
+  On a bare barge against the click: harpoon 55, splinter 49, needle 29,
+  cold spike 26, every other shop gun 0 to 2.
+- **A keen house ends its world too fast.** 3 to 5 days from the fix to
+  the fall of the heart, against a target of one to three weeks: all
+  eight ships are finished weeks before the fix and each voice asks a
+  house of eight for two wins. A mixed eight takes 23 to 31 days, with
+  three captains carrying the fights.
+- **The fix comes about a week early** for thirty and for a keen eight
+  (day 63 to 65, against weeks ten to twelve).
+- **The dark presses less than meant.** A house that plays keeps 82 to 95
+  percent of its open ground at a week's end, against two thirds to four
+  fifths.
+- **Most pairs of guns win nothing at a voice.** Of 204 pairs of shop
+  guns on a barge with the answer and two good parts, flown by the
+  aiming pilot, the middle pair wins 0 at the hum, the whisper and the
+  carrier, and 5 to 16 pairs win 20 or more. Parts count as much as guns:
+  torch and big hush at the whisper win 2 bare, 19 with the curtain and
+  72 with the curtain, a loading rail and spare plates. Nothing in the
+  game tells a captain which sets work but a fight lost.
+- **The simulation's own guess at a fight is poor** (`voyage/sim/weigh.rs`):
+  it rates a cold spike beside the knock above a harpoon, where the
+  fights say half. Trial fights overrule it wherever one was flown.
+- **Not measured:** a world with the dark off since the bearings, the two
+  slow band tests in `voyage/sim/sim_test.rs` since the bearings, and the
+  source figures of "aim beats the autopilot" against the voices as they
+  are now.
 
 ## Switched off until it is ready
 
