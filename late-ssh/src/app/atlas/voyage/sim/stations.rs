@@ -4,6 +4,7 @@
 //! measured by `fight/shelf_test.rs`, and it says so.
 
 use std::cmp::Reverse;
+use std::collections::BTreeSet;
 
 use super::chronicle::{
     Chronicle, Day, Fought, Place, Played, RingEnd, Sung, Waits, first_on, place,
@@ -11,7 +12,8 @@ use super::chronicle::{
 use super::kit;
 use super::report;
 use super::roster::{Habit, name};
-use super::tables::{middle, percent, share, table};
+use super::source::NEXT_TO_NOTHING;
+use super::tables::{flies, middle, percent, share, table};
 use crate::app::atlas::content::hulls::HullId;
 use crate::app::atlas::content::signal::VoiceId;
 use crate::app::atlas::content::stations::StationId;
@@ -40,7 +42,10 @@ pub(super) fn section(told: &Chronicle) -> String {
         rings(told),
         voices(told),
         kept(told),
+        given_up(told),
         hulls(told),
+        hands(told),
+        fought_by(told),
         flown(told),
         things(told),
     ]
@@ -390,9 +395,124 @@ fn hulls(told: &Chronicle) -> String {
     table(&head, &rows)
 }
 
+/// How often somebody left a voice alone because they win next to nothing
+/// against it. Nobody is lost to it: they were out in the dark instead. And how
+/// often the house stopped waiting for a voice before it began on the easiest.
+fn given_up(told: &Chronicle) -> String {
+    let each: Vec<String> = VoiceId::ALL
+        .into_iter()
+        .map(|voice| {
+            let days = told.given_up.iter().filter(|(_, _, left)| *left == voice);
+            let captains: BTreeSet<Place> = days.clone().map(|(_, by, _)| *by).collect();
+            let (days, captains) = (days.count(), captains.len());
+            format!("{} {days} days by {captains} captains", voice.name())
+        })
+        .collect();
+    let moved_on = VoiceId::ALL.map(|voice| {
+        let times = told.moved_on.iter().filter(|(_, of)| *of == voice).count();
+        format!("{} {times} times", voice.name())
+    });
+    format!(
+        "  left alone by whoever wins under {NEXT_TO_NOTHING} in a hundred there by the \
+         trials:\n  {}\n  the plan stopped waiting for a voice that nobody fought or won \
+         against for days:\n  {}\n",
+        each.join(", "),
+        moved_on.join(", ")
+    )
+}
+
+/// What each hand won against the voices, in a finished ship and in one that is
+/// still being built, and of the fights in a ship that was proven before how many
+/// the proof said would be won, and the same for one that was only looked at.
+fn hands(told: &Chronicle) -> String {
+    let mut kinds: Vec<(Hand, bool, Vec<&Fought>)> = Vec::new();
+    for one in faced(told, None, None, |_| true) {
+        let kind = kinds
+            .iter_mut()
+            .find(|(hand, is_built_up, _)| *hand == one.hand && *is_built_up == one.is_built_up);
+        match kind {
+            Some((_, _, fights)) => fights.push(one),
+            None => kinds.push((one.hand, one.is_built_up, vec![one])),
+        }
+    }
+    kinds.sort_by_key(|(hand, is_built_up, _)| (*hand as usize, !is_built_up));
+    let rows: Vec<Vec<String>> = kinds
+        .iter()
+        .map(|(hand, is_built_up, fights)| {
+            let said = |by: fn(&Fought) -> Option<u32>| {
+                let known: Vec<&Fought> = fights
+                    .iter()
+                    .copied()
+                    .filter(|one| by(one).is_some())
+                    .collect();
+                let said: u32 = known.iter().filter_map(|one| by(one)).sum();
+                [
+                    known.len().to_string(),
+                    won(&known).to_string(),
+                    ((said + 50) / 100).to_string(),
+                ]
+            };
+            let ship = match is_built_up {
+                true => "finished",
+                false => "still building",
+            };
+            vec![
+                flies(*hand).to_string(),
+                ship.to_string(),
+                fights.len().to_string(),
+                won(fights).to_string(),
+                share(won(fights), fights.len()),
+            ]
+            .into_iter()
+            .chain(said(|one| one.expected))
+            .chain(said(|one| one.looked))
+            .collect()
+        })
+        .collect();
+    let head = [
+        "hand at a voice",
+        "ship",
+        "fights",
+        "won",
+        "",
+        "proven before",
+        "won",
+        "expected",
+        "looked at before",
+        "won",
+        "expected",
+    ];
+    table(&head, &rows)
+}
+
+/// Who went at the voices, whoever won the most first: whether a few carry the
+/// house.
+fn fought_by(told: &Chronicle) -> String {
+    let mut captains: Vec<(Place, Vec<&Fought>)> = Vec::new();
+    for one in faced(told, None, None, |_| true) {
+        match captains.iter_mut().find(|(by, _)| *by == one.by) {
+            Some((_, fights)) => fights.push(one),
+            None => captains.push((one.by, vec![one])),
+        }
+    }
+    captains.sort_by_key(|(by, fights)| (Reverse((won(fights), fights.len())), *by));
+    let rows: Vec<Vec<String>> = captains
+        .iter()
+        .map(|(by, fights)| {
+            vec![
+                name(*by),
+                fights.len().to_string(),
+                won(fights).to_string(),
+                share(won(fights), fights.len()),
+            ]
+        })
+        .collect();
+    table(&["captain at a voice", "fights", "won", ""], &rows)
+}
+
 /// The hull and the guns that went at each voice, what the trials had said they
-/// would win, and how whole the ship was when it began and the voice when it was
-/// not beaten.
+/// would win, how whole the ship was and how full its rack when it began, and how
+/// whole the voice when it was not beaten.
 fn flown(told: &Chronicle) -> String {
     let mut sets: Vec<(VoiceId, HullId, String, Vec<&Fought>)> = Vec::new();
     for (at, one) in told.fights.iter().enumerate() {
@@ -421,9 +541,11 @@ fn flown(told: &Chronicle) -> String {
                 fights.len().to_string(),
                 won(fights).to_string(),
                 share(won(fights), fights.len()),
-                expected(fights),
+                said(fights, |one| one.expected),
+                said(fights, |one| one.looked),
                 left.count().to_string(),
                 percent(middle(fights.iter().map(|one| one.hull).collect())),
+                racks(fights),
                 percent(middle(unbeaten.map(|one| one.foe_hull).collect())),
             ]
         })
@@ -436,9 +558,11 @@ fn flown(told: &Chronicle) -> String {
             "fights",
             "won",
             "",
-            "expected",
+            "proven to win",
+            "looked to win",
             "left",
             "hull at the start",
+            "rack at the start",
             "its hull unbeaten",
         ],
         &rows,
@@ -448,12 +572,24 @@ fn flown(told: &Chronicle) -> String {
 /// What the trials had said, in the middle, and of how many of these fights if
 /// not of all: the parts may differ from one to the next, and so may what was
 /// known.
-fn expected(fights: &[&Fought]) -> String {
-    let said: Vec<u32> = fights.iter().filter_map(|one| one.expected).collect();
+fn said(fights: &[&Fought], by: fn(&Fought) -> Option<u32>) -> String {
+    let said: Vec<u32> = fights.iter().filter_map(|one| by(one)).collect();
     let known = said.len();
     match known == fights.len() || known == 0 {
         true => percent(middle(said)),
         false => format!("{} of {known}", percent(middle(said))),
+    }
+}
+
+/// How full their racks were, in the middle, and the emptiest if it was emptier:
+/// a dry one shows however seldom it is.
+fn racks(fights: &[&Fought]) -> String {
+    let racks: Vec<u32> = fights.iter().filter_map(|one| one.rack).collect();
+    let least = racks.iter().min().copied();
+    let middle = middle(racks);
+    match least == middle {
+        true => percent(middle),
+        false => format!("{}, least {}", percent(middle), percent(least)),
     }
 }
 

@@ -16,8 +16,9 @@ use super::chronicle::{
     Record, RingEnd, Trouble, Waits, Wrong, place,
 };
 use super::kit;
+use super::lists::Lists;
 use super::roster::{Habit, Seat};
-use super::source::{Bouts, Wait};
+use super::source::{Away, Bouts, Patience, Wait};
 use super::trials::{Cap, Tally, Trials};
 use super::ways::Ear;
 use crate::app::atlas::base::{dock, outpost, stowage};
@@ -75,6 +76,12 @@ pub(super) struct Player {
     pub outsung: [u32; VoiceId::ALL.len()],
     /// Whether they stay away from a voice until they have its answer.
     pub waits: [Wait; VoiceId::ALL.len()],
+    /// Whether they leave a voice alone because they win next to nothing against it
+    /// with the best they have, by `VoiceId`, as they saw it when they last got
+    /// ready.
+    pub given_up: [Away; VoiceId::ALL.len()],
+    /// What they have thought of for the source.
+    pub lists: Lists,
     /// The foes that the ship was last fitted out for.
     pub fitted_for: Vec<FoeId>,
     /// The hunts of the day they have been to, and the sectors they have
@@ -137,6 +144,8 @@ pub(super) struct House {
     pub lookout: Lookout,
     /// How the house has done against each voice of this world, by `VoiceId`.
     pub bouts: [Bouts; VoiceId::ALL.len()],
+    /// How long its plan has waited for each, by `VoiceId`.
+    pub patience: [Patience; VoiceId::ALL.len()],
     /// What everybody knows of how ships do at the source.
     pub trials: Trials,
     pub told: Chronicle,
@@ -177,6 +186,7 @@ impl House {
             offers: Vec::new(),
             lookout: Lookout::default(),
             bouts: Default::default(),
+            patience: [Patience::since(Day(0)); VoiceId::ALL.len()],
             trials: Trials::new(Cap::OF_A_RUN),
             told: Chronicle {
                 seats,
@@ -199,6 +209,8 @@ impl House {
                 log: Vec::new(),
                 wrongs: Vec::new(),
                 waits: Waits::default(),
+                given_up: Vec::new(),
+                moved_on: Vec::new(),
                 trials: Tally::default(),
             },
         }
@@ -209,6 +221,7 @@ impl House {
         self.moved = Moved::default();
         self.night();
         self.join();
+        self.mind_the_plan();
         self.look_at_the_front();
         self.noon();
         self.dusk();
@@ -345,6 +358,8 @@ impl House {
                 turned: [None; BELTS.len()],
                 outsung: [0; VoiceId::ALL.len()],
                 waits: [Wait::NotYet; VoiceId::ALL.len()],
+                given_up: [Away::No; VoiceId::ALL.len()],
+                lists: Lists::default(),
                 fitted_for: Vec::new(),
                 tried: Vec::new(),
                 avoided: Vec::new(),
@@ -564,6 +579,7 @@ impl House {
             one.turned = [None; BELTS.len()];
             one.outsung = [0; VoiceId::ALL.len()];
             one.waits = [Wait::NotYet; VoiceId::ALL.len()];
+            one.given_up = [Away::No; VoiceId::ALL.len()];
             one.fitted_for.clear();
             one.to_name.clear();
             one.built_on = self.day;

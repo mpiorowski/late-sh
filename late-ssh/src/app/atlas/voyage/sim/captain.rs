@@ -24,6 +24,7 @@ use super::chronicle::{Chose, Crossing, Flow, Fought, Idle, Offer, Place, Wrong}
 use super::house::{BELTS, House, Loss, out, percent, wealth};
 use super::kit::{self, Job, Rig};
 use super::roster::Habit;
+use super::trials::{Case, Flier};
 use super::ways::{Way, dark_ways, in_reach, joined, lit_path, trip_ways, way_across};
 use crate::app::atlas::base::model::DockOrder;
 use crate::app::atlas::base::{outpost, stowage};
@@ -35,8 +36,8 @@ use crate::app::atlas::fight::model::FightEnd;
 use crate::app::atlas::fight::pilots::{self, Hand};
 use crate::app::atlas::house::model::{Deed, HouseMap};
 use crate::app::atlas::ship::captain::{Captain, Whereabouts};
-use crate::app::atlas::ship::model::{Item, Ship};
-use crate::app::atlas::unit::ExpeditionId;
+use crate::app::atlas::ship::model::{CrewMember, Item, Ship};
+use crate::app::atlas::unit::{ExpeditionId, Health};
 use crate::app::atlas::voyage::encounter::{self, Belt};
 use crate::app::atlas::voyage::event::{self, Scene};
 use crate::app::atlas::voyage::hunt::{self, Hunt};
@@ -514,6 +515,24 @@ pub(super) fn is_sound(ship: &Ship) -> bool {
     hull_left(ship) >= SOUND && ship.crew.len() > 1
 }
 
+fn is_at_source(stakes: Stakes) -> bool {
+    match stakes {
+        Stakes::Voice { .. } | Stakes::Heart => true,
+        Stakes::Nest
+        | Stakes::Event { .. }
+        | Stakes::Siege { .. }
+        | Stakes::Hunt
+        | Stakes::Hold
+        | Stakes::TakeBack => false,
+    }
+}
+
+/// Neither the hull nor anybody aboard has taken any harm.
+fn is_whole(ship: &Ship) -> bool {
+    let is_well = |hand: &CrewMember| hand.health == Health::FULL;
+    ship.hull == ship.design.spec().hull && ship.crew.iter().all(is_well)
+}
+
 /// Built up enough to go into a storm on purpose.
 pub(super) fn is_strong(ship: &Ship) -> bool {
     ship.systems.shields.0 >= 4
@@ -594,8 +613,22 @@ impl House {
             guns: ship.guns.clone(),
             parts: ship.parts.clone(),
         };
-        let (design, before) = (ship.design, ship.hull);
-        let expected = self.trials.figure(fight.against, design, &rig);
+        let (design, before, spikes) = (ship.design, ship.hull, ship.spikes);
+        let takes_spikes = ship.guns.iter().any(|gun| kit::takes_spikes(*gun));
+        let holds = design.spec().spikes;
+        let rack = takes_spikes.then(|| percent(u16::from(spikes.0), u16::from(holds.0)));
+        let is_built_up = kit::is_built_up(ship);
+        // Nothing was tried for whoever goes by no table, and nothing was proven of
+        // a ship that is the worse for a fight before this one.
+        let case = Flier::of(hand).map(|flier| Case {
+            flier,
+            foe: fight.against,
+            design,
+        });
+        let proof = |case: Case| self.trials.proof(case.flier, case.foe, ship);
+        let expected = case.filter(|_| is_whole(ship)).and_then(proof);
+        let look = |case: Case| self.trials.look_of(case, &rig, spikes);
+        let looked = case.filter(|_| is_whole(ship)).and_then(look);
         let purse = wealth(&one.captain);
         let fight = pilots::fly((**fight).clone(), hand);
         let done = flight::fight_over(&mut one.captain, one.me, &self.map, &fight, clock)
@@ -607,14 +640,18 @@ impl House {
         self.told.fights.push(Fought {
             day: self.day,
             by: player,
+            hand,
             design,
+            is_built_up,
             out: out(&self.map.world, at),
             foe: fight.against,
             stakes,
             end,
             expected: expected.map(|figure| figure.won),
+            looked: looked.map(|figure| figure.won),
             hull: percent(before.0, whole.0),
             hull_cost,
+            rack,
             foe_hull: percent(fight.foe.hull.0, fight.foe.hull_max.0),
             crew_lost: fight.captain.lost.len(),
             beats: fight.beat.0,
@@ -634,13 +671,16 @@ impl House {
             },
         };
         self.book_haul(player, flow, change, &done.deeds);
-        if flow == Flow::OldSignal {
-            self.trials.note_flown(fight.against, design, &rig);
+        // However it ended: a wreck is a bet like any other.
+        if let Some(case) = case
+            && is_at_source(stakes)
+        {
+            self.trials.note_flown(case, &rig, spikes);
         }
         match end {
             FightEnd::Won => {
-                if flow == Flow::OldSignal {
-                    self.trials.note_win(fight.against, &rig);
+                if is_at_source(stakes) {
+                    self.trials.note_win(Flier::of(hand), fight.against, &rig);
                 }
                 self.gain_heart(player, at, stakes);
             }
@@ -649,7 +689,7 @@ impl House {
             }
         }
         if let Stakes::Voice { voice } = stakes {
-            self.judge_the_voice(voice, end);
+            self.judge_the_voice(player, voice, end);
         }
         self.has_played(player);
         self.note_news(player);
@@ -1444,6 +1484,7 @@ impl House {
             return;
         }
         self.dock(player, DockOrder::Refuel);
+        self.fill_rack(player);
         let one = &self.players[player];
         let ship = &one.captain.ship;
         if !is_sound(ship) {

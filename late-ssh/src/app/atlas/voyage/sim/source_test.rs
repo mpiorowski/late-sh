@@ -5,12 +5,15 @@ use super::house::House;
 use super::kit;
 use super::roster::house;
 use super::source::{Answer, Bouts, Weighed, in_order};
+use super::trials::{Cap, Trials};
 use crate::app::atlas::base::model::{OutpostLevel, OutpostState};
 use crate::app::atlas::content::signal::VoiceId;
 use crate::app::atlas::expedition::Salvage;
+use crate::app::atlas::fight::model::FightEnd;
 use crate::app::atlas::house::model::{Deed, OutpostOnMap};
 use crate::app::atlas::house::signal;
-use crate::app::atlas::unit::Level;
+use crate::app::atlas::ship::captain::Whereabouts;
+use crate::app::atlas::unit::{HullPoints, Level};
 use crate::app::atlas::voyage::model::{Facing, HelmOrder, SharedFight, Stakes};
 use crate::app::atlas::world::{Coord, HOME, WorldSeed};
 
@@ -22,6 +25,7 @@ fn sings(voice: VoiceId) -> Weighed {
         is_held: false,
         is_urgent: false,
         losses: 0,
+        is_given_up: false,
     }
 }
 
@@ -88,6 +92,19 @@ fn nobody_goes_at_a_voice_that_is_held_back() {
     let singing = vec![
         Weighed {
             is_held: true,
+            ..sings(VoiceId::Hum)
+        },
+        sings(VoiceId::Click),
+    ];
+    assert_eq!(in_order(singing), [VoiceId::Click]);
+}
+
+#[test]
+fn nobody_goes_at_a_voice_they_have_given_up() {
+    let singing = vec![
+        Weighed {
+            is_given_up: true,
+            is_urgent: true,
             ..sings(VoiceId::Hum)
         },
         sings(VoiceId::Click),
@@ -164,6 +181,44 @@ fn nobody_starts_on_the_easiest_early() {
     assert_eq!(house.to_face(0), None);
     beat(&mut house, 1, hum);
     assert_eq!(house.to_face(0), Some(Facing::Voice(carrier)));
+}
+
+/// The easiest is held back for a voice that nobody fights for five days at most, and
+/// for one that beats everybody for ten. A win against it makes the plan wait again.
+#[test]
+fn the_easiest_does_not_wait_for_ever() {
+    let mut house = house_of_eight("2x daily:timing");
+    let [hum, click, whisper, carrier] = VoiceId::ALL;
+    try_today(&mut house, &[hum, click, whisper]);
+    house.mind_the_plan();
+    house.map.bearings.fix();
+    let mut faces = |day: u32| {
+        house.day = Day(day);
+        house.mind_the_plan();
+        house.to_face(0)
+    };
+    for day in 2..=5 {
+        assert_eq!(faces(day), None, "day {day}");
+    }
+    assert_eq!(faces(6), Some(Facing::Voice(carrier)));
+
+    for voice in [hum, click, whisper] {
+        house.judge_the_voice(1, voice, FightEnd::Won);
+    }
+    house.bouts = Default::default();
+    let mut faces = |day: u32| {
+        house.day = Day(day);
+        house.mind_the_plan();
+        let faces = house.to_face(0);
+        for voice in [hum, click, whisper] {
+            house.judge_the_voice(1, voice, FightEnd::Left);
+        }
+        faces
+    };
+    for day in 7..=16 {
+        assert_eq!(faces(day), None, "day {day}");
+    }
+    assert_eq!(faces(17), Some(Facing::Voice(carrier)));
 }
 
 /// Its last win is given to a voice when the one before it is ten days old,
@@ -289,6 +344,38 @@ fn no_loss_keeps_them_from_a_voice() {
         lose(&mut house, voice, 4);
     }
     assert_eq!(house.to_face(0), Some(Facing::Voice(VoiceId::Hum)));
+}
+
+/// A ship that is lost to a voice was a bet as much as one that wins: after ten of
+/// them the trials have a look at it, cap or no cap.
+#[test]
+fn a_wreck_at_the_source_is_a_bet_too() {
+    let mut house = house_of_eight("daily:timing");
+    house.trials = Trials::new(Cap::NOTHING);
+    house.map.bearings.fix();
+    assert!(house.helm(0, HelmOrder::Launch { from: HOME }).is_some());
+    let source = house.source();
+    let captain = &mut house.players[0].captain;
+    captain.ship.hull = HullPoints(1);
+    let Whereabouts::Voyage(voyage) = &mut captain.whereabouts else {
+        panic!("the ship has left");
+    };
+    voyage.at = source;
+    let ready = captain.clone();
+    let facing = Facing::Voice(VoiceId::Hum);
+    for fights in 1..=10 {
+        house.players[0].captain = ready.clone();
+        assert!(house.helm(0, HelmOrder::Face(facing)).is_some());
+        house.deal(0);
+        assert_eq!(house.told.fights.len(), fights);
+        let entries = house.trials.tally().entries;
+        assert_eq!(entries, usize::from(fights == 10), "after {fights}");
+    }
+    let is_wreck = |end: FightEnd| match end {
+        FightEnd::HullLost | FightEnd::CrewLost => true,
+        FightEnd::Won | FightEnd::Left | FightEnd::FoeLeft => false,
+    };
+    assert!(house.told.fights.iter().all(|one| is_wreck(one.end)));
 }
 
 /// The most it held, the wins that nobody added to for two weeks, and the
