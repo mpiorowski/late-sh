@@ -35,6 +35,8 @@ pub struct Gauges {
     pub medbay: Power,
     /// Levels of the guns still working.
     pub guns: Level,
+    /// What the power holds up and the spare ones in front of it: with as
+    /// many up, the shield is full.
     pub layers_max: Layers,
     /// Towards the next layer.
     pub layer: Percent,
@@ -178,5 +180,6 @@ pub struct ShotSight {
     pub gun: Option<GunId>,
     /// `None` for one coming in, short of scanner 3.
     pub aim: Option<Aim>,
+    /// 0 for one that hangs outside a shut shell.
     pub lands_in: Beats,
 }

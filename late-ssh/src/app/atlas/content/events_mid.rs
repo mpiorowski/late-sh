@@ -26,23 +26,33 @@ pub(super) static UNFINISHED_GAME: EventSpec = EventSpec {
                     "You lose in nine, and you see every step of it. You will not be flanked like that again.",
                     &[Effect::Learn {
                         skill: Skill::Shields,
-                        practice: 16,
+                        practice: 24,
                     }],
                 ),
                 ends(
                     1,
-                    "You win. Across the table something that had been sitting very still gets up.",
-                    &[Effect::Fight(EventFoe::Local)],
+                    "You win. Across the table something that had been sitting very still gets up, and the table goes through the wall.",
+                    &[
+                        Effect::Damage(HullPoints(3)),
+                        Effect::Fight(EventFoe::Local),
+                    ],
                 ),
             ],
         ),
         open(
             "Turn the board round",
-            &[ends(
-                1,
-                "Now black is losing. There is a drawer on this side. Nobody thinks to look on the winning side.",
-                &[Effect::Salvage(Salvage(16))],
-            )],
+            &[
+                ends(
+                    1,
+                    "Now black is losing. There is a drawer on this side. Nobody thinks to look on the winning side.",
+                    &[Effect::Salvage(Salvage(18))],
+                ),
+                ends(
+                    1,
+                    "Now black is losing. There is a drawer on this side, and in the drawer a spring, and on the spring a blade. Black was a bad loser.",
+                    &[Effect::HurtCrew(Health(45))],
+                ),
+            ],
         ),
     ],
     safe: safe(
@@ -74,7 +84,7 @@ pub(super) static WEATHER_REPORT: EventSpec = EventSpec {
                 ends(
                     1,
                     "\"Static,\" she says, \"from about now.\"",
-                    &[Effect::Damage(HullPoints(5)), Effect::Reveal(Distance(2))],
+                    &[Effect::Damage(HullPoints(7)), Effect::Reveal(Distance(2))],
                 ),
             ],
         ),
@@ -82,9 +92,9 @@ pub(super) static WEATHER_REPORT: EventSpec = EventSpec {
             "Ask her what she needs",
             &[ends(
                 1,
-                "\"A new bulb.\" You change it. It takes all day and it is the brightest thing for ten sectors.",
+                "\"A new bulb.\" It comes to twelve salvage and takes all day, and it is the brightest thing for ten sectors.",
                 &[
-                    Effect::LoseSalvage(Salvage(4)),
+                    Effect::LoseSalvage(Salvage(12)),
                     Effect::Reveal(Distance(4)),
                     Effect::Repair(HullPoints(4)),
                 ],
@@ -116,9 +126,9 @@ pub(super) static HONEST_TOLL: EventSpec = EventSpec {
                 "The gate lifts. Behind it somebody has put out fuel, spikes and a clean towel.",
                 &[
                     Effect::LoseSalvage(Salvage(12)),
-                    Effect::Fuel(Fuel(3)),
-                    Effect::Spikes(Spikes(4)),
-                    Effect::Repair(HullPoints(3)),
+                    Effect::Fuel(Fuel(2)),
+                    Effect::Spikes(Spikes(3)),
+                    Effect::Repair(HullPoints(2)),
                 ],
             )],
         ),
@@ -128,12 +138,15 @@ pub(super) static HONEST_TOLL: EventSpec = EventSpec {
                 ends(
                     1,
                     "It is heavier than it looks. The gate lifts for you as well.",
-                    &[Effect::Salvage(Salvage(18))],
+                    &[Effect::Salvage(Salvage(24))],
                 ),
                 ends(
                     1,
-                    "The gate comes down. So does what holds it up.",
-                    &[Effect::Fight(EventFoe::Local)],
+                    "The gate comes down, on you. So does what holds it up.",
+                    &[
+                        Effect::Damage(HullPoints(5)),
+                        Effect::Fight(EventFoe::Local),
+                    ],
                 ),
             ],
         ),
@@ -168,19 +181,19 @@ pub(super) static LAMP_CIRCLE: EventSpec = EventSpec {
             "Throw the lamp overboard",
             &[
                 ends(
-                    2,
+                    1,
                     "It goes after the lamp, all the way down. Its nest is full of other people's lamps.",
                     &[Effect::Salvage(Salvage(18))],
                 ),
                 ends(
                     1,
-                    "It goes after the lamp. You fly the next hour by hand and by swearing.",
+                    "It goes after the lamp. You fly the next hour by hand and by swearing, and there is a wreck in that hour.",
                     &[
                         Effect::Learn {
                             skill: Skill::Helm,
                             practice: 14,
                         },
-                        Effect::Damage(HullPoints(3)),
+                        Effect::Damage(HullPoints(8)),
                     ],
                 ),
             ],
@@ -192,7 +205,7 @@ pub(super) static LAMP_CIRCLE: EventSpec = EventSpec {
                 1,
                 "You ring the fork and hang it on a wreck. The two of them will be happy there.",
                 &[
-                    Effect::Salvage(Salvage(14)),
+                    Effect::Salvage(Salvage(12)),
                     Effect::Learn {
                         skill: Skill::Shields,
                         practice: 8,
@@ -223,17 +236,17 @@ pub(super) static HOSPITAL_SHIP: EventSpec = EventSpec {
             "Let her look at the crew",
             &[
                 ends(
-                    2,
+                    1,
                     "She taps, listens, and shows your best how to hold a broken thing so it wants to mend.",
                     &[Effect::Learn {
                         skill: Skill::Repair,
-                        practice: 18,
+                        practice: 20,
                     }],
                 ),
                 ends(
                     1,
-                    "She keeps something of everybody's. A little. She says you will not miss it.",
-                    &[Effect::HurtCrew(Health(25)), Effect::Salvage(Salvage(20))],
+                    "She keeps something of somebody's. Not a little. She pays for it, and says you will not miss it.",
+                    &[Effect::HurtCrew(Health(55)), Effect::Salvage(Salvage(8))],
                 ),
             ],
         ),
@@ -244,7 +257,7 @@ pub(super) static HOSPITAL_SHIP: EventSpec = EventSpec {
                 "\"They are all discharged anyway.\" The lights go off room by room, and somebody with a bag is at your hatch.",
                 &[
                     Effect::Recruit(Skill::Repair),
-                    Effect::LoseSalvage(Salvage(8)),
+                    Effect::LoseSalvage(Salvage(10)),
                 ],
             )],
         ),
@@ -254,7 +267,7 @@ pub(super) static HOSPITAL_SHIP: EventSpec = EventSpec {
         &[ends(
             1,
             "She walks you to the door, and somebody has waxed the hull while you were in.",
-            &[Effect::Repair(HullPoints(5))],
+            &[Effect::Repair(HullPoints(3))],
         )],
     ),
 };
@@ -271,17 +284,17 @@ pub(super) static WARM_CORE: EventSpec = EventSpec {
             "Hook it up to the ship",
             &[
                 ends(
-                    2,
+                    3,
                     "Everything aboard comes up bright. What was bent straightens.",
-                    &[Effect::Repair(HullPoints(8)), Effect::Fuel(Fuel(2))],
+                    &[Effect::Repair(HullPoints(7)), Effect::Fuel(Fuel(2))],
                 ),
                 ends(
-                    1,
+                    2,
                     "Everything aboard comes up bright. Then very bright.",
                     &[
-                        Effect::Damage(HullPoints(6)),
-                        Effect::HurtCrew(Health(20)),
-                        Effect::Fuel(Fuel(4)),
+                        Effect::Damage(HullPoints(8)),
+                        Effect::HurtCrew(Health(30)),
+                        Effect::Fuel(Fuel(2)),
                     ],
                 ),
             ],
@@ -296,8 +309,8 @@ pub(super) static WARM_CORE: EventSpec = EventSpec {
                 1,
                 "It purrs. You could keep a town going on this, or one ship for a good while.",
                 &[
-                    Effect::Fuel(Fuel(5)),
-                    Effect::Repair(HullPoints(5)),
+                    Effect::Fuel(Fuel(3)),
+                    Effect::Repair(HullPoints(3)),
                     Effect::Learn {
                         skill: Skill::Engines,
                         practice: 8,
@@ -329,13 +342,13 @@ pub(super) static LISTENING_POST: EventSpec = EventSpec {
             &[
                 ends(
                     2,
-                    "Years of nothing, then a hum, then a man saying: oh. You write down where the dish was pointing.",
-                    &[Effect::Reveal(Distance(4))],
+                    "Years of nothing, then a hum, then a man saying: oh. You write down where the dish was pointing, and somebody will pay for the oh.",
+                    &[Effect::Reveal(Distance(4)), Effect::Salvage(Salvage(5))],
                 ),
                 ends(
                     1,
-                    "You should have started from the end.",
-                    &[Effect::Fight(EventFoe::Local)],
+                    "You should have started from the end. The end is behind the chair.",
+                    &[Effect::HurtCrew(Health(30)), Effect::Fight(EventFoe::Local)],
                 ),
             ],
         ),
@@ -347,8 +360,12 @@ pub(super) static LISTENING_POST: EventSpec = EventSpec {
             },
             &[ends(
                 1,
-                "You turn it one hand's width and the whole sky changes its mind.",
-                &[Effect::Reveal(Distance(5)), Effect::Salvage(Salvage(6))],
+                "The motor drinks two jumps of fuel. You turn it one hand's width and the whole sky changes its mind. Far off in it, very small, a shop bell.",
+                &[
+                    Effect::LoseFuel(Fuel(2)),
+                    Effect::Reveal(Distance(5)),
+                    Effect::Rumour,
+                ],
             )],
         ),
     ],
@@ -356,8 +373,8 @@ pub(super) static LISTENING_POST: EventSpec = EventSpec {
         "Take a spare tape and tiptoe out",
         &[ends(
             1,
-            "The tape is blank. The dealer says that is the expensive kind.",
-            &[Effect::Salvage(Salvage(9))],
+            "The tape is blank. The dealer says that is the better kind.",
+            &[Effect::Salvage(Salvage(6))],
         )],
     ),
 };
@@ -374,14 +391,17 @@ pub(super) static LIGHTHOUSE_KEEPER: EventSpec = EventSpec {
             "Take the watch",
             &[
                 ends(
-                    2,
+                    3,
                     "You turn it till morning. The keeper wakes, checks the log, and pays you a night's wage to the penny.",
-                    &[Effect::Salvage(Salvage(17))],
+                    &[Effect::Salvage(Salvage(18))],
                 ),
                 ends(
-                    1,
-                    "You blink. It is a long blink.",
-                    &[Effect::Fight(EventFoe::Local)],
+                    2,
+                    "You blink. It is a long blink, and you wake up to the sound of the hull.",
+                    &[
+                        Effect::Damage(HullPoints(4)),
+                        Effect::Fight(EventFoe::Local),
+                    ],
                 ),
             ],
         ),
@@ -389,8 +409,8 @@ pub(super) static LIGHTHOUSE_KEEPER: EventSpec = EventSpec {
             "Wake the keeper",
             &[ends(
                 1,
-                "The keeper has not been off this rock in thirty years, and is packed in four minutes.",
-                &[Effect::Recruit(Skill::Helm)],
+                "The keeper has not been off this rock in thirty years, and is packed in four minutes. In the fifth the light stops, and you burn two jumps of fuel getting clear of what was waiting for that.",
+                &[Effect::Recruit(Skill::Helm), Effect::LoseFuel(Fuel(2))],
             )],
         ),
     ],
@@ -416,8 +436,8 @@ pub(super) static BROKEN_CONVOY: EventSpec = EventSpec {
             "Take the ones who can work",
             &[ends(
                 1,
-                "They argue it out among themselves, quietly. The one they send over can shoot.",
-                &[Effect::Recruit(Skill::Guns), Effect::LoseFuel(Fuel(1))],
+                "They argue it out among themselves, quietly. You leave two jumps of fuel for the rest. The one they send over can shoot.",
+                &[Effect::Recruit(Skill::Guns), Effect::LoseFuel(Fuel(2))],
             )],
         ),
         open(
@@ -425,11 +445,7 @@ pub(super) static BROKEN_CONVOY: EventSpec = EventSpec {
             &[ends(
                 1,
                 "They give you what they were saving for the end. You hope they are right not to need it.",
-                &[
-                    Effect::LoseFuel(Fuel(3)),
-                    Effect::AnyItem,
-                    Effect::Salvage(Salvage(6)),
-                ],
+                &[Effect::LoseFuel(Fuel(4)), Effect::AnyItem],
             )],
         ),
         needing(
@@ -440,9 +456,10 @@ pub(super) static BROKEN_CONVOY: EventSpec = EventSpec {
             },
             &[ends(
                 1,
-                "It coughs, it catches, and forty people cheer at a pump. They leave you everything they can lift.",
+                "It coughs, it catches, it takes the skin off somebody's hand, and forty people cheer at a pump. They leave you everything they can lift.",
                 &[
-                    Effect::Salvage(Salvage(22)),
+                    Effect::HurtCrew(Health(20)),
+                    Effect::Salvage(Salvage(15)),
                     Effect::Learn {
                         skill: Skill::Engines,
                         practice: 10,
@@ -473,24 +490,34 @@ pub(super) static WAVING_SUIT: EventSpec = EventSpec {
             "Wave back",
             &[
                 ends(
-                    2,
+                    1,
                     "It stops, points under its own feet, and lies down. There is a hatch there.",
                     &[Effect::Salvage(Salvage(19))],
                 ),
                 ends(
                     1,
-                    "It stops. All the other suits start.",
-                    &[Effect::Fight(EventFoe::Kind(FoeId::Ferry))],
+                    "It stops. All the other suits start. One of them is standing next to one of yours.",
+                    &[
+                        Effect::HurtCrew(Health(30)),
+                        Effect::Fight(EventFoe::Kind(FoeId::Ferry)),
+                    ],
                 ),
             ],
         ),
         open(
             "Cut it loose",
-            &[ends(
-                1,
-                "It drifts off, still waving, and you would swear it looks relieved. In the glove is a key. In the wreck is the lock.",
-                &[Effect::Salvage(Salvage(12)), Effect::Spikes(Spikes(3))],
-            )],
+            &[
+                ends(
+                    3,
+                    "It drifts off, still waving, and you would swear it looks relieved. In the glove is a key. In the wreck is the lock.",
+                    &[Effect::Salvage(Salvage(12)), Effect::Spikes(Spikes(3))],
+                ),
+                ends(
+                    2,
+                    "It drifts off, still waving, and takes hold of your antenna mast as it goes by. It does not let go, and the mast does.",
+                    &[Effect::Damage(HullPoints(8))],
+                ),
+            ],
         ),
     ],
     safe: safe(
@@ -523,14 +550,14 @@ pub(super) static LAST_BOARDING_CALL: EventSpec = EventSpec {
             "Answer to a name that is not yours",
             &[
                 ends(
-                    2,
+                    1,
                     "\"Seat fourteen.\" There is a bag on seat fourteen. You take it and walk off again, backwards.",
                     &[Effect::Salvage(Salvage(20))],
                 ),
                 ends(
                     1,
-                    "\"Seat fourteen.\" The seat has straps, and they are quick.",
-                    &[Effect::HurtCrew(Health(35)), Effect::Salvage(Salvage(20))],
+                    "\"Seat fourteen.\" The seat has straps, and they are quick. You get your own out of it, and leave the bag.",
+                    &[Effect::HurtCrew(Health(60))],
                 ),
             ],
         ),
@@ -563,8 +590,11 @@ pub(super) static DICE_MAN: EventSpec = EventSpec {
                 ),
                 ends(
                     1,
-                    "Ones. Something on your ship goes out, and in his hold a light comes on.",
-                    &[Effect::LoseSalvage(Salvage(12))],
+                    "Ones. Something on your ship goes out with a bang, and in his hold a light comes on.",
+                    &[
+                        Effect::LoseSalvage(Salvage(12)),
+                        Effect::Damage(HullPoints(6)),
+                    ],
                 ),
             ],
         ),
@@ -577,7 +607,7 @@ pub(super) static DICE_MAN: EventSpec = EventSpec {
             &[ends(
                 1,
                 "Loaded. You swap them for yours, roll, and nobody can say it was not fair.",
-                &[Effect::Salvage(Salvage(24))],
+                &[Effect::Salvage(Salvage(18))],
             )],
         ),
     ],
@@ -605,12 +635,15 @@ pub(super) static SAME_SHIP: EventSpec = EventSpec {
                 ends(
                     2,
                     "You hear yourself pick up. You sound tired. You tell yourself where not to go.",
-                    &[Effect::Reveal(Distance(3))],
+                    &[Effect::Reveal(Distance(4))],
                 ),
                 ends(
                     1,
-                    "You hear yourself pick up. You are not pleased.",
-                    &[Effect::Fight(EventFoe::Kind(FoeId::Ferry))],
+                    "You hear yourself pick up. You are not pleased, and you know where the hull is thin.",
+                    &[
+                        Effect::Damage(HullPoints(4)),
+                        Effect::Fight(EventFoe::Kind(FoeId::Ferry)),
+                    ],
                 ),
             ],
         ),
@@ -618,15 +651,16 @@ pub(super) static SAME_SHIP: EventSpec = EventSpec {
             "Dock, and go to your own cabin",
             &[
                 ends(
-                    2,
+                    1,
                     "Everything is where you would have put it, so you know where the money is.",
-                    &[Effect::Salvage(Salvage(14))],
+                    &[Effect::Salvage(Salvage(16))],
                 ),
                 ends(
                     1,
-                    "Somebody has been scratching days on the wall by your bunk. There are more than you would like.",
+                    "Somebody has been scratching days on the wall by your bunk. He is still there, he looks like you, and he wants the ship back.",
                     &[
-                        Effect::Salvage(Salvage(5)),
+                        Effect::Damage(HullPoints(4)),
+                        Effect::HurtCrew(Health(40)),
                         Effect::Learn {
                             skill: Skill::Helm,
                             practice: 12,

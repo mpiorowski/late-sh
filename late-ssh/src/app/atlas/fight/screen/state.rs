@@ -107,6 +107,13 @@ impl Alarm {
             | Moment::BoardersGone { .. }
             | Moment::Learned { .. }
             | Moment::DriveReady { .. }
+            | Moment::Waits { .. }
+            | Moment::Turned { .. }
+            | Moment::Burned { .. }
+            | Moment::LayerKept { .. }
+            | Moment::LayerForCrew { .. }
+            | Moment::LineStopped { .. }
+            | Moment::StaticKeptOut { .. }
             | Moment::Ended(_) => None,
         }
     }
@@ -186,6 +193,8 @@ pub(super) enum Flare {
     Stopped,
     /// By a shut shell.
     Glanced,
+    /// Back the way it came.
+    Turned,
     Jammed,
     Noise,
 }
@@ -380,6 +389,12 @@ impl Desk {
                     (Side::Foe, Guard::Sound | Guard::Open) | (Side::Captain, _) => Flare::Stopped,
                 },
             ),
+            Moment::Burned { on, room, hull } => (*on, *room, Flare::Hit(*hull)),
+            Moment::Turned { by, shot: _ } => (*by, None, Flare::Turned),
+            // The wall that changed.
+            Moment::LayerKept { by: on } | Moment::LayerForCrew { on } => {
+                (*on, None, Flare::Stopped)
+            }
             Moment::Jammed { on, room } => (*on, *room, Flare::Jammed),
             Moment::StaticTook { on, room } => (*on, *room, Flare::Noise),
             Moment::StaticCrawled { on, from: _, to } => (*on, Some(*to), Flare::Noise),
@@ -393,6 +408,9 @@ impl Desk {
             | Moment::Died { .. }
             | Moment::Learned { .. }
             | Moment::DriveReady { .. }
+            | Moment::Waits { .. }
+            | Moment::LineStopped { .. }
+            | Moment::StaticKeptOut { .. }
             | Moment::Ended(_) => return,
         };
         // Two shots into one room on one beat are one number.

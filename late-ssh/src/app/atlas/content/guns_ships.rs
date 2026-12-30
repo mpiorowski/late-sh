@@ -2,7 +2,7 @@
 //! family: what one does more of it pays for in power, in time or in what it
 //! is stopped by, and `content_test.rs` holds that.
 
-use super::model::{GunAction, GunSpec, Hit, Market, Tier};
+use super::model::{GunAction, GunSpec, Hit, Knack, Market, Tier};
 use crate::app::atlas::expedition::Salvage;
 use crate::app::atlas::unit::{Beats, Health, HullPoints, Level, Percent, Power};
 
@@ -20,6 +20,7 @@ pub(super) static LIGHT_PULSE: GunSpec = GunSpec {
             leaves_static: Percent(0),
         },
     },
+    knack: Knack::Plain,
     power: Power(1),
     charge: Beats(33),
     market: Market::Ships {
@@ -40,6 +41,7 @@ pub(super) static TWIN_PULSE: GunSpec = GunSpec {
             leaves_static: Percent(0),
         },
     },
+    knack: Knack::Plain,
     power: Power(1),
     charge: Beats(86),
     market: Market::Ships {
@@ -60,6 +62,7 @@ pub(super) static STUTTER: GunSpec = GunSpec {
             leaves_static: Percent(0),
         },
     },
+    knack: Knack::Plain,
     power: Power(1),
     charge: Beats(51),
     market: Market::Ships {
@@ -80,6 +83,7 @@ pub(super) static HEAVY_PULSE: GunSpec = GunSpec {
             leaves_static: Percent(0),
         },
     },
+    knack: Knack::Plain,
     power: Power(2),
     charge: Beats(48),
     market: Market::Ships {
@@ -100,6 +104,7 @@ pub(super) static TAR_PULSE: GunSpec = GunSpec {
             leaves_static: Percent(55),
         },
     },
+    knack: Knack::Plain,
     power: Power(1),
     charge: Beats(34),
     market: Market::Ships {
@@ -120,6 +125,7 @@ pub(super) static BURST_PULSE: GunSpec = GunSpec {
             leaves_static: Percent(0),
         },
     },
+    knack: Knack::Plain,
     power: Power(3),
     charge: Beats(77),
     market: Market::Ships {
@@ -140,6 +146,7 @@ pub(super) static HAMMER: GunSpec = GunSpec {
             leaves_static: Percent(0),
         },
     },
+    knack: Knack::Plain,
     power: Power(3),
     charge: Beats(58),
     market: Market::Ships {
@@ -161,6 +168,7 @@ pub(super) static NEEDLE: GunSpec = GunSpec {
             leaves_static: Percent(0),
         },
     },
+    knack: Knack::Plain,
     power: Power(1),
     charge: Beats(75),
     market: Market::Ships {
@@ -180,6 +188,7 @@ pub(super) static HARPOON: GunSpec = GunSpec {
             leaves_static: Percent(0),
         },
     },
+    knack: Knack::Plain,
     power: Power(2),
     charge: Beats(76),
     market: Market::Ships {
@@ -199,6 +208,7 @@ pub(super) static COLD_SPIKE: GunSpec = GunSpec {
             leaves_static: Percent(0),
         },
     },
+    knack: Knack::Plain,
     power: Power(1),
     charge: Beats(45),
     market: Market::Ships {
@@ -218,6 +228,7 @@ pub(super) static SPLINTER: GunSpec = GunSpec {
             leaves_static: Percent(100),
         },
     },
+    knack: Knack::Plain,
     power: Power(1),
     charge: Beats(40),
     market: Market::Ships {
@@ -240,6 +251,7 @@ pub(super) static LAMP_CUTTER: GunSpec = GunSpec {
         },
         weakened: Percent(50),
     },
+    knack: Knack::Plain,
     power: Power(2),
     charge: Beats(46),
     market: Market::Ships {
@@ -260,6 +272,7 @@ pub(super) static LONG_WIRE: GunSpec = GunSpec {
         },
         weakened: Percent(40),
     },
+    knack: Knack::Plain,
     power: Power(2),
     charge: Beats(68),
     market: Market::Ships {
@@ -280,6 +293,7 @@ pub(super) static TORCH: GunSpec = GunSpec {
         },
         weakened: Percent(100),
     },
+    knack: Knack::Plain,
     power: Power(3),
     charge: Beats(54),
     market: Market::Ships {
@@ -297,6 +311,7 @@ pub(super) static SMALL_JAMMER: GunSpec = GunSpec {
         power: Power(2),
         lasts: Beats(26),
     },
+    knack: Knack::Plain,
     power: Power(1),
     charge: Beats(29),
     market: Market::Ships {
@@ -312,6 +327,7 @@ pub(super) static BIG_HUSH: GunSpec = GunSpec {
         power: Power(4),
         lasts: Beats(32),
     },
+    knack: Knack::Plain,
     power: Power(1),
     charge: Beats(44),
     market: Market::Ships {
@@ -327,6 +343,7 @@ pub(super) static LONG_HUSH: GunSpec = GunSpec {
         power: Power(3),
         lasts: Beats(80),
     },
+    knack: Knack::Plain,
     power: Power(1),
     charge: Beats(54),
     market: Market::Ships {
@@ -349,6 +366,7 @@ pub(super) static SCATTER: GunSpec = GunSpec {
             leaves_static: Percent(0),
         },
     },
+    knack: Knack::Plain,
     power: Power(1),
     charge: Beats(88),
     market: Market::Ships {
@@ -369,6 +387,7 @@ pub(super) static SNOW_GUN: GunSpec = GunSpec {
             leaves_static: Percent(20),
         },
     },
+    knack: Knack::Plain,
     power: Power(2),
     charge: Beats(52),
     market: Market::Ships {
@@ -389,6 +408,7 @@ pub(super) static HAIL: GunSpec = GunSpec {
             leaves_static: Percent(0),
         },
     },
+    knack: Knack::Plain,
     power: Power(3),
     charge: Beats(80),
     market: Market::Ships {

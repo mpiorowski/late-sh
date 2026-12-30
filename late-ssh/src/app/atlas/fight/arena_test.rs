@@ -12,7 +12,9 @@ use super::model::{FightEnd, FightSetup, Order, Trigger};
 use crate::app::atlas::content::foes::FoeId;
 use crate::app::atlas::content::guns::GunId;
 use crate::app::atlas::content::hulls::{FIRST_SHIP, HullId};
-use crate::app::atlas::content::model::{GunAction, HullFrom, Market, PartEffect, Rank, Tier};
+use crate::app::atlas::content::model::{
+    GunAction, HullFrom, Market, PartEffect, PartFrom, Rank, Tier,
+};
 use crate::app::atlas::content::parts::PartId;
 use crate::app::atlas::expedition::{Fuel, RollSeed, ShipPoints};
 use crate::app::atlas::ship::blueprint::{RoomUse, System};
@@ -62,7 +64,7 @@ pub(super) struct Kit {
 fn sold_by(gun: GunId, tier: Tier) -> bool {
     match gun.spec().market {
         Market::Ships { tier: from, .. } => from <= tier,
-        Market::Bodies => false,
+        Market::Stations | Market::Bodies => false,
     }
 }
 
@@ -77,7 +79,7 @@ fn hulls(tier: Tier) -> impl Iterator<Item = HullId> {
     })
 }
 
-/// The parts that do something in a fight.
+/// The parts of the stores that do something in a fight.
 fn parts(tier: Tier) -> impl Iterator<Item = PartId> {
     PartId::ALL.into_iter().filter(move |part| {
         let fights = match part.spec().effect {
@@ -87,14 +89,25 @@ fn parts(tier: Tier) -> impl Iterator<Item = PartId> {
             | PartEffect::FasterGuns(_)
             | PartEffect::FasterDrive(_)
             | PartEffect::SlowerStatic(_)
-            | PartEffect::FasterRepair(_) => true,
+            | PartEffect::FasterRepair(_)
+            | PartEffect::KeepsStaticOut(_)
+            | PartEffect::GunsKeepCharge
+            | PartEffect::EnginesAtOnce
+            | PartEffect::LayersForCrew
+            | PartEffect::StopsLines
+            | PartEffect::StaticPowers(_)
+            | PartEffect::ChokesBoarders(_) => true,
             PartEffect::Key
             | PartEffect::CarriesWrecks
             | PartEffect::MoreSalvage(_)
             | PartEffect::SlipsPast(_)
             | PartEffect::BiggerTank(_) => false,
         };
-        fights && part.spec().tier <= tier
+        let sold = match part.spec().from {
+            PartFrom::Stores { tier: from, .. } => from <= tier,
+            PartFrom::Stations => false,
+        };
+        fights && sold
     })
 }
 
@@ -110,6 +123,33 @@ fn hurts_hulls(gun: GunId) -> bool {
     }
 }
 
+/// Two guns over the slots of a hull, as far as this many levels feed them.
+/// `None` where they do not feed one of each.
+fn fitted(hull: HullId, pair: [GunId; 2], levels: u8) -> Option<Vec<GunId>> {
+    let mut left = levels;
+    let mut fitted = Vec::new();
+    let slots = usize::from(hull.spec().gun_slots);
+    for gun in pair.into_iter().cycle().take(slots) {
+        let takes = gun.spec().power.0;
+        if takes <= left {
+            left -= takes;
+            fitted.push(gun);
+        }
+    }
+    pair.iter()
+        .all(|gun| fitted.contains(gun))
+        .then_some(fitted)
+}
+
+/// The kit with a station's gun for the second of its two.
+pub(super) fn with_gun(tier: Tier, kit: &Kit, gun: GunId) -> Option<Kit> {
+    let guns = fitted(kit.hull, [kit.guns[0], gun], outfit(tier).levels[0])?;
+    Some(Kit {
+        guns,
+        ..kit.clone()
+    })
+}
+
 pub(super) fn kits(tier: Tier) -> Vec<Kit> {
     let level = outfit(tier).levels[0];
     let guns: Vec<GunId> = GunId::ALL
@@ -123,22 +163,9 @@ pub(super) fn kits(tier: Tier) -> Vec<Kit> {
                 if !hurts_hulls(*one) && !hurts_hulls(*other) {
                     continue;
                 }
-                let mut left = level;
-                let mut fitted = Vec::new();
-                for gun in [*one, *other]
-                    .into_iter()
-                    .cycle()
-                    .take(usize::from(hull.spec().gun_slots))
-                {
-                    let takes = gun.spec().power.0;
-                    if takes <= left {
-                        left -= takes;
-                        fitted.push(gun);
-                    }
-                }
-                if !fitted.contains(one) || !fitted.contains(other) {
+                let Some(fitted) = fitted(hull, [*one, *other], level) else {
                     continue;
-                }
+                };
                 for part in std::iter::once(None).chain(parts(tier).map(Some)) {
                     kits.push(Kit {
                         hull,
@@ -465,7 +492,7 @@ fn the_first_ship_has_a_fair_fight_near_home() {
 
 /// The most of its fights a gun, a part or a hull may win across a tier: two
 /// in three.
-const MOST_WON: u32 = 67;
+pub(super) const MOST_WON: u32 = 67;
 /// About what a fight of its tier runs.
 const PACE: std::ops::RangeInclusive<u32> = 150..=375;
 

@@ -22,14 +22,17 @@ pub(super) static TAPPING_HULL: EventSpec = EventSpec {
             "Dock and open it",
             &[
                 ends(
-                    2,
+                    1,
                     "Two cold hands and a very long story. They can fix engines.",
                     &[Effect::Recruit(Skill::Engines), Effect::Salvage(Salvage(5))],
                 ),
                 ends(
                     1,
-                    "It was not somebody. It was something, and it was waiting.",
-                    &[Effect::Fight(EventFoe::Local)],
+                    "It was not somebody. It was something, and it had the airlock half off before you were through it.",
+                    &[
+                        Effect::Damage(HullPoints(4)),
+                        Effect::Fight(EventFoe::Local),
+                    ],
                 ),
             ],
         ),
@@ -42,7 +45,7 @@ pub(super) static TAPPING_HULL: EventSpec = EventSpec {
             &[ends(
                 1,
                 "Only a loose valve. The tank behind it is full.",
-                &[Effect::Fuel(Fuel(2)), Effect::Salvage(Salvage(8))],
+                &[Effect::Fuel(Fuel(2)), Effect::Salvage(Salvage(6))],
             )],
         ),
     ],
@@ -68,20 +71,20 @@ pub(super) static LIT_WINDOW: EventSpec = EventSpec {
             "Go in and sit down",
             &[
                 ends(
-                    3,
+                    2,
                     "An old pilot talks until the bottle is empty. Your helm has never been so steady. You pay for both.",
                     &[
                         Effect::Learn {
                             skill: Skill::Helm,
-                            practice: 14,
+                            practice: 18,
                         },
                         Effect::LoseSalvage(Salvage(3)),
                     ],
                 ),
                 ends(
                     1,
-                    "The bartender turns round. There is no front to it.",
-                    &[Effect::Fight(EventFoe::Local)],
+                    "The bartender turns round. There is no front to it. It has already poured one of yours a drink.",
+                    &[Effect::HurtCrew(Health(20)), Effect::Fight(EventFoe::Local)],
                 ),
             ],
         ),
@@ -93,13 +96,13 @@ pub(super) static LIT_WINDOW: EventSpec = EventSpec {
                     "A hand goes up in the corner. It has its own wrench, and its owner does not ask where you are going.",
                     &[
                         Effect::Recruit(Skill::Repair),
-                        Effect::LoseSalvage(Salvage(6)),
+                        Effect::LoseSalvage(Salvage(8)),
                     ],
                 ),
                 ends(
                     1,
-                    "Nobody looks up. On the way out you notice nobody has a glass, either.",
-                    &[],
+                    "Nobody looks up. On the way out you notice nobody has a glass, either. One of them follows you to the door and is not gentle about closing it.",
+                    &[Effect::HurtCrew(Health(30))],
                 ),
             ],
         ),
@@ -126,14 +129,18 @@ pub(super) static WRONG_BUOY: EventSpec = EventSpec {
             "Go to the place it reads out",
             &[
                 ends(
-                    2,
+                    1,
                     "It is a hold full of somebody's savings, and a note: sorry, had to be sure you were listening.",
                     &[Effect::Salvage(Salvage(14)), Effect::LoseFuel(Fuel(1))],
                 ),
                 ends(
                     1,
-                    "There is nothing there. On the way back the buoy is reading out a new position. It is yours.",
-                    &[Effect::LoseFuel(Fuel(1)), Effect::Reveal(Distance(2))],
+                    "There is a rock there, and you find it with the port side. On the way back the buoy is reading out a new position. It is yours.",
+                    &[
+                        Effect::LoseFuel(Fuel(1)),
+                        Effect::Damage(HullPoints(6)),
+                        Effect::Reveal(Distance(2)),
+                    ],
                 ),
             ],
         ),
@@ -145,8 +152,12 @@ pub(super) static WRONG_BUOY: EventSpec = EventSpec {
             },
             &[ends(
                 1,
-                "Forty years of ships passing. You copy the ones that never passed back.",
-                &[Effect::Reveal(Distance(3)), Effect::Salvage(Salvage(4))],
+                "Forty years of ships passing. You burn a jump of fuel keeping it awake, and copy the ones that never passed back.",
+                &[
+                    Effect::LoseFuel(Fuel(1)),
+                    Effect::Reveal(Distance(3)),
+                    Effect::Salvage(Salvage(4)),
+                ],
             )],
         ),
     ],
@@ -172,14 +183,14 @@ pub(super) static OPEN_LIFEBOAT: EventSpec = EventSpec {
             "Unfasten it",
             &[
                 ends(
-                    2,
+                    3,
                     "The belt was holding the locker shut. Rations, spikes, and a watch that runs backwards.",
-                    &[Effect::Salvage(Salvage(6)), Effect::Spikes(Spikes(2))],
+                    &[Effect::Salvage(Salvage(10)), Effect::Spikes(Spikes(2))],
                 ),
                 ends(
-                    1,
-                    "Something gets up out of the seat. You never do see it, but the door closes behind it and one of yours is bleeding.",
-                    &[Effect::HurtCrew(Health(30)), Effect::Salvage(Salvage(6))],
+                    2,
+                    "Something gets up out of the seat. You never do see it, but it takes the door with it and one of yours is bleeding.",
+                    &[Effect::HurtCrew(Health(40)), Effect::Damage(HullPoints(4))],
                 ),
             ],
         ),
@@ -188,8 +199,8 @@ pub(super) static OPEN_LIFEBOAT: EventSpec = EventSpec {
             Requirement::Part(PartId::TowHook),
             &[ends(
                 1,
-                "You do not touch the belt. The yard pays well for the boat and asks no questions either.",
-                &[Effect::Salvage(Salvage(16))],
+                "You do not touch the belt. It tows heavy, for an empty boat. The yard pays well for it and asks no questions either.",
+                &[Effect::LoseFuel(Fuel(1)), Effect::Salvage(Salvage(14))],
             )],
         ),
     ],
@@ -266,7 +277,7 @@ pub(super) static RADIO_AHEAD: EventSpec = EventSpec {
                     1,
                     "It says: duck. You are a second late.",
                     &[
-                        Effect::Damage(HullPoints(3)),
+                        Effect::Damage(HullPoints(4)),
                         Effect::HurtCrew(Health(20)),
                         Effect::Reveal(Distance(2)),
                     ],
@@ -275,11 +286,18 @@ pub(super) static RADIO_AHEAD: EventSpec = EventSpec {
         ),
         open(
             "Say nothing, and see what it says",
-            &[ends(
-                1,
-                "It goes quiet. Then it reads out, slowly, where you were going to hide the money.",
-                &[Effect::Salvage(Salvage(9))],
-            )],
+            &[
+                ends(
+                    2,
+                    "It goes quiet. Then it reads out, slowly, where you were going to hide the money.",
+                    &[Effect::Salvage(Salvage(10))],
+                ),
+                ends(
+                    1,
+                    "It goes quiet. So do your engines, one second later, and you drift into the dead cockpit nose first.",
+                    &[Effect::Damage(HullPoints(6))],
+                ),
+            ],
         ),
     ],
     safe: safe(
@@ -304,14 +322,17 @@ pub(super) static LOOSE_CRATES: EventSpec = EventSpec {
             "Open the warm one",
             &[
                 ends(
-                    2,
+                    3,
                     "Bread. It was bread. Behind the bread, somebody's whole tool wall.",
-                    &[Effect::Salvage(Salvage(10))],
+                    &[Effect::Salvage(Salvage(13))],
                 ),
                 ends(
-                    1,
-                    "It is warm because it is breathing.",
-                    &[Effect::Fight(EventFoe::Kind(FoeId::Burr))],
+                    2,
+                    "It is warm because it is breathing. It breathes out, all over whoever has the crowbar.",
+                    &[
+                        Effect::HurtCrew(Health(25)),
+                        Effect::Fight(EventFoe::Kind(FoeId::Burr)),
+                    ],
                 ),
             ],
         ),
@@ -319,18 +340,22 @@ pub(super) static LOOSE_CRATES: EventSpec = EventSpec {
             "Follow the line to where it points",
             &[
                 ends(
-                    2,
+                    1,
                     "At the end of the line is what was throwing crates overboard to go faster. It did not go fast enough.",
                     &[
                         Effect::LoseFuel(Fuel(1)),
-                        Effect::Salvage(Salvage(13)),
+                        Effect::Salvage(Salvage(8)),
                         Effect::AnyItem,
                     ],
                 ),
                 ends(
                     1,
-                    "At the end of the line is a twelfth crate, open, with nothing in it. You count your crew twice.",
-                    &[Effect::LoseFuel(Fuel(1)), Effect::Salvage(Salvage(4))],
+                    "At the end of the line is what they were throwing crates at. It has kept a few, and it is a better shot.",
+                    &[
+                        Effect::LoseFuel(Fuel(1)),
+                        Effect::Damage(HullPoints(3)),
+                        Effect::Fight(EventFoe::Local),
+                    ],
                 ),
             ],
         ),
@@ -355,19 +380,36 @@ pub(super) static STOWAWAY: EventSpec = EventSpec {
     bold: &[
         open(
             "Put them to work",
-            &[ends(
-                1,
-                "They shake your hand with the hand that has the wrench in it.",
-                &[Effect::Recruit(Skill::Repair)],
-            )],
+            &[
+                ends(
+                    2,
+                    "They shake your hand with the hand that has the wrench in it.",
+                    &[Effect::Recruit(Skill::Repair)],
+                ),
+                ends(
+                    1,
+                    "They shake your hand with the hand that has the wrench in it. In the morning they are gone, and so is the wrench, and a good deal else.",
+                    &[Effect::LoseFuel(Fuel(2)), Effect::LoseSalvage(Salvage(4))],
+                ),
+            ],
         ),
         open(
             "Ask what they are running from",
-            &[ends(
-                1,
-                "They draw it for you. It has a lot of teeth and it is two sectors from here. You put the drawing on the wall.",
-                &[Effect::Reveal(Distance(2)), Effect::Salvage(Salvage(3))],
-            )],
+            &[
+                ends(
+                    2,
+                    "They draw it for you. It has a lot of teeth and it is two sectors from here. You put the drawing on the wall.",
+                    &[Effect::Reveal(Distance(2)), Effect::Salvage(Salvage(3))],
+                ),
+                ends(
+                    1,
+                    "They will not say. That night something with a lot of teeth takes a bite out of the ship, and they point at it.",
+                    &[
+                        Effect::Damage(HullPoints(3)),
+                        Effect::Fight(EventFoe::Local),
+                    ],
+                ),
+            ],
         ),
         needing(
             "Make them show you how they beat the lock",
@@ -383,7 +425,7 @@ pub(super) static STOWAWAY: EventSpec = EventSpec {
                         skill: Skill::Fighting,
                         practice: 15,
                     },
-                    Effect::Salvage(Salvage(5)),
+                    Effect::Damage(HullPoints(2)),
                 ],
             )],
         ),
@@ -410,14 +452,17 @@ pub(super) static PATIENT_LINE: EventSpec = EventSpec {
             "Pull into the gap and wait",
             &[
                 ends(
-                    2,
+                    3,
                     "Nothing happens, for hours. Then the whole line moves up by one. In front of you is an open hold.",
-                    &[Effect::Salvage(Salvage(15)), Effect::LoseFuel(Fuel(1))],
+                    &[Effect::Salvage(Salvage(16)), Effect::LoseFuel(Fuel(1))],
                 ),
                 ends(
-                    1,
-                    "The hull behind you was not there a minute ago.",
-                    &[Effect::Fight(EventFoe::Local)],
+                    2,
+                    "The hull behind you was not there a minute ago. It moves up by one, into you.",
+                    &[
+                        Effect::Damage(HullPoints(4)),
+                        Effect::Fight(EventFoe::Local),
+                    ],
                 ),
             ],
         ),
@@ -425,8 +470,8 @@ pub(super) static PATIENT_LINE: EventSpec = EventSpec {
             "Go to the front and see what they wait for",
             &[ends(
                 1,
-                "A gate that was never built. The plans are nailed to a post, with every sector around it drawn in.",
-                &[Effect::Reveal(Distance(3))],
+                "A gate that was never built. The plans are nailed to a post, with every sector around it drawn in. Getting out of the line costs you a jump of fuel. They do not make room.",
+                &[Effect::LoseFuel(Fuel(1)), Effect::Reveal(Distance(3))],
             )],
         ),
     ],
@@ -458,8 +503,8 @@ pub(super) static PAINTED_DOOR: EventSpec = EventSpec {
                 ),
                 ends(
                     1,
-                    "Something knocks back, from right behind you.",
-                    &[Effect::Fight(EventFoe::Local)],
+                    "Something knocks back, from right behind you, on whoever is nearest.",
+                    &[Effect::HurtCrew(Health(20)), Effect::Fight(EventFoe::Local)],
                 ),
             ],
         ),
@@ -468,8 +513,12 @@ pub(super) static PAINTED_DOOR: EventSpec = EventSpec {
             Requirement::Part(PartId::CuttingArm),
             &[ends(
                 1,
-                "Behind the painted door is a real one. Behind the real one is what the painter did not want found.",
-                &[Effect::Salvage(Salvage(20)), Effect::AnyItem],
+                "Behind the painted door is a real one. Behind the real one is what the painter did not want found, and a good deal of loose rock.",
+                &[
+                    Effect::Damage(HullPoints(4)),
+                    Effect::Salvage(Salvage(8)),
+                    Effect::AnyItem,
+                ],
             )],
         ),
     ],
@@ -495,14 +544,17 @@ pub(super) static SLEEPING_LURK: EventSpec = EventSpec {
             "Take the cargo from under it",
             &[
                 ends(
-                    2,
+                    3,
                     "It rolls over once and holds on to your boot. You leave it the boot.",
-                    &[Effect::Salvage(Salvage(13))],
+                    &[Effect::Salvage(Salvage(14))],
                 ),
                 ends(
-                    1,
-                    "It opens one eye. Then the other three.",
-                    &[Effect::Fight(EventFoe::Kind(FoeId::Lurk))],
+                    2,
+                    "It opens one eye. Then the other three. It is quicker out of bed than you are.",
+                    &[
+                        Effect::Damage(HullPoints(4)),
+                        Effect::Fight(EventFoe::Kind(FoeId::Lurk)),
+                    ],
                 ),
             ],
         ),
@@ -512,17 +564,30 @@ pub(super) static SLEEPING_LURK: EventSpec = EventSpec {
                 skill: Skill::Helm,
                 at_least: Mastery::Able,
             },
-            &[ends(
-                1,
-                "You go by close enough to count its teeth. In the dark, with the engines cold, your hands learn something.",
-                &[
-                    Effect::Learn {
-                        skill: Skill::Helm,
-                        practice: 15,
-                    },
-                    Effect::Salvage(Salvage(8)),
-                ],
-            )],
+            &[
+                ends(
+                    2,
+                    "You go by close enough to count its teeth. In the dark, with the engines cold, your hands learn something.",
+                    &[
+                        Effect::Learn {
+                            skill: Skill::Helm,
+                            practice: 15,
+                        },
+                        Effect::Salvage(Salvage(4)),
+                    ],
+                ),
+                ends(
+                    1,
+                    "You go by close enough to count its teeth. In the dark, with the engines cold, your hands learn something. So does the wing you leave on the wreck.",
+                    &[
+                        Effect::Learn {
+                            skill: Skill::Helm,
+                            practice: 15,
+                        },
+                        Effect::Damage(HullPoints(6)),
+                    ],
+                ),
+            ],
         ),
     ],
     safe: safe(
@@ -547,14 +612,17 @@ pub(super) static STRING_OF_BELLS: EventSpec = EventSpec {
             "Follow the ringing",
             &[
                 ends(
-                    2,
+                    3,
                     "It leads round in a wide circle to a hut full of wire, bells and very good gin.",
                     &[Effect::Salvage(Salvage(9)), Effect::Fuel(Fuel(1))],
                 ),
                 ends(
-                    1,
-                    "You catch up with it. It had been hoping you would.",
-                    &[Effect::Fight(EventFoe::Kind(FoeId::Flicker))],
+                    2,
+                    "You catch up with it. It had been hoping you would, and it has a length of wire across the way.",
+                    &[
+                        Effect::Damage(HullPoints(4)),
+                        Effect::Fight(EventFoe::Kind(FoeId::Flicker)),
+                    ],
                 ),
             ],
         ),
@@ -593,14 +661,14 @@ pub(super) static LOST_POST: EventSpec = EventSpec {
             "Open one",
             &[
                 ends(
-                    2,
+                    1,
                     "It is a map to where he buried it, and he says he is not angry any more.",
                     &[Effect::Salvage(Salvage(12))],
                 ),
                 ends(
                     1,
-                    "It is for you. It has no stamp and it is dated next week. It says to check the port side.",
-                    &[Effect::Repair(HullPoints(4)), Effect::Reveal(Distance(1))],
+                    "It is for you. It has no stamp and it is dated next week. It says it is sorry about the port side. Then something hits the port side.",
+                    &[Effect::Damage(HullPoints(6))],
                 ),
             ],
         ),
@@ -608,8 +676,12 @@ pub(super) static LOST_POST: EventSpec = EventSpec {
             "Take the sack to the next base, unopened",
             &[ends(
                 1,
-                "Two people cry and one hits whoever is carrying the sack. The postmaster pays in fuel, by weight.",
-                &[Effect::Fuel(Fuel(3)), Effect::HurtCrew(Health(10))],
+                "Two people cry and one hits whoever is carrying the sack, twice. The postmaster pays in fuel, by weight, and says where the ones with no address go.",
+                &[
+                    Effect::Fuel(Fuel(3)),
+                    Effect::HurtCrew(Health(30)),
+                    Effect::Rumour,
+                ],
             )],
         ),
     ],
@@ -631,7 +703,7 @@ pub(super) static LEAKING_TANKER: EventSpec = EventSpec {
             "Get under the hole with a bucket",
             &[
                 ends(
-                    3,
+                    2,
                     "It is slow, cold and stupid, and it works.",
                     &[Effect::Fuel(Fuel(4))],
                 ),
@@ -640,8 +712,8 @@ pub(super) static LEAKING_TANKER: EventSpec = EventSpec {
                     "It works until somebody's lamp gets too near.",
                     &[
                         Effect::Fuel(Fuel(2)),
-                        Effect::Damage(HullPoints(4)),
-                        Effect::HurtCrew(Health(15)),
+                        Effect::Damage(HullPoints(6)),
+                        Effect::HurtCrew(Health(25)),
                     ],
                 ),
             ],
@@ -654,8 +726,9 @@ pub(super) static LEAKING_TANKER: EventSpec = EventSpec {
             },
             &[ends(
                 1,
-                "There is a captain. He had been bailing with a cup. He gives you half of what is left.",
+                "It takes six salvage of your own plate. There is a captain. He had been bailing with a cup. He gives you half of what is left.",
                 &[
+                    Effect::LoseSalvage(Salvage(6)),
                     Effect::Fuel(Fuel(5)),
                     Effect::Learn {
                         skill: Skill::Repair,
@@ -689,18 +762,25 @@ pub(super) static COLD_STOVE: EventSpec = EventSpec {
                 ),
                 ends(
                     1,
-                    "You are halfway down the bowl when the others come home.",
-                    &[Effect::Fight(EventFoe::Local)],
+                    "You are halfway down the bowl when the others come home. One of yours is in somebody's chair.",
+                    &[Effect::HurtCrew(Health(20)), Effect::Fight(EventFoe::Local)],
                 ),
             ],
         ),
         open(
             "Wait for whoever cooked it",
-            &[ends(
-                1,
-                "Somebody walks in from outside with no suit on, says you are late, and asks which way the ship is.",
-                &[Effect::Recruit(Skill::Shields)],
-            )],
+            &[
+                ends(
+                    1,
+                    "Somebody walks in from outside with no suit on, says you are late, and asks which way the ship is.",
+                    &[Effect::Recruit(Skill::Shields)],
+                ),
+                ends(
+                    1,
+                    "Somebody walks in from outside with no suit on, says you are late, and is not at all careful with the hot pan.",
+                    &[Effect::HurtCrew(Health(40))],
+                ),
+            ],
         ),
     ],
     safe: safe(

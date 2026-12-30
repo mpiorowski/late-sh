@@ -223,9 +223,11 @@ pub struct GunSlot(pub u8);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GunState {
     pub gun: GunId,
-    /// Set to take its power. A beat without it takes the charge away.
+    /// Set to take its power. A beat without it takes the charge away, unless
+    /// a part keeps it charging.
     pub on: bool,
-    /// Up to `GunSpec::charge`, where the gun is ready.
+    /// Ready at `GunSpec::charge`, and no more than that but in a gun that
+    /// saves up.
     pub charge: Beats,
     pub aim: Aim,
     pub trigger: Trigger,
@@ -327,6 +329,7 @@ pub struct Shot {
     pub from: Side,
     pub gun: GunId,
     pub aim: Aim,
+    /// 0 for one that hangs outside a shut shell.
     pub lands_in: Beats,
 }
 
@@ -459,6 +462,38 @@ pub enum Moment {
     },
     DriveReady {
         side: Side,
+    },
+    /// A shot of `from`'s hangs outside a shut shell until it opens.
+    Waits {
+        from: Side,
+    },
+    /// `by` sent back a shot that was coming at it, `shot` where the captain
+    /// can tell which.
+    Turned {
+        by: Side,
+        shot: Option<GunId>,
+    },
+    /// What a gun took out of the hull it was fired from.
+    Burned {
+        on: Side,
+        room: Option<RoomId>,
+        hull: HullPoints,
+    },
+    /// The layer that just stopped a shot is on the shield of `by` now.
+    LayerKept {
+        by: Side,
+    },
+    /// A layer went down for whoever a hit would have hurt.
+    LayerForCrew {
+        on: Side,
+    },
+    /// A line went no further than the first room.
+    LineStopped {
+        on: Side,
+    },
+    StaticKeptOut {
+        on: Side,
+        room: RoomId,
     },
     Ended(FightEnd),
 }

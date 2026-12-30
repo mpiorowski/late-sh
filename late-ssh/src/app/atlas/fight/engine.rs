@@ -572,11 +572,14 @@ fn raise_layers(vessel: &mut Vessel, reading: &Reading, beat: Beats) {
 }
 
 /// Engines come up to what they are given a level at a time, each after its
-/// beats under power, and stop at once. What came up works from the next beat
-/// on.
+/// beats under power, unless a part brings all of them up together, and stop
+/// at once. What came up works from the next beat on.
 fn turn_up(vessel: &mut Vessel, reading: &Reading) {
     let powered = reading.takes.engines;
-    vessel.turning.0 = vessel.turning.0.min(powered);
+    vessel.turning.0 = match reading.bends.engines_at_once {
+        true => powered,
+        false => vessel.turning.0.min(powered),
+    };
     if vessel.turning.0 == powered {
         vessel.coming_up = Beats(0);
         return;

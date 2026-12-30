@@ -6,12 +6,21 @@ use super::model::{
     Aim, Design, Doing, Fight, Jam, Moment, Person, PersonId, Shot, Side, Trigger, Vessel, Who,
 };
 use super::told::Told;
-use super::{crew, engine, noise, numbers, rhythm, walk};
-use crate::app::atlas::content::model::{GunAction, Hit};
+use super::{crew, drill, engine, noise, numbers, rhythm, walk};
+use crate::app::atlas::content::guns::GunId;
+use crate::app::atlas::content::model::{GunAction, Hit, Knack};
 use crate::app::atlas::ship::blueprint::{RoomId, RoomUse, System, Tile};
 use crate::app::atlas::ship::model::Skill;
 use crate::app::atlas::unit::{Beats, Health, HullPoints, Level, Percent, Power, Spikes};
 use crate::app::atlas::world::Dice;
+
+/// A gun going off.
+struct Volley {
+    gun: GunId,
+    aim: Aim,
+    /// More than one only from a gun that saved up.
+    charges: u32,
+}
 
 /// Charge the guns of one side and fire the ready ones.
 pub(super) fn charge_and_fire(fight: &mut Fight, side: Side, told: &mut Told) {
@@ -27,16 +36,28 @@ pub(super) fn charge_and_fire(fight: &mut Fight, side: Side, told: &mut Told) {
         / 100
         / (100 + reading.weather.slower_guns);
     let holds = rhythm::holds(vessel, beat);
+    let battery = gauge::room_of(vessel, RoomUse::System(System::Guns));
     let charged = gauge::share(beat, speed);
-    let mut fired: Vec<Shot> = Vec::new();
+    let dark = gauge::share(beat, speed * numbers::DARK_CHARGE / 100);
+    let mut fired: Vec<Volley> = Vec::new();
     for slot in 0..vessel.guns.len() {
         let gun = &mut vessel.guns[slot];
         let spec = gun.gun.spec();
+        let most = spec.charge.0 * charges_most(spec.knack);
+        let more = |charged: u32| Beats(gun.charge.0.saturating_add(charged).min(most));
         if !reading.feeds(slot) {
-            gun.charge = Beats(0);
+            // A room too far gone to run it charges nothing, and nor does a
+            // spike gun with no spike to load.
+            let dry = engine::uses_spikes(spec.action) && vessel.spikes == Spikes(0);
+            let runs = !gun.on && !dry && reading.sound.guns >= spec.power.0.max(1);
+            gun.charge = match (reading.bends.guns_keep_charge, runs) {
+                (true, true) => more(dark),
+                (true, false) => more(0),
+                (false, true | false) => Beats(0),
+            };
             continue;
         }
-        gun.charge = Beats(gun.charge.0.saturating_add(charged).min(spec.charge.0));
+        gun.charge = more(charged);
         let goes = match gun.trigger {
             Trigger::Free | Trigger::Once => gun.charge >= spec.charge && !holds,
             Trigger::Held => false,
@@ -50,21 +71,29 @@ pub(super) fn charge_and_fire(fight: &mut Fight, side: Side, told: &mut Told) {
             }
             vessel.spikes.0 -= 1;
         }
+        if let Knack::BurnsHull(burns) = spec.knack {
+            if vessel.hull <= burns {
+                continue;
+            }
+            vessel.hull.0 -= burns.0;
+            told.tell(Moment::Burned {
+                on: side,
+                room: battery.and_then(|room| told.room(side, room)),
+                hull: burns,
+            });
+        }
+        let charges = gun.charge.0 / spec.charge.0;
         gun.charge = Beats(0);
         if gun.trigger == Trigger::Once {
             gun.trigger = Trigger::Held;
         }
         // A part nobody can see any more is not aimed at.
         let aim = if can_aim { gun.aim } else { Aim::Body };
-        let (shots, flight, apart) = flight(spec.action);
-        for shot in 0..shots {
-            fired.push(Shot {
-                from: side,
-                gun: gun.gun,
-                aim,
-                lands_in: Beats(flight + apart * u32::from(shot)),
-            });
-        }
+        fired.push(Volley {
+            gun: gun.gun,
+            aim,
+            charges,
+        });
         told.tell(Moment::Fired {
             side,
             gun: told.sees_guns(side).then_some(gun.gun),
@@ -83,11 +112,114 @@ pub(super) fn charge_and_fire(fight: &mut Fight, side: Side, told: &mut Told) {
     }
     let guns = RoomUse::System(System::Guns);
     crew::practise(vessel, guns, Skill::Guns, numbers::PRACTICE_SHOT, told);
-    for shot in fired {
-        let place = fight
-            .shots
-            .partition_point(|other| other.lands_in <= shot.lands_in);
-        fight.shots.insert(place, shot);
+    for volley in fired {
+        let_go(fight, side, volley, told);
+    }
+}
+
+/// The most charges a gun can hold.
+pub(super) fn charges_most(knack: Knack) -> u32 {
+    match knack {
+        Knack::SavesUp { most } => u32::from(most),
+        Knack::Plain
+        | Knack::WaitsOutside
+        | Knack::TurnsBack
+        | Knack::Borrows { .. }
+        | Knack::BurnsHull(_)
+        | Knack::GoesNextDoor => 1,
+    }
+}
+
+/// Put what a gun throws in the air.
+fn let_go(fight: &mut Fight, side: Side, volley: Volley, told: &mut Told) {
+    let Volley { gun, aim, charges } = volley;
+    let turned = match gun.spec().knack {
+        Knack::TurnsBack => heaviest_coming(&fight.shots, side),
+        Knack::Plain
+        | Knack::WaitsOutside
+        | Knack::Borrows { .. }
+        | Knack::SavesUp { .. }
+        | Knack::BurnsHull(_)
+        | Knack::GoesNextDoor => None,
+    };
+    if let Some(place) = turned {
+        let gun = fight.shots.remove(place).gun;
+        told.tell(Moment::Turned {
+            by: side,
+            shot: told.sees_guns(engine::other(side)).then_some(gun),
+        });
+        let action = gun.spec().action;
+        let target = fight.vessel(engine::other(side)).design;
+        let (_, flies, _) = flight(action);
+        let shot = Shot {
+            from: side,
+            gun,
+            aim: aim_as(action, aim, target),
+            lands_in: Beats(flies),
+        };
+        put_in_the_air(fight, shot);
+        return;
+    }
+    let (shots, flies, apart) = flight(gun.spec().action);
+    for shot in 0..u32::from(shots) * charges {
+        let shot = Shot {
+            from: side,
+            gun,
+            aim,
+            lands_in: Beats(flies + apart.max(u32::from(charges > 1)) * shot),
+        };
+        put_in_the_air(fight, shot);
+    }
+}
+
+fn put_in_the_air(fight: &mut Fight, shot: Shot) {
+    let place = fight
+        .shots
+        .partition_point(|other| other.lands_in <= shot.lands_in);
+    fight.shots.insert(place, shot);
+}
+
+/// What a shot takes off the hull for whoever would turn it. What is alive
+/// does not turn round.
+pub(super) fn turns_for(action: GunAction) -> Option<HullPoints> {
+    match action {
+        GunAction::Pulse { hit, .. }
+        | GunAction::Spike { hit }
+        | GunAction::Cutter { hit, .. }
+        | GunAction::Scatter { hit, .. } => Some(hit.hull),
+        GunAction::Jammer { .. } => Some(HullPoints(0)),
+        GunAction::Brood { .. } => None,
+    }
+}
+
+/// The shot on its way to `side` that takes the most hull, the next to land
+/// of two alike.
+pub(super) fn heaviest_coming(shots: &[Shot], side: Side) -> Option<usize> {
+    shots
+        .iter()
+        .enumerate()
+        .filter(|(_, shot)| shot.from != side)
+        .filter_map(|(place, shot)| {
+            let hull = turns_for(shot.gun.spec().action)?;
+            Some((hull, std::cmp::Reverse(place)))
+        })
+        .max()
+        .map(|(_, std::cmp::Reverse(place))| place)
+}
+
+/// An aim at one room, for a shot of another gun.
+fn aim_as(action: GunAction, aim: Aim, target: Design) -> Aim {
+    match (action, aim) {
+        (GunAction::Cutter { .. }, Aim::Room(room)) => drill::longest_line(target, room),
+        (GunAction::Scatter { .. }, _) => Aim::Body,
+        (
+            GunAction::Pulse { .. }
+            | GunAction::Spike { .. }
+            | GunAction::Jammer { .. }
+            | GunAction::Brood { .. },
+            _,
+        )
+        | (GunAction::Cutter { .. }, Aim::Body | Aim::Line { .. }) => aim,
     }
 }
 
@@ -107,8 +239,12 @@ pub(super) fn flight(action: GunAction) -> (u8, u32, u32) {
     }
 }
 
-/// Every shot flies a beat, and those that are there come down.
+/// Every shot flies a beat, and those that are there come down, but for one
+/// that waits outside a shut shell: it hangs there, first in the row.
 pub(super) fn fly(fight: &mut Fight, told: &mut Told) {
+    let hung = fight
+        .shots
+        .partition_point(|shot| shot.lands_in == Beats(0));
     for shot in &mut fight.shots {
         shot.lands_in.0 = shot.lands_in.0.saturating_sub(1);
     }
@@ -116,8 +252,29 @@ pub(super) fn fly(fight: &mut Fight, told: &mut Told) {
         .shots
         .partition_point(|shot| shot.lands_in == Beats(0));
     let down: Vec<Shot> = fight.shots.drain(..down).collect();
-    for shot in down {
-        land(fight, shot, told);
+    let mut outside: Vec<Shot> = Vec::new();
+    for (place, shot) in down.into_iter().enumerate() {
+        if !waits(fight, &shot) {
+            land(fight, shot, told);
+            continue;
+        }
+        if place >= hung {
+            told.tell(Moment::Waits { from: shot.from });
+        }
+        outside.push(shot);
+    }
+    fight.shots.splice(0..0, outside);
+}
+
+fn waits(fight: &Fight, shot: &Shot) -> bool {
+    match shot.gun.spec().knack {
+        Knack::WaitsOutside => rhythm::is_shut(fight.vessel(engine::other(shot.from)), fight.beat),
+        Knack::Plain
+        | Knack::TurnsBack
+        | Knack::Borrows { .. }
+        | Knack::SavesUp { .. }
+        | Knack::BurnsHull(_)
+        | Knack::GoesNextDoor => false,
     }
 }
 
@@ -136,7 +293,8 @@ fn land(fight: &mut Fight, shot: Shot, told: &mut Told) {
     };
     let at = engine::other(shot.from);
     let reading = gauge::read(target, *condition);
-    let action = shot.gun.spec().action;
+    let spec = shot.gun.spec();
+    let action = spec.action;
     if dodged(target, from, &reading, action, dice, told) {
         told.tell(Moment::Dodged { at });
         return;
@@ -150,14 +308,18 @@ fn land(fight: &mut Fight, shot: Shot, told: &mut Told) {
     match action {
         GunAction::Pulse { hit, .. } | GunAction::Scatter { hit, .. } => {
             if stopped(target, at, told) {
+                borrow(engine::vessel_mut(fight, shot.from), spec.knack, told);
                 return;
             }
             let room = room_hit(target, shot.aim, dice);
             strike(target, &reading, room, bare, hit, dice, told);
+            go_next_door(target, spec.knack, room, hit.room, told);
         }
         GunAction::Spike { hit } => {
             let room = room_hit(target, shot.aim, dice);
+            let hit = curtained(target, &reading, &[room], hit, told);
             strike(target, &reading, room, bare, hit, dice, told);
+            go_next_door(target, spec.knack, room, hit.room, told);
         }
         GunAction::Cutter { hit, weakened } => {
             let left = 100u32.saturating_sub(u32::from(weakened.0) * u32::from(up));
@@ -166,7 +328,13 @@ fn land(fight: &mut Fight, shot: Shot, told: &mut Told) {
                 told.tell(Moment::Stopped { at });
                 return;
             }
-            for room in rooms_crossed(target, shot.aim, dice) {
+            let mut rooms = rooms_crossed(target, shot.aim, dice);
+            if reading.bends.stops_lines && rooms.len() > 1 {
+                rooms.truncate(1);
+                told.tell(Moment::LineStopped { on: at });
+            }
+            let hit = curtained(target, &reading, &rooms, hit, told);
+            for room in rooms {
                 strike(target, &reading, room, bare, hit, dice, told);
             }
         }
@@ -229,6 +397,15 @@ fn dodged(
 
 /// Whether a layer took the shot, and went down for it.
 fn stopped(target: &mut Vessel, at: Side, told: &mut Told) -> bool {
+    let is_up = lose_layer(target, told);
+    if is_up {
+        told.tell(Moment::Stopped { at });
+    }
+    is_up
+}
+
+/// Whether there was a layer to lose.
+fn lose_layer(target: &mut Vessel, told: &mut Told) -> bool {
     if target.shields.up.0 == 0 {
         return false;
     }
@@ -237,8 +414,82 @@ fn stopped(target: &mut Vessel, at: Side, told: &mut Told) -> bool {
     let shields = RoomUse::System(System::Shields);
     let practice = numbers::PRACTICE_LAYER;
     crew::practise(target, shields, Skill::Shields, practice, told);
-    told.tell(Moment::Stopped { at });
     true
+}
+
+/// The layer a gun took down, if it is one that keeps them.
+fn borrow(from: &mut Vessel, knack: Knack, told: &mut Told) {
+    match knack {
+        Knack::Borrows { most } => {
+            if from.shields.spare < most {
+                from.shields.spare.0 += 1;
+                from.shields.up.0 = from.shields.up.0.saturating_add(1);
+                told.tell(Moment::LayerKept {
+                    by: gauge::owner(from),
+                });
+            }
+        }
+        Knack::Plain
+        | Knack::WaitsOutside
+        | Knack::TurnsBack
+        | Knack::SavesUp { .. }
+        | Knack::BurnsHull(_)
+        | Knack::GoesNextDoor => {}
+    }
+}
+
+/// What a hit on `room` breaks behind its doors.
+fn go_next_door(target: &mut Vessel, knack: Knack, room: RoomId, breaks: Level, told: &mut Told) {
+    match knack {
+        Knack::GoesNextDoor => {}
+        Knack::Plain
+        | Knack::WaitsOutside
+        | Knack::TurnsBack
+        | Knack::Borrows { .. }
+        | Knack::SavesUp { .. }
+        | Knack::BurnsHull(_) => return,
+    }
+    let at = gauge::owner(target);
+    let doors = target.design.blueprint().doors;
+    for next in (0..target.rooms.len()).map(|place| RoomId(place as u8)) {
+        let joined = |(one, two)| (one, two) == (room, next) || (two, one) == (room, next);
+        if doors.iter().any(|door| joined(door.joins)) {
+            crew::break_level(target, next, breaks.0);
+            told.tell(Moment::Hit {
+                at,
+                room: told.room(at, next),
+                hull: HullPoints(0),
+            });
+        }
+    }
+}
+
+/// `hit` as it is for a ship that gives a layer for its crew: where somebody
+/// would be hurt behind one, the layer goes and they are not.
+fn curtained(
+    target: &mut Vessel,
+    reading: &Reading,
+    rooms: &[RoomId],
+    hit: Hit,
+    told: &mut Told,
+) -> Hit {
+    if !reading.bends.layers_for_crew || hit.crew == Health(0) {
+        return hit;
+    }
+    let home = gauge::owner(target);
+    let there = |person: &Person| {
+        person.side == home
+            && gauge::room_with(target, person).is_some_and(|room| rooms.contains(&room))
+    };
+    let anybody = target.people.iter().any(there);
+    if !anybody || !lose_layer(target, told) {
+        return hit;
+    }
+    told.tell(Moment::LayerForCrew { on: home });
+    Hit {
+        crew: Health(0),
+        ..hit
+    }
 }
 
 /// The room a shot comes down in.

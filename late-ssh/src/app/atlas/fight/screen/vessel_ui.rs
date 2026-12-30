@@ -14,13 +14,13 @@ use super::ui::{Drawn, Pen, Spot, art_width, health_color, share};
 use super::{input, letters, noise, words};
 use crate::app::atlas::content::model::{Air, Guard, GunAction};
 use crate::app::atlas::fight::model::{Aim, Dial, Person, RoomState, Side, Static, Who};
-use crate::app::atlas::fight::numbers;
 use crate::app::atlas::fight::view::{
     FightView, FoeInside, FoeParts, FoeShape, FoeSight, PartSight, PartState, ShotSight,
 };
+use crate::app::atlas::fight::{numbers, strike};
 use crate::app::atlas::ship::blueprint::{Area, RoomId, RoomPlan, RoomUse, System, Tile};
 use crate::app::atlas::ui::heat_at;
-use crate::app::atlas::unit::{Health, HullPoints, Layers, Level, Power};
+use crate::app::atlas::unit::{Beats, Health, HullPoints, Layers, Level, Power};
 use crate::app::common::theme;
 
 // The names over the vessels
@@ -975,7 +975,7 @@ fn flash(sheet: &mut Sheet<'_>, spark: Spark, floor: Option<Area>) {
         Flare::Jammed => ("jam".to_string(), theme::CHAT_AUTHOR()),
         Flare::Noise => (String::new(), theme::TEXT_BRIGHT()),
         // In the open between the two.
-        Flare::Missed | Flare::Stopped | Flare::Glanced => return,
+        Flare::Missed | Flare::Stopped | Flare::Glanced | Flare::Turned => return,
     };
     let middle = Area::new(
         u8::try_from(sheet.at.width / 2)
@@ -1004,13 +1004,14 @@ fn flash(sheet: &mut Sheet<'_>, spark: Spark, floor: Option<Area>) {
 }
 
 /// Why a shot came to nothing, rising off the vessel: `miss` where it slipped
-/// away and `shut` where the shell is.
+/// away, `shut` where the shell is and `back` where it was turned.
 fn misses(buf: &mut Buffer, stage: &Stage, desk: &Desk) {
     let gap = stage.gap();
     for spark in desk.sparks() {
         let why = match spark.what {
             Flare::Missed => "miss",
             Flare::Glanced => "shut",
+            Flare::Turned => "back",
             Flare::Hit(_) | Flare::Stopped | Flare::Jammed | Flare::Noise => continue,
         };
         let width = why.len() as u16;
@@ -1148,20 +1149,19 @@ fn shell(buf: &mut Buffer, stage: &Stage, desk: &Desk, guard: Guard) {
 
 /// Beats a shot takes across. One nobody can tell apart is drawn as a pulse.
 fn flight(shot: &ShotSight) -> u32 {
-    match shot.gun.map(|gun| gun.spec().action) {
-        Some(GunAction::Pulse { .. }) | None => numbers::FLIGHT_PULSE,
-        Some(GunAction::Spike { .. }) => numbers::FLIGHT_SPIKE,
-        Some(GunAction::Cutter { .. }) => numbers::FLIGHT_CUTTER,
-        Some(GunAction::Jammer { .. }) => numbers::FLIGHT_JAMMER,
-        Some(GunAction::Scatter { .. }) => numbers::FLIGHT_SCATTER,
-        Some(GunAction::Brood { .. }) => numbers::FLIGHT_BROOD,
+    match shot.gun {
+        Some(gun) => strike::flight(gun.spec().action).1,
+        None => numbers::FLIGHT_PULSE,
     }
 }
 
 fn draw_shot(buf: &mut Buffer, stage: &Stage, desk: &Desk, view: &FightView<'_>, shot: &ShotSight) {
     let gap = stage.gap();
-    let left = shot.lands_in.0 as f32 - desk.between();
-    let along = 1.0 - left / flight(shot) as f32;
+    let hangs = shot.lands_in == Beats(0);
+    let along = match hangs {
+        true => 1.0,
+        false => 1.0 - (shot.lands_in.0 as f32 - desk.between()) / flight(shot) as f32,
+    };
     // The second of a volley has not left the muzzle yet.
     if gap.width == 0 || along < 0.0 {
         return;
@@ -1203,6 +1203,10 @@ fn draw_shot(buf: &mut Buffer, stage: &Stage, desk: &Desk, view: &FightView<'_>,
     };
     let x = gap.x + x.round() as u16;
     let y = (f32::from(from) + (f32::from(to) - f32::from(from)) * along).round() as u16;
+    if hangs {
+        hanging(buf, gap, (x, y), shot.from, desk);
+        return;
+    }
     let (body, tail) = shot_look(shot);
     let color = match shot.from {
         Side::Captain => theme::SUCCESS(),
@@ -1221,6 +1225,30 @@ fn draw_shot(buf: &mut Buffer, stage: &Stage, desk: &Desk, view: &FightView<'_>,
         cell.set_char(body)
             .set_style(Style::default().fg(color).add_modifier(Modifier::BOLD));
     }
+}
+
+/// A shot that hangs outside a shell, with nothing behind it: it stands still,
+/// a step off the wall, and says so where there is room.
+fn hanging(buf: &mut Buffer, gap: Rect, (x, y): (u16, u16), from: Side, desk: &Desk) {
+    const WORD: &str = "waits";
+    let width = WORD.len() as u16;
+    if gap.width < 3 {
+        return;
+    }
+    let (x, word) = match from {
+        Side::Captain => (x - 2, x.saturating_sub(3 + width)),
+        Side::Foe => (x + 2, x + 4),
+    };
+    let ch = if shimmer(desk).is_multiple_of(2) {
+        '●'
+    } else {
+        '○'
+    };
+    let style = Style::default().fg(theme::AMBER());
+    if gap.width > width + 4 {
+        buf.set_string(word, y, WORD, style);
+    }
+    buf.set_string(x, y, ch.to_string(), style.add_modifier(Modifier::BOLD));
 }
 
 /// The middle row of a room, or of the vessel.

@@ -56,6 +56,29 @@ pub(super) fn act(
     if fighting {
         fight(vessel, &tasks, beat, told);
     }
+    choke(vessel, reading, told);
+}
+
+/// Boarders in the room of a system that takes no power, on a ship with a
+/// part against them.
+fn choke(vessel: &mut Vessel, reading: &Reading, told: &mut Told) {
+    if reading.bends.chokes_boarders == 0 {
+        return;
+    }
+    let home = gauge::owner(vessel);
+    for (place, plan) in vessel.design.blueprint().rooms.iter().enumerate() {
+        let room = RoomId(place as u8);
+        if gauge::is_dark(vessel, reading, room) != Some(true) {
+            continue;
+        }
+        for one in 0..vessel.people.len() {
+            let person = &vessel.people[one];
+            if person.side != home && plan.floor.contains(person.at) {
+                hurt(vessel, one, reading.bends.chokes_boarders, told);
+            }
+        }
+        bury(vessel, room, told);
+    }
 }
 
 fn walk(vessel: &mut Vessel) {

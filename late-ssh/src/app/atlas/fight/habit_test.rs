@@ -1,6 +1,6 @@
 use super::arena_test::{Kit, first_ship, ship};
-use super::engine;
 use super::model::{Aim, Fight, FightEnd, FightSetup, Side, Trigger};
+use super::{engine, gauge, habit};
 use crate::app::atlas::content::conditions::ConditionId;
 use crate::app::atlas::content::foes::FoeId;
 use crate::app::atlas::content::guns::GunId;
@@ -8,7 +8,7 @@ use crate::app::atlas::content::hulls::HullId;
 use crate::app::atlas::content::model::{GunAction, Habit};
 use crate::app::atlas::expedition::RollSeed;
 use crate::app::atlas::ship::blueprint::RoomUse;
-use crate::app::atlas::unit::{Beats, HullPoints, Layers, Level, Percent, Power, Spikes};
+use crate::app::atlas::unit::{Beats, Health, HullPoints, Layers, Level, Percent, Power, Spikes};
 
 fn against(foe: FoeId) -> Fight {
     let kit = Kit {
@@ -55,6 +55,35 @@ fn a_hunter_aims_at_what_it_hunts() {
     }
 }
 
+/// What goes through a shield is for the crew, and it finishes what it began:
+/// it goes for whoever is hurt worst, and for another once that one is not.
+#[test]
+fn the_whisper_calls_whoever_is_hurt_worst() {
+    let mut fight = against(FoeId::Whisper);
+    let crew = fight.captain.people.len();
+    let mut called = Vec::new();
+    for sore in 0..crew {
+        for (place, person) in fight.captain.people.iter_mut().enumerate() {
+            person.health = Health(if place == sore { 30 } else { 90 });
+        }
+        fight.beat = Beats(0);
+        habit::play(&mut fight);
+        let stands = gauge::room_with(&fight.captain, &fight.captain.people[sore]);
+        let room = stands.expect("the crew start in a room");
+        let spikes = fight
+            .foe
+            .guns
+            .iter()
+            .filter(|gun| matches!(gun.gun.spec().action, GunAction::Spike { .. }));
+        let aims: Vec<Aim> = spikes.map(|gun| gun.aim).collect();
+        assert!(!aims.is_empty());
+        assert!(aims.iter().all(|aim| *aim == Aim::Room(room)), "{aims:?}");
+        called.push(room);
+    }
+    called.dedup();
+    assert!(called.len() > 1, "one room holds everybody: {called:?}");
+}
+
 #[test]
 fn a_heavy_shot_waits_for_the_last_layer_to_go() {
     let mut fight = against(FoeId::Reel);
@@ -67,7 +96,7 @@ fn a_heavy_shot_waits_for_the_last_layer_to_go() {
     for (layers, trigger) in [(2, Trigger::Free), (1, Trigger::Held), (0, Trigger::Free)] {
         fight.beat = Beats(0);
         fight.captain.shields.up = Layers(layers);
-        super::habit::play(&mut fight);
+        habit::play(&mut fight);
         assert_eq!(fight.foe.guns[heavy].trigger, trigger, "{layers} up");
     }
 }

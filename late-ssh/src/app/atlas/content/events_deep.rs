@@ -55,7 +55,7 @@ pub(super) static BURNING_GLASS: EventSpec = EventSpec {
         &[ends(
             1,
             "It takes an hour. It leaves a mark on the glass, and the mark points somewhere.",
-            &[Effect::Reveal(Distance(3))],
+            &[Effect::Reveal(Distance(2))],
         )],
     ),
 };
@@ -72,14 +72,17 @@ pub(super) static RINGING_PHONE: EventSpec = EventSpec {
             "Answer it",
             &[
                 ends(
-                    2,
-                    "\"Please hold.\" You hold. Behind the music somebody is reading out positions, and you write until your hand cramps.",
-                    &[Effect::Reveal(Distance(6))],
+                    3,
+                    "\"Please hold.\" You hold. Behind the music somebody is reading out positions, and you write until your hand cramps. The last one comes with opening hours.",
+                    &[Effect::Reveal(Distance(6)), Effect::Rumour],
                 ),
                 ends(
-                    1,
-                    "\"I am putting you through now.\"",
-                    &[Effect::Fight(EventFoe::Kind(FoeId::Operators))],
+                    2,
+                    "\"I am putting you through now.\" Whoever is holding the receiver cannot let go of it.",
+                    &[
+                        Effect::HurtCrew(Health(30)),
+                        Effect::Fight(EventFoe::Kind(FoeId::Operators)),
+                    ],
                 ),
             ],
         ),
@@ -88,8 +91,12 @@ pub(super) static RINGING_PHONE: EventSpec = EventSpec {
             Requirement::Part(PartId::TuningFork),
             &[ends(
                 1,
-                "It rings somewhere below. Somebody picks up, says nothing, and sends you what you asked for before you ask.",
-                &[Effect::AnyItem, Effect::Salvage(Salvage(30))],
+                "It rings somewhere below. Somebody picks up, says nothing, and sends you what you asked for before you ask. The call is charged to your tank.",
+                &[
+                    Effect::LoseFuel(Fuel(3)),
+                    Effect::AnyItem,
+                    Effect::Salvage(Salvage(15)),
+                ],
             )],
         ),
     ],
@@ -115,14 +122,17 @@ pub(super) static SNOW_ON_THE_DECK: EventSpec = EventSpec {
             "Follow the prints in it",
             &[
                 ends(
-                    2,
+                    1,
                     "They lead to a wall. You take the panel off, and somebody has been keeping house in there for years.",
                     &[Effect::Salvage(Salvage(38)), Effect::Repair(HullPoints(4))],
                 ),
                 ends(
                     1,
-                    "They lead round the ship and up behind you.",
-                    &[Effect::Fight(EventFoe::Kind(FoeId::Snow))],
+                    "They lead round the ship and up behind you, and one wall they went through is an outside wall.",
+                    &[
+                        Effect::Damage(HullPoints(6)),
+                        Effect::Fight(EventFoe::Kind(FoeId::Snow)),
+                    ],
                 ),
             ],
         ),
@@ -130,13 +140,14 @@ pub(super) static SNOW_ON_THE_DECK: EventSpec = EventSpec {
             "Turn off every screen",
             &[ends(
                 1,
-                "One by one. The last does not want to go. When it does, your people stretch as if they had slept a week.",
+                "One by one. The last does not want to go, and it does not let go of whoever is at the switch. When it does, the rest stretch as if they had slept a week.",
                 &[
+                    Effect::HurtCrew(Health(45)),
                     Effect::Learn {
                         skill: Skill::Shields,
                         practice: 15,
                     },
-                    Effect::Repair(HullPoints(8)),
+                    Effect::Repair(HullPoints(5)),
                 ],
             )],
         ),
@@ -163,24 +174,31 @@ pub(super) static LAST_OUTPOST: EventSpec = EventSpec {
             "Dock",
             &[
                 ends(
-                    2,
-                    "The yard works. Nobody runs it. You leave whole, full, and a little ashamed of how fast you left.",
-                    &[Effect::Repair(HullPoints(14)), Effect::Fuel(Fuel(6))],
+                    1,
+                    "The yard works. Nobody runs it. You leave mended, fuelled, and a little ashamed of how fast you left.",
+                    &[Effect::Repair(HullPoints(8)), Effect::Fuel(Fuel(4))],
                 ),
                 ends(
                     1,
-                    "The yard works. It starts with the crew.",
-                    &[Effect::HurtCrew(Health(45)), Effect::Repair(HullPoints(14))],
+                    "The yard works. It starts with the crew. You pull out with the clamps still on.",
+                    &[Effect::HurtCrew(Health(60)), Effect::Damage(HullPoints(4))],
                 ),
             ],
         ),
         open(
             "Spell one of them right",
-            &[ends(
-                1,
-                "You scratch it in. Behind the plate a drawer opens. Whoever built this had wanted to be corrected.",
-                &[Effect::AnyItem, Effect::AnyItem],
-            )],
+            &[
+                ends(
+                    1,
+                    "You scratch it in. Behind the plate a drawer opens. Whoever built this had wanted to be corrected.",
+                    &[Effect::AnyItem, Effect::AnyItem],
+                ),
+                ends(
+                    1,
+                    "You scratch it in. Behind the plate a drawer opens, very fast. Whoever built this had not wanted to be corrected.",
+                    &[Effect::Damage(HullPoints(9))],
+                ),
+            ],
         ),
     ],
     safe: safe(
@@ -188,7 +206,7 @@ pub(super) static LAST_OUTPOST: EventSpec = EventSpec {
         &[ends(
             1,
             "The beacon follows you for a long way, like a hand on a back.",
-            &[Effect::Reveal(Distance(4))],
+            &[Effect::Reveal(Distance(2))],
         )],
     ),
 };
@@ -206,13 +224,16 @@ pub(super) static ROLL_CALL: EventSpec = EventSpec {
             &[
                 ends(
                     1,
-                    "It stops. It has never been interrupted before. You feel it turn.",
-                    &[Effect::Fight(EventFoe::Local)],
+                    "It stops. It has never been interrupted before. You feel it turn, and then you feel it lean.",
+                    &[
+                        Effect::Damage(HullPoints(4)),
+                        Effect::Fight(EventFoe::Local),
+                    ],
                 ),
                 ends(
                     1,
                     "It stops, loses its place, and has to start again from the top. By then you are through its pockets and gone.",
-                    &[Effect::Salvage(Salvage(42))],
+                    &[Effect::Salvage(Salvage(46))],
                 ),
             ],
         ),
@@ -220,14 +241,14 @@ pub(super) static ROLL_CALL: EventSpec = EventSpec {
             "Teach it a wrong name",
             &[
                 ends(
-                    2,
+                    1,
                     "It repeats it, pleased. It will be looking for that person for a long time. It pays for the name.",
                     &[Effect::Salvage(Salvage(34))],
                 ),
                 ends(
                     1,
-                    "It repeats it. \"No,\" it says, \"that is not you.\"",
-                    &[Effect::HurtCrew(Health(40)), Effect::Salvage(Salvage(15))],
+                    "It repeats it. \"No,\" it says, \"that is not you.\" It takes its time finding out who is.",
+                    &[Effect::HurtCrew(Health(60))],
                 ),
             ],
         ),
@@ -237,7 +258,7 @@ pub(super) static ROLL_CALL: EventSpec = EventSpec {
         &[ends(
             1,
             "It says your name correctly. You did not expect to mind.",
-            &[Effect::Reveal(Distance(3))],
+            &[Effect::Reveal(Distance(2))],
         )],
     ),
 };
@@ -263,8 +284,8 @@ pub(super) static DIVERS_ROPE: EventSpec = EventSpec {
                 ),
                 ends(
                     1,
-                    "It is a long rope. What is on the end has been climbing it too.",
-                    &[Effect::Fight(EventFoe::Local)],
+                    "It is a long rope. What is on the end has been climbing it too, and it is at the top before you are done.",
+                    &[Effect::HurtCrew(Health(30)), Effect::Fight(EventFoe::Local)],
                 ),
             ],
         ),
@@ -273,13 +294,13 @@ pub(super) static DIVERS_ROPE: EventSpec = EventSpec {
             &[
                 ends(
                     1,
-                    "At the bottom there is a floor, and on the floor a lamp, and in the lamp a view of everything for days around.",
-                    &[Effect::Reveal(Distance(7)), Effect::HurtCrew(Health(20))],
+                    "At the bottom there is a floor, and on the floor a lamp, and in the lamp a view of everything for days around. It is a hard thing to be pulled away from.",
+                    &[Effect::Reveal(Distance(7)), Effect::HurtCrew(Health(60))],
                 ),
                 ends(
                     1,
-                    "At the bottom is another end, neatly cut. You bring up what the last climber dropped.",
-                    &[Effect::Salvage(Salvage(40))],
+                    "At the bottom is another end, neatly cut. You bring up what the last climber dropped. What cut the rope comes up beside you as far as the hull.",
+                    &[Effect::Salvage(Salvage(40)), Effect::Damage(HullPoints(5))],
                 ),
             ],
         ),
@@ -306,14 +327,17 @@ pub(super) static BIG_TEETH: EventSpec = EventSpec {
             "Go in through the jaw",
             &[
                 ends(
-                    2,
+                    1,
                     "A street's worth of ships, all in there, one inside the other. You take the best of each.",
-                    &[Effect::Salvage(Salvage(45)), Effect::AnyItem],
+                    &[Effect::Salvage(Salvage(40)), Effect::AnyItem],
                 ),
                 ends(
                     1,
-                    "It was not dead. It was between meals.",
-                    &[Effect::Fight(EventFoe::Kind(FoeId::Maw))],
+                    "It was not dead. It was between meals. The jaw comes down on you first.",
+                    &[
+                        Effect::Damage(HullPoints(8)),
+                        Effect::Fight(EventFoe::Kind(FoeId::Maw)),
+                    ],
                 ),
             ],
         ),
@@ -321,8 +345,8 @@ pub(super) static BIG_TEETH: EventSpec = EventSpec {
             "Take a tooth",
             &[ends(
                 1,
-                "It rings like a bell when it comes loose, and it goes through plate like butter. You break it up for spikes.",
-                &[Effect::Spikes(Spikes(10))],
+                "It rings like a bell when it comes loose, and it goes through plate like butter, yours too. You break it up for spikes.",
+                &[Effect::Damage(HullPoints(4)), Effect::Spikes(Spikes(10))],
             )],
         ),
     ],
@@ -331,7 +355,7 @@ pub(super) static BIG_TEETH: EventSpec = EventSpec {
         &[ends(
             1,
             "One rib has carving on it. Somebody lived long enough in there to get good at it.",
-            &[Effect::Salvage(Salvage(14))],
+            &[Effect::Salvage(Salvage(10))],
         )],
     ),
 };
@@ -348,14 +372,17 @@ pub(super) static ONE_WARM_ROOM: EventSpec = EventSpec {
             "Go in",
             &[
                 ends(
-                    2,
-                    "You sleep for what feels like a year. When you wake the ship is mended and nobody will say by whom.",
-                    &[Effect::Repair(HullPoints(20))],
+                    1,
+                    "You sleep for what feels like a year. When you wake the worst of the ship is mended and nobody will say by whom.",
+                    &[Effect::Repair(HullPoints(10))],
                 ),
                 ends(
                     1,
-                    "You are in the doorway when you notice the shadow of the bed is wrong.",
-                    &[Effect::Fight(EventFoe::Kind(FoeId::Tangle))],
+                    "You are in the doorway when you notice the shadow of the bed is wrong. It has noticed who went in first.",
+                    &[
+                        Effect::HurtCrew(Health(40)),
+                        Effect::Fight(EventFoe::Kind(FoeId::Tangle)),
+                    ],
                 ),
             ],
         ),
@@ -363,8 +390,12 @@ pub(super) static ONE_WARM_ROOM: EventSpec = EventSpec {
             "Reach in and take one thing",
             &[ends(
                 1,
-                "You take the thing from under the pillow. It was not there when you were small. It hums in your pocket.",
-                &[Effect::AnyItem, Effect::Salvage(Salvage(18))],
+                "You take the thing from under the pillow. It was not there when you were small. It hums in your pocket, and the arm that went in for it has no feeling in it at all.",
+                &[
+                    Effect::HurtCrew(Health(60)),
+                    Effect::AnyItem,
+                    Effect::Salvage(Salvage(12)),
+                ],
             )],
         ),
     ],
@@ -393,14 +424,23 @@ pub(super) static FIRST_WORD: EventSpec = EventSpec {
             "Stay for the rest of it",
             &[
                 ends(
-                    1,
-                    "You stay. When it ends you find you have drawn a map, with your eyes shut, with somebody else's hand.",
-                    &[Effect::Reveal(Distance(8)), Effect::HurtCrew(Health(30))],
+                    3,
+                    "You stay. When it ends you find you have drawn a map, with your eyes shut, with somebody else's hand. It steers better than yours did.",
+                    &[
+                        Effect::Reveal(Distance(8)),
+                        Effect::Learn {
+                            skill: Skill::Helm,
+                            practice: 20,
+                        },
+                    ],
                 ),
                 ends(
-                    1,
-                    "You stay. Something notices that somebody is listening.",
-                    &[Effect::Fight(EventFoe::Local)],
+                    2,
+                    "You stay. Something notices that somebody is listening, and shuts the door on you.",
+                    &[
+                        Effect::Damage(HullPoints(4)),
+                        Effect::Fight(EventFoe::Local),
+                    ],
                 ),
             ],
         ),
@@ -412,11 +452,12 @@ pub(super) static FIRST_WORD: EventSpec = EventSpec {
             },
             &[ends(
                 1,
-                "You play the half you have. There is a pause. It is the kind of pause a person makes. Then the dark ahead clears its throat.",
+                "You play the half you have. There is a pause. It is the kind of pause a person makes. Then the dark ahead clears its throat, and every plate on the ship moves.",
                 &[
+                    Effect::Damage(HullPoints(5)),
                     Effect::Reveal(Distance(6)),
                     Effect::AnyItem,
-                    Effect::Salvage(Salvage(25)),
+                    Effect::Salvage(Salvage(10)),
                 ],
             )],
         ),
@@ -426,7 +467,7 @@ pub(super) static FIRST_WORD: EventSpec = EventSpec {
         &[ends(
             1,
             "You only heard a little of it. It sounded like: come.",
-            &[Effect::Salvage(Salvage(15))],
+            &[Effect::Salvage(Salvage(10))],
         )],
     ),
 };

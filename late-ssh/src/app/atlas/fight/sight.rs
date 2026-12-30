@@ -75,7 +75,7 @@ fn gauges(fight: &Fight, reading: &Reading, sight: Level) -> Gauges {
         scanner: Power(reading.works.scanner),
         medbay: Power(reading.works.medbay),
         guns: Level(reading.sound.guns),
-        layers_max: Layers(reading.layers_most()),
+        layers_max: Layers(reading.layers_most().saturating_add(ours.shields.spare.0)),
         layer: part_of(ours.shields.charge.0, gauge::regrow(reading)),
         dodge: Percent(dodge as u8),
         helm: gauge::helm(ours),

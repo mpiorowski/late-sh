@@ -106,6 +106,8 @@ fn point(fight: &mut Fight, habit: Habit, slot: usize) {
     let action = fight.foe.guns[slot].gun.spec().action;
     let ours = &fight.captain;
     let room = match (action, habit) {
+        // What goes through a shield goes for the crew.
+        (GunAction::Spike { .. }, Habit::Boards) => sorest(ours),
         // Motes go where the crew are thinnest, whoever throws them.
         (GunAction::Brood { .. }, _) | (_, Habit::Boards) => thinnest(ours),
         (_, Habit::Hunts(system)) => gauge::room_of(ours, RoomUse::System(system)),
@@ -236,6 +238,16 @@ fn thinnest(ours: &Vessel) -> Option<RoomId> {
                 .min();
             (nearest, std::cmp::Reverse(*room))
         })
+}
+
+/// Where whoever of the crew is nearest to death stands.
+fn sorest(ours: &Vessel) -> Option<RoomId> {
+    ours.people
+        .iter()
+        .filter(|person| person.side == Side::Captain)
+        .filter_map(|person| Some((person.health, person.id, gauge::room_with(ours, person)?)))
+        .min_by_key(|(health, id, _)| (*health, *id))
+        .map(|(_, _, room)| room)
 }
 
 /// A boarder with nothing left to break goes on to the nearest room that

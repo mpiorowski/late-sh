@@ -38,6 +38,16 @@ pub(super) struct Bends {
     pub faster_drive: u32,
     pub slower_static: u32,
     pub faster_repair: u32,
+    /// The system whose room static never takes.
+    pub keeps_static_out: Option<System>,
+    pub guns_keep_charge: bool,
+    pub engines_at_once: bool,
+    pub layers_for_crew: bool,
+    pub stops_lines: bool,
+    /// The most power rooms full of static give.
+    pub static_powers: u8,
+    /// Health a boarder loses a beat in a dark room.
+    pub chokes_boarders: u32,
 }
 
 impl Bends {
@@ -63,6 +73,17 @@ impl Bends {
                 }
                 PartEffect::FasterRepair(by) => {
                     bends.faster_repair = bends.faster_repair.max(u32::from(by.0));
+                }
+                PartEffect::KeepsStaticOut(system) => bends.keeps_static_out = Some(system),
+                PartEffect::GunsKeepCharge => bends.guns_keep_charge = true,
+                PartEffect::EnginesAtOnce => bends.engines_at_once = true,
+                PartEffect::LayersForCrew => bends.layers_for_crew = true,
+                PartEffect::StopsLines => bends.stops_lines = true,
+                PartEffect::StaticPowers(most) => {
+                    bends.static_powers = bends.static_powers.max(most.0);
+                }
+                PartEffect::ChokesBoarders(health) => {
+                    bends.chokes_boarders = bends.chokes_boarders.max(u32::from(health.0));
                 }
                 PartEffect::Key
                 | PartEffect::CarriesWrecks
@@ -266,7 +287,13 @@ pub(super) fn read(vessel: &Vessel, condition: Option<ConditionId>) -> Reading {
         medbay: vessel.systems.medbay.level.0,
     };
     let mut quiet = PerSystem::ONES;
-    let mut gives = vessel.reactor.0.saturating_add(weather.more_power);
+    let burning = vessel.rooms.iter().filter(|room| room.noise.is_some());
+    let stoked = burning.fold(0u8, |sum, _| sum.saturating_add(numbers::STATIC_STOKES));
+    let mut gives = vessel
+        .reactor
+        .0
+        .saturating_add(weather.more_power)
+        .saturating_add(stoked.min(bends.static_powers));
     let rooms = vessel.design.blueprint().rooms;
     for (plan, room) in rooms.iter().zip(&vessel.rooms) {
         let jammed = room.jam.map_or(0, |jam| jam.power.0);
@@ -448,6 +475,14 @@ pub(super) fn room_with(vessel: &Vessel, person: &Person) -> Option<RoomId> {
         .iter()
         .position(|room| room.floor.contains(person.at))?;
     Some(RoomId(place as u8))
+}
+
+/// Whether the system of a room takes no power. `None` in a room with none.
+pub(super) fn is_dark(vessel: &Vessel, reading: &Reading, room: RoomId) -> Option<bool> {
+    match vessel.design.blueprint().rooms[usize::from(room.0)].holds {
+        RoomUse::System(system) => Some(reading.takes.get(system) == 0),
+        RoomUse::Helm | RoomUse::Heart | RoomUse::Plain => None,
+    }
 }
 
 pub(super) fn mastery(person: &Person, skill: Skill) -> Mastery {

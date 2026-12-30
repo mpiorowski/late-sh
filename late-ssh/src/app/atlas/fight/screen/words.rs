@@ -110,7 +110,12 @@ pub(super) fn moment(view: &FightView<'_>, guard: Guard, moment: &Moment) -> Opt
         },
         Moment::StaticTook { on, room } => match (on, room) {
             (Side::Captain, Some(room)) => {
-                said(Tone::Bad, format!("Static in the {}.", our(*room)))
+                let room = our(*room);
+                let words = match gauge::read(view.ours, view.condition).bends.static_powers {
+                    0 => format!("Static in the {room}."),
+                    _ => format!("Static in the {room}, and it feeds the reactor."),
+                };
+                said(Tone::Bad, words)
             }
             (Side::Captain, None) => said(Tone::Bad, "Static aboard."),
             (Side::Foe, room) => match room.and_then(|room| part_name(&view.foe, room)) {
@@ -162,6 +167,67 @@ pub(super) fn moment(view: &FightView<'_>, guard: Guard, moment: &Moment) -> Opt
         Moment::DriveReady { side: Side::Foe } => {
             said(Tone::Bad, format!("{the_foe} can jump away now."))
         }
+        Moment::Waits {
+            from: Side::Captain,
+        } => said(Tone::Good, "Your shot waits outside its shut shell."),
+        Moment::Waits { from: Side::Foe } => {
+            said(Tone::Bad, "Its shot waits outside your shut shell.")
+        }
+        Moment::Turned {
+            by: Side::Captain,
+            shot,
+        } => said(
+            Tone::Good,
+            match shot {
+                Some(gun) => format!("You turn its {} back at it.", gun.spec().name),
+                None => "You turn its shot back at it.".to_string(),
+            },
+        ),
+        Moment::Turned {
+            by: Side::Foe,
+            shot,
+        } => said(
+            Tone::Bad,
+            match shot {
+                Some(gun) => format!("{the_foe} turns your {} back at you.", gun.spec().name),
+                None => format!("{the_foe} turns your shot back at you."),
+            },
+        ),
+        Moment::Burned {
+            on,
+            room: _,
+            hull: HullPoints(n),
+        } => match on {
+            Side::Captain => said(Tone::Bad, format!("Your gun burns {n} of your own hull.")),
+            Side::Foe => said(Tone::Good, format!("Its gun burns {n} of its own hull.")),
+        },
+        Moment::LayerKept { by } => match by {
+            Side::Captain => said(Tone::Good, "The layer it lost is on your shield now."),
+            Side::Foe => said(Tone::Bad, "The layer you lost is on its shield now."),
+        },
+        Moment::LayerForCrew { on } => match on {
+            Side::Captain => said(
+                Tone::Good,
+                "A layer goes down, and nobody in there is hurt.",
+            ),
+            Side::Foe => said(
+                Tone::Plain,
+                "It gives a layer, and nobody aboard it is hurt.",
+            ),
+        },
+        Moment::LineStopped { on } => match on {
+            Side::Captain => said(Tone::Good, "The line stops at your first door."),
+            Side::Foe => said(Tone::Plain, "Your line stops at its first door."),
+        },
+        Moment::StaticKeptOut { on, room } => match on {
+            Side::Captain => said(
+                Tone::Good,
+                format!("Static finds no way into the {}.", our(*room)),
+            ),
+            Side::Foe => part_name(&view.foe, *room).and_then(|part| {
+                said(Tone::Plain, format!("Static finds no way into its {part}."))
+            }),
+        },
         Moment::Ended(end) => said(end_tone(*end), ending(*end, shape(&view.foe).name)),
     }
 }
@@ -292,6 +358,8 @@ pub(super) enum Advice {
     Mend,
     WaitForJam,
     FightMotes,
+    /// On a ship whose dark rooms are bad for them.
+    ChokeMotes,
     Heal,
 }
 
@@ -319,8 +387,17 @@ impl Advice {
                 }
             }
             Moment::Boarded {
-                on: Side::Captain, ..
-            } => Some(Advice::FightMotes),
+                on: Side::Captain,
+                room,
+                motes: _,
+            } => {
+                let reading = gauge::read(view.ours, view.condition);
+                let is_fed = gauge::is_dark(view.ours, &reading, *room) == Some(false);
+                match reading.bends.chokes_boarders > 0 && is_fed {
+                    true => Some(Advice::ChokeMotes),
+                    false => Some(Advice::FightMotes),
+                }
+            }
             Moment::BadlyHurt { .. } => {
                 (view.ours.systems.medbay.level > Level(0)).then_some(Advice::Heal)
             }
@@ -339,6 +416,13 @@ impl Advice {
             | Moment::Died { .. }
             | Moment::Learned { .. }
             | Moment::DriveReady { .. }
+            | Moment::Waits { .. }
+            | Moment::Turned { .. }
+            | Moment::Burned { .. }
+            | Moment::LayerKept { .. }
+            | Moment::LayerForCrew { .. }
+            | Moment::LineStopped { .. }
+            | Moment::StaticKeptOut { .. }
             | Moment::Ended(_) => None,
         }
     }
@@ -356,6 +440,9 @@ impl Advice {
             Advice::FightMotes => {
                 "Send crew into that room to fight them, more than one if you can."
             }
+            Advice::ChokeMotes => {
+                "Cut that room's power and they choke in the dark, or send crew in to fight."
+            }
             Advice::Heal => "The medbay heals whoever stands in it, as long as it has power.",
         }
     }
@@ -367,6 +454,7 @@ impl Advice {
             Advice::Mend => "Crew in the room mend it.",
             Advice::WaitForJam => "The jam wears off by itself.",
             Advice::FightMotes => "Send crew in to fight them.",
+            Advice::ChokeMotes => "Cut the room's power: they choke.",
             Advice::Heal => "The medbay heals, with power.",
         }
     }

@@ -394,6 +394,150 @@ the tallest there is, with one row for its rhythm and its guns, 80 by 24
 | d medbay  · off       │                                  │
 | Space clock · 1-9 crew · A-Z aim · arrows power · Enter fire · j jump
 
+a patient knock waits outside a shut howler and a tally has saved two, 120 by 36
+| ▸▸ RUNNING  ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+| skiff ━━━━━━━━━━━━━━ 30/30  shield )                                  B howler ━━━━━━━━━ 17/17 shield )
+|        .
+|           .                                                            ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+|                                                      ·                ╭┃          S ▄▄▄█████▄▄▄         ┃
+|   .           ' '    '                               ·                │┃         ▄███▓▓▓▓▓▓▓▓███▄       ┃
+|       .         ┌e eng┬s shi┬g gun┐          ╮                     .  │┃    )  ▄██▀▄▄▄▄▄▄▄▄▄▓▓▓▓██▄ ·   ┃
+|             ▐███│     │  3  │  2  ├h hel╮    │                        │┃  )  )▟█▀▟T ┌────┐ ▀▙▓L▓▓██▙    ┃
+|             ▐███│··    ▮▮    ▮▮·        ╰╮  '│                        │┃)  ) )██▐▌ ┌┘(())└┐ ▐▌▓█▓█▓█H▓▒░┃      ·
+|               · ├── ──┼── ──┼c sca┤  1   ╞══'│                 waits ●│┃)  ) )██▐▌ │((()))│ ▐▌▓▓▀▓▓██▓▒░┃
+|             ▐███│     │                 ╭╯   │   .   '  ·             │┃)  ) )██▐▌ └┐(())┌┘ ▐▌▓█▄█▓██▓▒░┃
+|             ▐███│·          │▮▮▮  ├─────╯   ·│         '·             │┃  )  )▜█▄▜▄ └────┘ ▄▛▓▓▓▓██▛    ┃
+|                 └d med┴b bun┴─────┘          ╯                        │┃    )  ▀██▄▀▀▀▀▀▀▀▀▀▓▓▓▓██▀     ┃
+|                                                                       │┃         ▀E██▓▓▓▓▓▓▓▓███▀       ┃
+|               .  ·                                                    ╰┃            ▀▀▀█████▀▀▀         ┃
+|                                            '                           ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+|                                        '              ·      ·                                                '
+|                                                                                    ·
+| aim B body   T throat ▮▮▮▮   S skull ▮▮   L lungs   E ears   H haunch ▮
+| rhythm     howling  shell shut, pouring ━━────── 10s  then breathing in: shell open, holding its fire
+| its guns   howl ──────── at the ship  flick ──────── at the ship
+|──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+| power 1 free of 8, guns +12% │ f fire all                      j jump ─────  0% │ crew                       a alarms
+|▸s shields ▮▮ full            │▹patient knock   1 ──────────── body        hold  │ 1 Osk       ━━━━━━━━ helm
+| e engines ·· dodge 0%        │ tally           1  READY 2/3   body        hold  │ 2 Marlo     ━━━━━━━━ guns
+| c scanner ▮▮▮ all            │                                                  │ 3 Teodra    ━━━━━━━━ shields
+| d medbay  · off              │                                                  │
+|
+| ▸ Your shot waits outside its shut shell.
+|
+|
+|
+|
+| Space clock · 1-9 crew · A-Z aim · arrows power · Tab gun · Enter fire · r auto · f fire all · j jump · a alarms
+
+the same, 80 by 24
+| ▸▸ RUNNING  ─────────────────────────────────────────────────────────────────
+| skiff ━━━━━━━━━━━━━━ 30/30  shield )       B howler ━━━━━━━━━ 17/17 shield )
+|        .                                ╭┏          S ▄▄▄█████▄▄▄         ┓
+|           .                             │┃         ▄███▓▓▓▓▓▓▓▓███▄       ┃
+|       ┌e eng┬s shi┬g gun┐          ╮    │┃    )  ▄██▀▄▄▄▄▄▄▄▄▄▓▓▓▓██▄     ┃
+|   ▐███│     │  3  │  2  ├h hel╮    │    │┃  )  )▟█▀▟T ┌────┐ ▀▙▓L▓▓██▙    ┃
+|   ▐███│··    ▮▮    ▮▮·        ╰╮   │    │┃)  ) )██▐▌ ┌┘(())└┐ ▐▌▓█▓█▓█H▓▒░┃
+|       ├── ──┼── ──┼c sca┤  1   ╞══ │   ●│┃)  ) )██▐▌ │((()))│ ▐▌▓▓▀▓▓██▓▒░┃
+|   ▐███│     │                 ╭╯   │    │┃)  ) )██▐▌ └┐(())┌┘ ▐▌▓█▄█▓██▓▒░┃
+|   ▐███│·          │▮▮▮  ├─────╯    │    │┃  )  )▜█▄▜▄ └────┘ ▄▛▓▓▓▓██▛    ┃
+|       └d med┴b bun┴─────┘         .╯    │┃    )  ▀██▄▀▀▀▀▀▀▀▀▀▓▓▓▓██▀     ┃
+|                                         │┃  ·      ▀E██▓▓▓▓▓▓▓▓███▀       ┃
+|                                         ╰┗            ▀▀▀█████▀▀▀         ┛
+| rhythm     howling  shell shut, pouring ━━────── 10s  then open, holds fire
+| its guns   howl ──────── at the ship  flick ──────── at the ship
+| free 1/8, guns +12%   │ f fire all      j jump ─────  0% │ crew      a alarms
+|▸s shields ▮▮ full     │▹patient kno 1 ────── body    hold│ 1 Osk    ━━━ helm
+| e engines ·· dodge 0% │ tally       1  2/3   body    hold│ 2 Marlo  ━━━ guns
+| c scanner ▮▮▮ all     │                                  │ 3 Teodra ━━━ at s
+| d medbay  · off       │                                  │
+| ▸ Your shot waits outside its shut shell.
+| Space clock · 1-9 crew · A-Z aim · arrows power · Enter fire · j jump
+
+a shot turned back and a bone gun fired, 80 by 24
+| ▸▸ RUNNING  ─────────────────────────────────────────────────────────────────
+| skiff ━━━━━━━━━━━━━━ 30/30  shield )       B lurk ━━━━━━━━━ 23/23 shield )
+|        ┌e eng┬s shi┬g gun┐          ╮       ╭           .S%%%%%%%%:.
+|    ▐███│     │  3  │ -1  ├h hel╮    │       │     E@)(@):%%%%%%%%%%:.
+|    ▐███│··    ▮▮    ▮··        ╰╮   │       │    /(@)(@):%%%%%%%%%%%:
+|   .    ├── ──┼── ──┼c sca┤  1   ╞══ back    │   /  ::   ":"::::":"  `
+|    ▐███│     │                 ╭╯   │       │  <TVVVVV:H{{{<3}}}:A=~~=~-_
+|    ▐███│·          │▮▮▮  ├─────╯    │  ·    │   ^^^^^^:{{{{{}}}}:=~~=~~-
+|        └d med┴b bun┴─────┘          ╯       ╰     \\ \\    // //
+| aim B body   E eyes ▮   S shell ▮▮   T throat ▮▮   H heart   A tail ▮
+| its guns   spit ──────── at the ship  flick ──────── at the ship
+|──────────────────────────────────────────────────────────────────────────────
+| free 2/8, guns +24%   │ f fire all      j jump ─────  0% │ crew      a alarms
+|▸s shields ▮▮ full     │▹return post 1 ────── body    hold│ 1 Osk    ━━━ helm
+| e engines ·· dodge 0% │ bone gun    0 ────── body    hold│ 2 Marlo  ━━━ guns
+| c scanner ▮▮▮ all     │                                  │ 3 Teodra ━━━ at s
+| d medbay  · off       │                                  │
+| ▸ You turn its spit back at it.
+| ▸ Your gun burns 1 of your own hull.
+|
+|
+| Space clock · 1-9 crew · A-Z aim · arrows power · Enter fire · j jump
+
+static feeds the reactor, a dark gun keeps its charge, a layer and a door save the crew, 120 by 36
+| ▸▸ RUNNING  ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+| skiff ━━━━━━━━━━━━━━ 30/30  shield )                                  B lurk ━━━━━━━━━ 23/23 shield )
+|        .
+|           .
+|                                                      ·
+|   .           ' '    '                               ·
+|       .                                                            .                                ·
+|                · ┌e eng▓s shi┬g gun┐   ·      ╮                           ╭           .S%%%%%%%%:.
+|              ▐███│     │▚▒3  │  2  ├h hel╮  ' │                           │     E@)(@):%%%%%%%%%%:.            ·
+|              ▐███│··    ▯▓  ░ ▮··        ╰╮ ' │                           │    /(@)(@):%%%%%%%%%%%:
+|                  ├── ──┼── ─▝┼c sca┤  1   ╞══ │  .   '  ·                 │   /  ::   ":"::::":"  `
+|              ▐███│     │                 ╭╯ · │        '·                 │  <TVVVVV:H{{{<3}}}:A=~~=~-_
+|              ▐███│·          │▮▮▮  ├─────╯    │                           │   ^^^^^^:{{{{{}}}}:=~~=~~-
+|                  └d med┴b bun┴─────┘          ╯                           ╰     \\ \\    // //
+|               .  ·
+|                                            '                                                .
+|                                        '              ·      ·                                                '
+|                                                                                    ·
+|                                                     ·                                .               .
+| aim B body   E eyes ▮   S shell ▮▮   T throat ▮▮   H heart   A tail ▮
+| its guns   spit ──────── at the ship  flick ──────── at the ship
+|──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+| free 4/10, guns +48%         │ f fire all                      j jump ─────  0% │ crew                       a alarms
+|▸s shields ▯▯ static          │▹light pulse     1 ──────────── body        hold  │ 1 Osk       ━━━━━━━━ helm
+| e engines ·· dodge 0%        │ light pulse     1   dark 72%   body        hold  │ 2 Marlo     ━━━━━━━━ guns
+| c scanner ▮▮▮ all            │                                                  │ 3 Teodra    ━━━━━━━━ shields
+| d medbay  · off              │                                                  │
+|
+|   Static in the shields, and it feeds the reactor.
+|   Static finds no way into the guns.
+| ▸ The line stops at your first door.
+| ▸ A layer goes down, and nobody in there is hurt.
+|
+| Space clock · 1-9 crew · A-Z aim · arrows power · Tab gun · Enter fire · r auto · f fire all · j jump · a alarms
+
+the same, 80 by 24
+| ▸▸ RUNNING  ─────────────────────────────────────────────────────────────────
+| skiff ━━━━━━━━━━━━━━ 30/30  shield )       B lurk ━━━━━━━━━ 23/23 shield )
+|        ┌e eng▓s shi┬g gun┐          ╮       ╭           .S%%%%%%%%:.
+|    ▐███│     │▚▒3  │  2  ├h hel╮    │       │     E@)(@):%%%%%%%%%%:.
+|    ▐███│··    ▯▓  ░ ▮··        ╰╮   │       │    /(@)(@):%%%%%%%%%%%:
+|   .    ├── ──┼── ─▝┼c sca┤  1   ╞══ │       │   /  ::   ":"::::":"  `
+|    ▐███│     │                 ╭╯   │       │  <TVVVVV:H{{{<3}}}:A=~~=~-_
+|    ▐███│·          │▮▮▮  ├─────╯    │  ·    │   ^^^^^^:{{{{{}}}}:=~~=~~-
+|        └d med┴b bun┴─────┘          ╯       ╰     \\ \\    // //
+| aim B body   E eyes ▮   S shell ▮▮   T throat ▮▮   H heart   A tail ▮
+| its guns   spit ──────── at the ship  flick ──────── at the ship
+|──────────────────────────────────────────────────────────────────────────────
+| free 4/10, guns +48%  │ f fire all      j jump ─────  0% │ crew      a alarms
+|▸s shields ▯▯ static   │▹light pulse 1 ────── body    hold│ 1 Osk    ━━━ helm
+| e engines ·· dodge 0% │ light pulse 1  72%   body    hold│ 2 Marlo  ━━━ guns
+| c scanner ▮▮▮ all     │                                  │ 3 Teodra ━━━ at s
+| d medbay  · off       │                                  │
+|   Static in the shields, and it feeds the reactor.
+|   Static finds no way into the guns.
+| ▸ The line stops at your first door.
+| ▸ A layer goes down, and nobody in there is hurt.
+| Space clock · 1-9 crew · A-Z aim · arrows power · Enter fire · j jump
+
 won, 80 by 24
 |    OVER     ─────────────────────────────────────────────────────────────────
 | skiff ━━━━━━━─────── 17/30                 B lurk ───────── 0/23 shield )

@@ -6,14 +6,17 @@ use super::guns::GunId;
 use super::hulls::{FIRST_SHIP, HullId};
 use super::locks::LockId;
 use super::model::{
-    ConditionRule, Effect, EventFoe, EventOutcome, FoeSpec, GunAction, Hit, Market, Nature,
-    PartEffect, Rank, Requirement, Tier,
+    ConditionRule, Effect, EventFoe, EventOutcome, FoeSpec, GunAction, Hit, Knack, Market, Nature,
+    PartEffect, PartFrom, Rank, Requirement, Tier,
 };
 use super::parts::PartId;
 use super::signal::{HEART_FOE, VoiceId};
+use super::stations::{self, Ground, StationId};
+use crate::app::atlas::expedition::Salvage;
 use crate::app::atlas::ship::blueprint::{
     ArtSize, Blueprint, FOE_ART, HULL_ART, RoomId, RoomUse, System, Tile,
 };
+use crate::app::atlas::ship::model::Item;
 use crate::app::atlas::unit::{Beats, Level, Power, Spikes};
 
 /// The systems a hull has a room for, all of them.
@@ -217,6 +220,11 @@ fn words() -> Vec<(&'static str, usize)> {
         words.push((event.safe.label, LABEL_COLUMNS));
         words.extend(outcomes_words(event.safe.outcomes));
     }
+    for id in StationId::ALL {
+        let station = id.spec();
+        words.extend([(station.kind, 16), (station.looks, TITLE_COLUMNS)]);
+        words.extend(station.keeper.iter().map(|line| (*line, LINE_COLUMNS)));
+    }
     words.extend(CREW_NAMES.iter().map(|name| (*name, 10)));
     words.extend(VoiceId::ALL.map(|voice| (voice.name(), 16)));
     words
@@ -233,7 +241,8 @@ fn every_word_a_player_reads_is_plain_and_fits() {
 
 #[test]
 fn nothing_shares_a_name_with_another_of_its_kind() {
-    let kinds: [Vec<&str>; 6] = [
+    let kinds: [Vec<&str>; 7] = [
+        StationId::ALL.map(|id| id.spec().kind).to_vec(),
         HullId::ALL.map(|id| id.spec().name).to_vec(),
         FoeId::ALL.map(|id| id.spec().name).to_vec(),
         GunId::ALL.map(|id| id.spec().name).to_vec(),
@@ -285,6 +294,135 @@ fn every_event_can_be_refused_and_every_event_can_be_risked() {
     }
 }
 
+/// Over the events of a tier, what the bold choices open to every ship pay is
+/// about what they cost and what the safe one would have brought together, so
+/// neither is right every time. Every one of them can go wrong or has a price.
+#[test]
+fn a_bold_choice_is_a_bet() {
+    for tier in [Tier::Near, Tier::Mid, Tier::Far, Tier::Deep] {
+        let (mut won, mut lost, mut bets) = (0, 0, 0);
+        let (mut sure, mut safes) = (0, 0);
+        for id in EventId::ALL.into_iter().filter(|id| id.spec().tier == tier) {
+            let event = id.spec();
+            for choice in event.bold.iter().filter(|choice| choice.needs.is_none()) {
+                let (pays, costs) = stakes(tier, choice.outcomes);
+                assert!(costs > 0, "{id:?}: {} is free", choice.label);
+                (won, lost, bets) = (won + pays, lost + costs, bets + 1);
+            }
+            (sure, safes) = (sure + stakes(tier, event.safe.outcomes).0, safes + 1);
+        }
+        let (won, lost, sure) = (won / bets, lost / bets, sure / safes);
+        let share = 100 * (lost + sure) / won;
+        assert!(
+            (90..=115).contains(&share),
+            "{tier:?}: a bold choice pays {won}, costs {lost}, and the safe one pays {sure}"
+        );
+    }
+}
+
+/// What a choice pays and what it costs, by the odds of its outcomes, in
+/// hundredths of a salvage.
+fn stakes(tier: Tier, outcomes: &[EventOutcome]) -> (i64, i64) {
+    let whole: i64 = outcomes.iter().map(|one| i64::from(one.weight)).sum();
+    let (mut pays, mut costs) = (0, 0);
+    for outcome in outcomes {
+        for effect in outcome.effects {
+            let worth = 100 * i64::from(outcome.weight) * worth_on_a_trip(tier, *effect) / 10;
+            match harms(*effect) {
+                true => costs += worth,
+                false => pays += worth,
+            }
+        }
+    }
+    (pays / whole, costs / whole)
+}
+
+/// What an effect is worth, or costs, to a ship out in `tier`, in tenths of a
+/// salvage. A point of hull is worth what it earns when it is spent on a
+/// fight there: the salvage of a plain foe for the quarter of a hull it
+/// takes. A fight is what a plain ship loses by it over all, won and lost.
+/// The rest is by the prices of a store. Judged by hand, not measured.
+fn worth_on_a_trip(tier: Tier, effect: Effect) -> i64 {
+    struct Rates {
+        hull: i64,
+        fuel: i64,
+        /// Ten points of somebody's health.
+        health: i64,
+        item: i64,
+        hand: i64,
+        spike: i64,
+        /// A sector's distance further to see.
+        reach: i64,
+        rumour: i64,
+        fight: i64,
+        design: i64,
+    }
+    let rates = match tier {
+        Tier::Near => Rates {
+            hull: 15,
+            fuel: 20,
+            health: 15,
+            item: 150,
+            hand: 100,
+            spike: 20,
+            reach: 20,
+            rumour: 60,
+            fight: 40,
+            design: 400,
+        },
+        Tier::Mid => Rates {
+            hull: 20,
+            fuel: 25,
+            health: 20,
+            item: 180,
+            hand: 120,
+            spike: 20,
+            reach: 25,
+            rumour: 80,
+            fight: 70,
+            design: 400,
+        },
+        Tier::Far => Rates {
+            hull: 30,
+            fuel: 30,
+            health: 30,
+            item: 220,
+            hand: 140,
+            spike: 25,
+            reach: 30,
+            rumour: 80,
+            fight: 110,
+            design: 400,
+        },
+        Tier::Deep | Tier::Source => Rates {
+            hull: 45,
+            fuel: 40,
+            health: 40,
+            item: 250,
+            hand: 140,
+            spike: 30,
+            reach: 35,
+            rumour: 100,
+            fight: 180,
+            design: 600,
+        },
+    };
+    match effect {
+        Effect::Salvage(salvage) | Effect::LoseSalvage(salvage) => 10 * i64::from(salvage.0),
+        Effect::Fuel(fuel) | Effect::LoseFuel(fuel) => rates.fuel * i64::from(fuel.0),
+        Effect::Spikes(spikes) => rates.spike * i64::from(spikes.0),
+        Effect::Item(_) | Effect::AnyItem => rates.item,
+        Effect::Design(_) => rates.design,
+        Effect::Repair(points) | Effect::Damage(points) => rates.hull * i64::from(points.0),
+        Effect::HurtCrew(health) => rates.health * i64::from(health.0) / 10,
+        Effect::Recruit(_) => rates.hand,
+        Effect::Learn { practice, .. } => 5 * i64::from(practice),
+        Effect::Reveal(reach) => rates.reach * i64::from(reach.0),
+        Effect::Rumour => rates.rumour,
+        Effect::Fight(_) => rates.fight,
+    }
+}
+
 #[test]
 fn what_is_behind_a_lock_is_a_gift() {
     for id in LockId::ALL {
@@ -308,7 +446,8 @@ fn harms(effect: Effect) -> bool {
         | Effect::Repair(_)
         | Effect::Recruit(_)
         | Effect::Learn { .. }
-        | Effect::Reveal(_) => false,
+        | Effect::Reveal(_)
+        | Effect::Rumour => false,
     }
 }
 
@@ -378,15 +517,25 @@ fn every_hull_has_a_room_for_everything_and_the_first_ship_fits_in_its_own() {
     assert!(Level(takes) <= FIRST_SHIP.systems.guns);
 }
 
+/// Who a gun is fired at: a glyph has no crew to hurt.
+#[derive(Clone, Copy)]
+enum FiredAt {
+    Crewed,
+    Glyph,
+}
+
 /// What a gun gives, more being better, for comparing two of one family.
 /// Families are not compared: they are for different things.
-fn strengths(gun: GunId) -> (&'static str, Vec<i32>) {
+fn strengths(gun: GunId, at: FiredAt) -> (&'static str, Vec<i32>) {
     let spec = gun.spec();
     let of = |hit: Hit| {
         vec![
             i32::from(hit.hull.0),
             i32::from(hit.room.0),
-            i32::from(hit.crew.0),
+            match at {
+                FiredAt::Crewed => i32::from(hit.crew.0),
+                FiredAt::Glyph => 0,
+            },
             i32::from(hit.leaves_static.0),
         ]
     };
@@ -407,22 +556,37 @@ fn strengths(gun: GunId) -> (&'static str, Vec<i32>) {
 
 #[test]
 fn no_gun_is_simply_better_than_another_of_its_family() {
-    let ships: Vec<GunId> = GunId::ALL
-        .into_iter()
-        .filter(|gun| match gun.spec().market {
-            Market::Ships { .. } => true,
-            Market::Bodies => false,
-        })
-        .collect();
-    for one in &ships {
-        for other in &ships {
-            let ((family, ones), (others_family, others)) = (strengths(*one), strengths(*other));
-            if one == other || family != others_family {
-                continue;
-            }
-            let better = ones.iter().zip(&others).all(|(one, other)| one >= other);
+    let mut ships: Vec<GunId> = Vec::new();
+    let mut kept: Vec<GunId> = Vec::new();
+    for gun in GunId::ALL {
+        match gun.spec().market {
+            Market::Ships { .. } => ships.push(gun),
+            Market::Stations => kept.push(gun),
+            Market::Bodies => {}
+        }
+    }
+    let is_better = |one: GunId, other: GunId, at: FiredAt| {
+        let ((family, ones), (others_family, others)) = (strengths(one, at), strengths(other, at));
+        family == others_family && ones.iter().zip(&others).all(|(one, other)| one >= other)
+    };
+    for other in ships.iter().copied() {
+        for one in ships.iter().copied().filter(|one| *one != other) {
+            let better = is_better(one, other, FiredAt::Crewed);
             assert!(!better, "nobody would fit {other:?} over {one:?}");
         }
+        // What a station keeps is paid for its knack, and hits with less.
+        for one in kept.iter().copied() {
+            let better = is_better(one, other, FiredAt::Glyph);
+            assert!(!better, "{one:?} is {other:?} and a knack for nothing");
+        }
+    }
+}
+
+/// How full a gun is is a part of what it takes to fill.
+#[test]
+fn every_gun_takes_time_to_charge() {
+    for gun in GunId::ALL {
+        assert!(gun.spec().charge > Beats(0), "{gun:?}");
     }
 }
 
@@ -474,5 +638,94 @@ fn every_vessel_has_rooms_enough_and_no_more_guns_than_a_fight_counts() {
             rooms >= 2 && guns < 32,
             "{name}: {rooms} rooms, {guns} guns"
         );
+    }
+}
+
+/// Everything the tables mark as a station's.
+fn signature_things() -> Vec<Item> {
+    let guns = GunId::ALL
+        .into_iter()
+        .filter(|gun| gun.spec().market == Market::Stations)
+        .map(Item::Gun);
+    let parts = PartId::ALL
+        .into_iter()
+        .filter(|part| part.spec().from == PartFrom::Stations)
+        .map(Item::Part);
+    guns.chain(parts).collect()
+}
+
+#[test]
+fn every_signature_thing_is_kept_by_one_kind_of_station_and_nothing_else_is() {
+    let kept: Vec<Item> = StationId::ALL
+        .into_iter()
+        .flat_map(|id| id.spec().keeps)
+        .map(|kept| kept.item)
+        .collect();
+    let things = signature_things();
+    for thing in &things {
+        let at = kept.iter().filter(|item| *item == thing).count();
+        assert_eq!(at, 1, "{thing:?}");
+        assert!(stations::price(*thing) > Some(Salvage(0)), "{thing:?}");
+    }
+    assert_eq!(kept.len(), things.len(), "{kept:?}");
+    for id in StationId::ALL {
+        assert!((1..=2).contains(&id.spec().keeps.len()), "{id:?}");
+        assert!(!id.spec().keeper.is_empty(), "{id:?} says nothing");
+    }
+}
+
+/// A signature gun that bends nothing is only another gun, and one of the
+/// stores that bends something is one everybody has.
+#[test]
+fn a_gun_bends_a_rule_exactly_when_a_station_keeps_it() {
+    for gun in GunId::ALL {
+        let spec = gun.spec();
+        let kept = spec.market == Market::Stations;
+        assert_eq!(kept, spec.knack != Knack::Plain, "{gun:?}");
+    }
+}
+
+/// The seven of a world, from the source inward. Any kind that may stand on
+/// a ground and is not picked yet will do there, but the last has to answer a
+/// voice if none before it does: whatever came before, there is one left.
+#[test]
+fn a_world_is_never_short_of_a_kind_of_station() {
+    let grounds = [
+        Ground::NearSource,
+        Ground::Deep,
+        Ground::Deep,
+        Ground::Deep,
+        Ground::BeforeWall,
+        Ground::BeforeWall,
+        Ground::Shallows,
+    ];
+    pick_on(&grounds, &mut Vec::new());
+}
+
+/// Every way to go on from what is picked.
+fn pick_on(grounds: &[Ground], picked: &mut Vec<StationId>) {
+    let Some((ground, rest)) = grounds.split_first() else {
+        return;
+    };
+    let answers = |id: &StationId| id.spec().answers.is_some();
+    let needs_answer = rest.is_empty() && !picked.iter().any(answers);
+    let open: Vec<StationId> = StationId::ALL
+        .into_iter()
+        .filter(|id| id.spec().stands.contains(ground) && !picked.contains(id))
+        .filter(|id| !needs_answer || answers(id))
+        .collect();
+    assert!(!open.is_empty(), "nothing for {ground:?} after {picked:?}");
+    for id in open {
+        picked.push(id);
+        pick_on(rest, picked);
+        picked.pop();
+    }
+}
+
+#[test]
+fn every_voice_has_an_answer_somewhere() {
+    for voice in VoiceId::ALL {
+        let answers = |id: &StationId| id.spec().answers == Some(voice);
+        assert!(StationId::ALL.iter().any(answers), "{voice:?}");
     }
 }
