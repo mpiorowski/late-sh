@@ -224,6 +224,32 @@ fn ws_payload_set_muted_and_set_volume_parse() {
     ));
 }
 
+/// The player report is its own event, never a `client_state` (which the
+/// audio alignment counts), and a player this server does not know still
+/// parses: it is dropped by name, not as a broken payload.
+#[test]
+fn ws_payload_youtube_player_is_its_own_event_and_takes_any_name() {
+    for (wire, expected) in [
+        ("mpv", Some(YoutubePlayer::Mpv)),
+        ("webview_no_tools", Some(YoutubePlayer::WebviewNoTools)),
+        (
+            "webview_after_failure",
+            Some(YoutubePlayer::WebviewAfterFailure),
+        ),
+        ("webview_forced", Some(YoutubePlayer::WebviewForced)),
+        ("vlc", None),
+    ] {
+        let json = format!(r#"{{"event": "youtube_player", "player": "{wire}"}}"#);
+        let WsPayload::YoutubePlayer { player } = serde_json::from_str(&json).unwrap() else {
+            panic!("expected a youtube_player payload for {wire}");
+        };
+        assert_eq!(YoutubePlayer::parse(&player), expected, "{wire}");
+        if let Some(known) = expected {
+            assert_eq!(known.label(), wire);
+        }
+    }
+}
+
 #[test]
 fn ws_payload_unknown_event_fails() {
     let json = r#"{"event": "unknown"}"#;

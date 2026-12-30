@@ -29,6 +29,7 @@ Primary responsibilities:
 - Linux MPRIS publication for the selected YouTube, Icecast, or radio track
 - LiveKit voice capture/playout for native desktop CLI users, controlled over the pair WebSocket
 - News watch: plays a shared YouTube link in the terminal through the user's own `mpv` and `yt-dlp`, in a rectangle the TUI reserves
+- The YouTube queue: played through the user's own `mpv` and `yt-dlp` too, its picture in Home's music tile, with the `late-webview` helper as the fallback
 - Cross-platform installer targets for Linux, macOS, Windows, and Android/Termux
 
 Highest-risk areas:
@@ -86,6 +87,7 @@ OpenSSH mode differs slightly: it authenticates and fetches the token first thro
 - `src/ws.rs` - paired-client WebSocket protocol, control handling, client state
 - `src/video.rs` - Watch: the `video` and `video_stream` capability probe (`blockers`, `can_play_streams`), the `mpv` child (`VideoPlayer`) and what it plays (`VideoSource`: a URL, or a live stream's ticket), its JSON IPC socket, the relay that carries mpv's frames to the tty with mpv's terminal-mode writes filtered out (`TtyFilter`), and the kitty-placement cleanup (`settle_sequence`). Pure work that returns `VideoUpdate`s; `ws.rs` sends, logs, and silences the house audio while `VideoPlayer::silences_house` holds. See `VIDEO.md`
 - `src/stream_view.rs` - a live stream received by the CLI itself: the LiveKit viewer (`StreamFeed`: joins the stream's room with a subscribe-only ticket, plays its audio, decodes its video, can drop and take back the picture while the sound plays on, and drops the stream's own audio while the house music plays instead, `StreamSound`) and the fixed I420 canvas every frame is scaled onto before it goes to mpv's stdin (`Canvas`, pure). See `VIDEO.md`, "Live streams"
+- `src/youtube.rs` - the YouTube source's playback: the queue follower, the choice of player (mpv, or the webview helper and why), the queue's own `mpv` child with its picture, and the controller the pair loop drives (`YoutubePlayback`). See "YouTube queue" below
 - `src/voice.rs` - LiveKit voice-room media runtime; see `../late-ssh/src/app/voice/CONTEXT.md` for full voice protocol and invariants
 - `../late-webview/` - embedded YouTube webview crate (wry/tao/WebKitGTK page host, JS bridge commands, pair-WS relay, `page.html`). Ships as the standalone `late-webview` binary on Linux; compiled into `late` as a library on Windows/macOS. `late-cli` must not depend on it on Linux: that dependency edge is what keeps WebKitGTK out of the `late` binary.
 - `src/audio/` - stream probing, decoding, playback queue, resampling, analyzer. `resolve_stream_url` supports Icecast-style base URLs, `/stream/...` paths, and direct `.mp3`/`.m4a`/`.aac` URLs. Pair-WS `set_playback_source` can retarget native audio to a server-provided `stream_url`; `src/ws.rs` keeps a hardcoded Chillsynth URL only as a legacy radio fallback when an old server omits `stream_url`.
@@ -101,7 +103,7 @@ OpenSSH mode differs slightly: it authenticates and fetches the token first thro
 
 Config resolution order is built-in defaults, then the optional config file, then env vars, then explicit CLI args.
 
-The config file path defaults to `$XDG_CONFIG_HOME/late/config.toml` or `~/.config/late/config.toml`; `--config <path>` overrides it. Missing default config files are ignored. Missing explicit config files and parse errors print a warning and continue with lower-precedence values. Supported config-file keys are flat TOML keys matching the main CLI flags: `ssh-target`, `ssh-port`, `ssh-user`, `ssh-mode`, `key`, `audio-base-url`, `api-base-url`, `audio-output-device`, and `verbose`. TUI keybinds, themes, layouts, and other in-app preferences are server-side user settings and do not belong in the CLI config file.
+The config file path defaults to `$XDG_CONFIG_HOME/late/config.toml` or `~/.config/late/config.toml`; `--config <path>` overrides it. Missing default config files are ignored. Missing explicit config files and parse errors print a warning and continue with lower-precedence values. Supported config-file keys are flat TOML keys matching the main CLI flags: `ssh-target`, `ssh-port`, `ssh-user`, `ssh-mode`, `key`, `audio-base-url`, `api-base-url`, `audio-output-device`, `youtube-player`, `mpris`, and `verbose`. TUI keybinds, themes, layouts, and other in-app preferences are server-side user settings and do not belong in the CLI config file.
 
 Defaults in `src/config.rs`:
 - `--config <path>`: optional config file override; no env var
@@ -114,16 +116,18 @@ Defaults in `src/config.rs`:
 - `--audio-base-url` / `LATE_AUDIO_BASE_URL`: default `https://late.sh`; this is a legacy fallback/proxy URL. Current servers send authoritative native stream URLs over pair-WS `set_playback_source`.
 - `--audio-output-device` / `LATE_AUDIO_OUTPUT_DEVICE`: optional exact CPAL output device name. When unset, the CLI uses the system default output device.
 - `--api-base-url` / `LATE_API_BASE_URL`: default `https://api.late.sh`
+- `--youtube-player` / `LATE_YOUTUBE_PLAYER` / `youtube-player`: `auto` default (mpv when the machine has mpv 0.36+ and yt-dlp, the webview helper when it does not or once mpv failed); `mpv` never falls back; `webview` always uses the helper. Any other value is a startup error from the flag or the env var, and in the config file a parse error like any other (a warning, and the file is ignored).
 - `LATE_LOG_FILE`: optional parent CLI tracing log path override. Default is `$XDG_STATE_HOME/late/late.log`, `~/.local/state/late/late.log`, or platform temp fallback.
 - `LATE_LOG_STDERR=1`: force parent CLI tracing to stderr. Without this, an interactive `late --verbose` writes tracing to the log file so logs do not corrupt the SSH TUI. If stderr is already redirected, tracing writes to stderr for compatibility with `late -v 2>late-debug.log`.
 - `LATE_WEBVIEW_BIN`: optional explicit path to the `late-webview` helper binary (Linux and other non-Windows/macOS platforms). Default resolution is a `late-webview` sibling of the `late` executable, then `$PATH`.
 - `LATE_WEBVIEW_LOG`: optional embedded YouTube helper stderr log path override. Default is `$XDG_STATE_HOME/late/webview.log`, `~/.local/state/late/webview.log`, or platform temp fallback.
 - `LATE_WEBVIEW_DEBUG_STDERR=1`: inherit the embedded YouTube helper's stderr instead of redirecting it to the helper log file. Useful with `late -v 2>late-debug.log` when diagnosing GTK/WebKit/GStreamer startup.
 - The parent starts the embedded YouTube helper with `NO_AT_BRIDGE=1` to opt the helper out of the AT-SPI accessibility bridge. This avoids host `libatk-bridge-2.0` crashes caused by stale `at-spi-bus-launcher`/dbus state while keeping the setting scoped to the helper process. On Linux it also sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` by default if the caller did not set that variable, matching the common Arch/Wayland workaround for WebKitGTK DMABUF renderer failures.
-- `LATE_MPV_BIN`: optional explicit `mpv` for News watch; default is `mpv` on `$PATH`.
+- `LATE_MPV_BIN`: optional explicit `mpv` for News watch and the YouTube queue; default is `mpv` on `$PATH`.
 - `LATE_YTDLP_BIN`: optional explicit `yt-dlp`; passed to mpv as `--script-opts=ytdl_hook-ytdl_path=...`. Default lets mpv's ytdl hook find `yt-dlp` on `$PATH`.
 - `LATE_VIDEO_SHM`: `yes` or `no` forces shared-memory video frames on or off (`video::use_shared_memory`); anything else leaves the per-terminal table (kitty and Ghostty on, the rest off). For trying the other path on a terminal that tears or one the table is wrong about.
 - `LATE_VIDEO_LOG`: optional mpv stderr log path override. Default is `$XDG_STATE_HOME/late/video.log`, `~/.local/state/late/video.log`, or platform temp fallback (same resolution as the webview log).
+- `LATE_QUEUE_LOG`: the same for the YouTube queue's own mpv; default `queue.log` beside `video.log`.
 - `-v`, `--verbose`: enables debug logging when `RUST_LOG` is not set
 - `LATE_NO_UPDATE_CHECK=1`: skips the pre-connect "update available" check (see `DISTRIBUTION.md`, Update check). Any non-empty value other than `0` disables it.
 - `LATE_INSTALL_BASE_URL`: distribution host override shared with the installer; the update check fetches `{base}/VERSION` from it (default `https://cli.late.sh`).
@@ -227,11 +231,23 @@ OpenSSH mode is the exception because system OpenSSH owns terminal input during 
 - Pairing is never abandoned: `PairRetryPolicy` (`ws.rs`) retries every 2s for 10 failures, then every 60s, and a connection that held for 60s clears the count.
 - The pair loop is selected beside the SSH session in the root task, never `tokio::spawn`ed (native LiveKit room state is not `Send` everywhere).
 - The server sends a control event only after the latest paired client advertised the matching capability in `client_state`.
-- On Linux, `late` itself never links WebKitGTK/GTK: embedded YouTube runs in the separate `late-webview` helper and may degrade alone.
+- On Linux, `late` itself never links WebKitGTK/GTK: the webview fallback for YouTube runs in the separate `late-webview` helper and may degrade alone.
 
 ### Video watch
 
 In `VIDEO.md`: the `video`, `video_stream` and `stream_sound` capabilities, the server-to-client placement and control messages, the `mpv` child (`src/video.rs`), and live streams (`src/stream_view.rs`).
+
+### YouTube queue
+
+`src/youtube.rs` plays the shared queue when the user's source is YouTube. It does the work and returns `QueueOutcome`s; `ws.rs::log_queue_outcomes` is the one place they are logged.
+
+- **Following.** `QueueFollower` (pure) keeps the server's `load_video`, `queue_update.current` and `source_changed`, whatever the user's source is, and answers what should play and from where. An item is `(item_id, video_id)`. A queue item the queue no longer names is not wanted, whatever mpv still has of it (the last track skipped with no fallback set gets an empty `queue_update` and no `load_video`); the fallback source is the load no `queue_update` ever named. An item the CLI watched become current is timed by the local monotonic clock; one already playing when the socket came up by the wall clock against `started_at_ms`, from the top when that lands in the last five seconds or past the end; a stream and the fallback from the top. After a socket comes up nothing is wanted until that socket's `load_video` arrives.
+- **The player.** `choose_player`: the `youtube-player` setting, then `video::can_play_queue` (mpv 0.36+, yt-dlp, a supported platform; the terminal does not matter for sound), then the `Latch`. `YoutubePlayer::{Mpv, Webview(NoTools | AfterFailure | Forced)}` goes to the server as `youtube_player` once per socket and on a change.
+- **The latch** is made once per process in `main.rs` and shared by every pairing, so a drain handoff keeps what was learned. A track fails when mpv never reported a position on the audio format and then the muxed one (`Rung`). mpv is given up on for the process when a track fails before any ever played, when two different tracks fail in a row (the same one met again after a handoff is still one), or when mpv cannot be spawned; one bad track among good ones is skipped. No timed return. What a pairing learned about the item it is on (`ItemNotes`: over, retry on the muxed format, no picture, its restarts) is forgotten when another item is wanted, so the fallback source starts fresh each time the queue returns to it.
+- **One mpv per track** (`queue_mpv_args`), beside the video player's and never sharing its socket (`late-queue-<pid>.sock`) or log (`queue.log`). It starts heard and unseen (`--vo=null --vid=no`, no geometry), with the house volume mapped onto mpv's cubic curve (`mpv_volume`). A CLI that can draw asks for a small muxed file so the picture can come up mid-track; one that cannot asks for audio first. mpv takes seconds to start, so a track whose first position is more than three seconds behind the queue is moved up once (`catch_up_target`). Status zero ends the track; a stream or the fallback restarts after five seconds, three times a minute at most. The tick asks mpv for its position every second: the first answer is the track playing, none within 45 seconds (`START_DEADLINE`) is a failed start, and a socket that broke under a playing track is found there and the track restarted.
+- **When.** Plays start only on the pair loop's 1 s tick, and not within 300 ms of a mute or volume control (the server's connect-time alignment reads as unmuted for an instant). Muted, another source, or silenced under a video (`silence_for_video`) means no mpv. The pair socket dropping stops it; the reconnect's burst brings the track back.
+- **The picture.** `queue_place` / `queue_hide` set the seat; `show_commands` turns the video track on and moves the output there, `hide_commands` takes it down and leaves the sound. The video player owns the terminal's picture: before `video_play` or `video_play_stream` the queue's picture comes down (or its mpv stops, when the play silences the house), and a seat that arrives meanwhile is applied once the video player is empty. The picture waits for the track's first position. A show or hide that breaks, or that mpv refuses and cannot take back, kills the queue's mpv and clears every rectangle a frame may sit in (`Picture::left_in`, both ends of a move); the track starts again with no picture, and is not asked for one again (`QueueOutcome::PictureFailed`).
+- **Linux equalizer.** mpv is spawned with the helper's stream tags (`helper_stream_env`) and one `HelperAudioCapture` runs while the queue may be heard through mpv (YouTube, not muted, not silenced under a video), across track changes.
 
 ## 7. Audio Runtime [STABLE]
 
@@ -245,7 +261,7 @@ Audio path:
 5. Decode frames into a lock-free SPSC playback ring buffer.
 6. The output callback applies mute/volume and pushes post-volume mono samples into the played ring, but only while output is audible (not muted, native source selected).
 7. The analyzer thread (`src/audio/analyzer.rs`) reads the played ring and, on each tick that played new samples, broadcasts `VizSample { bands: [f32; 16], rms }`. Each pair session subscribes fresh and sends frames as `viz` events.
-8. YouTube on Linux: while the helper runs, `src/audio/loopback.rs` records the helper's tagged PipeWire stream with `pw-record` (already post-volume, since the page applies mute and volume), and feeds a ring into a second `spawn_playback_analyzer_thread` on the same `analyzer_tx`. The native output is silent while YouTube is selected, so the two analyzers never interleave frames.
+8. YouTube on Linux: while the queue's mpv or the helper runs, `src/audio/loopback.rs` records that player's tagged PipeWire stream with `pw-record` (already post-volume, since mpv and the page apply mute and volume), and feeds a ring into a second `spawn_playback_analyzer_thread` on the same `analyzer_tx`. The native output is silent while YouTube is selected, so the two analyzers never interleave frames.
 
 Critical audio invariant:
 - The analyzer must follow audible output, not raw decoded samples. Lowering volume shrinks the bars. Silence sends nothing at all: a muted CLI, a YouTube-selected CLI with no helper capture, or an underrun produces no frames, so the TUI's spectrum goes stale and falls back on its own (muted shows the flat line, an uncaptured YouTube the ambient band). Never push zeros for silence; a stream of empty frames would pin the TUI on flat live bars. The helper capture holds the same line by dropping chunks of exact digital zero.
@@ -372,7 +388,8 @@ Relevant TUI controls:
 ## 12. Current Known Gaps [VOLATILE]
 
 - Full desktop CLI audio still depends on a working configured or default local audio output device; without one, the CLI proceeds into SSH/pairing with local audio disabled.
-- Embedded YouTube on Linux depends on the `late-webview` helper binary being installed next to `late` (plus the host WebKitGTK/GStreamer packages). A missing helper or missing libraries only disables embedded YouTube via the crash backoff; radio and icecast are unaffected, and the queue stays listenable at late.sh/listen. Linux users must install `webkit2gtk-4.1 gst-plugins-good gst-libav` for YouTube; the decided replacement chain is in `devdocs/PLAN-CLI-YOUTUBE-BACKEND.md`.
+- The YouTube queue needs `mpv` 0.36+ and `yt-dlp` on the machine, or the `late-webview` helper installed next to `late` (plus the host WebKitGTK/GStreamer packages: `webkit2gtk-4.1 gst-plugins-good gst-libav`). With neither, YouTube is unavailable in the CLI; radio and icecast are unaffected, and the queue stays listenable at late.sh/listen. The probe runs at startup, so installing `mpv` or `yt-dlp` takes a `late` restart. What is left of the plan is in `devdocs/PLAN-CLI-YOUTUBE-BACKEND.md`.
+- The queue's mpv cannot tell a stale `yt-dlp` from any other failure: mpv exits before a position, and when that is the first track tried (or the second different one in a row) the CLI falls back to the webview for that run. The reason is the last `[e]` line of `queue.log`. A newer `yt-dlp` behind an older one on `$PATH` does not help: mpv's hook runs the first it finds (`LATE_YTDLP_BIN` names one).
 - Darwin Nix builds (`nix build .#late` on macOS) are wired but unverified: the WebRTC archives and `xcrun` provider are declared, and nobody has run the build on a mac yet.
 - OpenSSH mode is Unix-only; Windows users should use native mode.
 - Old mode remains as a compatibility path and still depends on system OpenSSH plus PTY behavior.

@@ -12,7 +12,7 @@ use crate::app::activity::event::ActivityGame;
 use crate::app::arcade::share::ShareCardKind;
 use crate::app::arcade::sliding_puzzle::svc::SlidingPuzzleArtLoad;
 use crate::app::artboard::gallery::svc::{GalleryCardOutcome, VoteCallOutcome};
-use crate::app::audio::client_state::ClientPlatform;
+use crate::app::audio::client_state::{ClientPlatform, YoutubePlayer};
 use crate::app::audio::nudge::RadioNudgeSpot;
 use crate::app::audio::radio_meta::polled::PolledFeed;
 use crate::app::audio::radio_meta::svc::PollOutcome;
@@ -940,7 +940,7 @@ mod inner {
     };
     use super::{
         BodyFetchOutcome, BodyStatus, StreamPicture, StreamPlace, StreamSound, WatchOutcome,
-        WatchSource,
+        WatchSource, YoutubePlayer,
     };
     use super::{BonsaiAction, BonsaiActionResult};
     use super::{CalendarAnnouncement, CalendarOp, CalendarRefusalKind, CalendarWrite};
@@ -2261,6 +2261,18 @@ mod inner {
                 .u64_counter("late_ssh_video_watches_total")
                 .with_description(
                     "Video watches by source (news, chat) and step: opened (the player), setup (the setup box instead), played, ended, failed, lost",
+                )
+                .build()
+        })
+    }
+
+    fn youtube_player_reports_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_youtube_player_reports_total")
+                .with_description(
+                    "YouTube queue players paired CLIs reported, once per session and per change: mpv, webview_no_tools, webview_after_failure, webview_forced",
                 )
                 .build()
         })
@@ -4019,6 +4031,13 @@ mod inner {
         );
     }
 
+    /// mpv against the webview is how far the queue has moved off the
+    /// helper; `webview_after_failure` is mpv or yt-dlp breaking on
+    /// people's machines.
+    pub(crate) fn record_youtube_player(player: YoutubePlayer) {
+        youtube_player_reports_total().add(1, &[KeyValue::new("player", player.label())]);
+    }
+
     fn stream_sound_label(sound: StreamSound) -> &'static str {
         match sound {
             StreamSound::Stream => "stream",
@@ -5491,7 +5510,7 @@ mod inner {
     };
     use super::{
         BodyFetchOutcome, BodyStatus, StreamPicture, StreamPlace, StreamSound, WatchOutcome,
-        WatchSource,
+        WatchSource, YoutubePlayer,
     };
     use super::{BonsaiAction, BonsaiActionResult};
     use super::{CalendarAnnouncement, CalendarOp, CalendarRefusalKind, CalendarWrite};
@@ -5619,6 +5638,7 @@ mod inner {
     pub fn record_news_body_fetch(_outcome: BodyFetchOutcome) {}
     pub fn record_news_reader_opened(_status: BodyStatus) {}
     pub(crate) fn record_video_watch(_source: &WatchSource, _outcome: WatchOutcome) {}
+    pub(crate) fn record_youtube_player(_player: YoutubePlayer) {}
     pub(crate) fn record_stream_sound_switch(_sound: StreamSound) {}
     pub(crate) fn record_stream_picture_switch(_place: StreamPlace, _picture: StreamPicture) {}
     pub fn record_pulse_sample(_outcome: PulseSampleOutcome) {}

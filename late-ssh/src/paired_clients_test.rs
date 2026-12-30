@@ -1,5 +1,5 @@
 use super::*;
-use crate::app::audio::client_state::{ClientKind, ClientPlatform, ClientSshMode};
+use crate::app::audio::client_state::{ClientKind, ClientPlatform, ClientSshMode, YoutubePlayer};
 
 fn expected_source(source: AudioSource) -> PairControlMessage {
     playback_message("https://audio.late.sh", source, RadioStation::default())
@@ -685,4 +685,198 @@ fn video_messages_serialize_to_wire_names() {
         serde_json::to_string(&PairControlMessage::VideoStop { play_id: 7 }).unwrap(),
         r#"{"event":"video_stop","play_id":7}"#
     );
+}
+
+/// `late-cli/src/ws.rs` deserializes these exact shapes.
+#[test]
+fn queue_picture_messages_serialize_to_wire_names() {
+    assert_eq!(
+        serde_json::to_string(&PairControlMessage::QueuePlace {
+            left: 3,
+            top: 10,
+            cols: 18,
+            rows: 5,
+        })
+        .unwrap(),
+        r#"{"event":"queue_place","left":3,"top":10,"cols":18,"rows":5}"#
+    );
+    assert_eq!(
+        serde_json::to_string(&PairControlMessage::QueueHide).unwrap(),
+        r#"{"event":"queue_hide"}"#
+    );
+}
+
+/// The picture belongs to a CLI that advertises `queue_picture` and plays
+/// the queue through mpv, and to no other; its mute comes with it.
+#[test]
+fn the_queue_picture_needs_the_capability_and_mpv_and_says_whether_muted() {
+    let registry = PairedClientRegistry::new("https://audio.late.sh");
+    let (tx, _rx) = tokio::sync::mpsc::channel(PAIR_CONTROL_QUEUE_CAP);
+    let id = registry
+        .register("tok".to_string(), tx, Uuid::now_v7(), AudioSource::Youtube)
+        .expect("paired register");
+    let drawing = cli_state(&["video", "queue_picture"]);
+
+    // Nothing reported yet, then the webview, then no capability.
+    registry.update_state_and_enforce_mute_policy("tok", id, drawing.clone());
+    assert_eq!(registry.queue_picture_cli("tok"), None);
+    registry.set_youtube_player("tok", id, YoutubePlayer::WebviewAfterFailure);
+    assert_eq!(registry.queue_picture_cli("tok"), None);
+    registry.set_youtube_player("tok", id, YoutubePlayer::Mpv);
+    let unmuted = Some(QueuePictureCli {
+        registration_id: id,
+        muted: false,
+    });
+    assert_eq!(registry.queue_picture_cli("tok"), unmuted);
+    registry.update_state_and_enforce_mute_policy("tok", id, cli_state(&["voice"]));
+    assert_eq!(registry.queue_picture_cli("tok"), None);
+
+    // The player outlives the `client_state` reports that replace the rest.
+    registry.update_state_and_enforce_mute_policy(
+        "tok",
+        id,
+        ClientAudioState {
+            muted: true,
+            ..drawing.clone()
+        },
+    );
+    assert_eq!(
+        registry.queue_picture_cli("tok"),
+        Some(QueuePictureCli {
+            registration_id: id,
+            muted: true,
+        })
+    );
+    registry.update_state_and_enforce_mute_policy("tok", id, drawing);
+    assert_eq!(registry.queue_picture_cli("tok"), unmuted);
+}
+
+/// The seat names the latest CLI socket: never the webview helper that
+/// `snapshot` prefers, never an older socket behind a reconnect.
+#[test]
+fn the_queue_picture_goes_to_the_latest_cli_socket_alone() {
+    let registry = PairedClientRegistry::new("https://audio.late.sh");
+    let user_id = Uuid::now_v7();
+    let place = PairControlMessage::QueuePlace {
+        left: 3,
+        top: 10,
+        cols: 18,
+        rows: 5,
+    };
+
+    let (old_tx, mut old_rx) = tokio::sync::mpsc::channel(PAIR_CONTROL_QUEUE_CAP);
+    let old_id = registry
+        .register("tok".to_string(), old_tx, user_id, AudioSource::Youtube)
+        .expect("paired register");
+    registry.update_state_and_enforce_mute_policy(
+        "tok",
+        old_id,
+        cli_state(&["video", "queue_picture"]),
+    );
+    registry.set_youtube_player("tok", old_id, YoutubePlayer::Mpv);
+
+    let (webview_tx, mut webview_rx) = tokio::sync::mpsc::channel(PAIR_CONTROL_QUEUE_CAP);
+    let webview_id = registry
+        .register("tok".to_string(), webview_tx, user_id, AudioSource::Youtube)
+        .expect("paired register");
+    registry.update_state_and_enforce_mute_policy(
+        "tok",
+        webview_id,
+        ClientAudioState {
+            client_kind: ClientKind::Webview,
+            ..cli_state(&["youtube"])
+        },
+    );
+    assert_eq!(
+        registry.queue_picture_cli("tok"),
+        Some(QueuePictureCli {
+            registration_id: old_id,
+            muted: false,
+        })
+    );
+
+    // The CLI pairs again: the new socket has said nothing yet, and the old
+    // one behind it is not asked instead.
+    let (new_tx, mut new_rx) = tokio::sync::mpsc::channel(PAIR_CONTROL_QUEUE_CAP);
+    let new_id = registry
+        .register("tok".to_string(), new_tx, user_id, AudioSource::Youtube)
+        .expect("paired register");
+    registry.update_state_and_enforce_mute_policy(
+        "tok",
+        new_id,
+        cli_state(&["video", "queue_picture"]),
+    );
+    assert_eq!(registry.queue_picture_cli("tok"), None);
+    registry.set_youtube_player("tok", new_id, YoutubePlayer::Mpv);
+    assert_eq!(
+        registry.queue_picture_cli("tok"),
+        Some(QueuePictureCli {
+            registration_id: new_id,
+            muted: false,
+        })
+    );
+
+    assert_eq!(
+        registry.send_control_to_registration("tok", new_id, place.clone()),
+        ControlDelivery::Sent
+    );
+    assert_eq!(new_rx.try_recv().unwrap(), place);
+    assert!(old_rx.try_recv().is_err());
+    assert!(webview_rx.try_recv().is_err());
+
+    registry.unregister_if_match("tok", new_id);
+    assert_eq!(
+        registry.send_control_to_registration("tok", new_id, place),
+        ControlDelivery::Gone
+    );
+}
+
+/// A socket with no room is not a socket that is gone: the sender is told
+/// which, so it can say the message again.
+#[test]
+fn a_control_to_one_registration_says_full_from_gone() {
+    let registry = PairedClientRegistry::new("https://audio.late.sh");
+    let (tx, rx) = tokio::sync::mpsc::channel(1);
+    let id = registry
+        .register("tok".to_string(), tx, Uuid::now_v7(), AudioSource::Youtube)
+        .expect("paired register");
+    let hide = || PairControlMessage::QueueHide;
+    // Registering queued nothing or one message; fill whatever room is left.
+    while registry.send_control_to_registration("tok", id, hide()) == ControlDelivery::Sent {}
+    assert_eq!(
+        registry.send_control_to_registration("tok", id, hide()),
+        ControlDelivery::Full
+    );
+    drop(rx);
+    assert_eq!(
+        registry.send_control_to_registration("tok", id, hide()),
+        ControlDelivery::Gone
+    );
+}
+
+/// The report is news once per session and once per change: a reconnect
+/// saying the same again is not counted.
+#[test]
+fn a_youtube_player_report_is_a_change_once_per_session() {
+    let registry = PairedClientRegistry::new("https://audio.late.sh");
+    let user_id = Uuid::now_v7();
+    let (tx, _rx) = tokio::sync::mpsc::channel(PAIR_CONTROL_QUEUE_CAP);
+    let first = registry
+        .register("tok".to_string(), tx, user_id, AudioSource::Youtube)
+        .expect("paired register");
+    assert!(registry.set_youtube_player("tok", first, YoutubePlayer::Mpv));
+    assert!(!registry.set_youtube_player("tok", first, YoutubePlayer::Mpv));
+
+    registry.unregister_if_match("tok", first);
+    let (tx, _rx) = tokio::sync::mpsc::channel(PAIR_CONTROL_QUEUE_CAP);
+    let second = registry
+        .register("tok".to_string(), tx, user_id, AudioSource::Youtube)
+        .expect("paired register");
+    assert!(!registry.set_youtube_player("tok", second, YoutubePlayer::Mpv));
+    assert!(registry.set_youtube_player("tok", second, YoutubePlayer::WebviewAfterFailure));
+
+    // A socket that is gone reports nothing, and the next session starts over.
+    assert!(!registry.set_youtube_player("tok", first, YoutubePlayer::Mpv));
+    registry.forget_session("tok");
+    assert!(registry.set_youtube_player("tok", second, YoutubePlayer::WebviewAfterFailure));
 }

@@ -390,6 +390,8 @@ struct DrawContext<'a> {
     video_modal: Option<&'a crate::app::video::state::WatchModal>,
     /// What a stream playing here sounds like, when F5 can switch it.
     video_sound: Option<crate::paired_clients::StreamSound>,
+    /// The seat the music tile may give the YouTube queue's picture.
+    queue_picture: Option<crate::app::audio::picture::PictureSeat<'a>>,
     is_draining: bool,
     icon_picker_open: bool,
     icon_picker_state: &'a icon_picker::IconPickerState,
@@ -492,6 +494,7 @@ impl App {
         self.own_chat_undrawn.set(false);
         self.chat.last_composer_rect.set(None);
         self.video.begin_frame();
+        self.queue_picture.begin_frame();
         // `last_composer_viewport_top` is intentionally NOT reset here: it
         // replays ratatui-textarea's minimal-scroll rule, which needs the
         // previous frame's top to know when the viewport stays put. Clearing
@@ -510,6 +513,15 @@ impl App {
             .video
             .inline_slot()
             .filter(|_| !foreground_overlay_open && !home_popup_open);
+        // The queue's picture is drawn by the CLI over the music tile, so
+        // the tile gets no seat under anything drawn over Home, nor while
+        // its tiles are being moved.
+        let queue_picture_blocked = foreground_overlay_open
+            || home_popup_open
+            || self.home.arrange
+            || self.haunt.breakthrough_playing();
+        let queue_picture = crate::app::audio::picture::offered(self, queue_picture_blocked)
+            .then(|| self.queue_picture.seat());
 
         // Init theme and layout sync — preview settings-modal draft live while open.
         let artboard_disclaimer_visible = self.artboard_disclaimer_visible();
@@ -1992,6 +2004,7 @@ impl App {
                         booth_modal_open: self.booth_modal_state.is_open(),
                         booth_modal_state: &self.booth_modal_state,
                         booth_snapshot: self.audio.queue_snapshot(),
+                        queue_picture,
                         booth_favorites: self.audio.booth_favorites(),
                         booth_submit_enabled: self.audio.booth_submit_enabled(),
                         stations_modal_open: self.stations_modal_state.is_open(),
@@ -2081,9 +2094,14 @@ impl App {
         self.codekeep_state = codekeep_state_taken;
         self.zork_state = zork_state_taken;
         draw_result?;
+        // The queue's picture comes down first: its hide reaches the CLI
+        // before the play that takes the screen from it.
+        crate::app::audio::picture::sync(self, crate::app::audio::picture::SeatStep::Hides);
         // The draw recorded the watch player's body; the paired CLI hears
         // about any play, move, or stop that implies.
         crate::app::video::svc::sync(self);
+        // And it comes back last, behind the stop that frees the screen.
+        crate::app::audio::picture::sync(self, crate::app::audio::picture::SeatStep::Places);
 
         // Feed the modal's image capacity (recorded during draw) back into
         // chat state so the next frame's Sixel fetch encodes to fit.
@@ -2360,6 +2378,7 @@ impl App {
                         youtube_source_count: ctx.youtube_source_count,
                         radio_source_count: ctx.radio_source_count,
                         marquee_tick: ctx.marquee_tick,
+                        picture: ctx.queue_picture,
                     },
                     now: ctx.home_now.take(),
                     only_labels: &ctx.home_only_labels,

@@ -30,6 +30,18 @@ pub(super) enum SshMode {
     Native,
 }
 
+/// Which player plays the YouTube queue (`youtube.rs`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum YoutubePlayerChoice {
+    /// mpv and yt-dlp when the machine has them, the webview helper when it
+    /// does not or once mpv fails.
+    Auto,
+    /// mpv, with no fallback to the webview.
+    Mpv,
+    /// The webview helper, whatever is installed.
+    Webview,
+}
+
 #[derive(Debug, Clone)]
 pub(super) struct Config {
     pub(super) ssh_target: String,
@@ -44,6 +56,7 @@ pub(super) struct Config {
     /// Publish playback to the Linux desktop over MPRIS. Off leaves media keys
     /// and widgets to other players.
     pub(super) mpris: bool,
+    pub(super) youtube_player: YoutubePlayerChoice,
     pub(super) verbose: bool,
 }
 
@@ -59,6 +72,7 @@ struct ConfigLayer {
     audio_output_device: Option<String>,
     api_base_url: Option<String>,
     mpris: Option<bool>,
+    youtube_player: Option<YoutubePlayerChoice>,
     verbose: Option<bool>,
 }
 
@@ -88,6 +102,7 @@ fn resolve_config(
         audio_output_device: None,
         api_base_url: DEFAULT_API_BASE_URL.to_string(),
         mpris: true,
+        youtube_player: YoutubePlayerChoice::Auto,
         verbose: false,
     };
     apply_layer(&mut config, file_layer);
@@ -126,6 +141,9 @@ fn apply_layer(config: &mut Config, layer: ConfigLayer) {
     }
     if let Some(value) = layer.mpris {
         config.mpris = value;
+    }
+    if let Some(value) = layer.youtube_player {
+        config.youtube_player = value;
     }
     if let Some(value) = layer.verbose {
         config.verbose = value;
@@ -168,6 +186,12 @@ fn parse_arg_layer(
             }
             "--ssh-bin" => {
                 layer.ssh_bin = Some(parse_ssh_bin_spec(&next_value(&mut args, "--ssh-bin")?)?)
+            }
+            "--youtube-player" => {
+                layer.youtube_player = Some(YoutubePlayerChoice::parse(&next_value(
+                    &mut args,
+                    "--youtube-player",
+                )?)?);
             }
             "--audio-base-url" => {
                 layer.audio_base_url = Some(next_value(&mut args, "--audio-base-url")?)
@@ -227,6 +251,10 @@ fn env_config_layer() -> Result<ConfigLayer> {
             .filter(|value| !value.is_empty()),
         api_base_url: env::var("LATE_API_BASE_URL").ok(),
         mpris: env_flag("LATE_NO_MPRIS").then_some(false),
+        youtube_player: env::var("LATE_YOUTUBE_PLAYER")
+            .ok()
+            .map(|value| YoutubePlayerChoice::parse(&value))
+            .transpose()?,
         verbose: None,
     })
 }
@@ -315,6 +343,7 @@ fn print_help() {
            --audio-output-device <n>  Audio output device name (default: system default)\n\
            --api-base-url <url>       API base URL used for /api/ws/pair\n\
            --no-mpris                 Don't publish playback to Linux desktop media (MPRIS)\n\
+           --youtube-player <player>  YouTube queue player: auto (default), mpv, or webview\n\
            -v, --verbose              Enable debug logging (file-backed on interactive terminals)\n\
            -V, --version              Print version and exit\n\
          \n\
@@ -386,6 +415,12 @@ fn parse_config_layer(text: &str) -> Result<ConfigLayer> {
                 layer.audio_output_device = Some(value);
             }
             "mpris" => layer.mpris = Some(parse_toml_bool(raw_value, line_number)?),
+            "youtube-player" => {
+                layer.youtube_player = Some(YoutubePlayerChoice::parse(&parse_toml_string(
+                    raw_value,
+                    line_number,
+                )?)?);
+            }
             "verbose" => layer.verbose = Some(parse_toml_bool(raw_value, line_number)?),
             other => anyhow::bail!("line {line_number}: unsupported config key '{other}'"),
         }
@@ -589,6 +624,21 @@ impl SshMode {
 
     pub(super) fn uses_cli_raw_mode(self) -> bool {
         !matches!(self, Self::OpenSsh)
+    }
+}
+
+impl YoutubePlayerChoice {
+    fn parse(value: &str) -> Result<Self> {
+        match value {
+            "auto" => Ok(Self::Auto),
+            "mpv" => Ok(Self::Mpv),
+            "webview" => Ok(Self::Webview),
+            other => {
+                anyhow::bail!(
+                    "invalid youtube player '{other}'; expected 'auto', 'mpv', or 'webview'"
+                )
+            }
+        }
     }
 }
 

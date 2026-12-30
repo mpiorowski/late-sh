@@ -3,6 +3,7 @@ pub mod client_state;
 pub mod input;
 pub mod now_playing;
 pub(crate) mod nudge;
+pub(crate) mod picture;
 pub mod radio_meta;
 pub mod state;
 pub mod stations;

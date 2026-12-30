@@ -35,6 +35,9 @@ use super::{
         VideoState, VideoUpdate,
     },
     voice::VoiceRuntimeState,
+    youtube::{
+        HouseAudio, ItemKey, QueueMode, QueueOutcome, Snapshot, YoutubePlayback, YoutubePlayer,
+    },
 };
 
 pub(super) struct PairClientInfo {
@@ -96,6 +99,30 @@ enum PairControlMessage {
         #[serde(default)]
         current: Option<YoutubeTrack>,
     },
+    /// The queue's track change, and the same again every ten seconds as
+    /// the server's heartbeat. Broadcast to every paired socket; the queue
+    /// is played from it here (`youtube.rs`).
+    LoadVideo {
+        item_id: String,
+        video_id: String,
+        #[serde(default)]
+        is_stream: bool,
+    },
+    /// Whether anything plays on YouTube at all.
+    SourceChanged {
+        audio_mode: QueueMode,
+    },
+    /// Where the TUI seats the queue's picture: the music tile. Advertised
+    /// via the `queue_picture` capability. No `play_id`: the play is this
+    /// CLI's own, the server only owns where its picture may be.
+    QueuePlace {
+        left: u16,
+        top: u16,
+        cols: u16,
+        rows: u16,
+    },
+    /// The queue's picture has no seat: sound only.
+    QueueHide,
     NowPlayingUpdate {
         #[serde(default)]
         mounts: HashMap<String, IcecastTrack>,
@@ -199,7 +226,7 @@ enum PairControlMessage {
 
 #[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-enum PairAudioSource {
+pub(super) enum PairAudioSource {
     Icecast,
     Youtube,
     Radio,
@@ -221,14 +248,16 @@ const BASE_CAPABILITIES: &[&str] = &["clipboard_image", "youtube", "voice", "ope
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 const BASE_CAPABILITIES: &[&str] = &[];
 
-/// `video` joins the base list only when nothing blocks it, `video_stream`
-/// and `stream_sound` (`video_sound`) when nothing but a missing yt-dlp
-/// does (a stream never calls it), and `reconnect` only in a mode that can
-/// redial.
+/// `video` and `queue_picture` (the queue's picture in the music tile,
+/// `queue_place`) join the base list only when nothing blocks a video,
+/// `video_stream` and `stream_sound` (`video_sound`) when nothing but a
+/// missing yt-dlp does (a stream never calls it), and `reconnect` only in a
+/// mode that can redial.
 fn client_capabilities(client: &PairClientInfo) -> Vec<&'static str> {
     let mut capabilities = BASE_CAPABILITIES.to_vec();
     if client.video_blockers.is_empty() {
         capabilities.push("video");
+        capabilities.push("queue_picture");
     }
     if video::can_play_streams(&client.video_blockers) {
         capabilities.push("video_stream");
@@ -292,7 +321,7 @@ impl WebviewPlaybackController {
         }
     }
 
-    fn apply_playback_source(
+    pub(super) fn apply_playback_source(
         &mut self,
         source: PairAudioSource,
         muted: bool,
@@ -303,6 +332,11 @@ impl WebviewPlaybackController {
             PairAudioSource::Icecast => self.enter_icecast(),
             PairAudioSource::Radio => self.enter_radio(),
         }
+    }
+
+    /// Whether the helper was last told the source is YouTube.
+    pub(super) fn wants_youtube(&self) -> bool {
+        self.wants_youtube
     }
 
     /// Heartbeat-tick watchdog: respawn the helper when the user is on
@@ -550,12 +584,12 @@ impl WebviewPlaybackController {
     /// Silence YouTube for a video. The helper has no command channel from
     /// this process (its audio follows the server's fan-out on its own pair
     /// socket), so it is stopped, and `maintain_helper` respawns it after.
-    fn suspend_for_video(&mut self) {
+    pub(super) fn suspend_for_video(&mut self) {
         self.suspended_for_video = true;
         self.stop_helper();
     }
 
-    fn resume_after_video(&mut self) {
+    pub(super) fn resume_after_video(&mut self) {
         self.suspended_for_video = false;
     }
 
@@ -689,12 +723,12 @@ impl Drop for WebviewPlaybackController {
     }
 }
 
-/// Mutable client-side runtime driven by the pair websocket loop: the webview
-/// helper, the video player, voice state, the desktop media surface with its
+/// Mutable client-side runtime driven by the pair websocket loop: the YouTube
+/// queue's playback, the video player, voice state, the desktop media surface with its
 /// command feed, the playback analyzer's spectrum frames, and the round trips
 /// the SSH side timed (`latency.rs`).
 pub(super) struct PairRuntime<'a> {
-    pub(super) webview: &'a mut WebviewPlaybackController,
+    pub(super) youtube: &'a mut YoutubePlayback,
     pub(super) video: &'a mut VideoPlayer,
     pub(super) voice: &'a mut VoiceRuntimeState,
     pub(super) desktop_media: &'a mut DesktopMedia,
@@ -892,6 +926,7 @@ async fn pair_session_loop(
     if runtime.voice.joined {
         send_voice_state(ws, runtime.voice).await?;
     }
+    runtime.youtube.socket_up();
 
     loop {
         tokio::select! {
@@ -910,11 +945,23 @@ async fn pair_session_loop(
                 if let Some(update) = runtime.video.poll().await {
                     report_video(ws, update).await?;
                 }
-                silence_for_video(runtime.video.silences_house(), playback, runtime.webview);
-                runtime.webview.maintain_helper(
-                    playback.muted.load(Ordering::Relaxed),
-                    playback.volume_percent.load(Ordering::Relaxed),
-                );
+                silence_for_video(runtime.video.silences_house(), playback, runtime.youtube);
+                // The queue's plays start here and nowhere else.
+                let outcomes = runtime
+                    .youtube
+                    .tick(
+                        house_audio(playback),
+                        runtime.video.holds_play(),
+                        Instant::now(),
+                        wall_clock_ms(),
+                    )
+                    .await;
+                log_queue_outcomes(outcomes);
+                if let Some(player) = runtime.youtube.player_to_report() {
+                    info!(player = player.wire_name(), "youtube queue player");
+                    let payload = youtube_player_payload(player);
+                    ws.send(Message::Text(payload.to_string().into())).await?;
+                }
             }
             // A desktop media client (widget play/pause, a media key, the
             // volume slider) issued a control. It is not applied locally: the
@@ -967,7 +1014,7 @@ async fn pair_session_loop(
                                 &text,
                                 ws,
                                 playback,
-                                runtime.webview,
+                                runtime.youtube,
                                 runtime.video,
                                 runtime.voice,
                                 runtime.desktop_media,
@@ -979,7 +1026,7 @@ async fn pair_session_loop(
                         silence_for_video(
                             runtime.video.silences_house(),
                             playback,
-                            runtime.webview,
+                            runtime.youtube,
                         );
                         if should_send_state {
                             send_client_state(ws, client, playback).await?;
@@ -1047,7 +1094,7 @@ async fn handle_pair_control(
         tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
     >,
     playback: &PlaybackState<'_>,
-    webview: &mut WebviewPlaybackController,
+    youtube: &mut YoutubePlayback,
     video: &mut VideoPlayer,
     voice: &mut VoiceRuntimeState,
     desktop_media: &mut DesktopMedia,
@@ -1070,6 +1117,9 @@ async fn handle_pair_control(
         | PairControlMessage::SetMuted { .. }
         | PairControlMessage::SetVolume { .. }) => {
             apply_audio_pair_control(audio_control, playback.muted, playback.volume_percent);
+            youtube
+                .audio_changed(house_audio(playback), Instant::now())
+                .await;
             desktop_media.republish_audio_state();
             Ok(true)
         }
@@ -1129,11 +1179,7 @@ async fn handle_pair_control(
                     "applied playback source change"
                 );
             }
-            webview.apply_playback_source(
-                source,
-                playback.muted.load(Ordering::Relaxed),
-                playback.volume_percent.load(Ordering::Relaxed),
-            )?;
+            youtube.apply_playback_source(source, house_audio(playback))?;
             desktop_media.select_source(
                 source.into(),
                 station,
@@ -1142,7 +1188,39 @@ async fn handle_pair_control(
             Ok(false)
         }
         PairControlMessage::QueueUpdate { current } => {
+            youtube.queue_update(current.as_ref().map(queue_snapshot));
             desktop_media.update_youtube(current);
+            Ok(false)
+        }
+        PairControlMessage::LoadVideo {
+            item_id,
+            video_id,
+            is_stream,
+        } => {
+            youtube.load_video(ItemKey { item_id, video_id }, is_stream, Instant::now());
+            Ok(false)
+        }
+        PairControlMessage::SourceChanged { audio_mode } => {
+            youtube.source_changed(audio_mode);
+            Ok(false)
+        }
+        PairControlMessage::QueuePlace {
+            left,
+            top,
+            cols,
+            rows,
+        } => {
+            let rect = VideoRect {
+                left,
+                top,
+                cols,
+                rows,
+            };
+            log_queue_outcomes(youtube.set_seat(Some(rect), video.holds_play()).await);
+            Ok(false)
+        }
+        PairControlMessage::QueueHide => {
+            log_queue_outcomes(youtube.set_seat(None, video.holds_play()).await);
             Ok(false)
         }
         PairControlMessage::NowPlayingUpdate { mounts } => {
@@ -1227,6 +1305,9 @@ async fn handle_pair_control(
                 rows,
             };
             info!(play_id, url = %url, ?rect, start_s, "starting video");
+            // A video owns the speakers and the terminal's picture: the
+            // queue's play goes before the video's mpv can draw.
+            silence_for_video(true, playback, youtube);
             let update = video.play(play_id, VideoSource::Url { url, start_s }, rect);
             report_video(ws, update).await?;
             Ok(false)
@@ -1249,6 +1330,13 @@ async fn handle_pair_control(
                 rows,
             };
             info!(play_id, livekit_url = %livekit_url, voices, ?sound, ?rect, "starting stream");
+            // The queue's picture comes down before the stream's can go up.
+            // With the stream's own sound the queue stops; switched to the
+            // music it plays on, unseen.
+            match sound {
+                StreamSound::Stream => silence_for_video(true, playback, youtube),
+                StreamSound::Music => log_queue_outcomes(youtube.yield_screen().await),
+            }
             let ticket = StreamTicket {
                 livekit_url,
                 token,
@@ -1359,31 +1447,104 @@ fn log_and_settle_video_update(update: &VideoUpdate) {
 /// own audio (`VideoPlayer::silences_house`), and bring it back after.
 /// Local and temporary: nothing goes to the server, so the user's stored
 /// mute and the music dock stay as they were.
-fn silence_for_video(
-    silence: bool,
-    playback: &PlaybackState<'_>,
-    webview: &mut WebviewPlaybackController,
-) {
+fn silence_for_video(silence: bool, playback: &PlaybackState<'_>, youtube: &mut YoutubePlayback) {
     let was_silenced = playback.silenced_for_video.swap(silence, Ordering::Relaxed);
     match (was_silenced, silence) {
         (false, true) => {
-            webview.suspend_for_video();
+            youtube.suspend_for_video();
             info!("silenced local audio for video");
         }
         (true, false) => {
-            webview.resume_after_video();
+            youtube.resume_after_video();
             info!("restored local audio after video");
         }
         (false, false) | (true, true) => {}
     }
 }
 
+/// The house mute and volume as the audio runtime holds them now.
+fn house_audio(playback: &PlaybackState<'_>) -> HouseAudio {
+    HouseAudio {
+        muted: playback.muted.load(Ordering::Relaxed),
+        volume_percent: playback.volume_percent.load(Ordering::Relaxed),
+    }
+}
+
+/// This machine's wall clock in unix milliseconds, for joining a track the
+/// server started (`youtube::QueueFollower`).
+fn wall_clock_ms() -> i64 {
+    match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+        Ok(since_epoch) => i64::try_from(since_epoch.as_millis()).unwrap_or(i64::MAX),
+        // A clock set before 1970: every join then starts from the top.
+        Err(_) => 0,
+    }
+}
+
+/// The queue's current item as the follower needs it.
+fn queue_snapshot(track: &YoutubeTrack) -> Snapshot {
+    Snapshot {
+        key: ItemKey {
+            item_id: track.id.clone(),
+            video_id: track.video_id.clone(),
+        },
+        started_at_ms: track.started_at_ms,
+        duration_ms: track.duration_ms,
+        is_stream: track.is_stream,
+    }
+}
+
+/// The `youtube_player` pair event: which player the queue goes through
+/// here. Its own event and not a field of `client_state`, which the server
+/// reads as the answer to its audio alignment.
+fn youtube_player_payload(player: YoutubePlayer) -> serde_json::Value {
+    json!({ "event": "youtube_player", "player": player.wire_name() })
+}
+
+/// The one place the queue's own play is logged.
+fn log_queue_outcomes(outcomes: Vec<QueueOutcome>) {
+    for outcome in outcomes {
+        match outcome {
+            QueueOutcome::Started {
+                video_id,
+                start_s,
+                rung,
+            } => info!(video_id = %video_id, start_s, ?rung, "starting queue track in mpv"),
+            QueueOutcome::Playing {
+                video_id,
+                caught_up_to_s,
+            } => info!(video_id = %video_id, ?caught_up_to_s, "queue track playing"),
+            QueueOutcome::Ended { video_id } => info!(video_id = %video_id, "queue track ended"),
+            QueueOutcome::Restarting { video_id, cause } => {
+                warn!(video_id = %video_id, cause = %cause, "queue track stopped; restarting it")
+            }
+            QueueOutcome::Retrying { video_id, cause } => {
+                warn!(video_id = %video_id, cause = %cause, "queue track failed to start; retrying with the muxed format")
+            }
+            QueueOutcome::TrackFailed { video_id, cause } => {
+                warn!(video_id = %video_id, cause = %cause, "queue track failed; skipping it")
+            }
+            QueueOutcome::Demoted => {
+                warn!(
+                    "mpv cannot play the youtube queue here; using the webview helper until late restarts"
+                )
+            }
+            QueueOutcome::Refused { video_id } => {
+                warn!(video_id = %video_id, "refused a queue item that is not a youtube video id")
+            }
+            QueueOutcome::PictureFailed { cause } => {
+                warn!(cause = %cause, "queue picture failed")
+            }
+        }
+    }
+}
+
 /// The pair socket is gone, so nobody can drive the video: kill mpv and
-/// bring the house audio back. Called by the reconnect loop.
+/// bring the house audio back. The queue's mpv goes too; the reconnect's
+/// catch-up brings its track back. Called by the reconnect loop.
 pub(super) fn end_video_without_socket(
     video: &mut VideoPlayer,
     playback: &PlaybackState<'_>,
-    webview: &mut WebviewPlaybackController,
+    youtube: &mut YoutubePlayback,
 ) {
     if let Some(update) = video.abandon() {
         info!(
@@ -1392,7 +1553,8 @@ pub(super) fn end_video_without_socket(
         );
         log_and_settle_video_update(&update);
     }
-    silence_for_video(false, playback, webview);
+    silence_for_video(false, playback, youtube);
+    youtube.socket_down();
 }
 
 /// Open a server-sent URL in the default browser. Only `https://`/`http://`
@@ -1532,6 +1694,10 @@ fn apply_audio_pair_control(
         }
         PairControlMessage::SetPlaybackSource { .. }
         | PairControlMessage::QueueUpdate { .. }
+        | PairControlMessage::LoadVideo { .. }
+        | PairControlMessage::SourceChanged { .. }
+        | PairControlMessage::QueuePlace { .. }
+        | PairControlMessage::QueueHide
         | PairControlMessage::NowPlayingUpdate { .. }
         | PairControlMessage::RadioMetaUpdate { .. }
         | PairControlMessage::RequestClipboardImage { .. }

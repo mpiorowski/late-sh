@@ -305,7 +305,9 @@ Pair WS, client to server: `heartbeat`; `viz` (16 bands; older CLIs send 8 and
 `bands_from_wire` stretches them); `client_state` (kind, ssh mode, platform,
 mute, volume; legacy `browser`/`webview` spellings still parse); `latency`
 (telemetry only, `late_ssh_cli_latency_seconds{kind,platform}`; deploy the
-server before a CLI that sends a new event). Server to client: `toggle_mute`,
+server before a CLI that sends a new event); `youtube_player` (which player
+the CLI's YouTube queue goes through, `app/audio` §17; the same deploy
+order). Server to client: `toggle_mute`,
 `volume_up`, `volume_down`, `reconnect` (a drain handoff or the quit modal's
 `r restart`, only to a CLI that advertises the `reconnect` capability;
 `app/handoff`), plus the audio-source,
@@ -316,7 +318,8 @@ Pairing flow:
 
 1. The PTY request creates a session token and its `SessionRegistry` route.
 2. The client connects to `/api/ws/pair`; the API registers an outbound slot in
-   `PairedClientRegistry` (latest registration wins per token).
+   `PairedClientRegistry` (an entry per socket, up to eight per token; each
+   control goes to the entries advertising its capability).
 3. `client_state` updates the slot and persists mute/volume to this device's
    `user_ssh_keys.settings`; the session's first paired client only is aligned
    to the stored value, claimed per session token, so a mid-session reconnect

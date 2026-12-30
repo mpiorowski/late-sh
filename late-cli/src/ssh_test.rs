@@ -22,6 +22,7 @@ fn test_config() -> Config {
         audio_output_device: None,
         api_base_url: "https://api.example".to_string(),
         mpris: true,
+        youtube_player: crate::config::YoutubePlayerChoice::Auto,
         verbose: false,
     }
 }

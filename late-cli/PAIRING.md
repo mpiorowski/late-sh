@@ -32,7 +32,7 @@ Client to server:
   "client_kind": "cli",
   "ssh_mode": "native",
   "platform": "linux",
-  "capabilities": ["clipboard_image", "youtube", "voice", "open_url", "video", "video_stream", "stream_sound"],
+  "capabilities": ["clipboard_image", "youtube", "voice", "open_url", "video", "queue_picture", "video_stream", "stream_sound"],
   "muted": false,
   "volume_percent": 30
 }
@@ -72,6 +72,21 @@ Server to client:
 { "event": "set_playback_source", "source": "icecast|youtube|radio", "stream_url": "...", "station": "..." }
 ```
 
+The queue broadcast, to every paired socket; the CLI plays the YouTube queue from it (`CONTEXT.md`, "YouTube queue"):
+
+```json
+{ "event": "load_video", "item_id": "0198c0de-...", "video_id": "r6L-GUOAhGo", "is_stream": false }
+{ "event": "source_changed", "audio_mode": "icecast|youtube" }
+{ "event": "queue_update", "current": { "id": "0198c0de-...", "video_id": "r6L-GUOAhGo", "title": "...", "channel": "...", "duration_ms": 266000, "started_at_ms": 1798668727000, "is_stream": false }, "queue": [], "sequence": 4 }
+```
+
+The seat of the queue's picture in the music tile, only to the one CLI socket that advertises `queue_picture` and reported `mpv`. No `play_id`: the play is the CLI's own. The CLI keeps the last seat and drops it with the socket. The server sends a hide ahead of the `video_play` that takes the screen and a seat behind the `video_stop` that frees it, and says either again when the socket had no room for it:
+
+```json
+{ "event": "queue_place", "left": 3, "top": 10, "cols": 18, "rows": 5 }
+{ "event": "queue_hide" }
+```
+
 ```json
 { "event": "voice_join", "room": "late-voice-00000000-0000-0000-0000-000000000000", "url": "wss://rtc.late.sh", "token": "...", "muted": true, "deafened": false }
 { "event": "voice_leave" }
@@ -101,6 +116,12 @@ Client to server for voice state:
 { "event": "voice_state", "joined": true, "room": "late-voice-00000000-0000-0000-0000-000000000000", "muted": false, "deafened": false, "speaking": false }
 ```
 
+Client to server, once per socket and again when it changes: which player the YouTube queue goes through here (`mpv`, `webview_no_tools`, `webview_after_failure`, `webview_forced`). Its own event, never a field of `client_state`, which the server reads as the answer to its audio alignment:
+
+```json
+{ "event": "youtube_player", "player": "mpv" }
+```
+
 Client to server, native mode only (see "Latency samples"):
 
 ```json
@@ -111,23 +132,25 @@ Client to server, native mode only (see "Latency samples"):
 Client state labels:
 - `ssh_mode`: `native`, `openssh`, `old`
 - `platform`: `linux`, `macos`, `windows`, `android`, or `unknown`
-- `capabilities`: optional list; Linux, macOS, and Windows desktop CLI builds advertise `clipboard_image`, `youtube`, `voice`, and `open_url`; Android/Termux builds leave the base list empty. `video` is appended on any build whose startup probe finds no blocker (see "Video watch" below), and `video_stream` when nothing but `no_ytdlp` blocks it: a live stream needs everything a video does except yt-dlp (`VIDEO.md`, "Live streams"). `stream_sound` comes with `video_stream`: the CLI can switch a playing stream between its own audio and the house music (`video_sound`). `reconnect` is appended in native mode only, the one mode that can redial on its own.
+- `capabilities`: optional list; Linux, macOS, and Windows desktop CLI builds advertise `clipboard_image`, `youtube`, `voice`, and `open_url`; Android/Termux builds leave the base list empty. `video` is appended on any build whose startup probe finds no blocker (see "Video watch" below), `queue_picture` with it (the CLI can draw the YouTube queue's picture where `queue_place` seats it), and `video_stream` when nothing but `no_ytdlp` blocks it: a live stream needs everything a video does except yt-dlp (`VIDEO.md`, "Live streams"). `stream_sound` comes with `video_stream`: the CLI can switch a playing stream between its own audio and the house music (`video_sound`). `reconnect` is appended in native mode only, the one mode that can redial on its own.
 - `video_blockers`: present exactly when `video` is not in `capabilities` (so not in the example above; a terminal without kitty graphics or mpv would send `"video_blockers": ["not_kitty", "no_mpv"]` and neither video capability); every failing precondition by wire name: `not_native`, `platform`, `multiplexer`, `not_kitty`, `no_pixel_size`, `no_mpv`, `mpv_too_old`, `no_ytdlp`.
 
 Pairing behavior:
-- The server stores one paired-client sender/state entry per token.
-- If the CLI and its webview helper both pair on the same token, latest registration owns control/state until it disconnects.
+- The server keeps an entry (sender and reported state) for every paired socket on a token, up to eight: the CLI, its webview helper while that runs, and a socket a reconnect has not retired yet.
+- Each control goes to the entries whose `client_state` advertised the matching capability. What the music dock shows prefers the webview helper's entry when one is paired; the queue picture's seat goes to the latest CLI entry alone.
 - CLI WebSocket reconnects with a 2s delay for 10 consecutive failures, then keeps reconnecting every 60s. Pairing is never abandoned, so a server redeploy or a network change cannot leave a live SSH session permanently unpaired. A connection that held for 60s (`STABLE_CONNECTION`) clears the failure count, so one long session's worth of rare drops never accumulates into a give-up. Policy lives in `ws.rs`'s `PairRetryPolicy` (pure, tested in `ws_test.rs`); `main.rs`'s pair loop owns the sleeping, logging, and mute write.
 - The pair WebSocket loop is selected alongside SSH session completion in the root async task, not spawned with `tokio::spawn`. This is intentional because native LiveKit voice room state is not guaranteed to be `Send` across desktop platforms.
 - The first `client_state` is sent immediately after connect. It is resent after local mute/volume controls; source changes, voice, and video use their own handling (`voice_state`, `video_state`). The video probe runs once at startup, so a fixed setup is picked up on the next `late` launch.
 - `/paste-image` in SSH chat depends on the paired CLI control channel. The server only sends `request_clipboard_image` after seeing `clipboard_image` in the latest paired client's `client_state.capabilities`, so older CLIs and the webview helper do not receive unsupported control events.
 - Linux Wayland support for `/paste-image` depends on the workspace `arboard` dependency enabling `wayland-data-control`; Hyprland uses this path. Without it, the CLI may report that the clipboard does not contain an image even when Wayland has `image/png` content.
 - Latency samples: the server times the whole trip to the user's terminal by following frames with a DSR status query (`CSI 5 n`) and waiting for `CSI 0 n` (`late-ssh/src/terminal_probe.rs`). The CLI passes both through untouched and splits the trip. `ssh_rtt` times `send_ping` (an SSH keepalive and its reply) every 10 s, the transport alone; `terminal` runs from the output loop reading the chunk that carries the query to the stdin thread reading the answer, the user's terminal alone, including any frame still being parsed ahead of it (`TerminalProbeWatch`). Both go into a 16-sample queue (`latency_queue`) that the pair loop drains as `latency` events; a full queue (socket down) drops samples rather than waiting. Native mode only: `openssh` gives the terminal to an ssh child outright, and `old` (which relays it through a local pty) is not wired, so their queue stays empty. The server records them as `late_ssh_cli_latency_seconds{kind,platform}`, and a server older than the CLI logs a parse error per sample, so it must deploy first.
-- Drain handoff: when the session's pod is being replaced, the server sends `reconnect` to a quiet session's native CLI, and it sends the same at once when the user presses `r restart` in the quit modal (rules in `late-ssh/src/app/handoff/CONTEXT.md`). `main.rs`'s `run_native_session` dials and authenticates the new pod and opens the new shell there (`LATE_RESUME=<resume>` set before the pty request, output held) with the old session still on screen, and only then retires the old shell and shows the new one. The old pair socket keeps running through all of that and closes only once the move holds, so a move that fails at any step leaves the old session, its pairing and its update banner in place (a fresh pair socket on the old token would reach only the new pod and its 404, `SCALE.md` Pain Point 10). The local audio runtime is not touched, but the YouTube helper belongs to the pairing: it stops with the old pair loop and the new one starts it again, seeking to the server's position. Pairing restarts on the new token with `PairRetryPolicy::after_handoff`, which never releases the boot mute since the old server already aligned this process's audio. A second `reconnect` while one is underway is dropped.
+- Drain handoff: when the session's pod is being replaced, the server sends `reconnect` to a quiet session's native CLI, and it sends the same at once when the user presses `r restart` in the quit modal (rules in `late-ssh/src/app/handoff/CONTEXT.md`). `main.rs`'s `run_native_session` dials and authenticates the new pod and opens the new shell there (`LATE_RESUME=<resume>` set before the pty request, output held) with the old session still on screen, and only then retires the old shell and shows the new one. The old pair socket keeps running through all of that and closes only once the move holds, so a move that fails at any step leaves the old session, its pairing and its update banner in place (a fresh pair socket on the old token would reach only the new pod and its 404, `SCALE.md` Pain Point 10). The local audio runtime is not touched, but the YouTube queue's player belongs to the pairing, the queue's mpv and the webview helper alike: it stops with the old pair loop and the new one starts it again at the server's position. Pairing restarts on the new token with `PairRetryPolicy::after_handoff`, which never releases the boot mute since the old server already aligned this process's audio. A second `reconnect` while one is underway is dropped.
 - Clipboard images are converted to PNG in the CLI before upload. The CLI rejects zero-size images, very large decoded RGBA buffers, and PNG payloads above the upload cap before sending them over the pair socket.
 - A file copied in Finder, Explorer or a Linux file manager puts paths on the clipboard, not pixels. When the clipboard has no image, the CLI reads its file list and decodes the first file as an image (any format the `image` crate reads, judged by its bytes). A 64 MiB file-size cap and the pixel caps are checked on the file's header before any pixel is decoded, and the decoder itself is held to the RGBA cap, so a small file claiming a huge picture costs no memory (`clipboard.rs`, `png_from_file`).
 
 ## Embedded YouTube helper window
+
+The fallback player for the YouTube queue: the CLI plays the queue through the user's mpv first and starts this helper only when it has no mpv or yt-dlp, when mpv failed there, or when `youtube-player = "webview"` asks for it (`CONTEXT.md`, "YouTube queue"). Everything below describes the helper once it runs.
 
 - The helper opens a minimal 200x200 non-resizable, undecorated webview window while the user source is YouTube. On Linux the helper is the standalone `late-webview` binary installed next to `late` (`LATE_WEBVIEW_BIN` overrides, `$PATH` is the last fallback); on Windows/macOS it is `late webview-pair`, the `late` binary re-executed with the webview compiled in. `late webview-pair`/`late webview-spike` on Linux just forward to the external binary.
 - Linux invariant: `late` itself must never link WebKitGTK/GTK. A machine without the webview libraries has to run the full CLI; only embedded YouTube playback may degrade. Missing helper binary or missing WebKitGTK/GStreamer libraries fail the helper spawn/startup and land in the crash-loop backoff below; installing the distro packages later fixes playback with no CLI reinstall. The helper page gives the YouTube iframe the full viewport, disables YouTube's visible controls, and does not draw app UI over the player.

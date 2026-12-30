@@ -34,11 +34,12 @@ Out of scope here (lives elsewhere):
 
 ```text
 late-ssh/src/app/audio/
-├── mod.rs                  # declarations only (booth, client_state, input, now_playing, radio_meta, state, stations, stations_modal, svc, thumbnail, viz, youtube)
+├── mod.rs                  # declarations only (booth, client_state, input, now_playing, nudge, picture, radio_meta, state, stations, stations_modal, svc, thumbnail, viz, youtube)
 ├── svc.rs                  # AudioService: queue/history state machine, WS broadcast, resume, fallback debounce, periodic LoadVideo heartbeat, votes/skip-vote
 ├── state.rs                # AudioState: per-session UI shim — proxies submits/votes and turns AudioEvent into Banners
-├── client_state.rs         # ClientAudioState + ClientKind/SshMode/Platform enums (the client_state WS payload)
-├── input.rs                # v+* music suffix handling: booth, source cycling, stream/station selection
+├── client_state.rs         # ClientAudioState + ClientKind/SshMode/Platform enums (the client_state WS payload), Capability, YoutubePlayer
+├── input.rs                # v+* music suffix handling: booth, source cycling, stream/station selection, the queue picture switch
+├── picture.rs              # the seat of the YouTube queue's picture in the music tile: QueuePicture, offered, sync (§17)
 ├── nudge.rs                # the plain-ssh nudge: where the hand was (RadioNudgeSpot) and the line
 ├── stations.rs             # server-side stream/station registry and URL resolution
 ├── viz.rs                  # render_eq + Spectrum: live client spectrum, wall-tick ambient fallback
@@ -79,6 +80,7 @@ Cross-crate touchpoints:
 - `late-ssh/src/api.rs` — `/api/ws/pair` multiplexes `AudioWsMessage` + `PairControlMessage`; `/api/now-playing`.
 - `late-ssh/src/app/chat/{state,input}.rs` — `/audio` and `/audio fallback` chat commands.
 - `late-cli/src/ws.rs`, `late-cli/src/main.rs`, `late-cli/src/audio/output.rs` — CLI tolerates unknown audio events and gates Icecast output on `set_playback_source` without changing the user mute flag.
+- `late-cli/src/youtube.rs` — the CLI plays the queue from the broadcast (mpv first, the webview helper behind it) and draws its picture in the seat (§17).
 - `late-web/src/pages/listen/` — the public listen page and its `/listen/state` proxy.
 
 ---
@@ -181,7 +183,7 @@ the browser from briefly assuming the default Icecast preference and staging a
 YouTube item without entering the switching/playback path.
 
 ### Server → client `AudioWsMessage` (tagged enum, snake_case)
-- `load_video { item_id, video_id, is_stream }` — sent on track changes AND every 10s as a heartbeat. Browsers swap when `item_id` differs from what they're playing; same-item heartbeat is a no-op.
+- `load_video { item_id, video_id, is_stream }` — sent on track changes AND every 10s as a heartbeat. Clients swap when the item differs from what they're playing; same-item heartbeat is a no-op. An item is `(item_id, video_id)`: the fallback keeps its id when staff point it at another video.
 - `source_changed { audio_mode: "icecast" | "youtube" }`
 - `queue_update { current, queue, sequence }`
 - `now_playing_update { mounts: { "<mount>": Track } }` — full per-mount icecast now-playing snapshot, pushed by `AudioService::start_meta_forward_task` whenever any mount's track changes; also sent once in the connect catch-up burst.
@@ -189,14 +191,16 @@ YouTube item without entering the switching/playback path.
 
 ### Server → client `PairControlMessage` (`paired_clients.rs`)
 - `toggle_mute`, `volume_up`, `volume_down`, `request_clipboard_image`.
-- `set_playback_source { source: "icecast" | "youtube" | "radio", stream_url?, station? }` — sent immediately on pair-WS connect, after persisted `v+x` source changes, and when CLI presence changes. It carries no surface-policy flags: the CLI plays direct streams, the webview helper plays YouTube.
+- `set_playback_source { source: "icecast" | "youtube" | "radio", stream_url?, station? }` — sent immediately on pair-WS connect, after persisted `v+x` source changes, and when CLI presence changes. It carries no surface-policy flags: the CLI plays direct streams itself and YouTube through its own mpv or the webview helper (§17).
+- `queue_place { left, top, cols, rows }`, `queue_hide` — where the music tile seats the YouTube queue's picture, or that it has no seat. Sent by `picture::sync` to one socket only (`PairedClientRegistry::queue_picture_cli`); no `play_id`, the play is the CLI's own (§17).
 
 ### Client → server `WsPayload` (`api.rs`)
 - `heartbeat`
-- `viz { position_ms, bands[16], rms }`: the paired CLI's spectrum of what it plays (its native Icecast/radio output, or on Linux the captured YouTube helper stream); drives the equalizer (`VIZ.md`, §18). Older CLIs send `bands[8]`, which `api.rs::bands_from_wire` stretches to 16.
+- `viz { position_ms, bands[16], rms }`: the paired CLI's spectrum of what it plays (its native Icecast/radio output, or on Linux the captured YouTube stream of its mpv or the helper); drives the equalizer (`VIZ.md`, §18). Older CLIs send `bands[8]`, which `api.rs::bands_from_wire` stretches to 16.
 - `client_state { client_kind, ssh_mode, platform, capabilities, muted, volume_percent }` — older CLIs also send `icecast_output_available`, which the server now ignores: it only ever gated the browser Icecast takeover.
 - `clipboard_image { … }`, `clipboard_image_failed { … }`
-- `player_state(PlayerStateReport)` — `{ item_id, state, offset_ms?, duration_ms?, autoplay_blocked, error? }` (`svc.rs`)
+- `player_state(PlayerStateReport)` — `{ item_id, state, offset_ms?, duration_ms?, autoplay_blocked, error? }` (`svc.rs`), from the webview helper only; the CLI's mpv sends none.
+- `youtube_player { player: "mpv" | "webview_no_tools" | "webview_after_failure" | "webview_forced" }` — which player the CLI plays the queue through, once per socket and again on a change. Its own event because `PairAudioFlow` counts `client_state` reports as the answers to its alignment. Stored on the socket's registry entry, not in `ClientAudioState`, which every `client_state` replaces whole.
 
 There is **one global broadcast**, no room scoping. Every paired client on every token receives the same `load_video` / `source_changed` / `queue_update`.
 
@@ -212,7 +216,7 @@ carries no surface-policy flags:
 |---------|---------------------------------------------|
 | Icecast | native CLI decoder                          |
 | Radio   | native CLI decoder, direct Nightride stream |
-| YouTube | the CLI's embedded webview helper           |
+| YouTube | the CLI's own mpv, or its webview helper    |
 
 Anyone without the CLI listens at late-web's public `/listen` page, which is a
 read-only follower of the same global state and pairs with nothing.
@@ -238,9 +242,10 @@ Mechanics:
   buffer to empty, and lets the decoder thread re-enable output only after it
   has opened the new URL and observed the output-flush acknowledgement. This
   prevents a brief old-stream bleed when moving from YouTube to Radio.
-- The native CLI spawns the webview helper whenever `source == Youtube`. Nothing
-  else takes YouTube away from it, so if the helper fails, YouTube is simply unavailable in the CLI and the user goes
-  to `/listen` (see `late-webview/CONTEXT.md`).
+- On `source == Youtube` the native CLI plays the queue through the user's mpv
+  and yt-dlp, and through the webview helper when it has neither or mpv failed
+  there (§17). If the helper fails too, YouTube is unavailable in the CLI and
+  the user goes to `/listen` (see `late-webview/CONTEXT.md`).
 
 ### Skip-vote eligibility — YouTube source preference
 
@@ -302,15 +307,15 @@ Music setup and user-facing controls are documented in the Pair guide tab (`?`).
 
 ## 8. CLI Integration
 
-Goal: the CLI tolerates everything new the audio domain added, plays direct stream sources when selected, and stays silent when the user selects YouTube.
+Goal: the CLI tolerates everything new the audio domain added, plays direct stream sources when selected, and plays the queue itself when the user selects YouTube.
 
-- **Unknown audio events ignored** (`late-cli/src/ws.rs`). Inbound text is parsed only as `PairControlMessage`. `load_video`, `source_changed`, `queue_update` fail to deserialize, the CLI logs `warn!("ignoring unsupported pair websocket event")`, and the select loop continues. **The CLI does not disconnect on audio events.** Note: each playing track now also produces a 10s `load_video` heartbeat — the CLI log noise budget should account for that.
+- **The CLI follows the queue broadcast** (`late-cli/src/youtube.rs`). `load_video`, `source_changed` and `queue_update.current` feed its `QueueFollower` whatever the user's source is, so a switch to YouTube starts at once. An event it cannot parse is logged (`warn!("ignoring unsupported pair websocket event")`) and the select loop continues: **the CLI does not disconnect on audio events.**
 - **Source gate, not forced mute.** `set_playback_source` updates `source_is_icecast`; `late-cli/src/audio/output.rs` emits silence when it is false. The user-controlled `muted` atomic remains only the local mute keybind / paired mute control. `radio` sets the native-output gate true and uses the server-sent `stream_url` / `station`; Chillsynth is only the legacy fallback when an old server omits `stream_url`.
-- **Embedded YouTube webview lifecycle.** The same `set_playback_source` message drives `late-cli/src/ws.rs::WebviewPlaybackController`: `youtube` spawns one helper child (the `late-webview` binary on Linux, `late webview-pair` on Windows/macOS) and writes the session token over the child's stdin pipe; `icecast` or `radio` kills the helper. Do **not** spawn the helper from global `source_changed`.
+- **Embedded YouTube webview lifecycle.** When the helper is the player (§17), the same `set_playback_source` message drives `late-cli/src/ws.rs::WebviewPlaybackController` through `youtube.rs`: `youtube` spawns one helper child (the `late-webview` binary on Linux, `late webview-pair` on Windows/macOS) and writes the session token over the child's stdin pipe; `icecast` or `radio` kills the helper. Do **not** spawn the helper from global `source_changed`.
 - **AT-SPI bridge isolation.** The parent CLI spawns the helper with `NO_AT_BRIDGE=1`. This scopes the workaround to the helper process and avoids `libatk-bridge-2.0.so` SIGSEGV crashes caused by stale `at-spi-bus-launcher`/dbus state on some Linux desktops.
 - **Embedded webview initial seek only.** On helper open, `late-webview/src/pair.rs` uses the first `queue_update.current.started_at_ms` snapshot to apply a one-shot `startSeconds` to the first matching `load_video`. If a `load_video` arrives before the initial snapshot, the relay buffers it and flushes it when the snapshot decision is known. Once that first load is dispatched, server heartbeats and later queue track switches keep the normal no-offset behavior.
 - **Capabilities are typed.** `client_state.capabilities` arrives as wire strings and `api.rs::parse_capabilities` turns each into the closed `Capability` (`client_state.rs`), dropping one this server does not know with a warn, the way `video_blockers` are read. Every gate asks `ClientAudioState::supports(Capability)`, true only for a CLI, or `PairedClientRegistry::has_cli_with`. A new capability is one variant and one `parse` arm.
-- **YouTube capability.** Native CLI `client_state.capabilities` includes `"youtube"` on desktop platforms. The server still sends `set_playback_source` to every paired entry; older/plain CLIs simply gate Icecast, while YouTube-capable CLIs also launch the helper.
+- **YouTube capability.** Native CLI `client_state.capabilities` includes `"youtube"` on desktop platforms. The server still sends `set_playback_source` to every paired entry; older/plain CLIs simply gate Icecast, while YouTube-capable CLIs also start their player. `"queue_picture"` joins the list when the CLI can draw (everything `video` needs).
 - **CLI identifies itself.** First native `client_state` emitted by `late-cli/src/ws.rs` carries `"client_kind": "cli"`; the helper sends `"client_kind": "webview"`. Helpers from older releases send `"browser"` plus `"ssh_mode": "webview"`, both of which still deserialize (`ClientKind::Webview` aliases `browser`, and `ClientSshMode::Unknown` is `#[serde(other)]`), because a rejected `client_state` would leave that helper with no mute or volume for the session.
 
 ---
@@ -346,7 +351,7 @@ TUI sees, and it holds no per-user server state at all.
 
 ## 10. Visualizer (`viz.rs`)
 
-In `VIZ.md`: the live CLI spectrum, the ambient fallback, smoothing, and each source's band origin. YouTube bands on Linux come from the helper capture (`late-webview/CONTEXT.md`, "YouTube spectrum").
+In `VIZ.md`: the live CLI spectrum, the ambient fallback, smoothing, and each source's band origin. YouTube bands on Linux come from the capture of the CLI's mpv or the helper (`late-webview/CONTEXT.md`, "YouTube spectrum").
 
 ---
 
@@ -430,10 +435,9 @@ Model helpers (`late-core/src/models/media_queue_item.rs`, `media_source.rs`):
 
 These are intentional non-goals. Reopen only if the constraint that put them here changes.
 
-- **CLI YouTube decoding via shell-out to an external player (mpv/vlc/yt-dlp wrapper).** Won't ship. The user-side ToS exposure (yt-dlp strips ads/branding) and the config burden (most users don't have a player wired up) put this firmly out of scope. The legal path for CLI-side YouTube is an embedded webview hosting the official IFrame Player.
-- **Server-side YouTube fetching.** Server routes `video_id` only; the iframe is the only thing that talks to googlevideo.com.
+- **Server-side YouTube fetching.** Server routes `video_id` only; the user's own mpv and yt-dlp, or the helper's iframe, are the only things that talk to googlevideo.com.
+- **Bundling or shipping yt-dlp or mpv.** The CLI uses the ones the user installed, as News video does; with neither, the webview helper plays.
 - **Recording / persistent archive of YouTube audio.** Blocked by YouTube ToS.
-- **Ad stripping.** The iframe plays whatever YouTube serves.
 - **Lyrics, album art, fancy metadata.** Title + channel is enough.
 - **Custom genre control per submission.** Fallback uses the global vote winner like everywhere else.
 - **Real Web Audio analysis of the YouTube iframe.** Not possible: cross-origin iframe, no audio hook in the IFrame Player API. The CLI captures the helper's output at the OS layer instead (§18).
@@ -454,9 +458,14 @@ Open work that's been deliberately punted past v1. Each line is a "we know it's 
 
 ---
 
-## 17. CLI Embedded Webview for YouTube
+## 17. YouTube in the CLI: mpv first, the webview behind it
 
-The helper that plays YouTube for the paired CLI, its lifecycle, mute/volume, troubleshooting, and the Linux spectrum capture: `late-webview/CONTEXT.md` (repo root).
+The paired CLI plays the queue itself (`late-cli/src/youtube.rs`, described in `late-cli/CONTEXT.md`): through the user's mpv and yt-dlp when the machine has them, through the webview helper (`late-webview/CONTEXT.md`) when it has neither or once mpv failed there. It tells the server which in `youtube_player`; `api.rs::note_youtube_player` counts each session's player and each change in `late_ssh_youtube_player_reports_total{player}` (`metrics::record_youtube_player`) and logs one line, a `warn` for `webview_after_failure`: mpv or yt-dlp broke on that machine.
+
+**The picture** (`picture.rs`). mpv plays the track's video too, and the music tile can seat it: on YouTube the dock's `next` list gives its five rows to an 18 by 5 black rectangle and the CLI draws into it (`STAGE.md`). The play is the CLI's; the server owns only the rectangle.
+- `picture::offered(app, page_blocked)` is the whole rule for a frame: source YouTube, the queue's mode `Youtube`, `PairedClientRegistry::queue_picture_cli` names a socket (the session's latest CLI entry, advertising `queue_picture` and reporting `mpv`) and it is not muted, "Terminal images" not `Off`, `v+p` on (`PictureSwitch`, on by default, per session), no video or stream open (`!app.video.is_open()`: the terminal's picture is theirs), and nothing over the page. `render.rs` passes the last as one bool (an app-wide modal, a Home popup, arrange mode, the haunt's breakthrough).
+- The dock claims the seat while it draws (`PictureSeat::claim`, once a frame: a second music tile keeps its list). After the draw `picture::sync` runs twice around `video::svc::sync`: `SeatStep::Hides` before it, so a `queue_hide` reaches the CLI ahead of the play that takes the screen, and `SeatStep::Places` after it, so a `queue_place` comes behind the stop that frees it and never takes the socket's last room from that stop. `QueuePicture::after_frame` decides (pure: a place when the rectangle is news to the socket, a hide when the frame drew no seat or another socket draws now) and `delivered` records what `send_control_to_registration` said: `Sent` is held, `Gone` holds nothing, `Full` keeps what was held so the next frame says it again (one `warn` when it starts). No timer: a CLI that paired again is a new `registration_id`, and gets its seat once the old one gave it up.
+- `v+p` asks the same `queue_picture_cli`, muted or not, so the key and the seat never disagree about which socket draws.
 
 ## 18. YouTube spectrum
 

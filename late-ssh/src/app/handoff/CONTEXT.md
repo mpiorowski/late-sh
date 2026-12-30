@@ -43,8 +43,9 @@ sends it, on the same page, with the radio still playing.
    does it detach stdin, retire the old shell (its output stops reaching the
    terminal, its channel closes), show the new one (the held first frame
    paints first) and attach stdin to it. The audio runtime belongs to the
-   process, so the radio plays straight through; the YouTube helper belongs
-   to the pairing and restarts on the new token (see Gaps). Pairing restarts
+   process, so the radio plays straight through; the YouTube queue's player
+   (the CLI's mpv, or the webview helper) belongs to the pairing and
+   restarts on the new token (see Gaps). Pairing restarts
    with `PairRetryPolicy::after_handoff`, which never releases the boot
    mute.
 4. **The new pod resumes** (`ssh.rs` `env_request`, then `pty_request` and
@@ -100,10 +101,13 @@ CLI's "drain handoff: ..." lines in its own log.
   expires. On a single-replica pod the new session counts against
   `max_conns_per_ip` beside the old one until the old one closes, so a user
   already at the limit cannot restart.
-- YouTube does not play straight through. The helper (`late-webview`) is
-  paired to the old session's token, so the move stops it and the new
-  pairing starts another: a few seconds of silence, then it seeks to the
-  server's position.
+- YouTube does not play straight through. The queue's player belongs to
+  the old pairing (the CLI's mpv is killed when that pairing is dropped; the
+  `late-webview` helper is paired to the old session's token), so the move
+  stops it and the new pairing starts another: a few seconds of silence,
+  then it plays from the server's position. What the CLI learned about mpv
+  on that machine (`late-cli/src/youtube.rs`, the `Latch`) outlives the
+  move: a CLI that fell back to the webview stays on it.
 
 ## Multi-replica
 

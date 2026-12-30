@@ -1,17 +1,17 @@
 # late-webview Context
 
-The helper process that hosts the official YouTube IFrame Player for the paired `late` CLI. The server side of YouTube playback (queue, sources, booth) is `../late-ssh/src/app/audio/CONTEXT.md`; the CLI side of pairing is `../late-cli/PAIRING.md`.
+The helper process that hosts the official YouTube IFrame Player for the paired `late` CLI: the fallback player for the YouTube queue. The CLI plays the queue through the user's own mpv and yt-dlp first (`../late-cli/CONTEXT.md`, "YouTube queue") and starts this helper when the machine has neither, when mpv failed there, or when `youtube-player = "webview"` asks for it. The server side of YouTube playback (queue, sources, booth) is `../late-ssh/src/app/audio/CONTEXT.md`; the CLI side of pairing is `../late-cli/PAIRING.md`.
 
 ## YouTube in the CLI: the embedded webview
 
-Legal YouTube playback inside the `late` CLI without shelling out to mpv/yt-dlp/etc. The CLI hosts the official YouTube IFrame Player inside an embedded system webview; the player fetches and decodes audio identically to the `/listen` page (`../late-ssh/src/app/audio/CONTEXT.md` §9). late.sh still ships only `video_id` over the pair WS.
+YouTube playback inside the `late` CLI with nothing but the helper installed. The CLI hosts the official YouTube IFrame Player inside an embedded system webview; the player fetches and decodes audio identically to the `/listen` page (`../late-ssh/src/app/audio/CONTEXT.md` §9). late.sh still ships only `video_id` over the pair WS.
 
 ### Process model
 
 - Native `late` remains the always-on SSH/audio control process.
 - Native `late` opens the normal pair WS as `client_kind = "cli"`.
 - Native `late` advertises `capabilities: ["clipboard_image", "youtube"]` on desktop platforms.
-- `set_playback_source: youtube` spawns a helper child (token on stdin). On Linux the helper is the standalone `late-webview` binary (resolved via `LATE_WEBVIEW_BIN`, then a sibling of the `late` executable, then `$PATH`); on Windows/macOS it is `late webview-pair`, the same binary re-executed with the webview compiled in.
+- When the helper is the queue's player, `set_playback_source: youtube` spawns a helper child (token on stdin); a CLI that gives up on mpv mid-session spawns it on its next 1 s tick. On Linux the helper is the standalone `late-webview` binary (resolved via `LATE_WEBVIEW_BIN`, then a sibling of the `late` executable, then `$PATH`); on Windows/macOS it is `late webview-pair`, the same binary re-executed with the webview compiled in.
 - The webview code lives in the `late-webview` crate. On Linux `late` must NOT link WebKitGTK/GTK — the whole point of the split is that a host without the webview libraries can still run the CLI. Missing helper binary or missing WebKitGTK/GStreamer libraries surface as helper start failures and land in the crash-loop guard below; the CLI session, radio, and icecast keep working.
 - Nothing displaces the helper. If the embedded webview stack fails on a machine, YouTube is unavailable in that CLI and the user listens at `/listen` instead; there is no automatic handoff.
 - `set_playback_source: icecast` kills the helper and resumes native Icecast.
@@ -19,11 +19,11 @@ Legal YouTube playback inside the `late` CLI without shelling out to mpv/yt-dlp/
 - The helper's pair WS reconnects on drops (2s delay, give up after 10 consecutive failures, counter reset once a connection has lived 60s) instead of exiting the process. Helper exits therefore mean a real crash or a persistent server outage, not a routine redeploy/network blip, and the window position plus mute/volume survive reconnects.
 - The parent also runs a 1s heartbeat watchdog (`WebviewPlaybackController::maintain_helper`): while the source is YouTube it reaps and respawns a dead helper, honoring the crash-loop backoff below. Do not rely on `set_playback_source` replays for respawn — the server can miss the helper's disconnect entirely on a half-open TCP drop and then never replays.
 
-This lazy lifecycle is intentional. A normal CLI run does not open a webview. A webview window exists only while the user's persisted playback source is YouTube, avoiding tiling-window-manager noise for Icecast and Radio users.
+This lazy lifecycle is intentional. A normal CLI run does not open a webview. A webview window exists only while the user's persisted playback source is YouTube and mpv is not playing it, avoiding tiling-window-manager noise for everyone else.
 
 ### Source semantics
 
-`set_playback_source` is the user's per-user preference and is the only signal that starts/stops the helper. `source_changed` is global queue/server mode and must not spawn the helper by itself. A user pinned to Icecast can still receive `source_changed: youtube` because the shared queue/fallback is globally active.
+`set_playback_source` is the user's per-user preference and, with the CLI's choice of player, the only signal that starts/stops the helper. `source_changed` is global queue/server mode and must not spawn the helper by itself. A user pinned to Icecast can still receive `source_changed: youtube` because the shared queue/fallback is globally active.
 
 ### Webview backend
 
@@ -95,7 +95,7 @@ Current v1 opens a small undecorated companion window. Hidden/offscreen mode is 
 - Server queue state machine and YouTube `load_video` protocol.
 - `/listen` page behavior.
 - Native stream decoder path when `audio_source = radio`.
-- Booth audio never shells out to an external player; the helper is how YouTube audio plays. Watching a video (a News story or a YouTube link in chat) is a separate feature that does run the user's own `mpv` and `yt-dlp` (`../late-cli/VIDEO.md`).
+- The helper itself never shells out to an external player. The CLI's first choice for the booth does run the user's own `mpv` and `yt-dlp` (`../late-cli/CONTEXT.md`, "YouTube queue"), as watching a video does (`../late-cli/VIDEO.md`); the helper is what plays when they cannot.
 
 ---
 
@@ -105,10 +105,10 @@ Current v1 opens a small undecorated companion window. Hidden/offscreen mode is 
 
 ### Linux (PipeWire)
 
-1. **Tag at spawn.** `WebviewPlaybackController` spawns the helper with `PULSE_PROP` and `PIPEWIRE_PROPS` setting `application.id = sh.late.youtube` and `late.webview.owner = <late pid>`. WebKitGTK plays through its PulseAudio sink (via pipewire-pulse), and the tag lands on `WebKitWebProcess`'s stream props (verified on Arch, PipeWire 1.6).
+1. **Tag at spawn.** `WebviewPlaybackController` spawns the helper with `PULSE_PROP` and `PIPEWIRE_PROPS` setting `application.id = sh.late.youtube` and `late.webview.owner = <late pid>`. The queue's mpv is spawned with the same two (`late-cli/src/youtube.rs`), so the same capture finds its stream (verified on Arch, mpv 0.42 on its pipewire output). WebKitGTK plays through its PulseAudio sink (via pipewire-pulse), and the tag lands on `WebKitWebProcess`'s stream props (verified on Arch, PipeWire 1.6).
 2. **Find.** A worker thread runs `pw-dump` once a second (about 11ms) and picks the `Stream/Output/Audio` node tagged with this owner: a running one before an idle one, then the newest `object.serial`. Re-reading every second is what picks up a stream WebKit replaces between videos.
 3. **Record.** `pw-record --target <serial> --raw` (mono f32 at 44.1 kHz, with `node.dont-reconnect` and `node.dont-fallback` so a vanished stream never falls back to the microphone) pipes into a ring feeding its own `spawn_playback_analyzer_thread` on the shared `analyzer_tx`.
-4. **Lifetime.** The capture lives in `RunningHelper` beside the helper `Child`, so it stops whenever the helper is stopped, dies, or is respawned.
+4. **Lifetime.** For the helper, the capture lives in `RunningHelper` beside the helper `Child`, so it stops whenever the helper is stopped, dies, or is respawned. For the queue's mpv it lives in `YoutubePlayback` (`late-cli/src/youtube.rs`) while the queue may be heard, across track changes.
 
 Why these choices:
 - **A tag, not PID matching.** For PulseAudio clients `pipewire.sec.pid` is `pipewire-pulse` itself, and `application.process.id` is client-reported (and namespaced if WebKit ever sandboxes its web process). The env tag is on the stream either way.

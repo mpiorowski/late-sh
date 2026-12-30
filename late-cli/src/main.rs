@@ -22,6 +22,7 @@ mod update;
 mod video;
 mod voice;
 mod ws;
+mod youtube;
 
 use audio::{AudioRuntime, audio_startup_hint};
 use config::{Config, init_logging};
@@ -142,6 +143,9 @@ async fn run_native_session(
     link.input.attach(&shell);
 
     let mut policy = PairRetryPolicy::new();
+    // What this process learns about playing the queue through mpv outlives
+    // every pairing a handoff builds.
+    let youtube_latch = youtube::SharedLatch::default();
     let exit = loop {
         let (handoff_tx, mut handoff_rx) = tokio::sync::mpsc::channel(1);
         // The pairing is held across a failed move: the old pod is out of the
@@ -154,6 +158,7 @@ async fn run_native_session(
             &mut latency_samples,
             policy,
             &handoff_tx,
+            &youtube_latch,
         ));
         let moved = loop {
             let resume = tokio::select! {
@@ -414,6 +419,7 @@ async fn wait_for_ssh_with_ws_pairing(
 ) -> Result<ssh::SshExit> {
     let (handoff_tx, _handoff_rx) = tokio::sync::mpsc::channel(1);
     let (_latency_sink, mut latency_samples) = latency::latency_queue();
+    let youtube_latch = youtube::SharedLatch::default();
     tokio::select! {
         result = completion_task => join_ssh_exit(result),
         () = run_ws_pairing(
@@ -423,6 +429,7 @@ async fn wait_for_ssh_with_ws_pairing(
             &mut latency_samples,
             PairRetryPolicy::new(),
             &handoff_tx,
+            &youtube_latch,
         ) => unreachable!("the pair loop retries forever"),
     }
 }
@@ -436,6 +443,7 @@ async fn run_ws_pairing(
     latency_samples: &mut tokio::sync::mpsc::Receiver<latency::LatencySample>,
     mut policy: PairRetryPolicy,
     handoff: &tokio::sync::mpsc::Sender<String>,
+    youtube_latch: &youtube::SharedLatch,
 ) {
     info!("received session token and starting websocket pairing");
     let api_base_url = config.api_base_url.clone();
@@ -444,6 +452,8 @@ async fn run_ws_pairing(
         [] => info!("video watch available"),
         blockers => info!(?blockers, "video watch unavailable"),
     }
+    let queue_tools_found = video::can_play_queue(&video_probe.blockers);
+    let queue_tools = video_probe.tools.for_queue();
     let client = PairClientInfo {
         ssh_mode: config.ssh_mode.client_state_label(),
         platform: client_platform_label(),
@@ -463,10 +473,23 @@ async fn run_ws_pairing(
     let silenced_for_video = Arc::clone(&audio.silenced_for_video);
     // Copy scalar state before entering the long-lived pair loop.
     let sample_rate = audio.sample_rate;
-    let mut webview = WebviewPlaybackController::new(
-        api_base_url.clone(),
-        token.clone(),
-        audio.analyzer_tx.clone(),
+    let mut youtube = youtube::YoutubePlayback::new(youtube::YoutubeSetup {
+        choice: config.youtube_player,
+        tools_found: queue_tools_found,
+        can_draw: client.video_blockers.is_empty(),
+        tools: queue_tools,
+        latch: Arc::clone(youtube_latch),
+        webview: WebviewPlaybackController::new(
+            api_base_url.clone(),
+            token.clone(),
+            audio.analyzer_tx.clone(),
+        ),
+        #[cfg(target_os = "linux")]
+        analyzer_tx: audio.analyzer_tx.clone(),
+    });
+    info!(
+        player = youtube.player().wire_name(),
+        "youtube queue player"
     );
     let mut voice = voice::VoiceRuntimeState::default();
     let (mut desktop_media, mut desktop_commands) = match config.mpris {
@@ -507,7 +530,7 @@ async fn run_ws_pairing(
                     &client,
                     &playback,
                     PairRuntime {
-                        webview: &mut webview,
+                        youtube: &mut youtube,
                         video: &mut video,
                         voice: &mut voice,
                         desktop_media: &mut desktop_media,
@@ -518,7 +541,7 @@ async fn run_ws_pairing(
                     },
                 )
                 .await;
-                end_video_without_socket(&mut video, &playback, &mut webview);
+                end_video_without_socket(&mut video, &playback, &mut youtube);
                 match &session.result {
                     Err(err) => error!(error = ?err, "pair websocket session failed"),
                     Ok(()) => info!("pair websocket closed by the server"),

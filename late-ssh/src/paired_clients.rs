@@ -12,7 +12,7 @@ use std::{
 use tokio::sync::mpsc::Sender;
 use uuid::Uuid;
 
-use crate::app::audio::client_state::{Capability, ClientAudioState, ClientKind};
+use crate::app::audio::client_state::{Capability, ClientAudioState, ClientKind, YoutubePlayer};
 use crate::app::audio::stations;
 use crate::metrics;
 
@@ -149,6 +149,18 @@ pub enum PairControlMessage {
     VideoStop {
         play_id: u64,
     },
+    /// Where the YouTube queue's picture goes: the music tile's seat, in
+    /// 0-based terminal cells (`audio/picture.rs`). The play is the CLI's
+    /// own, so there is no `play_id`; only the one CLI that plays the queue
+    /// through mpv and advertises `queue_picture` gets it.
+    QueuePlace {
+        left: u16,
+        top: u16,
+        cols: u16,
+        rows: u16,
+    },
+    /// The queue's picture has no seat any more; its sound plays on.
+    QueueHide,
     /// Drain handoff (`app/handoff`): this pod is going away, so the CLI
     /// dials the new one and sends `resume` back verbatim as the
     /// `LATE_RESUME` env. Only CLIs advertising `reconnect` get it.
@@ -220,6 +232,23 @@ pub const PAIR_CONTROL_QUEUE_CAP: usize = 64;
 /// token used to be an unbounded socket mint).
 pub const MAX_PAIRED_CLIENTS_PER_TOKEN: usize = 8;
 
+/// What became of a control sent to one registration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ControlDelivery {
+    Sent,
+    /// The socket's control channel is full: worth saying again.
+    Full,
+    /// No such registration, or its socket closed.
+    Gone,
+}
+
+/// The CLI socket that draws the queue's picture (`queue_picture_cli`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QueuePictureCli {
+    pub registration_id: u64,
+    pub muted: bool,
+}
+
 #[derive(Clone)]
 pub struct PairedClientRegistry {
     clients: Arc<Mutex<HashMap<String, Vec<PairControlEntry>>>>,
@@ -254,6 +283,9 @@ struct SessionAudio {
     /// periodic `client_state` reports do not rewrite an unchanged value on
     /// every heartbeat; only a real change costs a DB write.
     persisted: Option<KeyAudio>,
+    /// The YouTube player the session's CLI last reported. Kept here so a
+    /// pair-WS reconnect saying the same again is not counted as a change.
+    youtube_player: Option<YoutubePlayer>,
 }
 
 #[derive(Clone)]
@@ -265,6 +297,10 @@ struct PairControlEntry {
     user_id: Uuid,
     audio_source: AudioSource,
     radio_station: RadioStation,
+    /// What this socket's CLI plays the YouTube queue through, from its
+    /// `youtube_player` event. On the entry and not in `state`: every
+    /// `client_state` report replaces `state` whole.
+    youtube_player: Option<YoutubePlayer>,
 }
 
 impl PairedClientRegistry {
@@ -309,6 +345,7 @@ impl PairedClientRegistry {
             user_id,
             audio_source,
             radio_station: RadioStation::default(),
+            youtube_player: None,
         });
         Some(registration_id)
     }
@@ -385,6 +422,84 @@ impl PairedClientRegistry {
     /// on the update banner, the path plain SSH and older CLIs take.
     pub fn send_control_to_reconnect_cli(&self, token: &str, msg: PairControlMessage) -> bool {
         self.send_control_filter(token, msg, |state| state.supports(Capability::Reconnect)) > 0
+    }
+
+    /// Deliver to one paired socket of `token`, by its registration: the
+    /// queue's picture seat belongs to exactly the CLI `queue_picture_cli`
+    /// named. Logs nothing: the caller knows whether a miss is worth a line
+    /// and whether it says it again.
+    pub fn send_control_to_registration(
+        &self,
+        token: &str,
+        registration_id: u64,
+        msg: PairControlMessage,
+    ) -> ControlDelivery {
+        let tx = {
+            let clients = self.clients.lock_recover();
+            clients.get(token).and_then(|entries| {
+                entries
+                    .iter()
+                    .find(|entry| entry.registration_id == registration_id)
+                    .map(|entry| entry.tx.clone())
+            })
+        };
+        let Some(tx) = tx else {
+            return ControlDelivery::Gone;
+        };
+        match tx.try_send(msg) {
+            Ok(()) => ControlDelivery::Sent,
+            Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => ControlDelivery::Full,
+            Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => ControlDelivery::Gone,
+        }
+    }
+
+    /// Record the YouTube player a paired CLI reported. Returns whether it
+    /// is news for the session: a reconnect repeating the last report is
+    /// not. `false` too when the socket is already gone.
+    pub fn set_youtube_player(
+        &self,
+        token: &str,
+        registration_id: u64,
+        player: YoutubePlayer,
+    ) -> bool {
+        {
+            let mut clients = self.clients.lock_recover();
+            let Some(entry) = clients.get_mut(token).and_then(|entries| {
+                entries
+                    .iter_mut()
+                    .find(|entry| entry.registration_id == registration_id)
+            }) else {
+                return false;
+            };
+            entry.youtube_player = Some(player);
+        }
+        let mut sessions = self.session_audio.lock_recover();
+        let session = sessions.entry(token.to_string()).or_default();
+        let changed = session.youtube_player != Some(player);
+        session.youtube_player = Some(player);
+        changed
+    }
+
+    /// The paired socket the queue's picture belongs to: the session's
+    /// latest CLI entry, when it advertises `queue_picture` and plays the
+    /// queue through mpv. With its mute, since a muted CLI runs no mpv and
+    /// draws nothing until it unmutes. Its `registration_id`, so the seat
+    /// goes to that socket alone and a re-registered CLI reads as a new
+    /// one. Never an older socket behind it, and never `snapshot`, which
+    /// prefers a webview entry.
+    pub fn queue_picture_cli(&self, token: &str) -> Option<QueuePictureCli> {
+        let clients = self.clients.lock_recover();
+        let entry = clients
+            .get(token)?
+            .iter()
+            .rev()
+            .find(|entry| entry.state.client_kind == ClientKind::Cli)?;
+        let draws = entry.state.supports(Capability::QueuePicture)
+            && entry.youtube_player == Some(YoutubePlayer::Mpv);
+        draws.then_some(QueuePictureCli {
+            registration_id: entry.registration_id,
+            muted: entry.state.muted,
+        })
     }
 
     /// Re-send each paired entry's cached playback source for `token`.

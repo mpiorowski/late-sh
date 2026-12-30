@@ -714,6 +714,9 @@ pub struct App {
     pub(crate) last_status_hits:
         std::cell::RefCell<Vec<(crate::app::statusline::bar::StatusClick, Rect)>>,
     pub(crate) audio: crate::app::audio::state::AudioState,
+    /// Where the music tile seats the YouTube queue's picture, and what the
+    /// paired CLI was last told of it.
+    pub(crate) queue_picture: crate::app::audio::picture::QueuePicture,
     pub(crate) voice: crate::app::voice::state::VoiceState,
     pub(crate) voice_service: crate::app::voice::svc::VoiceService,
     voice_join_tx: mpsc::UnboundedSender<VoiceJoinTaskResult>,
@@ -1812,6 +1815,7 @@ impl App {
             last_mouse: None,
             last_status_hits: std::cell::RefCell::new(Vec::new()),
             audio: crate::app::audio::state::AudioState::new(config.audio_service, config.user_id),
+            queue_picture: crate::app::audio::picture::QueuePicture::default(),
             voice: crate::app::voice::state::VoiceState::new(config.voice_service),
             voice_service,
             voice_join_tx,

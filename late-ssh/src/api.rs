@@ -33,6 +33,7 @@ use crate::{
     app::audio::{
         client_state::{
             Capability, ClientAudioState, ClientKind, ClientPlatform, ClientSshMode, VideoBlocker,
+            YoutubePlayer,
         },
         svc::{AudioMode, PlayerStateReport, QueueItemView},
     },
@@ -172,6 +173,12 @@ enum WsPayload {
     /// session.
     #[serde(rename = "latency")]
     Latency { kind: WireLatencyKind, micros: u64 },
+    /// Which player the CLI plays the YouTube queue through. Its own event
+    /// and not a field of `client_state`, whose reports `PairAudioFlow`
+    /// counts as the answers to its alignment. A wire string, so a player
+    /// this server does not know cannot fail the parse.
+    #[serde(rename = "youtube_player")]
+    YoutubePlayer { player: String },
 }
 
 /// How many upcoming tracks `/api/listen` exposes. The listen page shows a
@@ -1085,6 +1092,17 @@ async fn handle_socket(mut socket: WebSocket, token: String, state: State, clien
                                 }
                                 continue;
                             }
+                            WsPayload::YoutubePlayer { player } => {
+                                note_youtube_player(
+                                    &state,
+                                    &token,
+                                    &token_hint,
+                                    registration_id,
+                                    client_platform,
+                                    &player,
+                                );
+                                continue;
+                            }
                         };
 
                         if !route_session_message(&state, &token, &token_hint, msg, "ws payload")
@@ -1382,6 +1400,48 @@ async fn persist_device_audio(
 
 /// The capabilities this server knows. An unknown one comes from a client
 /// newer than the server and is dropped with a warn, like a blocker below.
+/// A CLI said which player its YouTube queue goes through. Counted and
+/// logged once per session and once more per change, so the counter reads
+/// as sessions per player plus fallbacks, not as reconnects. A fallback
+/// after a failure is the line to watch: mpv or yt-dlp broke on that
+/// machine.
+fn note_youtube_player(
+    state: &State,
+    token: &str,
+    token_hint: &str,
+    registration_id: u64,
+    platform: ClientPlatform,
+    wire: &str,
+) {
+    let Some(player) = YoutubePlayer::parse(wire) else {
+        tracing::warn!(token_hint = %token_hint, player = %wire, "dropping unknown youtube player");
+        return;
+    };
+    if !state
+        .paired_client_registry
+        .set_youtube_player(token, registration_id, player)
+    {
+        return;
+    }
+    metrics::record_youtube_player(player);
+    match player {
+        YoutubePlayer::WebviewAfterFailure => tracing::warn!(
+            token_hint = %token_hint,
+            player = player.label(),
+            platform = ?platform,
+            "paired cli gave up on mpv for the youtube queue"
+        ),
+        YoutubePlayer::Mpv | YoutubePlayer::WebviewNoTools | YoutubePlayer::WebviewForced => {
+            tracing::info!(
+                token_hint = %token_hint,
+                player = player.label(),
+                platform = ?platform,
+                "paired cli youtube player"
+            )
+        }
+    }
+}
+
 fn parse_capabilities(wire: &[String], token_hint: &str) -> Vec<Capability> {
     let mut capabilities = Vec::new();
     for name in wire {
