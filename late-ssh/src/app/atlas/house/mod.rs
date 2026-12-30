@@ -1,3 +1,6 @@
+pub mod bearing;
+#[cfg(test)]
+mod bearing_test;
 pub mod ending;
 #[cfg(test)]
 mod ending_test;

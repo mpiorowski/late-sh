@@ -77,6 +77,8 @@ pub fn keepers(log: &[LogLine]) -> HashMap<Coord, Vec<Keeper>> {
             | Deed::OutpostStood { .. }
             | Deed::OutpostRaised { .. }
             | Deed::WaveBeaten { .. }
+            | Deed::BearingTaken { .. }
+            | Deed::FixMade
             | Deed::VoiceBeaten { .. }
             | Deed::HeartBeaten
             | Deed::WorldOpened

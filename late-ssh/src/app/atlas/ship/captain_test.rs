@@ -126,6 +126,7 @@ fn mid_fight() -> Captain {
             gun: GunId::Spit,
             aim: Aim::Body,
             lands_in: Beats(2),
+            has_waited: false,
         }],
         end: None,
         // As big as a seed gets: the store must not round it.

@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 
+use super::bearing::Bearings;
 use super::model::{Deed, HouseMap, LogLine, Tally, WorldPhase};
 use super::signal;
 use crate::app::atlas::base::dock;
@@ -36,6 +37,7 @@ pub fn open(world: World, active: u32) -> HouseMap {
         wrecks: Vec::new(),
         adrift: Vec::new(),
         sieges: Vec::new(),
+        bearings: Bearings::NONE,
         signal: signal::untouched(active),
     }
 }
@@ -87,6 +89,8 @@ pub fn tallies(log: &[LogLine]) -> Vec<Tally> {
             | Deed::OutpostStarted { .. }
             | Deed::OutpostStood { .. }
             | Deed::OutpostRaised { .. }
+            | Deed::BearingTaken { .. }
+            | Deed::FixMade
             | Deed::VoiceBeaten { .. }
             | Deed::HeartBeaten
             | Deed::WorldOpened

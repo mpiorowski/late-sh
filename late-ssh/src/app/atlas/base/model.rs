@@ -128,6 +128,8 @@ pub enum DockRefusal {
     NoSuchThing,
     /// Every slot of that kind is taken, or on a trip every place in the hold.
     NoFreeSlot,
+    /// A ship fits one of each signature thing, and this one has it.
+    FittedAlready,
     /// The base has no store.
     NoStore,
     BoughtAlready,

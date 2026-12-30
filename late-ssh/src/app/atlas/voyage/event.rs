@@ -271,8 +271,13 @@ fn one(effect: Effect, scene: &mut Scene<'_>) -> Did {
     Did::Done
 }
 
-/// The deed of learning what is at `at`; nothing when it is known.
+/// The deed of learning what is at `at`; nothing when it is known, and nothing
+/// where there is only static. Every way a ship can find the source goes
+/// through here; the fix is the other (`house::bearing::taken`).
 pub(super) fn scouted(map: &HouseMap, at: Coord) -> Option<Deed> {
+    if encounter::is_static(map, at) {
+        return None;
+    }
     match map.chart.survey(at) {
         Survey::Dark => Some(Deed::Scouted { at }),
         Survey::Scouted | Survey::Lit { .. } | Survey::Taken { .. } => None,

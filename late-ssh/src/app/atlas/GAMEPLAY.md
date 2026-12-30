@@ -87,7 +87,21 @@ spends two minutes a day and still lights the map.
   are stronger, storms are common, finds are richer. For now nobody is
   stopped at the wall. The gate (who may cross) is a later layer.
 - **The signal**: every find carries a reading, higher toward the source.
-  The source is far into the deep, under a storm.
+  The source is far into the deep, in the eye of a storm, where the air is
+  still.
+- **Bearings.** A reading says which way, never where. On each day the
+  house lights ground past the wall that was never lit before, it takes
+  one bearing, and never more than one a day. Fifty bearings make a fix:
+  with the fiftieth the source's sector is on the chart for the whole
+  house, scouted as if a ship had stood there. Until then it is static to
+  every ship, scan, expedition and event: nothing is found there, nobody
+  can face the Old Signal, and the chart says how many bearings are
+  taken. A bearing once taken is kept, whatever the dark takes back, and
+  whoever lit that day's first new ground is named for it. So the source
+  is a matter of days out there, the same for a house of eight and of
+  thirty, and no house buys its way to it. Getting a ship there is still
+  the house's own work. If the house ever has no dark ground left past
+  the wall but the source's own sector, it has its fix at once.
 - Sites are planets, wrecks, ruins and stranger things, each with its own
   generated picture. A site is named once, by its finder.
 
@@ -101,7 +115,10 @@ A ship is a **hull design** plus what the captain has put into it.
   and how far the crew must run. Everyone starts in the skiff. Other designs
   are bought, found or earned.
 - **Rooms and systems.** A room can hold one system. Systems have a level
-  (bought with salvage) and take power up to that level.
+  (bought with salvage) and take power up to that level. A level costs
+  more the higher it is, and from the fifth on three times as much again:
+  the last levels are paid for in the deep, and a ship is not finished
+  before the house has its fix on the source.
 
 | System | What power buys |
 |---|---|
@@ -423,11 +440,15 @@ one the next day; winning is not limited.
   be paid for again before it is a base. The sectors around it stay lit.
 - **The Old Signal.** At the source. It has several voices; each needs
   wins from different captains, as many as the size of the house asks for
-  now until somebody has won against it, and never more than that after. A
-  voice left alone grows back. When
-  all are silent at once the heart opens for a short window and needs its
-  own wins. Every fight there is the hardest in the game and losing one is
-  a wreck like any other. When the heart falls, the atlas is done.
+  now until somebody has won against it, and never more than that after.
+  A voice keeps the wins against it until it falls silent, unless nobody
+  wins against it for two weeks. A silent voice stays silent for a week
+  and then comes back whole. So the house gathers its wins against the
+  hard voices first and silences the easy ones last. When all are silent
+  at once the heart opens for three days and needs its own wins. Every fight there is the hardest in the game and losing one is
+  a wreck like any other. No storm bends a fight at the source, so the end
+  is as hard in one world as in the next. When the heart falls, the atlas
+  is done.
 
 ## The dark takes ground back
 
@@ -493,9 +514,12 @@ something nobody else sells.
   sold nowhere else and found nowhere else. A signature thing bends a rule nothing else bends, so it opens a
   way through some fights that no other kit has. It is never simply
   stronger: the rule under "Guns and parts" holds for it too.
-- **Paid from the bank**, at a fixed price, as often as the captain
-  comes. What is bought is cargo like any other until the ship docks or
-  the thing is fitted, and is lost with the ship.
+- **Paid from the bank**, at a fixed price, and one of each thing at a
+  time: a second is not sold to a captain who still has the first, aboard,
+  in the locker or in a wreck of theirs still out there, and one who lost
+  it for good can buy it again. A ship fits one of each. What is bought
+  is cargo like any other until the ship docks or the thing is fitted,
+  and is lost with the ship.
 - **What a station keeps is known only to those who have been there.**
   Everyone sees that a station was found, where, its name and its finder.
   Its counter is shown only to a captain whose ship has stood in its
@@ -504,9 +528,12 @@ something nobody else sells.
 - **Every world's stations are different.** The seed draws the seven
   from a larger set of signature things, and where each stands, so what
   was true in the last atlas is not true in this one.
-- **One of them matters at the end.** Among a world's stations is the
-  answer to at least one voice of the Old Signal: with it that voice is a
-  fair fight, without it a brutal one. The house has a reason to look.
+- **Three of them matter at the end.** Among a world's stations are the
+  answers to three of the four voices of the Old Signal, never to all
+  four: with its answer a voice is a fair fight, without it a brutal one.
+  Which voice has no answer differs from world to world, so every world
+  has one voice the house has to break the hard way, and three reasons
+  to look.
 
 ## Rumours
 
@@ -577,16 +604,21 @@ A rumour says roughly where a station is that nobody has found yet.
   19 lost in the shallows, 1 won and 89 lost in open near space. A hand
   that aims wins every fight in sheltered ground.
 - A house of thirty daily captains reaches the wall in about three weeks
-  and the source in ten to twelve. A house of eight does the same within
-  two weeks more. Two worlds differ by no more than three weeks.
-  Measured over 48 worlds flown on the autopilot, which plays worse than
-  a person: the wall on day 22 for thirty and day 27 for eight, the source
-  on day 69 and day 90. The spread is wider than the target: the
-  middle half of the worlds reach the source between day 60 and day 80
-  for thirty, and between day 65 and day 115 for eight. One world in 48
-  of thirty and four in 48 of eight do not reach it in 140 days, mostly
-  because the house follows a bent signal reading the wrong way for
-  months.
+  and has its fix on the source in ten to twelve. A house of eight does
+  the same within two weeks more. Two worlds differ by no more than three
+  weeks. Measured by the world simulation on five worlds, with captains
+  who aim and keep time: the wall on day 22 for thirty, on day 15 and 20
+  for eight who all play every day and on day 21 and 23 for a mixed
+  eight; the fix on day 69 for thirty, on day 62 and 65 for the keen
+  eight and on day 77 and 82 for the mixed eight. The fix comes a week
+  or two early for a keen house.
+- From the fix to the fall of the heart takes one to three weeks. Measured:
+  6, 11 and 12 days for a keen eight and 16 days for one mixed eight.
+  Missed for the other mixed eight (not fallen 63 days after its fix) and
+  for thirty (not fallen after 43): both are stuck on the click, the one
+  voice they have no ship for, at 1 win in 401 tries between them. The
+  click without its answer, or with the answer beside the wrong gun, is a
+  wall and not a brutal fight, and is due another pass.
 - A captain at the helm has at least three fights worth flying to on every
   day of the atlas, the first and the last. Counted: the hunts of the day
   the tank reaches, one of them harder on purpose, and plain fights the
@@ -616,40 +648,44 @@ A rumour says roughly where a station is that nobody has found yet.
 
 ### The dark, stations and the world simulation
 
-Targets. The dark was measured by the world simulation on houses of
-eight, three worlds each, with no limit of one in six on a night, so the
-limit itself is not measured yet. Nothing here is measured for thirty,
-and the simulated captains have changed since, so every number is due a
-new run.
+Targets, measured by the world simulation on five worlds of 112 to 140
+days: two of eight captains who all play every day, two of a mixed
+eight, one of thirty.
 
 - A house that plays every day keeps between two thirds and four fifths
-  of the ground it lights outside a base's shelter. Missed: a mean of 37
-  to 62 percent over a whole world, 62 to 95 in the first four weeks and
-  23 to 64 after. Late in a world only 10 to 18 sectors lie open and a night
-  still marked about four, which is what the limit is for.
+  of the ground it lights outside a base's shelter. Measured at the end
+  of a typical week: 82 to 95 percent, so the dark presses less than
+  meant on a house that plays.
 - The wall and the source come no more than a quarter later than they
-  would with no dark taking ground. Missed for the wall: day 21 without
-  the dark and day 29 with it, and later by more than a quarter in three
-  worlds of six. The source is not settled.
+  would with no dark taking ground. Not measured since the bearings: no
+  world was played with the dark off.
 - On two days in three there is a dim sector some captain can reach and
-  dares to hold. Measured: 82 to 98 days in 100.
+  dares to hold. Measured: 70 to 99 days in 100.
 - With half of a house of eight still playing, no week ends with less lit
   ground than it began with. Measured: no such week in 30. A full house
   of eight had one in 48, and houses of four had one each.
 - A road between two bases is cut in fewer than one week in four.
-  Measured: one week in five, and nearly half the weeks of the worst
-  world.
+  Measured: none to one week in nine.
 - A house that stops playing loses no more than what was dim on its last
   night. Measured while a ship that landed still counted as playing: 5
   to 8 sectors lost with 4 dim. Not measured since that count was put
   right.
 - A house of eight finds its first station in the first week, and most
-  worlds have all seven found before the heart falls. Not measured.
-- A voice of the Old Signal is won about one time in five by a captain
-  who keeps time and has no answer to it, and about one in two with it.
-  Measured in fights won in 100: the hum 21 and 57 with a salt line, the
-  click 21 and 54 with a patient knock, the carrier 21 and 58 with fire
-  doors, the whisper 24 and 54 with a lead curtain.
+  worlds have all seven found before the heart falls. Measured: the first
+  on day 1 to 3 in six worlds of eight and on day 12 in one, and six or
+  seven of seven found by the fall of the heart.
+- A voice of the Old Signal asks for the best ship and its answer. The
+  best ship a captain can bring, any hull with the best shop guns and
+  parts, flown in time and in calm air, wins a voice 15 to 30 times in
+  100 without its answer and 55 to 75 with it; the best barge with the
+  answer wins 35 to 55. Measured in fights won in 100, best ship without,
+  best ship with, best barge with: the hum 15, 66 and 56 with a salt
+  line, the click 31, 57 and 41 with a patient knock, the carrier 21, 68
+  and 51 with fire doors, the whisper 28, 56 and 51 with a lead curtain.
+  With the answer the best hull is the bell for three voices. A ship with
+  ordinary guns that do not suit the voice wins next to nothing, answer
+  or no answer: against the click, a barge with the knock beside a
+  hammer, a stutter, hail or a snow gun wins none in 100.
 - No signature thing breaks the two in three rule above, and each is the
   best answer to at least one enemy and of no use against another.
   Measured: none goes over 62. The skeleton key's best answer is the lost

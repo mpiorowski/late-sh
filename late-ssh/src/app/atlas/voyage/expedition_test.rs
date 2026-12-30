@@ -1,4 +1,4 @@
-use chrono::{DateTime, TimeDelta, Utc};
+use chrono::{DateTime, Days, TimeDelta, Utc};
 use uuid::Uuid;
 
 use super::encounter::{holds, shade};
@@ -120,7 +120,8 @@ fn a_nest_is_fought_and_nobody_dies_of_it() {
             | ExpeditionEnd::TookBack { .. }
             | ExpeditionEnd::Event { .. }
             | ExpeditionEnd::Still
-            | ExpeditionEnd::AlreadyLit => panic!("{report:?}"),
+            | ExpeditionEnd::AlreadyLit
+            | ExpeditionEnd::Static => panic!("{report:?}"),
         }
         let home: Vec<_> = captain.ship.crew.iter().map(|hand| hand.id).collect();
         assert_eq!(home, crew);
@@ -193,7 +194,8 @@ fn an_expedition_holds_a_dim_sector_and_takes_a_lost_one_back() {
                 ExpeditionEnd::Won { .. }
                 | ExpeditionEnd::Event { .. }
                 | ExpeditionEnd::Still
-                | ExpeditionEnd::AlreadyLit => panic!("{report:?}"),
+                | ExpeditionEnd::AlreadyLit
+                | ExpeditionEnd::Static => panic!("{report:?}"),
             }
         }
     }
@@ -225,13 +227,44 @@ fn a_lit_sector_is_searched() {
     assert!((8..=40).contains(&found), "{found} of 60");
 }
 
-/// The autopilot can find the source and never beat it.
+/// The autopilot can find the source and never beat it, and before the house
+/// has its fix it finds static and comes home as it left.
 #[test]
 fn the_source_turns_every_expedition_back() {
     let source = holding(|there| there == Encounter::OldSignal)[0];
-    let (report, deeds) = landed(&mut sent_to(source, 1), &house());
+    let mut map = house();
+    let mut captain = sent_to(source, 1);
+    let ship = captain.ship.clone();
+    let (report, deeds) = landed(&mut captain, &map);
+    assert_eq!((report.end, deeds), (ExpeditionEnd::Static, vec![]));
+    assert_eq!((report.brought, captain.ship), (Cargo::EMPTY, ship));
+
+    for n in 0..50 {
+        map.bearings.take(back().date_naive() + Days::new(n));
+    }
+    let (report, deeds) = landed(&mut sent_to(source, 1), &map);
     assert!(matches!(report.end, ExpeditionEnd::TurnedBack { .. }));
     assert_eq!(deeds, [Deed::Scouted { at: source }]);
+}
+
+/// Of the day the ship was there, also when it is brought in days later.
+#[test]
+fn an_expedition_takes_a_bearing_past_the_wall() {
+    let still = holding(|there| there == Encounter::Still);
+    let at = still.into_iter().find(|at| at.is_deep()).expect("a deep");
+    let mut map = house();
+    let mut first = map.bearings;
+    let nth = first.take(back().date_naive()).expect("the first");
+    let late = back() + TimeDelta::days(3);
+    let deeds = |map: &HouseMap| {
+        let (_, deeds) = land(&mut sent_to(at, 1), me(), map, late).expect("it is due");
+        assert_eq!(deeds[0], Deed::Lit { at });
+        deeds
+    };
+    assert_eq!(deeds(&map).last(), Some(&Deed::BearingTaken { at, nth }));
+    map.bearings.take(back().date_naive());
+    let slot = SiteSlot::Main;
+    assert_eq!(deeds(&map), [Deed::Lit { at }, Deed::Found { at, slot }]);
 }
 
 #[test]

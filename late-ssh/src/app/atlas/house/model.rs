@@ -10,6 +10,7 @@ use std::ops::Deref;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use super::bearing::{Bearing, Bearings};
 use crate::app::atlas::base::model::{OutpostLevel, OutpostState};
 use crate::app::atlas::content::foes::FoeId;
 use crate::app::atlas::content::locks::LockId;
@@ -39,6 +40,8 @@ pub struct HouseMap {
     pub adrift: Vec<AdriftOnMap>,
     /// The ones going on.
     pub sieges: Vec<Siege>,
+    /// Toward the fix on the source.
+    pub bearings: Bearings,
     pub signal: OldSignal,
 }
 
@@ -97,14 +100,14 @@ pub enum OldSignal {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Voice {
-    /// `won_by` empties when nobody has won against it for a while:
+    /// `won_by` empties when nobody has won against it for two weeks:
     /// `last_win` is `None` for a voice nobody has touched since.
     Sings {
         needs: Wins,
         won_by: Vec<CaptainId>,
         last_win: Option<DateTime<Utc>>,
     },
-    /// Until it grows back.
+    /// Until it comes back whole, a week after it fell silent.
     Silent { until: DateTime<Utc> },
 }
 
@@ -201,6 +204,16 @@ pub enum Deed {
     TakenBack {
         at: Coord,
     },
+    /// They lit `at`, the first new ground of the day past the wall
+    /// (`house::bearing`).
+    BearingTaken {
+        at: Coord,
+        nth: Bearing,
+    },
+    /// They took the last bearing it needs, or lit the last ground there was
+    /// to take one on: from here on the source can be found. Where it is this
+    /// does not say: the `Scouted` after it does, unless the house knew.
+    FixMade,
     VoiceBeaten {
         voice: VoiceId,
     },

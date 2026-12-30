@@ -3,9 +3,9 @@
 //!
 //! Fighting it is `voyage::flight::act` with `HelmOrder::Face`, and a win is
 //! a `Deed::VoiceBeaten` or `Deed::HeartBeaten`, which the service hands to
-//! [`beaten`]. A voice that nobody has won against for a while forgets the
-//! wins it took: that has no deed, so whoever calls [`settle`] stores the
-//! signal whenever it differs.
+//! [`beaten`]. A voice keeps the wins against it until it falls silent, unless
+//! nobody wins against it for two weeks. That it forgets them has no deed, so
+//! whoever calls [`settle`] stores the signal whenever it differs.
 
 use chrono::{DateTime, Duration, Utc};
 
@@ -21,10 +21,11 @@ const MOST_VOICE_WINS: u32 = 10;
 /// And against the heart.
 const CAPTAINS_A_HEART_WIN: u32 = 4;
 const MOST_HEART_WINS: u32 = 15;
-/// A voice left alone this long is whole again.
-const LEFT_ALONE: Duration = Duration::hours(48);
+/// A voice left alone this long is whole again: long enough for a house to
+/// gather its wins against one it seldom beats.
+const LEFT_ALONE: Duration = Duration::days(14);
 /// How long a voice stays down: the time the house has for the others.
-const SILENT_FOR: Duration = Duration::days(5);
+const SILENT_FOR: Duration = Duration::days(7);
 /// How long the heart is open.
 const HEART_OPEN_FOR: Duration = Duration::hours(72);
 

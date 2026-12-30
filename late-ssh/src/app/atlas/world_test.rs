@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use super::content::signal::VoiceId;
 use super::content::stations::{Ground, StationId};
 use super::site::{Rarity, SiteKind};
 use super::world::{
@@ -181,7 +182,7 @@ fn sites_are_as_rare_as_promised() {
 }
 
 /// Seven, spread from the shallows to the source, each the main site of its
-/// sector, and one of them the answer to a voice of the Old Signal.
+/// sector.
 #[test]
 fn every_world_hides_seven_stations() {
     let mut kinds: HashSet<StationId> = HashSet::new();
@@ -221,13 +222,41 @@ fn every_world_hides_seven_stations() {
             kinds.insert(kind);
         }
         assert_eq!(stood, [1, 2, 3, 1], "seed {seed}");
-        let mut all = world.stations().iter();
-        assert!(
-            all.any(|station| station.kind.spec().answers.is_some()),
-            "seed {seed} has no answer"
-        );
+        assert_eq!(world, World::new(WorldSeed(seed)));
     }
     assert_eq!(kinds.len(), StationId::ALL.len(), "some are never met");
+}
+
+/// Three voices of the Old Signal have their answer somewhere and one has
+/// none, each of the four as often as the others. One of the three is to be
+/// had without crossing the wall.
+#[test]
+fn every_world_answers_three_voices_and_leaves_one_out() {
+    let mut left_out = [0; 4];
+    for seed in 0..300 {
+        let world = World::new(WorldSeed(seed));
+        let answers: Vec<(VoiceId, Coord)> = world
+            .stations()
+            .iter()
+            .filter_map(|station| Some((station.kind.spec().answers?, station.at)))
+            .collect();
+        assert_eq!(answers.len(), 3, "seed {seed}: {answers:?}");
+        let without: Vec<usize> = (0..4)
+            .filter(|i| answers.iter().all(|(voice, _)| *voice != VoiceId::ALL[*i]))
+            .collect();
+        let [without] = without[..] else {
+            panic!("seed {seed}: two answer one voice: {answers:?}");
+        };
+        left_out[without] += 1;
+        assert!(
+            answers.iter().any(|(_, at)| !at.is_deep()),
+            "seed {seed}: all past the wall"
+        );
+    }
+    assert!(
+        left_out.iter().all(|worlds| (50..=100).contains(worlds)),
+        "of 300 worlds: {left_out:?}"
+    );
 }
 
 /// The heat map leads to one place: a single site reads 100, it is an

@@ -56,6 +56,15 @@ fn house() -> HouseMap {
     ending::open(World::new(WORLD), 1)
 }
 
+/// A house that has taken all its bearings.
+fn with_a_fix() -> HouseMap {
+    let mut map = house();
+    for n in 0..50 {
+        map.bearings.take(now().date_naive() + Days::new(n));
+    }
+    map
+}
+
 fn captain() -> Captain {
     dock::new_captain(&World::new(WORLD), me(), now().date_naive())
 }
@@ -951,10 +960,86 @@ fn a_wave_counts_once_and_only_while_the_siege_goes_on() {
     assert_eq!(done.deeds, [], "it was over before the fight was");
 }
 
+/// Looked at or flown into it costs what any sector does, tells nobody
+/// anything and holds nobody.
+#[test]
+fn the_source_is_static_until_the_house_has_its_fix() {
+    let (at, beside) = nearest(|world, at| world.is_source(at));
+    let map = house();
+    let nothing = HelmDone {
+        deeds: vec![],
+        told: Told::Static,
+        heard: vec![],
+    };
+    let before = out_at(beside);
+    let scan = HelmOrder::Scan { at };
+    assert_eq!(
+        refused(&before, &map, scan),
+        HelmRefusal::WeakScanner { needs: Level(3) },
+        "as anywhere in the deep"
+    );
+    let mut looking = before.clone();
+    looking.ship.systems.scanner = Level(3);
+    let mut expected = looking.clone();
+    expected.ship.tank = Fuel(expected.ship.tank.0 - 1);
+    assert_eq!(ask(&mut looking, &map, scan), Ok(nothing.clone()));
+    assert_eq!(looking, expected);
+
+    let mut there = before.clone();
+    let mut expected = before;
+    expected.ship.tank = Fuel(expected.ship.tank.0 - 1);
+    voyage(&mut expected).at = at;
+    let jump = HelmOrder::Jump { to: at };
+    assert_eq!(ask(&mut there, &map, jump), Ok(nothing));
+    assert_eq!(there, expected);
+    for facing in [Facing::Voice(VoiceId::Hum), Facing::Heart] {
+        let face = HelmOrder::Face(facing);
+        assert_eq!(refused(&there, &map, face), HelmRefusal::NoFix);
+    }
+    ask(&mut there, &map, HelmOrder::Jump { to: beside }).expect("it can go on");
+
+    let mut found = looking;
+    let done = ask(&mut found, &with_a_fix(), scan).expect("it has the fuel");
+    assert_eq!(done.deeds, [Deed::Scouted { at }]);
+}
+
+/// Whichever way the sector was cleared, and once a day.
+#[test]
+fn new_ground_past_the_wall_is_a_bearing_for_whoever_lit_it() {
+    let still = |world: &World, at| holds(world, at).encounter == Encounter::Still;
+    let mut map = house();
+    let mut first = map.bearings;
+    let nth = first.take(now().date_naive()).expect("the first");
+
+    let (at, beside) = nearest(|world, at| at.is_deep() && still(world, at));
+    let mut captain = out_at(beside);
+    let jump = HelmOrder::Jump { to: at };
+    let slot = SiteSlot::Main;
+    let done = ask(&mut captain, &map, jump).expect("one jump");
+    let lit = [Deed::Lit { at }, Deed::Found { at, slot }];
+    let bearing = Deed::BearingTaken { at, nth };
+    assert_eq!(done.deeds[..2], lit);
+    assert_eq!(done.deeds[2..], [bearing]);
+
+    let (at, beside) = nearest(|world, at| at.is_deep() && is_nest(world, at));
+    let mut captain = out_at(beside);
+    let jump = HelmOrder::Jump { to: at };
+    ask(&mut captain, &map, jump).expect("one jump");
+    let mut second = captain.clone();
+    let done = over(&mut captain, &map, FightEnd::Won);
+    assert!(done.deeds.contains(&Deed::BearingTaken { at, nth }));
+
+    map.bearings.take(now().date_naive());
+    let done = over(&mut second, &map, FightEnd::Won);
+    assert!(done.deeds.contains(&Deed::Lit { at }));
+    let is_bearing = |deed: &Deed| matches!(deed, Deed::BearingTaken { .. });
+    assert!(!done.deeds.iter().any(is_bearing), "one a day");
+}
+
 #[test]
 fn the_source_is_lit_when_the_heart_falls() {
     let (at, beside) = nearest(|world, at| world.is_source(at));
-    let mut map = house();
+    let mut map = with_a_fix();
     // Two wins for the heart.
     map.active = 8;
     let mut captain = out_at(beside);
@@ -975,6 +1060,8 @@ fn the_source_is_lit_when_the_heart_falls() {
     map.chart.scout(at);
     assert_eq!(refused(&captain, &map, heart), HelmRefusal::NotSinging);
     ask(&mut captain, &map, voice).expect("it sings");
+    let calm = ended(&mut captain, FightEnd::Won).condition;
+    assert_eq!(calm, None, "in the eye of the storm");
     let done = over(&mut captain, &map, FightEnd::Won);
     assert_eq!(
         done.deeds,
@@ -1114,7 +1201,7 @@ fn a_storm_bends_the_fight_in_it() {
 #[test]
 fn a_shared_fight_that_was_not_won_is_over_for_the_day() {
     let (at, _) = nearest(|world, at| world.is_source(at));
-    let map = house();
+    let map = with_a_fix();
     let hum = HelmOrder::Face(Facing::Voice(VoiceId::Hum));
     let click = HelmOrder::Face(Facing::Voice(VoiceId::Click));
     for end in [FightEnd::Left, FightEnd::FoeLeft] {
