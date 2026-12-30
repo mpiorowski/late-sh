@@ -1102,7 +1102,8 @@ fn skill_lines(skills: &Skills) -> Vec<Row> {
         .collect()
 }
 
-fn item_lines(item: Item, ship: &Ship, gains: Vec<Row>) -> (String, Vec<Row>) {
+/// What something would do for this ship, under its name.
+pub(super) fn item_lines(item: Item, ship: &Ship, gains: Vec<Row>) -> (String, Vec<Row>) {
     match item {
         Item::Gun(gun) => (
             gun.spec().name.to_string(),
@@ -1134,7 +1135,7 @@ fn gun_lines(gun: GunId, ship: &Ship, gains: Option<Vec<Row>>) -> Vec<Row> {
         ),
     )];
     lines.extend(
-        words::gun_does(spec.action)
+        words::gun_does(spec)
             .into_iter()
             .map(|words| say(Tone::Plain, words)),
     );

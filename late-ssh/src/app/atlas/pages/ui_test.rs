@@ -6,36 +6,43 @@ use uuid::Uuid;
 
 use super::dock::{self, Thing};
 use super::input::Reply;
+use super::lay;
 use super::scenes_test::{
-    DOWN, ENTER, IDA, LARGE, ME, SMALL, Stage, TOMEK, a_busy_house, ago, at_the_end, by_a_hunt,
-    by_a_nest, by_the_signal, command, dark_with, fitting_on_a_trip, in_an_event, is_nest, now,
-    picking_a_voice, spot,
+    DOWN, ENTER, IDA, LARGE, ME, SMALL, Stage, TOMEK, a_busy_house, ago, at_a_cut_off_dock,
+    at_a_station, at_the_end, by_a_hunt, by_a_nest, by_a_station, by_lost_ground, by_the_signal,
+    command, dark_with, dim_ground, fitting_on_a_trip, in_an_event, is_nest, lost_ground, now,
+    on_a_dim_sector, picking_a_voice, spot, the_front,
 };
 use super::state::{Ask, choices, tabs};
 use super::words;
 use crate::app::atlas::base::model::{DockOrder, Good, WareSlot};
 use crate::app::atlas::base::store;
+use crate::app::atlas::content::events::EventId;
 use crate::app::atlas::content::foes::FoeId;
 use crate::app::atlas::content::guns::GunId;
 use crate::app::atlas::content::hulls::HullId;
+use crate::app::atlas::content::model::Effect;
 use crate::app::atlas::content::parts::PartId;
 use crate::app::atlas::content::signal::VoiceId;
-use crate::app::atlas::expedition::{Chart, RollSeed, Salvage};
+use crate::app::atlas::expedition::{Chart, Fuel, RollSeed, Salvage};
 use crate::app::atlas::fight::engine;
 use crate::app::atlas::fight::model::{FightEnd, FightSetup};
-use crate::app::atlas::house::model::{Deed, LogLine};
-use crate::app::atlas::records::FindRecord;
+use crate::app::atlas::house::ending;
+use crate::app::atlas::house::model::{AdriftOnMap, Deed, HouseMap, LogLine};
+use crate::app::atlas::records::{FindRecord, keepers};
 use crate::app::atlas::service::command::{CaptainAnswer, CaptainCommand, CaptainDone};
 use crate::app::atlas::ship::blueprint::System;
 use crate::app::atlas::ship::captain::Whereabouts;
 use crate::app::atlas::ship::model::Item;
-use crate::app::atlas::unit::{ExpeditionId, HullPoints};
+use crate::app::atlas::unit::{CaptainId, ExpeditionId, HullPoints};
 use crate::app::atlas::voyage::encounter;
 use crate::app::atlas::voyage::flight;
+use crate::app::atlas::voyage::hunt;
 use crate::app::atlas::voyage::model::{
     Cargo, Encounter, Expedition, ExpeditionEnd, ExpeditionReport, Facing, HelmOrder, SharedFight,
     Situation, Stakes, Told, VoyageEnd,
 };
+use crate::app::atlas::voyage::rumour::{Reach, Ring};
 use crate::app::atlas::world::{Coord, HOME, SiteSlot};
 use crate::app::input::ParsedInput;
 
@@ -65,7 +72,9 @@ fn a_fight_won() -> Stage {
     let Encounter::Nest(foe) = encounter::holds(&stage.house.map.world, nest).encounter else {
         panic!("a nest");
     };
-    fight_over(&mut stage, nest, foe, Stakes::Nest, WON);
+    fight_over(&mut stage, nest, foe, Stakes::Nest, WON, |stage| {
+        stage.light(nest, ME);
+    });
     stage
 }
 
@@ -74,19 +83,50 @@ fn a_hunt_won() -> Stage {
     let mut stage = by_a_hunt();
     let at = stage.pages.cursor(&stage.scene());
     let foe = stage.scene().hunt(at).expect("a hunt").foe;
-    fight_over(&mut stage, at, foe, Stakes::Hunt, WON);
+    fight_over(&mut stage, at, foe, Stakes::Hunt, WON, |_| {});
     stage
+}
+
+/// Won against the shade in the sector they were looking at, and `first` won
+/// it for the house.
+fn a_shade_beaten(mut stage: Stage, first: CaptainId) -> Stage {
+    let at = stage.pages.cursor(&stage.scene());
+    let foe = shade_at(&stage, at);
+    let (deed, stakes) = match stage.house.map.chart.is_dim(at) {
+        true => (Deed::Held { at }, Stakes::Hold),
+        false => (Deed::TakenBack { at }, Stakes::TakeBack),
+    };
+    fight_over(&mut stage, at, foe, stakes, WON, |stage| {
+        stage.house.map.chart.light(at);
+        stage.house.log.insert(
+            0,
+            LogLine {
+                at: now(),
+                captain: Some(first),
+                deed,
+            },
+        );
+        stage.house.keepers = keepers(&stage.house.log);
+    });
+    stage
+}
+
+fn shade_at(stage: &Stage, at: Coord) -> FoeId {
+    let shade = encounter::shade(&stage.house.map, at);
+    shade.expect("the dark is there").foe
 }
 
 /// How a fight ends, and what it leaves of the hull.
 const WON: (FightEnd, u16) = (FightEnd::Won, 13);
 
+/// `after` is what the end of it changes on the map.
 fn fight_over(
     stage: &mut Stage,
     at: Coord,
     foe: FoeId,
     stakes: Stakes,
     (end, hull): (FightEnd, u16),
+    after: impl FnOnce(&mut Stage),
 ) {
     let fight = engine::start(&FightSetup {
         ship: stage.captain.ship.clone(),
@@ -112,9 +152,7 @@ fn fight_over(
     let clock = stage.scene().clock;
     let done = flight::fight_over(&mut stage.captain, ME, &stage.house.map, &fight, clock)
         .expect("a fight that is over");
-    if stakes == Stakes::Nest && end == FightEnd::Won {
-        stage.light(at, ME);
-    }
+    after(stage);
     stage.answer(done.told, &before);
 }
 
@@ -131,6 +169,7 @@ fn an_expedition(end: ExpeditionEnd, target: Coord, brought: Cargo) -> Expeditio
         end,
         brought,
         finds: Vec::new(),
+        heard: Vec::new(),
     }
 }
 
@@ -180,7 +219,7 @@ fn lost(end: FightEnd, mut stage: Stage) -> Stage {
     let wreck = &mut stage.map().wrecks[0];
     wreck.owner = Some(ME);
     wreck.wreck.at = nest;
-    fight_over(&mut stage, nest, foe, Stakes::Nest, (end, 0));
+    fight_over(&mut stage, nest, foe, Stakes::Nest, (end, 0), |_| {});
     stage
 }
 
@@ -252,6 +291,44 @@ fn gallery() -> String {
     frame("wrecked, 80 by 24", SMALL, &wrecked());
     frame("what an expedition did, 80 by 24", SMALL, &a_report());
     frame("a siege, 120 by 36", LARGE, &at_the_siege());
+    let dim = on_a_dim_sector();
+    frame("out on a dim sector, 120 by 36", LARGE, &dim);
+    frame("the same, 80 by 24", SMALL, &dim);
+    let lost = by_lost_ground();
+    frame("beside ground the dark took, 80 by 24", SMALL, &lost);
+    let front = on(the_front(), "House", "is dim");
+    frame("the front, 120 by 36", LARGE, &front);
+    frame("the same, 80 by 24", SMALL, &front);
+    let held = a_shade_beaten(on_a_dim_sector(), ME);
+    frame("a sector held, 80 by 24", SMALL, &held);
+    let mut news = the_front();
+    news.turn_to("Log");
+    frame("the log with the front in it, 80 by 24", SMALL, &news);
+    let station = by_a_station();
+    frame(
+        "beside a station, never been there, 120 by 36",
+        LARGE,
+        &station,
+    );
+    frame("the same, 80 by 24", SMALL, &station);
+    let mut keeper = at_a_station();
+    frame("the keeper, the first time, 80 by 24", SMALL, &keeper);
+    keeper.press(ENTER);
+    frame(
+        "at the station, a ring on the chart, 120 by 36",
+        LARGE,
+        &keeper,
+    );
+    frame("the same, 80 by 24", SMALL, &keeper);
+    keeper.key('k');
+    frame("the counter, 80 by 24", SMALL, &keeper);
+    let mut ring = at_a_station();
+    ring.press(ENTER);
+    let middle = ring.scene().rings()[0].middle;
+    ring.look_at(middle);
+    frame("looking into the ring, 80 by 24", SMALL, &ring);
+    let cut_off = at_a_cut_off_dock();
+    frame("docked with the road home cut, 80 by 24", SMALL, &cut_off);
     let mut dock = a_busy_house();
     dock.turn_to("Chart");
     for _ in 0..4 {
@@ -604,6 +681,436 @@ fn the_chart_says_what_its_marks_are_at_the_least_size() {
     }
 }
 
+/// The dark on lit ground, and ground it took, are told apart without a
+/// colour, and the card says what can be done about each.
+#[test]
+fn the_front_is_on_the_chart_and_on_the_card_of_its_sectors() {
+    let mut stage = the_front();
+    stage.turn_to("Chart");
+    let mut calm = a_busy_house();
+    calm.turn_to("Chart");
+    assert!(!calm.read(SMALL).contains('◐'));
+    let page = stage.read(SMALL);
+    assert!(page.contains("◐ dim") && page.contains("∅ lost"), "{page}");
+
+    stage.look_at(dim_ground()[0]);
+    let page = stage.read(LARGE);
+    let foe = words::opening(shade_at(&stage, dim_ground()[0]).spec().name);
+    let pays = hunt::pays(shade_at(&stage, dim_ground()[0]), &stage.captain.ship);
+    let pays = format!("A win pays {} salvage.", pays.0);
+    for words in ["gone in 3h 45m", "press w", &foe, &pays, "to fight for it"] {
+        assert!(page.contains(words), "no {words} in\n{page}");
+    }
+    stage.look_at(lost_ground());
+    let page = stage.read(LARGE);
+    for words in ["The dark took it", "Low Orchard", "to fight for it"] {
+        assert!(page.contains(words), "no {words} in\n{page}");
+    }
+    // Nothing about whoever waits there is below the fold.
+    for stage in [on_a_dim_sector(), by_lost_ground()] {
+        let page = stage.read(SMALL);
+        let foe = shade_at(&stage, stage.pages.cursor(&stage.scene()));
+        assert!(!page.contains("PgDn"), "{page}");
+        for gun in foe.spec().guns {
+            assert!(page.contains(gun.spec().name), "{page}");
+        }
+    }
+    stage.look_at(spot(9, 1));
+    assert!(stage.read(LARGE).contains("Held by ida."));
+    stage.look_at(spot(8, 1));
+    assert!(stage.read(LARGE).contains("Taken back by tomek."));
+}
+
+#[test]
+fn a_dim_sector_is_held_by_its_key_and_the_page_says_what_came_of_it() {
+    let hold = CaptainCommand::Helm(HelmOrder::Hold);
+    assert_eq!(command(on_a_dim_sector().key('w')), hold);
+    assert_eq!(command(on_a_dim_sector().press(ENTER)), hold);
+    let mut steady = on_a_dim_sector();
+    steady.map().chart.light(dim_ground()[0]);
+    assert_eq!(steady.key('w'), Reply::Taken);
+
+    let page = boxed(&a_shade_beaten(on_a_dim_sector(), ME).read(LARGE));
+    assert!(page.contains("The dark is off it"), "{page}");
+    let page = boxed(&a_shade_beaten(by_lost_ground(), ME).read(LARGE));
+    assert!(page.contains("lit again, for everyone"), "{page}");
+    let page = boxed(&a_shade_beaten(on_a_dim_sector(), IDA).read(LARGE));
+    assert!(page.contains("Somebody was faster"), "{page}");
+    assert!(!page.contains("You held"), "{page}");
+}
+
+/// The map is read after the fight, and a night or somebody else may have
+/// been there since it began.
+#[test]
+fn leaving_a_shade_says_how_its_sector_stands_now() {
+    let at = dim_ground()[0];
+    let left = |since: fn(&mut HouseMap, Coord)| {
+        let mut stage = on_a_dim_sector();
+        let foe = shade_at(&stage, at);
+        let end = (FightEnd::Left, 13);
+        fight_over(&mut stage, at, foe, Stakes::Hold, end, |stage| {
+            since(stage.map(), at);
+        });
+        boxed(&stage.read(LARGE))
+    };
+    let page = left(|_, _| {});
+    assert!(page.contains("The dark is still on"), "{page}");
+    let page = left(|map, at| map.chart.light(at));
+    assert!(page.contains("Somebody has won there since"), "{page}");
+    assert!(!page.contains("still on"), "{page}");
+    let page = left(|map, at| map.chart.take(at));
+    assert!(page.contains("The dark has"), "{page}");
+}
+
+/// The rules pay nothing for a win in an atlas that is finished, and light
+/// nothing by it.
+#[test]
+fn a_win_after_the_end_is_not_told_as_a_gain() {
+    let at = dim_ground()[0];
+    for stakes in [Stakes::Hold, Stakes::TakeBack] {
+        let mut stage = on_a_dim_sector();
+        let foe = shade_at(&stage, at);
+        stage.map().phase = ending::close(ago(1));
+        fight_over(&mut stage, at, foe, stakes, WON, |_| {});
+        let page = boxed(&stage.read(LARGE));
+        assert!(page.contains("It pays nothing"), "{page}");
+        for untrue in ["In the hold:", "Somebody was faster", "is lit", "stays lit"] {
+            assert!(!page.contains(untrue), "{untrue} in {page}");
+        }
+    }
+}
+
+/// A sector a base shelters is dim and no more than that: there is no front
+/// to tell of, and in a finished atlas nothing dim is an affair.
+#[test]
+fn what_a_base_shelters_is_no_front() {
+    let mut stage = a_busy_house();
+    stage.map().chart.dim(spot(3, 0));
+    stage.turn_to("House");
+    stage.pick("is dim");
+    let page = stage.read(LARGE);
+    assert!(row(&page, "is dim").contains("sheltered"), "{page}");
+    assert!(!page.contains("The front"), "{page}");
+
+    let mut stage = the_front();
+    stage.map().chart.dim(spot(3, 0));
+    stage.map().phase = ending::close(ago(1));
+    stage.turn_to("House");
+    let page = stage.read(LARGE);
+    assert!(!page.contains("is dim"), "{page}");
+}
+
+/// The page a captain opens to see where they are needed.
+#[test]
+fn the_house_page_says_what_is_dim_what_was_lost_and_who_held() {
+    let mut stage = the_front();
+    stage.turn_to("House");
+    stage.pick("is dim");
+    let page = stage.read(LARGE);
+    assert_eq!(page.matches("gone in 3h 45m").count(), 4, "{page}");
+    let said = "The dark is on three sectors past Cold Lantern.";
+    assert!(page.contains(said), "{page}");
+    assert_eq!(page.matches("went dark").count(), 2, "{page}");
+    assert!(row(&page, "was held").contains("by ida"), "{page}");
+    assert!(row(&page, "was taken back").contains("by tomek"), "{page}");
+    stage.press(ENTER);
+    let shown = stage.pages.cursor(&stage.scene());
+    assert!(stage.house.map.chart.is_dim(shown));
+}
+
+/// A road the dark cut says so, and what mends it.
+#[test]
+fn a_cut_road_says_what_to_do_about_it() {
+    let mut stage = a_busy_house();
+    stage.turn_to("Chart");
+    stage.look_at(spot(6, 1));
+    assert!(stage.read(SMALL).contains("take the ship to"));
+    assert!(!stage.read(LARGE).contains("Dark lies"));
+    for y in -4..=4 {
+        let at = spot(4, y);
+        if stage.house.map.chart.is_lit(at) {
+            stage.map().chart.take(at);
+        }
+    }
+    let page = stage.read(LARGE);
+    assert!(page.contains("Dark lies across the road there"), "{page}");
+}
+
+/// What the ship did against the dark, and how the sector stands now.
+#[test]
+fn an_expedition_against_the_dark_says_how_the_sector_stands() {
+    let mut stage = the_front();
+    let told = |stage: &Stage, end, at| {
+        let report = an_expedition(end, at, Cargo::EMPTY);
+        format!(
+            "{:?}",
+            super::told::expedition(&report, &stage.scene()).rows
+        )
+    };
+    let foe = FoeId::Hiss;
+    let held = told(&stage, ExpeditionEnd::Held { foe }, dim_ground()[0]);
+    assert!(held.contains("is held, and stays lit"), "{held}");
+    let back = told(&stage, ExpeditionEnd::TookBack { foe }, lost_ground());
+    assert!(back.contains("is lit again"), "{back}");
+    let turned = ExpeditionEnd::TurnedBack { foe };
+    let on_dim = told(&stage, turned, dim_ground()[0]);
+    assert!(on_dim.contains("The dark is still on"), "{on_dim}");
+    let on_taken = told(&stage, turned, lost_ground());
+    assert!(on_taken.contains("The dark still has"), "{on_taken}");
+    assert!(!on_dim.contains("scouted") && !on_taken.contains("scouted"));
+    stage.map().chart.light(dim_ground()[0]);
+    let since = told(&stage, turned, dim_ground()[0]);
+    assert!(since.contains("Somebody has won there since"), "{since}");
+}
+
+/// What a station keeps is known to those who have stood there and nobody
+/// else, on the chart and off it.
+#[test]
+fn a_station_says_what_it_keeps_only_to_who_has_been_there() {
+    let counter = |stage: &Stage| {
+        let at = stage.pages.cursor(&stage.scene());
+        stage.scene().station(at).expect("a station").counter
+    };
+    let kept = counter(&at_a_station()).expect("they are there").keeps[0];
+    let (name, price) = (words::item_name(kept.item), kept.price.0);
+
+    let stage = by_a_station();
+    let page = stage.read(LARGE);
+    assert!(page.contains("$ station"), "{page}");
+    assert!(page.contains("Somebody keeps a counter here"), "{page}");
+    assert!(!page.contains(name), "{page}");
+
+    let mut stage = at_a_station();
+    let box_says = boxed(&stage.read(LARGE));
+    for words in [
+        "Somebody looks up",
+        name,
+        "You heard of a station somewhere",
+    ] {
+        assert!(box_says.contains(words), "no {words} in\n{box_says}");
+    }
+    stage.press(ENTER);
+    let page = stage.read(LARGE);
+    assert!(
+        row(&page, name).contains(&format!("{price} salvage")),
+        "{page}"
+    );
+    // The dark puts the lamp out, and what they know they still know.
+    let at = stage.scene().at();
+    stage.map().chart.take(at);
+    let page = stage.read(LARGE);
+    assert!(page.contains("The counter is shut"), "{page}");
+    assert!(page.contains(name), "{page}");
+    assert_eq!(stage.key('k'), Reply::Taken);
+    assert!(!stage.pages.is_reading());
+}
+
+#[test]
+fn a_thing_is_bought_off_the_counter_and_is_at_risk_in_the_hold() {
+    let mut stage = at_a_station();
+    stage.press(ENTER);
+    let item = stage.scene().counter().expect("a counter").keeps[0].item;
+    stage.captain.bank = Salvage(1);
+    stage.press(ENTER);
+    assert!(stage.read(LARGE).contains("the bank has 1."));
+    assert_eq!(stage.press(ENTER), Reply::Taken);
+    stage.captain.bank = Salvage(500);
+    let order = HelmOrder::Buy { item };
+    assert_eq!(command(stage.press(ENTER)), CaptainCommand::Helm(order));
+    let before = stage.captain.clone();
+    let told = stage.order(order).told;
+    stage.answer(told, &before);
+    let page = boxed(&stage.read(LARGE));
+    assert!(page.contains(words::item_name(item)), "{page}");
+    assert!(page.contains("lost with the ship"), "{page}");
+}
+
+/// The dark or the end of the atlas can come while the counter is looked at.
+/// The box says so, and the next key is the page's again.
+#[test]
+fn a_counter_that_shuts_says_so_and_is_put_away() {
+    let shuts: [fn(&mut HouseMap, Coord); 2] = [
+        |map, at| map.chart.take(at),
+        |map, _| map.phase = ending::close(now()),
+    ];
+    for shut in shuts {
+        let mut stage = at_a_station();
+        stage.press(ENTER);
+        stage.key('k');
+        let at = stage.scene().at();
+        shut(stage.map(), at);
+        let page = boxed(&stage.read(SMALL));
+        assert!(page.contains("Nothing can be bought here now"), "{page}");
+        assert!(page.contains("close"), "{page}");
+        assert_eq!(stage.press(DOWN), Reply::Taken);
+        assert!(!stage.pages.is_reading());
+        assert!(stage.read(SMALL).contains("The counter is shut."));
+        stage.press(DOWN);
+        assert_ne!(stage.pages.cursor(&stage.scene()), at);
+    }
+}
+
+/// Nobody trades from a ship that came in on its last fuel.
+#[test]
+fn a_first_visit_names_no_key_that_does_nothing() {
+    let mut stage = by_a_station();
+    stage.captain.ship.tank = Fuel(1);
+    let to = stage.pages.cursor(&stage.scene());
+    let before = stage.captain.clone();
+    let done = stage.order(HelmOrder::Jump { to });
+    stage.answer_hearing(done.told, done.heard, &before);
+    let page = boxed(&stage.read(LARGE));
+    assert!(page.contains("The tank is empty"), "{page}");
+    assert!(page.contains("On the counter"), "{page}");
+    assert!(!page.contains("Press k"), "{page}");
+}
+
+/// Nobody faces the source from a ship that came in on its last fuel.
+#[test]
+fn coming_to_the_source_adrift_names_no_key_that_does_nothing() {
+    let mut stage = by_the_signal();
+    let source = stage.scene().source().expect("it is scouted");
+    let beside = source.neighbours().next().expect("a sector beside it");
+    stage.fly_to(beside);
+    stage.captain.ship.tank = Fuel(1);
+    let before = stage.captain.clone();
+    let done = stage.order(HelmOrder::Jump { to: source });
+    stage.answer_hearing(done.told, done.heard, &before);
+    let page = stage.read(LARGE);
+    assert!(page.contains("This is the source"), "{page}");
+    assert!(!page.contains("Press w"), "{page}");
+}
+
+/// The least size a page is drawn at.
+const LEAST: (u16, u16) = (76, 20);
+
+/// Every line there is to read at the least size, a page at a time.
+fn read_to_the_end(stage: &mut Stage) -> String {
+    let mut pages = stage.read(LEAST);
+    for _ in 0..4 {
+        stage.press_at(LEAST, ParsedInput::PageDown);
+        pages.push_str(&stage.read(LEAST));
+    }
+    pages
+}
+
+/// What stands in the way of the last thing on offer is as far down as words
+/// go: a dim station far out, with somebody adrift there and no fuel left.
+#[test]
+fn no_offer_is_cut_where_there_are_many() {
+    let mut stage = Stage::new();
+    let far = |at: Coord| at.distance(HOME).0 > 8;
+    let stations = stage.house.map.world.stations();
+    let station = *stations
+        .iter()
+        .find(|one| far(one.at))
+        .expect("most of them are");
+    let at = station.at;
+    stage.light(at, IDA);
+    stage.fly_to(at);
+    stage.map().chart.dim(at);
+    stage.map().adrift = vec![AdriftOnMap { captain: TOMEK, at }];
+    let name = "somebody with a longer name".to_string();
+    stage.house.captains.insert(TOMEK, name);
+    stage.captain.been = vec![station.kind];
+    stage.captain.ship.tank = Fuel(1);
+
+    let offers = super::chart::offers(&stage.scene(), at);
+    let pages = read_to_the_end(&mut stage);
+    for offer in offers {
+        let under = offer.refused.unwrap_or(offer.cost);
+        let last = lay::wrap(&under, 30).pop().expect("a line");
+        assert!(pages.contains(&last), "no {last} in\n{pages}");
+    }
+}
+
+/// Every gun that may have to come out can be read, on the ship with the most
+/// of them.
+#[test]
+fn a_counter_can_be_read_to_the_last_fitted_gun() {
+    let mut stage = at_a_station();
+    stage.press(ENTER);
+    stage.captain.ship.design = HullId::Knife;
+    stage.captain.ship.hull = HullId::Knife.spec().hull;
+    stage.captain.ship.guns = GunId::ALL[..4].to_vec();
+    stage.key('k');
+    let pages = read_to_the_end(&mut stage);
+    for gun in &stage.captain.ship.guns {
+        let fitted = format!("{}: {} power", gun.spec().name, gun.spec().power.0);
+        assert!(pages.contains(&fitted), "no {fitted} in\n{pages}");
+    }
+}
+
+/// The ring is on the chart and on the card of every sector in it, and gone
+/// when somebody finds the station.
+#[test]
+fn a_rumour_is_a_ring_on_the_captains_own_chart() {
+    let mut stage = by_a_station();
+    assert!(!stage.read(SMALL).contains("° heard of"));
+    let visited = at_a_station();
+    stage.captain.rumours = visited.captain.rumours.clone();
+    let ring = stage.scene().rings()[0];
+    assert!(stage.read(SMALL).contains("° heard of"));
+    let dark = |stage: &Stage, at: &Coord| !stage.house.map.chart.is_lit(*at);
+    let inside = Coord::all().find(|at| ring.holds(*at) && dark(&stage, at));
+    stage.look_at(inside.expect("a dark sector in it"));
+    assert!(
+        stage
+            .read(LARGE)
+            .contains("You heard of a station somewhere")
+    );
+    let outside = Coord::all().find(|at| !ring.holds(*at));
+    stage.look_at(outside.expect("a sector outside"));
+    assert!(!stage.read(LARGE).contains("You heard of"));
+    let world = stage.house.map.world;
+    for station in world.stations() {
+        stage.map().chart.light(station.at);
+    }
+    assert!(!stage.read(SMALL).contains("° heard of"));
+}
+
+#[test]
+fn an_expedition_tells_what_it_heard_on_the_way() {
+    let stage = a_busy_house();
+    let mut report = an_expedition(ExpeditionEnd::Still, spot(9, 0), Cargo::EMPTY);
+    report.heard = vec![Ring {
+        middle: spot(-9, -9),
+        reach: Reach::Vague,
+    }];
+    let told = format!(
+        "{:?}",
+        super::told::expedition(&report, &stage.scene()).rows
+    );
+    let heard = "They heard of a station somewhere north-west of home.";
+    assert!(told.contains(heard), "{told}");
+}
+
+/// Nobody is stuck at a dock the dark cut off, and nobody else is towed.
+#[test]
+fn a_ship_at_a_cut_off_dock_can_be_towed_home() {
+    let mut stage = at_a_cut_off_dock();
+    let page = stage.read(LARGE);
+    assert!(page.contains("No lit road leads home from here"), "{page}");
+    assert!(
+        row(&page, "have the ship towed home").contains("hour"),
+        "{page}"
+    );
+    stage.look_at(HOME);
+    assert!(stage.read(LARGE).contains("have the ship towed home"));
+    assert_eq!(stage.key('h'), Reply::Taken);
+    let tow = CaptainCommand::Helm(HelmOrder::TowHome);
+    assert_eq!(command(stage.press(ENTER)), tow);
+    let before = stage.captain.clone();
+    let told = stage.order(HelmOrder::TowHome).told;
+    stage.answer(told, &before);
+    assert!(stage.read(LARGE).contains("The tow has the ship"));
+
+    let mut joined = a_busy_house();
+    joined.captain.whereabouts = Whereabouts::Docked { at: spot(6, 1) };
+    joined.turn_to("Chart");
+    assert!(!joined.read(LARGE).contains("towed home"));
+}
+
 /// What a dark sector truly holds is for whoever scouts it.
 #[test]
 fn a_dark_sector_gives_nothing_away() {
@@ -633,6 +1140,81 @@ fn a_choice_the_ship_cannot_take_says_what_it_needs() {
     stage.captain.ship.systems.scanner.0 = 4;
     let page = stage.read(SMALL);
     assert!(row(&page, shut.label).contains("you have"), "{page}");
+}
+
+/// What every outcome takes is read before it is paid, the least of it that is
+/// sure, in every event there is. What only may come is the bet, and the page
+/// does not tell it.
+#[test]
+fn a_sure_price_is_beside_its_choice_and_a_chance_is_not() {
+    let takes = |effect: &Effect| {
+        if let Effect::LoseFuel(Fuel(n)) = effect {
+            Some(("fuel", u32::from(*n)))
+        } else if let Effect::LoseSalvage(Salvage(n)) = effect {
+            Some(("salvage", *n))
+        } else if let Effect::Damage(HullPoints(n)) = effect {
+            Some(("hull", u32::from(*n)))
+        } else if let Effect::HurtCrew(_) = effect {
+            Some(("a hurt hand", 0))
+        } else {
+            None
+        }
+    };
+    let mut stage = in_an_event();
+    stage.voyage().cargo.salvage = Salvage(60);
+    let (mut sure, mut chances) = (0, 0);
+    for event in EventId::ALL {
+        stage.voyage().now = Situation::Event { event };
+        let page = stage.read(SMALL);
+        for choice in choices(&stage.scene()) {
+            let line = row(&page, choice.label);
+            let (_, beside) = line.split_once(choice.label).expect("its own row");
+            for thing in ["fuel", "salvage", "hull", "a hurt hand"] {
+                let taken: Vec<u32> = choice
+                    .outcomes
+                    .iter()
+                    .filter_map(|end| {
+                        end.effects
+                            .iter()
+                            .filter_map(takes)
+                            .find(|it| it.0 == thing)
+                    })
+                    .map(|(_, n)| n)
+                    .collect();
+                let Some(least) = taken.iter().min() else {
+                    continue;
+                };
+                if taken.len() < choice.outcomes.len() {
+                    assert!(!beside.contains(thing), "{thing}: {line}");
+                    chances += 1;
+                    continue;
+                }
+                let price = match thing {
+                    "a hurt hand" => thing.to_string(),
+                    _ => format!("{least} {thing}"),
+                };
+                assert!(beside.contains(&price), "{price}: {line}");
+                sure += 1;
+            }
+        }
+    }
+    assert!(sure > 0 && chances > 0, "{sure} sure, {chances} not");
+}
+
+/// Where one outcome takes more than another, the least is sure and the most
+/// is what the ship has to have.
+#[test]
+fn a_ship_short_of_fuel_reads_how_much_it_has_to_have() {
+    let mut stage = in_an_event();
+    stage.voyage().now = Situation::Event {
+        event: EventId::BurningGlass,
+    };
+    let label = choices(&stage.scene())[0].label;
+    let page = stage.read(SMALL);
+    assert!(row(&page, label).contains("1 fuel"), "{page}");
+    stage.captain.ship.tank = Fuel(1);
+    let page = stage.read(SMALL);
+    assert!(row(&page, label).contains("2 fuel, not aboard"), "{page}");
 }
 
 #[test]
@@ -674,7 +1256,6 @@ fn what_led_to_a_fight_is_read_first() {
 /// An expedition only ever scouts an event.
 #[test]
 fn an_expedition_that_met_an_event_lights_nothing() {
-    use crate::app::atlas::content::events::EventId;
     let stage = a_busy_house();
     let report = an_expedition(
         ExpeditionEnd::Event {
@@ -923,6 +1504,23 @@ fn the_hub_card_says_what_is_new() {
         },
     ];
     assert_eq!(news(&stage.scene()), expected);
+}
+
+/// The front is news while somebody can still hold it, and none where a base
+/// shelters what is dim.
+#[test]
+fn the_hub_card_says_what_the_dark_is_on() {
+    use crate::app::atlas::landing_ui::{News, news};
+    let said = "The dark is on three sectors past Cold Lantern.";
+    let front = |stage: &Stage| {
+        let mut news = news(&stage.scene());
+        news.retain(|news| matches!(news, News::Front(_)));
+        news
+    };
+    assert_eq!(front(&the_front()), [News::Front(said.to_string())]);
+    let mut stage = a_busy_house();
+    stage.map().chart.dim(spot(3, 0));
+    assert_eq!(front(&stage), []);
 }
 
 /// A towed ship is news with what its repair costs now, a ship that is only

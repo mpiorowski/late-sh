@@ -7,10 +7,11 @@ use super::dock_ui::ship_side;
 use super::lay::{self, Item};
 use super::scene::{Place, Scene};
 use super::ship_ui::Shown;
-use super::state::{Pages, Tab, about, choices};
+use super::state::{Choosable, Pages, Tab, about, choices};
 use super::ui::{Drawn, Spot};
-use super::words::{self, Tone, said};
+use super::words::{self, Said, Tone, said};
 use crate::app::atlas::ui::sector_name;
+use crate::app::atlas::voyage::event::Lack;
 
 /// Words are read best no wider than this.
 const COLUMN: u16 = 66;
@@ -68,24 +69,16 @@ pub(super) fn draw(
     drawn.reach = lay::read(frame, words, lines, first);
     let items: Vec<Item> = (0..)
         .zip(&choices)
-        .map(|(row, choice)| {
-            let (tone, wants) = match (choice.lack, choice.needs) {
-                (None, None) => (Tone::Plain, said(Tone::Faint, "")),
-                // The ship has what it takes, and that is worth knowing.
-                (None, Some(needs)) => (
-                    Tone::Plain,
-                    said(
-                        Tone::Good,
-                        words::needs(needs).replacen("needs", "you have", 1),
-                    ),
-                ),
-                (Some(lack), _) => (Tone::Faint, said(Tone::Bad, words::lacks(lack))),
-            };
-            Item::Pick {
-                row,
-                left: said(tone, choice.label),
-                right: wants,
-            }
+        .map(|(row, choice)| Item::Pick {
+            row,
+            left: said(
+                match choice.lack {
+                    None => Tone::Plain,
+                    Some(_) => Tone::Faint,
+                },
+                choice.label,
+            ),
+            right: beside(choice),
         })
         .collect();
     let list = Rect {
@@ -98,4 +91,34 @@ pub(super) fn draw(
             .into_iter()
             .map(|(at, row)| (at, Spot::Row(row))),
     );
+}
+
+/// What stands beside a choice: its price if that is sure, then what it wants
+/// of the ship. The price is first, since a narrow page cuts the end.
+fn beside(choice: &Choosable) -> Said {
+    let price = words::sure_price(choice.outcomes);
+    let (tone, price, wants) = match (choice.lack, choice.needs) {
+        (None, None) => (Tone::Plain, price, None),
+        // The ship has what it takes, and that is worth knowing.
+        (None, Some(needs)) => (
+            Tone::Good,
+            price,
+            Some(words::needs(needs).replacen("needs", "you have", 1)),
+        ),
+        (Some(Lack::Needs(needs)), _) => (Tone::Bad, price, Some(words::needs(needs))),
+        // Short of it, the ship is told how much it has to have: the most the
+        // choice may take, where the price is the least.
+        (Some(Lack::Salvage(cost)), _) => (
+            Tone::Bad,
+            Some(format!("{} salvage", cost.0)),
+            Some("not aboard".to_string()),
+        ),
+        (Some(Lack::Fuel(cost)), _) => (
+            Tone::Bad,
+            Some(format!("{} fuel", cost.0)),
+            Some("not aboard".to_string()),
+        ),
+    };
+    let words: Vec<String> = price.into_iter().chain(wants).collect();
+    said(tone, words.join(", "))
 }

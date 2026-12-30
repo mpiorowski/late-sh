@@ -88,24 +88,26 @@ Which pages there are, the first being where they start:
 | arrows | the cursor; shift goes five |
 | `Space` | the cursor back to the ship |
 | `Enter` | the first thing the sector is for |
-| `l` `j` `d` | launch, jump (into a hunt or a nest it is a fight, and the panel says so), dock |
+| `l` `j` `d` | launch, jump (into a hunt, a nest or ground the dark took it is a fight, and the panel says so), dock |
 | `s` | scan the sector beside the ship, search the one it is in |
 | `u` | open the lock here |
-| `w` | fight a wave of the siege, or pick a voice of the Old Signal |
+| `w` | fight for the place the ship is at: a wave of the siege, or the shade on a dim sector, or pick a voice of the Old Signal |
+| `k` | see what the keeper of the station here has |
 | `p` | pass fuel to a ship adrift here |
 | `e` | send an expedition; asks first |
 | `t` | take the ship to this base |
 | `b` `g` | start an outpost where the ship is on a trip, give salvage to one |
 | `c` | the cards of what was found here, and naming |
-| `h` | let the ship fly home by itself; asks first |
+| `h` | let the ship fly home by itself; at a dock no lit road leads home from, have it towed. Asks first |
 | `x` | give up the cargo when adrift; asks first |
 
 A box over the page (a report, a question, an amount, a voice to pick, a
-card) takes every key but `?`. A question or an amount goes away unanswered
+station's counter, a card) takes every key but `?`. A question or an amount goes away unanswered
 when the ship has changed under it.
 
 An event: up and down pick, `Enter` chooses, and nothing is picked at first,
-so an `Enter` too many settles nothing. House: up and down, `Enter` shows it
+so an `Enter` too many settles nothing. The voices and a counter: up and down
+pick, `Enter` fights or buys, `Esc` leaves. House: up and down, `Enter` shows it
 on the chart. Log and the end: up, down, page up and down scroll. How much to
 give: left and right by one, up and down by ten, `a` for all. While a name is
 typed every key is the name's. `j` is a jump here and in a fight; no other

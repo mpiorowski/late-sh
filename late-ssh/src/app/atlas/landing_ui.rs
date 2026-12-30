@@ -15,6 +15,7 @@ use super::base::model::DockOrder;
 use super::expedition::Salvage;
 use super::house::model::{Deed, WorldPhase};
 use super::house::siege::goes_on;
+use super::pages::front;
 use super::pages::scene::Scene;
 use super::ship::captain::Whereabouts;
 use super::ui::{sector_name, time_left};
@@ -41,6 +42,8 @@ pub enum News {
         at: Coord,
         closes_at: DateTime<Utc>,
     },
+    /// What the dark is on tonight, said as the log says it.
+    Front(String),
     /// Somebody brought half of it home.
     WreckRecovered {
         by: String,
@@ -92,18 +95,47 @@ pub fn news(scene: &Scene<'_>) -> Vec<News> {
                 closes_at: siege.closes_at,
             }),
     );
+    news.extend(front::in_a_line(scene).map(News::Front));
     let fresh = scene.house.log.iter().filter(|line| now - line.at < FRESH);
-    news.extend(fresh.filter_map(|line| {
-        let Deed::WreckRecovered { owner, .. } = &line.deed else {
-            return None;
-        };
-        if *owner != Some(scene.me) || line.captain == Some(scene.me) {
-            return None;
+    news.extend(fresh.filter_map(|line| match &line.deed {
+        Deed::WreckRecovered { owner, .. }
+            if *owner == Some(scene.me) && line.captain != Some(scene.me) =>
+        {
+            let by = line.captain.and_then(|by| scene.house.captains.get(&by));
+            Some(News::WreckRecovered {
+                by: by.map_or_else(|| "Somebody".to_string(), Clone::clone),
+            })
         }
-        let by = line.captain.and_then(|by| scene.house.captains.get(&by));
-        Some(News::WreckRecovered {
-            by: by.map_or_else(|| "Somebody".to_string(), Clone::clone),
-        })
+        Deed::Scouted { .. }
+        | Deed::Lit { .. }
+        | Deed::Found { .. }
+        | Deed::Named { .. }
+        | Deed::LockOpened { .. }
+        | Deed::CrewLost { .. }
+        | Deed::Wrecked { .. }
+        | Deed::WreckRecovered { .. }
+        | Deed::WentAdrift { .. }
+        | Deed::FuelPassed { .. }
+        | Deed::OutpostStarted { .. }
+        | Deed::OutpostGiven { .. }
+        | Deed::OutpostStood { .. }
+        | Deed::OutpostRaised { .. }
+        | Deed::WaveBeaten { .. }
+        | Deed::Held { .. }
+        | Deed::TakenBack { .. }
+        | Deed::VoiceBeaten { .. }
+        | Deed::HeartBeaten
+        | Deed::WorldOpened
+        | Deed::WentDim { .. }
+        | Deed::Lost { .. }
+        | Deed::SiegeOpened { .. }
+        | Deed::SiegeHeld { .. }
+        | Deed::SiegeLost { .. }
+        | Deed::VoiceSilenced { .. }
+        | Deed::VoiceReturned { .. }
+        | Deed::HeartOpened { .. }
+        | Deed::HeartShut
+        | Deed::HeartFell => None,
     }));
     let ship = &scene.captain.ship;
     let (hull, whole) = (ship.hull, ship.design.spec().hull);
@@ -149,6 +181,7 @@ fn news_line(news: &News, now: DateTime<Utc>) -> Line<'static> {
             ),
             theme::ERROR(),
         ),
+        News::Front(words) => (words.clone(), theme::AMBER()),
         News::WreckRecovered { by } => (
             format!("{by} recovered your wreck. Half of it is in your bank."),
             theme::SUCCESS(),
@@ -239,6 +272,10 @@ fn card_lines(news: &[News], now: DateTime<Utc>) -> Vec<Line<'static>> {
         landing::heading("The house"),
         stat("shared", "a sector anybody lights is lit for everyone"),
         stat("outposts", "built with everybody's salvage, held together"),
+        stat(
+            "the dark",
+            "it takes ground back at night, where nobody holds it",
+        ),
         stat(
             "wrecks",
             "a lost ship leaves its cargo for whoever goes there",

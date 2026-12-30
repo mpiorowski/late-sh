@@ -293,7 +293,7 @@ out beside a scouted nest, 120 by 36
 |▒▒░░ ▒░▒ ░░ ░ ~ ~ ! · ~ ~ ~ · ~ ~ ~ & · · ! · ~ ~ · · ~ ~ ! · ~ ~ ~ ░ ░  ░│
 |░░░░   ░░ ░▒! · ~ ~ ~ ~ · ~ ~ ~ ~ ~ ~  @  #›· ~ ~ ~ ~ ~ · ~ · · · ~ ~ ▒░░░│
 |▒ ▒░░░░ ░  ░! ! ~ · ~ ~ · · · · · ·  *   *   *· ~ ~ ~ · · ~ ~ ~ ! · · ░░░░│
-|░▒▒░░ ▒  ░ ░· · · · ! ~ ·  *△  *   *   *   *   *· · ~ · ~ ! ~ · ~ ! !  ░ ░│
+|░▒▒░░ ▒  ░ ░· · · · ! ~ ·  *△  *   *   *   *   $· · ~ · ~ ! ~ · ~ ! !  ░ ░│
 |░  ░░░▒░░░  · ~ ~ ! ~ ~ ! · · · ·    *  ⌂    *  ~ · · · ~ ~ ~ · ~ ~ ·  ░  │
 |  ░░ ░  ░▒░▒~ · · · · · · ~ ~ · ·  * % *   *   *◆  *▲!◆o· ~ ! ~ ~ · ~     │
 |░ ▒░░ ▒ ▒ ░░~ · ~ · ~ ~ · · ~ · · ·  *◆  *   *· · ~ · · ~ · ~ · · ! ·  ▒░░│
@@ -306,7 +306,7 @@ out beside a scouted nest, 120 by 36
 |▒░░ ░  ░░ ▒▒░ ░  ▒· · ~ ~ · ~ · · ! ~ · ~ ~ · · ! ~ ~ · ~ ~ · ~ ░░▒░ ░▒ ▒ │
 |  ▒ ░░▒▒░░░ ░░ ▒    ! ~ ~ · · · ~ ~ ! · ~ ~ ! · ~ ~ · · ~ ~ ~     ▒░ ▒░ ░░│
 |@ you  ◆ hunt  · quiet  ~ rough  ! storm  ! siege  & nest  # lock  ⌂ home │
-|▲ base  △ rising  % wreck  o adrift  › ship  * named                      │
+|▲ base  △ rising  % wreck  o adrift  › ship  * named  $ station           │
 |
 | arrows look · Enter go · Space to the ship · Tab next page · Esc back
 
@@ -314,23 +314,23 @@ the same, 80 by 24
 | Chart  Ship  Fitting  Crew  House  Log                  out at 31,13  bank 15
 | hull 21/30   fuel 6/10   at risk 23/60 +1   3 jumps to home   hurt Hedda 58
 |──────────────────────────────────────────────────────────────────────────────
-|▒   ▒▒░░~ ! ~ ~ ~ ~ ! · ! ~ · · · ~ ~ ~ ~ ~ │ Sector 30,12             scouted
-|▒  ░▒ ~ ~ · ~ · ~ ~ · ! ~ ~ · · ~ · ! · ~ ~ │ near space       1 jump from you
-|   ░! · ~ · ! ~ · ~ · ~ ~ ! · · · ! ~ · ~ ! │ Hiss                     a glyph
-|  · · ~ · ~ ~ ~ ~ ~ ~ ! · · ~ ~ ~ · ~ ~ ~ ~ │ hull 16      shields 3 engines 1
-|░ · · ~ ~ · · ! · ! ! · · · · ~ · · · · ~ ! │ breath            a shot, static
-|! · · ~ ~ ~ ~ ~ ~ ~ ~ ~ · ! ~ · · ~ · · ~ ~ │ spit      a shot, hull 2, static
-|~ ~ ! ~ · ~ · ~ ~ ~ · ~ · ~ ! ~ ! ~ ~ ~ · ~ │ carries a long ear
-|~ ~ ! · ~ ~ ~ · ~ ~ ~ & · · ! · ~ ~ · · ~ ~ │ Shallows: what lives here is
-|· ~ ~ ~ ~ · ~ ~ ~ ~ ~ ~  @  #›· ~ ~ ~ ~ ~ · │ over a third slower
-|! ~ · ~ ~ · · · · · ·  *   *   *· ~ ~ ~ · · │
-|· · · ! ~ ·  *△  *   *   *   *   *· · ~ · ~ │ j jump into the dark at 30,12
-|~ ~ ! ~ ~ ! · · · ·    *  ⌂    *  ~ · · · ~ │   1 fuel
-|· · · · · · ~ ~ · ·  * % *   *   *◆  *▲!◆o· │ h let the ship fly home
-|· ~ · ~ ~ · · ~ · · ·  *◆  *   *· · ~ · · ~ │   2 fuel, 6 hours
-|@ you  ◆ hunt  · quiet  ~ rough  ! storm    │
+|▒  ░▒ ~ ~ · ~ · ~ ~ · ! ~ ~ · · ~ · ! · ~ ~ │ Sector 30,12             scouted
+|   ░! · ~ · ! ~ · ~ · ~ ~ ! · · · ! ~ · ~ ! │ near space       1 jump from you
+|  · · ~ · ~ ~ ~ ~ ~ ~ ! · · ~ ~ ~ · ~ ~ ~ ~ │ Hiss                     a glyph
+|░ · · ~ ~ · · ! · ! ! · · · · ~ · · · · ~ ! │ hull 16      shields 3 engines 1
+|! · · ~ ~ ~ ~ ~ ~ ~ ~ ~ · ! ~ · · ~ · · ~ ~ │ breath            a shot, static
+|~ ~ ! ~ · ~ · ~ ~ ~ · ~ · ~ ! ~ ! ~ ~ ~ · ~ │ spit      a shot, hull 2, static
+|~ ~ ! · ~ ~ ~ · ~ ~ ~ & · · ! · ~ ~ · · ~ ~ │ carries a long ear
+|· ~ ~ ~ ~ · ~ ~ ~ ~ ~ ~  @  #›· ~ ~ ~ ~ ~ · │ Shallows: what lives here is
+|! ~ · ~ ~ · · · · · ·  *   *   *· ~ ~ ~ · · │ over a third slower
+|· · · ! ~ ·  *△  *   *   *   *   $· · ~ · ~ │
+|~ ~ ! ~ ~ ! · · · ·    *  ⌂    *  ~ · · · ~ │ j jump into the dark at 30,12
+|· · · · · · ~ ~ · ·  * % *   *   *◆  *▲!◆o· │   1 fuel
+|· ~ · ~ ~ · · ~ · · ·  *◆  *   *· · ~ · · ~ │ h let the ship fly home
+|@ you  ◆ hunt  · quiet  ~ rough  ! storm    │   2 fuel, 6 hours
 |! siege  & nest  # lock  ⌂ home  ▲ base     │
 |△ rising  % wreck  o adrift  › ship  * named│
+|$ station                                   │
 |
 | arrows look · Enter go · Space to the ship · Tab next page · Esc back
 
@@ -349,7 +349,7 @@ out beside a hunt, 120 by 36
 |░ ~ ~ ! · ~ ~ ~ · ~ ~ ~ ! · · ! · ~ ~ · · ~ ~ ! · ~ ~ ~ ░ ░  ░▒░ ▒░ ▒░    │ Sheltered water: what lives here is half
 |! · ~ ~ ~ ~ · ~ ~ ~ ~ ~ ~  *  #›· ~ ~ ~ ~ ~ · ~ · · · ~ ~ ▒░░░ ▒░░ ░░▒░░ ░│ as fast, and slow to run
 |! ! ~ · ~ ~ · · · · · ·  *   *   *· ~ ~ ~ · · ~ ~ ~ ! · · ░░░░ ░▒ ▒▒ ▒░░ ░│ a ruin, no name yet                  tomek
-|· · · · ! ~ ·  *△  *   *   *   *   *· · ~ · ~ ! ~ · ~ ! !  ░ ░   ░  ░░░░ ░│
+|· · · · ! ~ ·  *△  *   *   *   *   $· · ~ · ~ ! ~ · ~ ! !  ░ ░   ░  ░░░░ ░│
 |· ~ ~ ! ~ ~ ! · · · ·    *  ⌂    * @~ · · · ~ ~ ~ · ~ ~ ·  ░    ░     ░░ ▒│ j jump in and fight the lurk        1 fuel
 |~ · · · · · · ~ ~ · ·  * % *   *   *◆  *▲!◆o· ~ ! ~ ~ · ~     ░ ▒  ░░   ░ │ c see what was found here
 |~ · ~ · ~ ~ · · ~ · · ·  *◆  *   *· · ~ · · ~ · ~ · · ! ·  ▒░░░ ░░ ░▒    ░│ h let the ship fly home    2 fuel, 6 hours
@@ -366,7 +366,7 @@ out beside a hunt, 120 by 36
 | ░▒░░    ░ ░▒░░░~ ~ ~ ! ! ~ · ~ · ~ ~ ~ ~  ░▒  ▒ ░▒ ▒░▒▒ ░▒░▒░▒ ░▒ ░░ ▒ ▒░│
 | ░ ░ ░ ░░  ▒░ ░▒░ ░▒ ░~ ! ~ · ~ ~ ~    ░  ░  ░     ▒░▒▒░  ▒░░▒░▒▒▒ ░░░░░░░│
 |@ you  ◆ hunt  · quiet  ~ rough  ! storm  ! siege  # lock  ⌂ home  ▲ base │
-|△ rising  % wreck  o adrift  › ship  * named                              │
+|△ rising  % wreck  o adrift  › ship  * named  $ station                   │
 |
 | arrows look · Enter go · Space to the ship · Tab next page · Esc back
 
@@ -374,23 +374,23 @@ the same, 80 by 24
 | Chart  Ship  Fitting  Crew  House  Log                  out at 35,16  bank 15
 | hull 30/30   fuel 10/10   at risk 0/60   3 jumps to home   crew 2 well
 |──────────────────────────────────────────────────────────────────────────────
-|~ ~ ~ ~ ~ ~ · ! ~ · · ~ · · ~ ~ ~ · ~ ~ · ▒▒│ Sector 36,17                 lit
-|· ~ ~ ~ · ~ · ~ ! ~ ! ~ ~ ~ · ~ ~ · · ~ · ▒▒│ near space       1 jump from you
-|~ · ~ ~ ~ ! · · ! · ~ ~ · · ~ ~ ! · ~ ~ ~ ░ │ Your hunt: a fight waits here.
-|~ ~ ~ ~ ~ ~  *  #›· ~ ~ ~ ~ ~ · ~ · · · ~ ~ │ pays 10 salvage   lights nothing
-|· · · · ·  *   *   *· ~ ~ ~ · · ~ ~ ~ ! · · │ Lurk                     a glyph
-| *△  *   *   *   *   *· · ~ · ~ ! ~ · ~ ! ! │ hull 23      shields 2 engines 1
-|· · · ·    *  ⌂    * @~ · · · ~ ~ ~ · ~ ~ · │ spit      a shot, hull 2, static
-|~ ~ · ·  * % *   *   *◆  *▲!◆o· ~ ! ~ ~ · ~ │ flick             a shot, hull 1
-|· ~ · · ·  *◆  *   *· · ~ · · ~ · ~ · · ! · │ Sheltered water: what lives here
-|~ ! · ~ · ·  *   *~ · ~ ~ · · ~ ~ · ~ · ~ · │ is half as fast, and slow to run
-|· ~ · · ~ · ~ · · · ! · · · ~ ~ · ~ ! ~ ·  ░│ a ruin, no name yet        tomek
-|~ · ~ ~ · ~ ~ · ~ · · · ! ~ ~ ~ ~ · ~ ~ ~ ░░│
-|· ~ ~ ~ ~ ~ ~ · ~ ~ ! · ~ · ~ · ~ ~ · ~ · ░ │ j jump in and fight the lurk
-|· · · ~ · ~ · · ~ ~ · ~ · ~ · ! ~ ~ ~ ~ ░░ ░│   1 fuel
-|@ you  ◆ hunt  · quiet  ~ rough  ! storm    │ c see what was found here
-|! siege  # lock  ⌂ home  ▲ base  △ rising   │ h let the ship fly home
-|% wreck  o adrift  › ship  * named          │   2 fuel, 6 hours
+|· ~ ~ ~ · ~ · ~ ! ~ ! ~ ~ ~ · ~ ~ · · ~ · ▒▒│ Sector 36,17                 lit
+|~ · ~ ~ ~ ! · · ! · ~ ~ · · ~ ~ ! · ~ ~ ~ ░ │ near space       1 jump from you
+|~ ~ ~ ~ ~ ~  *  #›· ~ ~ ~ ~ ~ · ~ · · · ~ ~ │ Your hunt: a fight waits here.
+|· · · · ·  *   *   *· ~ ~ ~ · · ~ ~ ~ ! · · │ pays 10 salvage   lights nothing
+| *△  *   *   *   *   $· · ~ · ~ ! ~ · ~ ! ! │ Lurk                     a glyph
+|· · · ·    *  ⌂    * @~ · · · ~ ~ ~ · ~ ~ · │ hull 23      shields 2 engines 1
+|~ ~ · ·  * % *   *   *◆  *▲!◆o· ~ ! ~ ~ · ~ │ spit      a shot, hull 2, static
+|· ~ · · ·  *◆  *   *· · ~ · · ~ · ~ · · ! · │ flick             a shot, hull 1
+|~ ! · ~ · ·  *   *~ · ~ ~ · · ~ ~ · ~ · ~ · │ Sheltered water: what lives here
+|· ~ · · ~ · ~ · · · ! · · · ~ ~ · ~ ! ~ ·  ░│ is half as fast, and slow to run
+|~ · ~ ~ · ~ ~ · ~ · · · ! ~ ~ ~ ~ · ~ ~ ~ ░░│ a ruin, no name yet        tomek
+|· ~ ~ ~ ~ ~ ~ · ~ ~ ! · ~ · ~ · ~ ~ · ~ · ░ │
+|· · · ~ · ~ · · ~ ~ · ~ · ~ · ! ~ ~ ~ ~ ░░ ░│ j jump in and fight the lurk
+|@ you  ◆ hunt  · quiet  ~ rough  ! storm    │   1 fuel
+|! siege  # lock  ⌂ home  ▲ base  △ rising   │ c see what was found here
+|% wreck  o adrift  › ship  * named          │ h let the ship fly home
+|$ station                                   │   2 fuel, 6 hours
 |
 | arrows look · Enter go · Space to the ship · Tab next page · Esc back
 
@@ -516,53 +516,53 @@ the same, 80 by 24
 
 a fight won, 80 by 24
 | Chart  Ship  Fitting  Crew  House  Log                  out at 30,12  bank 15
-| hull 13/30   fuel 7/10   at risk 38/60 +1   4 jumps to home
+| hull 13/30   fuel 7/10   at risk 39/60 +1   4 jumps to home
 |──────────────────────────────────────────────────────────────────────────────
-|▒   ▒▒░░~ ! ~ ~ ~ ~ ! · ! ~ · · · ~ ~ ~ ~ ~ │ Sector 30,12                 lit
-|▒  ░▒ ~ ~ · ~ · ~ ~ · ! ~ ~ · · ~ · ! · ~ ~ │ near space          you are here
-|   ░! · ~ · ! ~ · ~ · ~ ~ ! · · · ! ~ · ~ ! │ an ice world, no name yet    You
-|  · · ~╭ Won ─────────────────────────────────────────────────────────╮
-|░ · · ~│ The hiss is beaten.                                          │ng
-|! · · ~│ In the hold: 15 salvage.                                     │
-|~ ~ ! ~│ 8 off the hull: 13 of 30 left.                               │
-|~ ~ ! ·│ Bruna is hurt, 35 of 100.                                    │e
-|· ~ ~ ~│ 30,12 is lit, for everyone.                                  │
-|! ~ · ~│ You are the first to see an ice world.                       │
-|· · · !│                                                              │
-|~ ~ ! ~│  Enter name it · Esc later                                   │
-|· · · ·╰──────────────────────────────────────────────────────────────╯
-|· ~ · ~ ~ · · ~ · · ·  *◆  *   *· · ~ · · ~ │
+|▒  ░▒ ~ ~ · ~ · ~ ~ · ! ~ ~ · · ~ · ! · ~ ~ │ Sector 30,12                 lit
+|   ░! · ~ · ! ~ · ~ · ~ ~ ! · · · ! ~ · ~ ! │ near space          you are here
+|  · · ~ · ~ ~ ~ ~ ~ ~ ! · · ~ ~ ~ · ~ ~ ~ ~ │ an ice world, no name yet    You
+|░ · · ~╭ Won ─────────────────────────────────────────────────────────╮
+|! · · ~│ The hiss is beaten.                                          │ng
+|~ ~ ! ~│ In the hold: 16 salvage.                                     │
+|~ ~ ! ·│ 8 off the hull: 13 of 30 left.                               │
+|· ~ ~ ~│ Bruna is hurt, 35 of 100.                                    │e
+|! ~ · ~│ 30,12 is lit, for everyone.                                  │
+|· · · !│ You are the first to see an ice world.                       │
+|~ ~ ! ~│                                                              │
+|· · · ·│  Enter name it · Esc later                                   │
+|· ~ · ~╰──────────────────────────────────────────────────────────────╯
 |@ you  ◆ hunt  · quiet  ~ rough  ! storm    │
 |! siege  # lock  ⌂ home  ▲ base  △ rising   │
 |% wreck  o adrift  › ship  * named          │
+|$ station                                   │
 |
 
 a hunt won, 80 by 24
 | Chart  Ship  Fitting  Crew  House  Log                  out at 36,17  bank 15
 | hull 13/30   fuel 10/10   at risk 10/60   2 jumps to outpost 38,17
 |──────────────────────────────────────────────────────────────────────────────
-|~ ~ ~ ~ ~ ~ · ! ~ · · ~ · · ~ ~ ~ · ~ ~ · ▒▒│ Sector 36,17                 lit
-|· ~ ~ ~ · ~ · ~ ! ~ ! ~ ~ ~ · ~ ~ · · ~ · ▒▒│ near space          you are here
-|~ · ~ ~╭ Won ─────────────────────────────────────────────────────────╮  tomek
-|~ ~ ~ ~│ The lurk is beaten.                                          │
-|· · · ·│ In the hold: 10 salvage.                                     │ng
-| *△  * │ 17 off the hull: 13 of 30 left.                              │
-|· · · ·│ Bruna is hurt, 35 of 100.                                    │
-|~ ~ · ·│ That is what the hunt paid. It lit nothing: 36,17 was lit    │
-|· ~ · ·│ already.                                                     │
-|~ ! · ~│ 2 more to hunt today.                                        │
-|· ~ · ·│                                                              │
-|~ · ~ ~│  Enter go on                                                 │
-|· ~ ~ ~╰──────────────────────────────────────────────────────────────╯
-|· · · ~ · ~ · · ~ ~ · ~ · ~ · ! ~ ~ ~ ~ ░░ ░│
+|· ~ ~ ~ · ~ · ~ ! ~ ! ~ ~ ~ · ~ ~ · · ~ · ▒▒│ Sector 36,17                 lit
+|~ · ~ ~ ~ ! · · ! · ~ ~ · · ~ ~ ! · ~ ~ ~ ░ │ near space          you are here
+|~ ~ ~ ~╭ Won ─────────────────────────────────────────────────────────╮  tomek
+|· · · ·│ The lurk is beaten.                                          │
+| *△  * │ In the hold: 10 salvage.                                     │ng
+|· · · ·│ 17 off the hull: 13 of 30 left.                              │
+|~ ~ · ·│ Bruna is hurt, 35 of 100.                                    │
+|· ~ · ·│ That is what the hunt paid. It lit nothing: 36,17 was lit    │
+|~ ! · ~│ already.                                                     │
+|· ~ · ·│ 2 more to hunt today.                                        │
+|~ · ~ ~│                                                              │
+|· ~ ~ ~│  Enter go on                                                 │
+|· · · ~╰──────────────────────────────────────────────────────────────╯
 |@ you  ◆ hunt  · quiet  ~ rough  ! storm    │
 |! siege  # lock  ⌂ home  ▲ base  △ rising   │
 |% wreck  o adrift  › ship  * named          │
+|$ station                                   │
 |
 
 naming what was there, 120 by 36
 | Chart  Ship  Fitting  Crew  House  Log                                                          out at 30,12  bank 15
-| hull ━━━━━───── 13/30   fuel ━━━━━━── 7/10   at risk 38/60 +1   4 jumps to home   hurt Bruna 35, Hedda 58
+| hull ━━━━━───── 13/30   fuel ━━━━━━── 7/10   at risk 39/60 +1   4 jumps to home   hurt Bruna 35, Hedda 58
 |──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 | ░░░░▒   ░ ░  ▒▒░  ▒   ▒░ ▒░░  ░  ░░░ ░   ░░ ░░░░ ░▒ ░▒▒░▒░░▒ ░ ░▒░ ░░░  ░│ Sector 30,12                           lit
 |░░░▒ ▒ ░ ░░▒░▒ ░▒ ▒░ ░     ░▒░░░░▒  ░░ ░ ░░ ░ ▒ ▒░▒   ░ ░░░ ▒░░ ░▒░▒░░░░░ │ near space                    you are here
@@ -570,7 +570,7 @@ naming what was there, 120 by 36
 |▒  ▒░ ░ ░░░░░ ░▒░ ▒ ░▒░▒ ░ ▒! ! ! ~ ~ · ~ · · ~ ~ · ~  ▒░░░ ▒░ ▒ ░▒▒▒░ ▒░ │
 |▒▒░▒    ░░   ▒ ▒░ ░    ░~ ! ~ ~ · ! · · ┌ The atlas ────────────────── 30,12 ┐search here for something hidden  1 fuel
 |    ▒▒░▒░    ░▒   ▒▒░░~ ! ~ ~ ~ ~ ! · ! │                 ⢄⣀⠄⠁ ⢤⣶⢶⠖    ⠁⠄    │name what you found here
-| ░░▒ ░░ ▒░▒ ▒░▒  ░▒ ~ ~ · ~ · ~ ~ · ! ~ │               ⠄⠿⠋⠁   ⠁ ⠁   ⢀⣄⣀⢄⢁⠔  │let the ship fly home   2 fuel, 24 hours
+| ░░▒ ░░ ▒░▒ ▒░▒  ░▒ ~ ~ · ~ · ~ ~ · ! ~ │               ⠄⠿⠋⠁   ⠁ ⠁   ⢀⣄⣀⢄⢁⠔  │let the ship fly home   2 fuel, 12 hours
 | ░░▒ ░▒▒░░▒▒░░   ░! · ~ · ! ~ · ~ · ~ ~ │             ⠄⢁⠄⠁     ⢀⠔⢁⠔⢁⠼⣿⣿⣿⢿⢿⠿  │
 |▒ ░▒    ░░░░ ░  · · ~ · ~ ~ ~ ~ ~ ~ ! · │           ⢀⠁⠐⠁⠄⠁ ⢀⠔⢥⠔⢁⠔⢡⣽⣵⣽⣿⣿⣅⠔⢁⠜  │
 | ░░  ░▒ ░  ░░░░ · · ~ ~ · · ! · ! ! · · │          ⢀⠇ ⢀⣥ ⢁⢴⢽⠝⢍⠝⠁⢽⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿  │
@@ -592,7 +592,7 @@ naming what was there, 120 by 36
 |▒░░ ░  ░░ ▒▒░ ░  ▒· · ~ ~ · ~ · · ! ~ · ~ ~ · · ! ~ ~ · ~ ~ · ~ ░░▒░ ░▒ ▒ │
 |  ▒ ░░▒▒░░░ ░░ ▒    ! ~ ~ · · · ~ ~ ! · ~ ~ ! · ~ ~ · · ~ ~ ~     ▒░ ▒░ ░░│
 |@ you  ◆ hunt  · quiet  ~ rough  ! storm  ! siege  # lock  ⌂ home  ▲ base │
-|△ rising  % wreck  o adrift  › ship  * named                              │
+|△ rising  % wreck  o adrift  › ship  * named  $ station                   │
 |
 
 a trip banked, 80 by 24
@@ -670,7 +670,7 @@ a siege, 120 by 36
 |──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 |▸ Siege of 38,17                 1 of 4, 1d 19h   │ The dark is at outpost 38,17
 |  Outpost 38,17                            yard   │ ██████░░░░░░░░░░░░░░░░░░                                    1 of 4
-|  Outpost 26,15                67 salvage to go   │ 1d 19h left. If it is not held, the outpost falls and has to be
+|  Outpost 26,15                60 salvage to go   │ 1d 19h left. If it is not held, the outpost falls and has to be
 |  tomek's wreck at 30,17 18 salvage and a long…   │ paid for again.
 |  tomek                         adrift at 39,17   │ Each captain's win counts once. Dock there or fly there, then
 |  ida                              out at 33,13   │ press w on the chart. You have one try a day.
@@ -700,27 +700,432 @@ a siege, 120 by 36
 |
 | ↑↓ pick · Enter show on the chart · Tab next page · Esc back
 
+out on a dim sector, 120 by 36
+| Chart  Ship  Fitting  Crew  House  Log                                                          out at 42,17  bank 15
+| hull ━━━━━━━━━━ 30/30   fuel ━━━━━━━━ 10/10   at risk 0/60   4 jumps to outpost 38,17   crew 2 well
+|──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+|~ ! ~ ~ · ! · · ~ · · · ~ ~ ~ ~ ! ░░░░  ▒ ░░░░░░  ▒░░░  ░░░░ ░░░ ░ ░ ░▒░ ▒│ Sector 42,17                           dim
+|! ~ ~ ~ ~ ! · ! ~ · · · ~ ~ ~ ~ ~ ~ ░    ▒░░ ░ ░ ░ ▒ ░░ ░░▒▒ ░▒   ░░   ▒░ │ far out                       you are here
+|· ~ · ~ ~ · ! ~ ~ · · ~ · ! · ~ ~ · · ▒░ ░░░▒  ░░    ▒░░ ░ ▒ ▒░   ▒ ░ ░ ▒ │ The dark is on it: gone in 3h 45m unless
+|· ! ~ · ~ · ~ ~ ! · · · ! ~ · ~ ! ~ ~ ~ ▒▒░ ░  ░▒ ░     ▒░    ░▒░   ░▒░ ▒▒│ somebody holds it.
+|~ ~ ~ ~ ~ ~ ! · · ~ ~ ~ · ~ ~ ~ ~ ~ ! · · ▒▒░░ ▒▒▒░░ ░ ░░▒▒  ▒ ░▒ ▒   ▒▒░ │ A win pays 32 salvage.
+|· · ! · ! ! · · · · ~ · · · · ~ ! ! ~ ~ ~ ░ ▒░░  ▒░░▒░░    ▒ ▒░▒▒░ ░░  ░ ▒│ Reel                               a glyph
+|~ ~ ~ ~ ~ ~ ~ · ! ~ · · ~ · · ~ ~ ~ · ~ ~ · ▒▒ ░░ ░ ░ ░▒░▒░░▒ ░░░▒░░░ ░░░░│ hull 27                shields 4 engines 2
+|~ · ~ ~ ~ · ~ · ~ ! ~ ! ~ ~ ~ · ~ ~ · · ~ · ▒▒░░░ ░░░▒ ░░░▒  ▒▒  ▒ ░▒░░▒ ░│ scream                     a shot, hull 12
+|~ ~ · ~ ~ ~ ! · · ! · ~ ~ · · ~ ~ ! · ~ ~ ~ ░ ░  ░▒░ ▒░ ▒░      ░░░ ░ ▒░▒ │ flick                       a shot, hull 1
+|· ~ ~ ~ ~ ~ ~  *  #›· ~ ~ ~ ~ ~ · ~ · · · ~ ~ ▒░░░ ▒░░ ░░▒░░ ░       ░ ▒  │
+|· · · · · ·  *   *   *· ~ ~ ~ · · ~ ~ ~ ! · · ░░░░ ░▒ ▒▒ ▒░░ ░ ░▒  ▒     ░│ w hold 42,17 against the dark
+|·  *△  *   *   *   *   $· · ~ · ~ ! ~ · ~ ! !  ░ ░   ░  ░░░░ ░░▒  ░▒░░ ▒░▒│ s search here for something hidden  1 fuel
+|! · · · ·    *  ⌂    *  ~ · · · · · ∅*~ ~ ~ ·  ░    ░     ░░ ▒ ░░░▒    ░░░│ h let the ship fly home   2 fuel, 12 hours
+|· ~ ~ · ·  * % *   *   *◆  *▲! o  ◆*◐@◐*∅ · ~     ░ ▒  ░░   ░ ░▒ ░░  ░░  ░│
+|· · ~ · · ·  *◆  *   *· · ~ · · ~ · ◐*· · ! ·  ▒░░░ ░░ ░▒    ░░░ ░▒ ░▒   ░│
+|· ~ ! · ~ · ·  *   *~ · ~ ~ · · ~ ~ ~ ~ · ~ ·  ░ ░  ░▒▒░░░ ░  ░ ▒▒░░░░ ░░░│
+|· · ~ · · ~ · ~ · · · ! · · · ~ ~ · ~ ! ~ ·  ░░▒░ ░░   ░▒▒▒░░▒ ▒  ░▒▒ ░  ▒│
+|· ~ · ~ ~ · ~ ~ · ~ · · · ! ~ ~ ~ ~ · ~ ~ ~ ░░░░▒░ ░    ▒  ░░  ░▒ ░ ▒   ▒ │
+|· · ~ ~ ~ ~ ~ ~ · ~ ~ ! · ~ · ~ · ~ ~ · ~ · ░  ▒░  ▒  ▒ ░ ░  ▒ ░  ░   ░   │
+|~ · · · ~ · ~ · · ~ ~ · ~ · ~ · ! ~ ~ ~ ~ ░░ ░░░ ░░▒░░▒ ░░    ░ ░░░░ ░ ▒░░│
+|~ · · · ~ ~ ~ · ~ · · · · ~ · · ~ ~ ~ ! · ▒  ▒ ░   ░░░  ▒▒▒  ▒   ░▒░░░░░▒ │
+|~ · ~ · · ! ~ · ~ ~ · · ! ~ ~ · ~ ~ · ~ ░░▒░ ░▒ ▒ ░ ░   ░░  ░  ░ ▒   ░    │
+|~ · · · ~ ~ ! · ~ ~ ! · ~ ~ · · ~ ~ ~     ▒░ ▒░ ░░▒░ ░▒░▒░ ░ ░░░   ░ ▒░░▒ │
+|! ! ~ · · ~ ~ ~ ~ · ! · · ~ ! · ~ ·   ░     ░▒░ ░░░░░▒░▒ ▒ ▒░░ ░ ░░░ ▒░░▒ │
+|· ~ · ! ~ ~ ~ ~ ~ ~ ~ ! ~ ! ! ~ ! ▒░░  ░░▒░ ░░░ ░  ░░░ ░ ░ ▒ ░░ ░░░ ░ ░░░░│
+|▒░░░~ ~ ~ ! ! ~ · ~ · ~ ~ ~ ~  ░▒  ▒ ░▒ ▒░▒▒ ░▒░▒░▒ ░▒ ░░ ▒ ▒░  ░ ░░░▒ ░░▒│
+|░ ░▒░ ░▒ ░~ ! ~ · ~ ~ ~    ░  ░  ░     ▒░▒▒░  ▒░░▒░▒▒▒ ░░░░░░░░ ░▒░ ░▒ ░░░│
+|@ you  ◆ hunt  ◐ dim  ∅ lost  · quiet  ~ rough  ! storm  ! siege  # lock  │
+|⌂ home  ▲ base  △ rising  % wreck  o adrift  › ship  * named  $ station   │
+|
+| arrows look · Enter go · Space to the ship · Tab next page · Esc back
+
+the same, 80 by 24
+| Chart  Ship  Fitting  Crew  House  Log                  out at 42,17  bank 15
+| hull 30/30   fuel 10/10   at risk 0/60   4 jumps to outpost 38,17
+|──────────────────────────────────────────────────────────────────────────────
+|· ~ ! ~ ! ~ ~ ~ · ~ ~ · · ~ · ▒▒░░░ ░░░▒ ░░░│ Sector 42,17                 dim
+|· · ! · ~ ~ · · ~ ~ ! · ~ ~ ~ ░ ░  ░▒░ ▒░ ▒░│ far out             you are here
+| *  #›· ~ ~ ~ ~ ~ · ~ · · · ~ ~ ▒░░░ ▒░░ ░░▒│ The dark is on it: gone in 3h
+|   *   *· ~ ~ ~ · · ~ ~ ~ ! · · ░░░░ ░▒ ▒▒ ▒│ 45m unless somebody holds it.
+| *   *   $· · ~ · ~ ! ~ · ~ ! !  ░ ░   ░  ░░│ A win pays 32 salvage.
+|  ⌂    *  ~ · · · · · ∅*~ ~ ~ ·  ░    ░     │ Reel                     a glyph
+| *   *   *◆  *▲! o  ◆*◐@◐*∅ · ~     ░ ▒  ░░ │ hull 27      shields 4 engines 2
+|◆  *   *· · ~ · · ~ · ◐*· · ! ·  ▒░░░ ░░ ░▒ │ scream           a shot, hull 12
+| *   *~ · ~ ~ · · ~ ~ ~ ~ · ~ ·  ░ ░  ░▒▒░░░│ flick             a shot, hull 1
+|~ · · · ! · · · ~ ~ · ~ ! ~ ·  ░░▒░ ░░   ░▒▒│
+|~ · ~ · · · ! ~ ~ ~ ~ · ~ ~ ~ ░░░░▒░ ░    ▒ │ w hold 42,17 against the dark
+|~ · ~ ~ ! · ~ · ~ · ~ ~ · ~ · ░  ▒░  ▒  ▒ ░ │ s search here for something
+|· · ~ ~ · ~ · ~ · ! ~ ~ ~ ~ ░░ ░░░ ░░▒░░▒ ░░│   hidden
+|@ you  ◆ hunt  ◐ dim  ∅ lost  · quiet       │   1 fuel
+|~ rough  ! storm  ! siege  # lock  ⌂ home   │ h let the ship fly home
+|▲ base  △ rising  % wreck  o adrift  › ship │   2 fuel, 12 hours
+|* named  $ station                          │
+|
+| arrows look · Enter go · Space to the ship · Tab next page · Esc back
+
+beside ground the dark took, 80 by 24
+| Chart  Ship  Fitting  Crew  House  Log                  out at 42,17  bank 15
+| hull 30/30   fuel 10/10   at risk 0/60   4 jumps to outpost 38,17
+|──────────────────────────────────────────────────────────────────────────────
+|· ! ~ · · ~ · · ~ ~ ~ · ~ ~ · ▒▒ ░░ ░ ░ ░▒░▒│ Sector 42,16    lost to the dark
+|· ~ ! ~ ! ~ ~ ~ · ~ ~ · · ~ · ▒▒░░░ ░░░▒ ░░░│ far out          1 jump from you
+|· · ! · ~ ~ · · ~ ~ ! · ~ ~ ~ ░ ░  ░▒░ ▒░ ▒░│ It was lit. The dark took it.
+| *  #›· ~ ~ ~ ~ ~ · ~ · · · ~ ~ ▒░░░ ▒░░ ░░▒│ A win pays like a nest.
+|   *   *· ~ ~ ~ · · ~ ~ ~ ! · · ░░░░ ░▒ ▒▒ ▒│ Chorus                   a glyph
+| *   *   $· · ~ · ~ ! ~ · ~ ! !  ░ ░   ░  ░░│ hull 42      shields 4 engines 0
+|  ⌂    *  ~ · · · · · ∅*~ ~ ~ ·  ░    ░     │ verse            5 shots, hull 1
+| *   *   *◆  *▲! o  ◆*◐@◐*∅ · ~     ░ ▒  ░░ │ verse            5 shots, hull 1
+|◆  *   *· · ~ · · ~ · ◐*· · ! ·  ▒░░░ ░░ ░▒ │ Low Orchard                  ida
+| *   *~ · ~ ~ · · ~ ~ ~ ~ · ~ ·  ░ ░  ░▒▒░░░│
+|~ · · · ! · · · ~ ~ · ~ ! ~ ·  ░░▒░ ░░   ░▒▒│ j jump in and fight the chorus
+|~ · ~ · · · ! ~ ~ ~ ~ · ~ ~ ~ ░░░░▒░ ░    ▒ │   1 fuel
+|~ · ~ ~ ! · ~ · ~ · ~ ~ · ~ · ░  ▒░  ▒  ▒ ░ │ w hold 42,17 against the dark
+|@ you  ◆ hunt  ◐ dim  ∅ lost  · quiet       │ c see what was found here
+|~ rough  ! storm  ! siege  # lock  ⌂ home   │ h let the ship fly home
+|▲ base  △ rising  % wreck  o adrift  › ship │   2 fuel, 12 hours
+|* named  $ station                          │
+|
+| arrows look · Enter go · Space to the ship · Tab next page · Esc back
+
+the front, 120 by 36
+| Ship  Fitting  Store  Crew  Chart  House  Log                                                 docked at home  bank 15
+| hull ━━━━━━━━━━ 30/30   fuel ━━━━━━━━ 10/10   crew 2 well
+|──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+|  Siege of 38,17                 1 of 4, 1d 19h   │ The front
+|▸ 42,17 is dim                   gone in 3h 45m   │ The dark is on three sectors past Cold Lantern.
+|  42,18 is dim                   gone in 3h 45m   │ Last night the dark took two sectors past Cold Lantern.
+|  43,17 is dim                   gone in 3h 45m   │
+|  42,16 went dark                    last night   │ Sector 42,17                                                   dim
+|  44,17 went dark                    last night   │ far out                                          10 jumps from you
+|  41,17 was held                         by ida   │ The dark is on it: gone in 3h 45m unless somebody holds it.
+|  40,17 was taken back                 by tomek   │ A win pays 32 salvage.
+|  Outpost 38,17                            yard   │ Fly there and press w, or send an expedition.
+|  Outpost 26,15                60 salvage to go   │ Reel                                                       a glyph
+|  tomek's wreck at 30,17 18 salvage and a long…   │ hull 27                                        shields 4 engines 2
+|  tomek                         adrift at 39,17   │ scream                                             a shot, hull 12
+|  ida                              out at 33,13   │ flick                                               a shot, hull 1
+|                                                  │
+|                                                  │
+|                                                  │
+|                                                  │
+|                                                  │
+|                                                  │
+|                                                  │
+|                                                  │
+|                                                  │
+|                                                  │
+|                                                  │
+|                                                  │
+|                                                  │
+|                                                  │
+|                                                  │
+|                                                  │
+|
+| ↑↓ pick · Enter show on the chart · Tab next page · Esc back
+
+the same, 80 by 24
+| Ship  Fitting  Store  Crew  Chart  House  Log         docked at home  bank 15
+| hull 30/30   fuel 10/10   crew 2 well
+|──────────────────────────────────────────────────────────────────────────────
+|  Siege of 38,17     1 of 4, 1d 19h   │ The front
+|▸ 42,17 is dim       gone in 3h 45m   │ The dark is on three sectors past Cold
+|  42,18 is dim       gone in 3h 45m   │ Lantern.
+|  43,17 is dim       gone in 3h 45m   │ Last night the dark took two sectors
+|  42,16 went dark        last night   │ past Cold Lantern.
+|  44,17 went dark        last night   │
+|  41,17 was held             by ida   │ Sector 42,17                       dim
+|  40,17 was taken back     by tomek   │ far out              10 jumps from you
+|  Outpost 38,17                yard   │ The dark is on it: gone in 3h 45m
+|  Outpost 26,15    60 salvage to go   │ unless somebody holds it.
+|  tomek's wreck at 30,17 18 salvag…   │ A win pays 32 salvage.
+|  tomek             adrift at 39,17   │ Fly there and press w, or send an
+|  ida                  out at 33,13   │ expedition.
+|                                      │ Reel                           a glyph
+|                                      │ hull 27            shields 4 engines 2
+|                                      │ scream                 a shot, hull 12
+|                                      │ flick                   a shot, hull 1
+|
+| ↑↓ pick · Enter show on the chart · Tab next page · Esc back
+
+a sector held, 80 by 24
+| Chart  Ship  Fitting  Crew  House  Log                  out at 42,17  bank 15
+| hull 13/30   fuel 10/10   at risk 32/60   4 jumps to outpost 38,17
+|──────────────────────────────────────────────────────────────────────────────
+|· ~ ! ~ ! ~ ~ ~ · ~ ~ · · ~ · ▒▒░░░ ░░░▒ ░░░│ Sector 42,17                 lit
+|· · ! · ~ ~ · · ~ ~ ! · ~ ~ ~ ░ ░  ░▒░ ▒░ ▒░│ far out             you are here
+| *  #›· ~ ~ ~ ~ ~ · ~ · · · ~ ~ ▒░░░ ▒░░ ░░▒│ Held by you.
+|   *   ╭ Won ─────────────────────────────────────────────────────────╮
+| *   * │ The reel is beaten.                                          │ng
+|  ⌂    │ In the hold: 32 salvage.                                     │
+| *   * │ 17 off the hull: 13 of 30 left.                              │
+|◆  *   │ Bruna is hurt, 35 of 100.                                    │
+| *   *~│ You held 42,17. The dark is off it, and it stays lit.        │
+|~ · · ·│                                                              │
+|~ · ~ ·│  Enter go on                                                 │
+|~ · ~ ~╰──────────────────────────────────────────────────────────────╯
+|· · ~ ~ · ~ · ~ · ! ~ ~ ~ ~ ░░ ░░░ ░░▒░░▒ ░░│
+|@ you  ◆ hunt  ◐ dim  ∅ lost  · quiet       │
+|~ rough  ! storm  ! siege  # lock  ⌂ home   │
+|▲ base  △ rising  % wreck  o adrift  › ship │
+|* named  $ station                          │
+|
+
+the log with the front in it, 80 by 24
+| Ship  Fitting  Store  Crew  Chart  House  Log         docked at home  bank 15
+| hull 30/30   fuel 10/10   crew 2 well
+|──────────────────────────────────────────────────────────────────────────────
+|Today
+|18:15   ida held 41,17 against the dark.
+|17:15   tomek ran out of fuel at 39,17.
+|16:15   ida beat a wave at outpost 38,17.
+|15:15   The dark moved on outpost 38,17. Holding it takes 4 wins.
+|14:15   You lit 25,15 and found an ice world.
+|13:15   tomek took 40,17 back from the dark.
+|00:15   The dark is on four sectors past Cold Lantern.
+|00:15   The dark took two sectors past Cold Lantern.
+|Yesterday
+|23:15   tomek gave 25 salvage to outpost 26,15.
+|23:15   tomek started an outpost at 26,15.
+|14:15   tomek lost to a lurk at 30,17 and left 18 salvage and a long ear
+|        there.
+|14:15   Marlo of tomek's crew died at 30,17.
+|00:15   Outpost 38,17 is a yard now.
+|12 March
+|
+| ↑↓ scroll · Tab next page · Esc back
+
+beside a station, never been there, 120 by 36
+| Chart  Ship  Fitting  Crew  House  Log                                                         out at 34,15  bank 120
+| hull ━━━━━━━━━━ 30/30   fuel ━━━━━━━━ 10/10   at risk 0/60   2 jumps to home   crew 2 well
+|──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+|░░▒░░       ░░▒▒  ░ ░░  ~ ~ ~ · · ! ·  ░   ░░ ░  ░ ▒▒░ ░░░ ▒ ░▒   ▒░░▒░ ▒▒│ Sector 35,15                           lit
+|░░░ ░▒░ ▒ ░▒░▒ ░ ▒! ! ! ~ ~ · ~ · · ~ ~ · ~  ▒░░░ ▒░ ▒ ░▒▒▒░ ▒░        ░░░│ near space                 1 jump from you
+|   ▒ ▒░ ░    ░~ ! ~ ~ · ! · · ~ · · · ~ ~ ~ ~ ! ░░░░  ▒ ░░░░░░  ▒░░░  ░░░░│ Last Lamp                              ida
+|   ░▒   ▒▒░░~ ! ~ ~ ~ ~ ! · ! ~ · · · ~ ~ ~ ~ ~ ~ ░    ▒░░ ░ ░ ░ ▒ ░░ ░░▒▒│ A station. Somebody keeps a counter here.
+|▒ ▒░▒  ░▒ ~ ~ · ~ · ~ ~ · ! ~ ~ · · ~ · ! · ~ ~ · · ▒░ ░░░▒  ░░    ▒░░ ░ ▒│ Nobody who has been has told you what is
+|▒▒░░   ░! · ~ · ! ~ · ~ · ~ ~ ! · · · ! ~ · ~ ! ~ ~ ~ ▒▒░ ░  ░▒ ░     ▒░  │ on it. Go and see.
+|░░ ░  · · ~ · ~ ~ ~ ~ ~ ~ ! · · ~ ~ ~ · ~ ~ ~ ~ ~ ! · · ▒▒░░ ▒▒▒░░ ░ ░░▒▒ │
+| ░░░░ · · ~ ~ · · ! · ! ! · · · · ~ · · · · ~ ! ! ~ ~ ~ ░ ▒░░  ▒░░▒░░    ▒│ j jump to 35,15                     1 fuel
+|░░▒ ! · · ~ ~ ~ ~ ~ ~ ~ ~ ~ · ! ~ · · ~ · · ~ ~ ~ · ~ ~ · ▒▒ ░░ ░ ░ ░▒░▒░░│ c see what was found here
+|░   ~ ~ ! ~ · ~ · ~ ~ ~ · ~ · ~ ! ~ ! ~ ~ ~ · ~ ~ · · ~ · ▒▒░░░ ░░░▒ ░░░▒ │ h let the ship fly home    1 fuel, 6 hours
+|░ ░ ~ ~ ! · ~ ~ ~ · ~ ~ ~ ! · · ! · ~ ~ · · ~ ~ ! · ~ ~ ~ ░ ░  ░▒░ ▒░ ▒░  │
+|░▒! · ~ ~ ~ ~ · ~ ~ ~ ~ ~ ~  *  #›· ~ ~ ~ ~ ~ · ~ · · · ~ ~ ▒░░░ ▒░░ ░░▒░░│
+| ░! ! ~ · ~ ~ · · · · · ·  *   *   *· ~ ~ ~ · · ~ ~ ~ ! · · ░░░░ ░▒ ▒▒ ▒░░│
+| ░· · · · ! ~ ·  *△  *   *   *   * @ $· · ~ · ~ ! ~ · ~ ! !  ░ ░   ░  ░░░░│
+|  · ~ ~ ! ~ ~ ! · · · ·    *  ⌂    *  ~ · · · ~ ~ ~ · ~ ~ ·  ░    ░     ░░│
+|░▒~ · · · · · · ~ ~ · ·  * % *   *   *◆  *▲!◆o· ~ ! ~ ~ · ~     ░ ▒  ░░   │
+|░░~ · ~ · ~ ~ · · ~ · · ·  *◆  *   *· · ~ · · ~ · ~ · · ! ·  ▒░░░ ░░ ░▒   │
+| ░~ ~ ~ ~ ~ · · ~ ! · ~ · ·  *   *~ · ~ ~ · · ~ ~ · ~ · ~ ·  ░ ░  ░▒▒░░░ ░│
+| ▒▒░~ · · ~ ~ · · ~ · · ~ · ~ · · · ! · · · ~ ~ · ~ ! ~ ·  ░░▒░ ░░   ░▒▒▒░│
+| ░▒▒· ! ~ ~ · · ~ · ~ ~ · ~ ~ · ~ · · · ! ~ ~ ~ ~ · ~ ~ ~ ░░░░▒░ ░    ▒  ░│
+|░░░ ~ · · · · · · ~ ~ ~ ~ ~ ~ · ~ ~ ! · ~ · ~ · ~ ~ · ~ · ░  ▒░  ▒  ▒ ░ ░ │
+|░░░  ▒· ~ ~ ~ ~ · · · ~ · ~ · · ~ ~ · ~ · ~ · ! ~ ~ ~ ~ ░░ ░░░ ░░▒░░▒ ░░  │
+|  ░░ ░! ! · ~ ~ · · · ~ ~ ~ · ~ · · · · ~ · · ~ ~ ~ ! · ▒  ▒ ░   ░░░  ▒▒▒ │
+|▒▒░ ░  ▒· · ~ ~ · ~ · · ! ~ · ~ ~ · · ! ~ ~ · ~ ~ · ~ ░░▒░ ░▒ ▒ ░ ░   ░░  │
+|░ ░░ ▒    ! ~ ~ · · · ~ ~ ! · ~ ~ ! · ~ ~ · · ~ ~ ~     ▒░ ▒░ ░░▒░ ░▒░▒░ ░│
+|▒  ░  ░ ▒▒  · ! ! ~ · · ~ ~ ~ ~ · ! · · ~ ! · ~ ·   ░     ░▒░ ░░░░░▒░▒ ▒ ▒│
+| ░ ▒░░  ░░░░░ · ~ · ! ~ ~ ~ ~ ~ ~ ~ ! ~ ! ! ~ ! ▒░░  ░░▒░ ░░░ ░  ░░░ ░ ░ ▒│
+|@ you  ◆ hunt  · quiet  ~ rough  ! storm  ! siege  # lock  ⌂ home  ▲ base │
+|△ rising  % wreck  o adrift  › ship  * named  $ station                   │
+|
+| arrows look · Enter go · Space to the ship · Tab next page · Esc back
+
+the same, 80 by 24
+| Chart  Ship  Fitting  Crew  House  Log                 out at 34,15  bank 120
+| hull 30/30   fuel 10/10   at risk 0/60   2 jumps to home   crew 2 well
+|──────────────────────────────────────────────────────────────────────────────
+|· · ! · ! ! · · · · ~ · · · · ~ ! ! ~ ~ ~ ░ │ Sector 35,15                 lit
+|~ ~ ~ ~ ~ ~ ~ · ! ~ · · ~ · · ~ ~ ~ · ~ ~ · │ near space       1 jump from you
+|~ · ~ ~ ~ · ~ · ~ ! ~ ! ~ ~ ~ · ~ ~ · · ~ · │ Last Lamp                    ida
+|~ ~ · ~ ~ ~ ! · · ! · ~ ~ · · ~ ~ ! · ~ ~ ~ │ A station. Somebody keeps a
+|· ~ ~ ~ ~ ~ ~  *  #›· ~ ~ ~ ~ ~ · ~ · · · ~ │ counter here.
+|· · · · · ·  *   *   *· ~ ~ ~ · · ~ ~ ~ ! · │ Nobody who has been has told you
+|·  *△  *   *   *   * @ $· · ~ · ~ ! ~ · ~ ! │ what is on it. Go and see.
+|! · · · ·    *  ⌂    *  ~ · · · ~ ~ ~ · ~ ~ │
+|· ~ ~ · ·  * % *   *   *◆  *▲!◆o· ~ ! ~ ~ · │ j jump to 35,15           1 fuel
+|· · ~ · · ·  *◆  *   *· · ~ · · ~ · ~ · · ! │ c see what was found here
+|· ~ ! · ~ · ·  *   *~ · ~ ~ · · ~ ~ · ~ · ~ │ h let the ship fly home
+|· · ~ · · ~ · ~ · · · ! · · · ~ ~ · ~ ! ~ · │   1 fuel, 6 hours
+|· ~ · ~ ~ · ~ ~ · ~ · · · ! ~ ~ ~ ~ · ~ ~ ~ │
+|@ you  ◆ hunt  · quiet  ~ rough  ! storm    │
+|! siege  # lock  ⌂ home  ▲ base  △ rising   │
+|% wreck  o adrift  › ship  * named          │
+|$ station                                   │
+|
+| arrows look · Enter go · Space to the ship · Tab next page · Esc back
+
+the keeper, the first time, 80 by 24
+| Chart  Ship  Fitting  Crew  House  Log                 out at 35,15  bank 120
+| hull 30/30   fuel 9/10   at risk 0/60   3 jumps to home   crew 2 well
+|──────────────────────────────────────────────────────────────────────────────
+|· · ! · ! ! · · · · ~ · · · · ~ ! ! ~ ~ ~ ░ │ Sector 35,15                 lit
+|~ ~ ~ ~╭ Last Lamp ───────────────────────────────────────────────────╮re here
+|~ · ~ ~│ A pawn shop. Somebody looks up from the counter.             │    ida
+|~ ~ · ~│ "Everything in here was somebody else's. That is what makes  │en here
+|· ~ ~ ~│ it cheap."                                                   │salvage
+|· · · ·│ "It takes a coat off their back and hangs it on yours."      │aim at.
+|·  *△  │ "It has never once been returned, so I would not worry about │
+|! · · ·│ that."                                                       │1 level
+|· ~ ~ ·│ On the counter: a borrower for 65 salvage. Press k to look.  │
+|· · ~ ·│ You heard of a station somewhere south of home. Your chart   │
+|· ~ ! ·│ has a ring round it.                                         │
+|· · ~ ·│                                                              │ng
+|· ~ · ~│  Enter go on                                                 │
+|@ you  ╰──────────────────────────────────────────────────────────────╯
+|! siege  # lock  ⌂ home  ▲ base  △ rising   │ c see what was found here
+|% wreck  o adrift  › ship  * named          │ h let the ship fly home
+|° heard of                                  │   2 fuel, 6 hours
+|
+
+at the station, a ring on the chart, 120 by 36
+| Chart  Ship  Fitting  Crew  House  Log                                                         out at 35,15  bank 120
+| hull ━━━━━━━━━━ 30/30   fuel ━━━━━━━━ 9/10   at risk 0/60   3 jumps to home   crew 2 well
+|──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+|░░▒░░       ░░▒▒  ░ ░░  ~ ~ ~ · · ! ·  ░   ░░ ░  ░ ▒▒░ ░░░ ▒ ░▒   ▒░░▒░ ▒▒│ Sector 35,15                           lit
+|░░░ ░▒░ ▒ ░▒░▒ ░ ▒! ! ! ~ ~ · ~ · · ~ ~ · ~  ▒░░░ ▒░ ▒ ░▒▒▒░ ▒░        ░░░│ near space                    you are here
+|   ▒ ▒░ ░    ░~ ! ~ ~ · ! · · ~ · · · ~ ~ ~ ~ ! ░░░░  ▒ ░░░░░░  ▒░░░  ░░░░│ Last Lamp                              ida
+|   ░▒   ▒▒░░~ ! ~ ~ ~ ~ ! · ! ~ · · · ~ ~ ~ ~ ~ ~ ░    ▒░░ ░ ░ ░ ▒ ░░ ░░▒▒│ A pawn shop             you have been here
+|▒ ▒░▒  ░▒ ~ ~ · ~ · ~ ~ · ! ~ ~ · · ~ · ! · ~ ~ · · ▒░ ░░░▒  ░░    ▒░░ ░ ▒│ borrower                        65 salvage
+|▒▒░░   ░! · ~ · ! ~ · ~ · ~ ~ ! · · · ! ~ · ~ ! ~ ~ ~ ▒▒░ ░  ░▒ ░     ▒░  │ One shot at the room you aim at. A shield
+|░░ ░  · · ~ · ~ ~ ~ ~ ~ ~ ! · · ~ ~ ~ · ~ ~ ~ ~ ~ ! · · ▒▒░░ ▒▒▒░░ ░ ░░▒▒ │ layer stops it.
+| ░░░░ · · ~ ~ · · ! · ! ! · · · · ~ · · · · ~ ! ! ~ ~ ~ ░ ▒░░  ▒░░▒░░    ▒│ It takes 2 off the hull, 1 level off the
+|░░▒ ! · · ~ ~ ~ ~ ~ ~ ~ ~ ~ · ! ~ · · ~ · · ~ ~ ~ · ~ ~ · ▒▒ ░░ ░ ░ ░▒░▒░░│ room and 5 off anybody in it.
+|░   ~ ~ ! ~ · ~ · ~ ~ ~ · ~ · ~ ! ~ ! ~ ~ ~ · ~ ~ · · ~ · ▒▒░░░ ░░░▒ ░░░▒ │ A layer it takes down goes up on your
+|░ ░ ~ ~ ! · ~ ~ ~ · ~ ~ ~ ! · · ! · ~ ~ · · ~ ~ ! · ~ ~ ~ ░ ░  ░▒░ ▒░ ▒░  │ shield, two at most.
+|░▒! · ~ ~ ~ ~ · ~ ~ ~ ~ ~ ~  *  #›· ~ ~ ~ ~ ~ · ~ · · · ~ ~ ▒░░░ ▒░░ ░░▒░░│ "Everything in here was somebody else's.
+| ░! ! ~ · ~ ~ · · · · · ·  *   *   *· ~ ~ ~ · · ~ ~ ~ ! · · ░░░░ ░▒ ▒▒ ▒░░│ That is what makes it cheap."
+| ░· · · · ! ~ ·  *△  *   *   *   *   @· · ~ · ~ ! ~ · ~ ! !  ░ ░   ░  ░░░░│ "It takes a coat off their back and hangs
+|  · ~ ~ ! ~ ~ ! · · · ·    *  ⌂    *  ~ · · · ~ ~ ~ · ~ ~ ·  ░    ░     ░░│ it on yours."
+|░▒~ · · · · · · ~ ~ · ·  * % *   *   *◆  *▲!◆o· ~ ! ~ ~ · ~     ░ ▒  ░░   │ "It has never once been returned, so I
+|░░~ · ~ · ~ ~ · · ~ · · ·  *◆  *   *· · ~ · · ~ · ~ · · ! ·  ▒░░░ ░░ ░▒   │ would not worry about that."
+| ░~ ~ ~ ~ ~ · · ~ ! · ~ · ·  *   *~ · ~ ~ · · ~ ~ · ~ · ~ ·  ░ ░  ░▒▒░░░ ░│
+| ▒▒░~ · · ~ ~ · · ~ · · ~ · ~ · · · ! · · · ~ ~ · ~ ! ~ ·  ░░▒░ ░░   ░▒▒▒░│ k see what the keeper has
+| ░▒▒· ! ~ ~ · · ~ · ~ ~ · ~ ~ · ~ · · · ! ~ ~ ~ ~ · ~ ~ ~ ░░░░▒░ ░    ▒  ░│ s search here for something hidden  1 fuel
+|░░░ ~ · · · · · · ~ ~°~°~°~°~°· ~ ~ ! · ~ · ~ · ~ ~ · ~ · ░  ▒░  ▒  ▒ ░ ░ │ c see what was found here
+|░░░  ▒· ~ ~ ~ ~ · ·°· ~ · ~ · ·°~ ~ · ~ · ~ · ! ~ ~ ~ ~ ░░ ░░░ ░░▒░░▒ ░░  │ h let the ship fly home    2 fuel, 6 hours
+|  ░░ ░! ! · ~ ~ ·°· · ~ ~ ~ · ~ ·°· · · ~ · · ~ ~ ~ ! · ▒  ▒ ░   ░░░  ▒▒▒ │
+|▒▒░ ░  ▒· · ~ ~ ·°~ · · ! ~ · ~ ~°· · ! ~ ~ · ~ ~ · ~ ░░▒░ ░▒ ▒ ░ ░   ░░  │
+|░ ░░ ▒    ! ~ ~ ·°· · ~ ~ ! · ~ ~°! · ~ ~ · · ~ ~ ~     ▒░ ▒░ ░░▒░ ░▒░▒░ ░│
+|▒  ░  ░ ▒▒  · ! !°~ · · ~ ~ ~ ~ ·°! · · ~ ! · ~ ·   ░     ░▒░ ░░░░░▒░▒ ▒ ▒│
+| ░ ▒░░  ░░░░░ · ~°· ! ~ ~ ~ ~ ~ ~°~ ! ~ ! ! ~ ! ▒░░  ░░▒░ ░░░ ░  ░░░ ░ ░ ▒│
+|@ you  ◆ hunt  · quiet  ~ rough  ! storm  ! siege  # lock  ⌂ home  ▲ base │
+|△ rising  % wreck  o adrift  › ship  * named  ° heard of                  │
+|
+| arrows look · Enter go · Space to the ship · Tab next page · Esc back
+
+the same, 80 by 24
+| Chart  Ship  Fitting  Crew  House  Log                 out at 35,15  bank 120
+| hull 30/30   fuel 9/10   at risk 0/60   3 jumps to home   crew 2 well
+|──────────────────────────────────────────────────────────────────────────────
+|· · ! · ! ! · · · · ~ · · · · ~ ! ! ~ ~ ~ ░ │ Sector 35,15                 lit
+|~ ~ ~ ~ ~ ~ ~ · ! ~ · · ~ · · ~ ~ ~ · ~ ~ · │ near space          you are here
+|~ · ~ ~ ~ · ~ · ~ ! ~ ! ~ ~ ~ · ~ ~ · · ~ · │ Last Lamp                    ida
+|~ ~ · ~ ~ ~ ! · · ! · ~ ~ · · ~ ~ ! · ~ ~ ~ │ A pawn shop   you have been here
+|· ~ ~ ~ ~ ~ ~  *  #›· ~ ~ ~ ~ ~ · ~ · · · ~ │ borrower              65 salvage
+|· · · · · ·  *   *   *· ~ ~ ~ · · ~ ~ ~ ! · │ One shot at the room you aim at.
+|·  *△  *   *   *   *   @· · ~ · ~ ! ~ · ~ ! │ A shield layer stops it.
+|! · · · ·    *  ⌂    *  ~ · · · ~ ~ ~ · ~ ~ │ It takes 2 off the hull, 1 level
+|· ~ ~ · ·  * % *   *   *◆  *▲!◆o· ~ ! ~ ~ · │ ↓ 12 more lines, PgDn
+|· · ~ · · ·  *◆  *   *· · ~ · · ~ · ~ · · ! │
+|· ~ ! · ~ · ·  *   *~ · ~ ~ · · ~ ~ · ~ · ~ │ k see what the keeper has
+|· · ~ · · ~ · ~ · · · ! · · · ~ ~ · ~ ! ~ · │ s search here for something
+|· ~ · ~ ~ · ~ ~ · ~ · · · ! ~ ~ ~ ~ · ~ ~ ~ │   hidden
+|@ you  ◆ hunt  · quiet  ~ rough  ! storm    │   1 fuel
+|! siege  # lock  ⌂ home  ▲ base  △ rising   │ c see what was found here
+|% wreck  o adrift  › ship  * named          │ h let the ship fly home
+|° heard of                                  │   2 fuel, 6 hours
+|
+| arrows look · Enter go · Space to the ship · Tab next page · Esc back
+
+the counter, 80 by 24
+| Chart  Ship  Fitting  Crew  House  Log                 out at 35,15  bank 120
+| hull 3╭ Pawn shop ───────────────────────────────────────────────────╮
+|───────│ ▸ borrower                                      65 salvage   │───────
+|· · ! ·│                                                              │    lit
+|~ ~ ~ ~│ from the bank                                   you have 120 │re here
+|~ · ~ ~│ It goes in the hold. Until you dock or fit it, it is lost    │    ida
+|~ ~ · ~│ with the ship.                                               │en here
+|· ~ ~ ~│                                                              │salvage
+|· · · ·│ 1 power, ready in 19s. Good against one thin shell, or a     │aim at.
+|·  *△  │ hull laid bare.                                              │
+|! · · ·│ One shot at the room you aim at. A shield layer stops it.    │1 level
+|· ~ ~ ·│ It takes 2 off the hull, 1 level off the room and 5 off      │
+|· · ~ ·│ anybody in it.                                               │
+|· ~ ! ·│ A layer it takes down goes up on your shield, two at most.   │
+|· · ~ ·│ Every gun slot is taken: one has to come out. Fitted now:    │ng
+|· ~ · ~│ light pulse: 1 power, 14s, a shot, hull 2                    │
+|@ you  │ needle: 1 power, 30s, through shields, hull 4                │
+|! siege│                                                              │
+|% wreck│  ↑↓ pick · Enter buy it · Esc not now                        │
+|° heard╰──────────────────────────────────────────────────────────────╯
+|
+
+looking into the ring, 80 by 24
+| Chart  Ship  Fitting  Crew  House  Log                 out at 35,15  bank 120
+| hull 30/30   fuel 9/10   at risk 0/60   3 jumps to home   crew 2 well
+|──────────────────────────────────────────────────────────────────────────────
+|~ ~ ~ ~ ~ · · ~ ! · ~ · ·  *   *~ · ~ ~ · · │ Sector 29,26                dark
+|▒░~ · · ~ ~ · · ~ · · ~ · ~ · · · ! · · · ~ │ far out        11 jumps from you
+|▒▒· ! ~ ~ · · ~ · ~ ~ · ~ ~ · ~ · · · ! ~ ~ │ Forecast: rough
+|░ ~ · · · · · · ~ ~°~°~°~°~°· ~ ~ ! · ~ · ~ │   may be a step out
+|░  ▒· ~ ~ ~ ~ · ·°· ~ · ~ · ·°~ ~ · ~ · ~ · │ Most likely a nest.
+|░░ ░! ! · ~ ~ ·°· · ~ ~ ~ · ~ ·°· · · ~ · · │ to scan it: scanner 2    yours 1
+|░ ░  ▒· · ~ ~ ·°~ · · ! ~ · ~ ~°· · ! ~ ~ · │ You heard of a station somewhere
+|░░ ▒    ! ~ ~ ·°· · ~ ~ ! · ~ ~°! · ~ ~ · · │ in here.
+| ░  ░ ▒▒  · ! !°~ · · ~ ~ ~ ~ ·°! · · ~ ! · │
+| ▒░░  ░░░░░ · ~°· ! ~ ~ ~ ~ ~ ~°~ ! ~ ! ! ~ │ k see what the keeper has
+| ░▒░░    ░ ░▒░░░~°~ ~ ! ! ~ ·°~ · ~ ~ ~ ~  ░│ h let the ship fly home
+| ░ ░ ░ ░░  ▒░ ░▒░ ░° °~°!°~°· ~ ~ ~    ░  ░ │   2 fuel, 6 hours
+|▒░ ▒░░▒  ▒░ ▒  ░░     ▒▒ ▒ ░░░░░░ ▒  ░▒░░░░ │
+|@ you  ◆ hunt  · quiet  ~ rough  ! storm    │
+|! siege  # lock  ⌂ home  ▲ base  △ rising   │
+|% wreck  o adrift  › ship  * named          │
+|° heard of                                  │
+|
+| arrows look · Enter go · Space to the ship · Tab next page · Esc back
+
+docked with the road home cut, 80 by 24
+| Ship  Fitting  Store  Crew  Chart  House  Log   docked at outpost 3…  bank 15
+| hull 30/30   fuel 10/10   crew 2 well
+|──────────────────────────────────────────────────────────────────────────────
+|~ ~ · ~ · ~ ! ~ ! ~ ~ ~ · ~ ~ · · ~ · ▒▒░░░ │ Outpost 38,17                lit
+|~ ~ ~ ! · · ! · ~ ~ · · ~ ~ ! · ~ ~ ~ ░ ░  ░│ the middle belt     you are here
+|~ ~ ~ ~  *  #›· ~ ~ ~ ~ ~ · ~ · · · ~ ~ ▒░░░│ No lit road leads home from
+|· · ·  *   *   *· ~ ~ ~ · · ~ ~ ~ ! · · ░░░░│ here.
+| *   *   *   *   $· · ~ · ~ ! ~ · ~ ! !  ░ ░│ Under siege: 1 of 4 waves
+|· ·    *  ⌂    *  ~ · · · ~ ~ ~ · ~ ~ ·  ░  │ beaten, 1d 19h left.
+|· ·  * % *   *   *∅ ◆*▲! o· ~ ! ~ ~ · ~     │ A yard stands here.
+|· · ·  *   *   *· · · · · ~ · ~ · · ! ·  ▒░░│ a drift field, no name yet tomek
+|· ~ · ·  *   *~ · ~ ~ · · ~ ~ · ~ · ~ ·  ░ ░│
+|· · ~ · ~ · · · ! · · · ~ ~ · ~ ! ~ ·  ░░▒░ │ l launch from outpost 38,17
+|~ ~ · ~ ~ · ~ · · · ! ~ ~ ~ ~ · ~ ~ ~ ░░░░▒░│ w fight a wave at outpost 38,17
+|~ ~ ~ ~ ~ · ~ ~ ! · ~ · ~ · ~ ~ · ~ · ░  ▒░ │ g give salvage to outpost 38,17
+|· ~ · ~ · · ~ ~ · ~ · ~ · ! ~ ~ ~ ~ ░░ ░░░ ░│   130 to go
+|@ you  ◆ hunt  ∅ lost  · quiet  ~ rough     │ c see what was found here
+|! storm  ! siege  # lock  ⌂ home  ▲ base    │ h have the ship towed home
+|△ rising  % wreck  o adrift  › ship  * named│   free, 24 hours
+|$ station                                   │
+|
+| arrows look · Enter go · Space to the ship · Tab next page · Esc back
+
 the chart from the dock, 80 by 24
 | Ship  Fitting  Store  Crew  Chart  House  Log         docked at home  bank 15
 | hull 30/30   fuel 10/10   crew 2 well
 |──────────────────────────────────────────────────────────────────────────────
-|▒▒░░~ ! ~ ~ ~ ~ ! · ! ~ · · · ~ ~ ~ ~ ~ ~ ░ │ Sector 32,12                dark
-|▒ ~ ~ · ~ · ~ ~ · ! ~ ~ · · ~ · ! · ~ ~ · · │ near space      4 jumps from you
-|! · ~ · ! ~ · ~ · ~ ~ ! · · · ! ~ · ~ ! ~ ~ │ Forecast: quiet      for certain
-|· ~ · ~ ~ ~ ~ ~ ~ ! · · ~ ~ ~ · ~ ~ ~ ~ ~ ! │ An event, or only the site. Now
-|· ~ ~ · · ! · ! ! · · · · ~ · · · · ~ ! ! ~ │ and then a nest.
-|· ~ ~ ~ ~ ~ ~ ~ ~ ~ · ! ~ · · ~ · · ~ ~ ~ · │ to scan it: scanner 1    yours 1
-|! ~ · ~ · ~ ~ ~ · ~ · ~ ! ~ ! ~ ~ ~ · ~ ~ · │ Shallows: what lives here is
-|! · ~ ~ ~ · ~ ~ ~ ! · · ! · ~ ~ · · ~ ~ ! · │ over a third slower
-|~ ~ ~ · ~ ~ ~ ~ ~ ~  *  #›· ~ ~ ~ ~ ~ · ~ · │
-|· ~ ~ · · · · · ·  *   *   *· ~ ~ ~ · · ~ ~ │ e send an expedition, back in 24
-|· ! ~ ·  *△  *   *   *   *   *· · ~ · ~ ! ~ │   hours
-|! ~ ~ ! · · · ·    *  ⌂@   *  ~ · · · ~ ~ ~ │   4 fuel
-|· · · · ~ ~ · ·  * % *   *   *◆  *▲!◆o· ~ ! │
+|▒ ~ ~ · ~ · ~ ~ · ! ~ ~ · · ~ · ! · ~ ~ · · │ Sector 32,12                dark
+|! · ~ · ! ~ · ~ · ~ ~ ! · · · ! ~ · ~ ! ~ ~ │ near space      4 jumps from you
+|· ~ · ~ ~ ~ ~ ~ ~ ! · · ~ ~ ~ · ~ ~ ~ ~ ~ ! │ Forecast: quiet      for certain
+|· ~ ~ · · ! · ! ! · · · · ~ · · · · ~ ! ! ~ │ An event, or only the site. Now
+|· ~ ~ ~ ~ ~ ~ ~ ~ ~ · ! ~ · · ~ · · ~ ~ ~ · │ and then a nest.
+|! ~ · ~ · ~ ~ ~ · ~ · ~ ! ~ ! ~ ~ ~ · ~ ~ · │ to scan it: scanner 1    yours 1
+|! · ~ ~ ~ · ~ ~ ~ ! · · ! · ~ ~ · · ~ ~ ! · │ Shallows: what lives here is
+|~ ~ ~ · ~ ~ ~ ~ ~ ~  *  #›· ~ ~ ~ ~ ~ · ~ · │ over a third slower
+|· ~ ~ · · · · · ·  *   *   *· ~ ~ ~ · · ~ ~ │
+|· ! ~ ·  *△  *   *   *   *   $· · ~ · ~ ! ~ │ e send an expedition, back in 24
+|! ~ ~ ! · · · ·    *  ⌂@   *  ~ · · · ~ ~ ~ │   hours
+|· · · · ~ ~ · ·  * % *   *   *◆  *▲!◆o· ~ ! │   4 fuel
 |· ~ ~ · · ~ · · ·  *◆  *   *· · ~ · · ~ · ~ │
 |@ you  ◆ hunt  · quiet  ~ rough  ! storm    │
 |! siege  # lock  ⌂ home  ▲ base  △ rising   │
 |% wreck  o adrift  › ship  * named          │
+|$ station                                   │
 |
 | arrows look · Enter go · Space to the ship · Tab next page · Esc back
 
@@ -729,16 +1134,16 @@ an outpost, 80 by 24
 | hull 30/30   fuel 10/10   crew 2 well
 |──────────────────────────────────────────────────────────────────────────────
 |  Siege of 38,17     1 of 4, 1d 19h   │ Outpost 38,17
-|▸ Outpost 38,17                yard   │ A yard: a store, and repairs at half
-|  Outpost 26,15    67 salvage to go   │ the price.
-|  tomek's wreck at 30,17 18 salvag…   │ Next: a beacon       144 salvage to go
+|▸ Outpost 38,17                yard   │ A yard: a store, repairs at half the
+|  Outpost 26,15    60 salvage to go   │ price, and more shelter from the dark.
+|  tomek's wreck at 30,17 18 salvag…   │ Next: a beacon       130 salvage to go
 |  tomek             adrift at 39,17   │ It brings exact forecasts and free
-|  ida                  out at 33,13   │ scans around it.
+|  ida                  out at 33,13   │ scans around it, and the most shelter
+|                                      │ from the dark.
 |                                      │
 |                                      │ Built by
 |                                      │ ida                         90 salvage
 |                                      │ You                         60 salvage
-|                                      │
 |                                      │
 |                                      │
 |                                      │
@@ -779,7 +1184,7 @@ the Old Signal, found, 120 by 36
 |▸ The Old Signal                  1 of 4 silent   │ The Old Signal, at 54,8
 |  Siege of 38,17                 1 of 4, 1d 19h   │ Four voices guard it. Each is silent for a while once enough
 |  Outpost 38,17                            yard   │ captains have won against it. All four silent at once open the
-|  Outpost 26,15               573 salvage to go   │ heart.
+|  Outpost 26,15               281 salvage to go   │ heart.
 |  tomek's wreck at 30,17 18 salvage and a long…   │
 |  tomek                         adrift at 39,17   │ The hum                                                0 of 1 wins
 |  ida                              out at 33,13   │ You had stopped noticing it, and that was the point.
@@ -812,23 +1217,23 @@ which voice, 80 by 24
 | Chart  Ship  Fitting  Crew  House  Log                   out at 54,8  bank 15
 | hull 30/30   fuel 10/10   at risk 0/60   16 jumps to outpost 38,17
 |──────────────────────────────────────────────────────────────────────────────
-|▒░░ ░▒░▒░░░░░ ▒▒ ░ ░ ░ ░░  ▒░  ░░░░  ▒░░░ ▒▒│ Sector 54,8              scouted
-| ▒▒░ ░░╭ Whom do you face? ───────────────────────────────────────────╮re here
-|▒░ ▒ ░▒│ ▸ The hum                                      0 of 1 wins   │l is
-|░░  ▒ ░│   The click                               silent for 1d 6h   │
-|░    ▒░│   The whisper                        you have won this one   │e the
-|· ▒░ ░░│   The carrier                                  0 of 1 wins   │
-|~ ~ ▒▒░│                                                              │arges a
-|! · · ▒│ The hum                                              a glyph │
-|~ ~ ~ ░│ hull 43                                  shields 7 engines 0 │
+| ▒▒░ ░░╭ Whom do you face? ───────────────────────────────────────────╮scouted
+|▒░ ▒ ░▒│ ▸ The hum                                      0 of 1 wins   │re here
+|░░  ▒ ░│   The click                               silent for 1d 6h   │l is
+|░    ▒░│   The whisper                        you have won this one   │
+|· ▒░ ░░│   The carrier                                  0 of 1 wins   │e the
+|~ ~ ▒▒░│                                                              │
+|! · · ▒│ The hum                                              a glyph │arges a
+|~ ~ ~ ░│ hull 73                                  shields 7 engines 0 │
 |· ~ ~ ·│ long note                                   jams 5 power 16s │
 |· · ~ ·│ drift                              5 at once, hull 1, static │
-|· ~ ~ ~│ verse                                        5 shots, hull 1 │
-|· · · ~│                                                              │
-|~ ~ ! ·│  ↑↓ pick · Enter fight it · Esc not now                      │
-|@ you  ╰──────────────────────────────────────────────────────────────╯
-|! siege  ◉ source  # lock  ⌂ home  ▲ base   │
+|· ~ ~ ~│ drift                              5 at once, hull 1, static │
+|· · · ~│ verse                                        5 shots, hull 1 │
+|~ ~ ! ·│                                                              │
+|@ you  │  ↑↓ pick · Enter fight it · Esc not now                      │
+|! siege╰──────────────────────────────────────────────────────────────╯
 |△ rising  % wreck  o adrift  › ship  * named│
+|$ station                                   │
 |
 
 the last page, 80 by 24

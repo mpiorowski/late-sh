@@ -7,7 +7,7 @@ use chrono::{DateTime, Utc};
 use ratatui::{
     Frame,
     layout::Rect,
-    style::{Modifier, Style},
+    style::{Color, Modifier, Style},
     text::{Line, Span},
 };
 
@@ -25,6 +25,7 @@ use crate::app::atlas::service::rows::Trip;
 use crate::app::atlas::ui::heat;
 use crate::app::atlas::voyage::encounter;
 use crate::app::atlas::voyage::model::{Encounter, Holds, Known};
+use crate::app::atlas::voyage::rumour::Ring;
 use crate::app::atlas::world::{Coord, Danger, HOME};
 use crate::app::common::{text_layout, theme};
 
@@ -69,15 +70,23 @@ pub(super) fn draw(
     };
     let width = usize::from(words.width);
     let height = usize::from(words.height);
-    let offers = offers(&chart::offers(scene, cursor), width);
+    let mut offers = offers(&chart::offers(scene, cursor), width);
     let card = lay::lines(&chart::card(scene, cursor), width);
     // What can be done is worth more than the last of what is known.
     let room = height.saturating_sub(offers.len() + 1);
+    let first = pages.read_from(about(pages, scene, Tab::Chart));
+    // The card needs two rows at the least: a line, and the key for the rest.
+    // Without them all of it is read in one, what can be done first.
+    if room < card.len().min(2) {
+        offers.push(Line::default());
+        offers.extend(card);
+        drawn.reach = lay::read(frame, words, offers, first);
+        return;
+    }
     let above = Rect {
         height: card.len().min(room) as u16,
         ..words
     };
-    let first = pages.read_from(about(pages, scene, Tab::Chart));
     drawn.reach = lay::read(frame, above, card, first);
     let below = Rect {
         y: words.y + above.height + 1,
@@ -137,6 +146,16 @@ fn offers(offers: &[Offer], width: usize) -> Vec<Line<'static>> {
 
 /// A hunt, in a sector that is lit.
 const HUNT: char = '◆';
+/// Lit, with the dark on it: half a light.
+const DIM: char = '◐';
+/// It was lit, and the dark has it: none.
+const TAKEN: char = '∅';
+/// Somebody keeps a counter there.
+const STATION: char = '$';
+/// The edge of a ring: somewhere in here is a station.
+const RING: char = '°';
+/// How far the fill of a dim sector is on its way to the dark.
+const DIMMED: f32 = 0.6;
 
 /// What is looked up for every sector, gathered once a frame.
 struct Marks {
@@ -152,6 +171,10 @@ struct Marks {
     /// The marks of what is built, and of what is scouted.
     built: HashSet<char>,
     scouted: HashSet<char>,
+    /// The edges of the captain's rings.
+    ringed: HashSet<Coord>,
+    is_any_dim: bool,
+    is_any_taken: bool,
 }
 
 impl Marks {
@@ -165,6 +188,9 @@ impl Marks {
             if finds.iter().any(|find| find.name.is_some()) {
                 over.insert(*at, ('*', theme::TEXT()));
             }
+        }
+        for station in scene.stations() {
+            over.insert(station.at, (STATION, theme::AMBER_GLOW()));
         }
         for owned in &map.wrecks {
             over.insert(owned.wreck.at, ('%', theme::AMBER()));
@@ -226,14 +252,23 @@ impl Marks {
                 .filter(|at| map.chart.survey(*at) == Survey::Scouted)
                 .filter_map(|at| match encounter::known(map, at) {
                     Known::Scouted(holds) => Some(scouted(holds).0),
-                    Known::Dark { .. } | Known::Lit { .. } => None,
+                    Known::Dark { .. } | Known::Lit { .. } | Known::Taken(_) => None,
                 })
                 .collect(),
+            ringed: scene.rings().into_iter().flat_map(edge).collect(),
+            is_any_dim: Coord::all().any(|at| map.chart.is_dim(at)),
+            is_any_taken: Coord::all().any(|at| match map.chart.survey(at) {
+                Survey::Taken { .. } => true,
+                Survey::Dark | Survey::Scouted | Survey::Lit { .. } => false,
+            }),
         }
     }
 
     fn cell(&self, scene: &Scene<'_>, at: Coord) -> Cell {
-        let none: Mark = (' ', theme::TEXT());
+        let none: Mark = match self.ringed.contains(&at) {
+            true => (RING, theme::AMBER_GLOW()),
+            false => (' ', theme::TEXT()),
+        };
         let map = scene.map();
         let beside = self.is_out && jumps(self.ship, at) == 1;
         let reach = beside.then(theme::BG_HIGHLIGHT);
@@ -241,10 +276,14 @@ impl Marks {
         // It stops whoever flies there before anything else does.
         if self.hunts.contains(&at) {
             let fill = theme::ERROR();
+            let right = match (right.0, map.chart.is_dim(at)) {
+                (' ' | RING, true) => DIM,
+                (over, _) => over,
+            };
             return Cell {
                 fill: Some(fill),
                 left: (HUNT, ink_on(fill)),
-                right: (right.0, ink_on(fill)),
+                right: (right, ink_on(fill)),
             };
         }
         if self.sieges.contains(&at) {
@@ -260,24 +299,34 @@ impl Marks {
         let built = scene.outpost(at).map(built);
         let source = (self.source == Some(at)).then_some(('◉', theme::ERROR()));
         match encounter::known(map, at) {
-            Known::Lit { lock } => {
+            Known::Lit { lock, shade } => {
                 let loudest = scene.finds(at).iter().map(|find| find.site.signal).max();
                 let fill = match loudest {
                     Some(signal) => heat(signal),
                     None => theme::BORDER_DIM(),
                 };
-                let lock = lock.map(|_| ('#', theme::TEXT()));
-                let left = source.or(built).or(lock).unwrap_or(none);
+                let (fill, dim) = match shade {
+                    Some(_) => (dimmed(fill), Some((DIM, theme::AMBER()))),
+                    None => (fill, None),
+                };
                 let ink = ink_on(fill);
+                let on_fill = |(mark, _): Mark| (mark, ink);
+                let lock = lock.map(|_| ('#', ink));
+                let left = source.or(built).map(on_fill).or(dim).or(lock);
                 Cell {
                     fill: Some(fill),
-                    left: (left.0, ink),
-                    right: (right.0, ink),
+                    left: left.unwrap_or((' ', ink)),
+                    right: on_fill(right),
                 }
             }
             Known::Scouted(holds) => Cell {
                 fill: reach,
                 left: source.unwrap_or_else(|| scouted(holds)),
+                right,
+            },
+            Known::Taken(_) => Cell {
+                fill: reach,
+                left: (TAKEN, theme::ERROR()),
                 right,
             },
             Known::Dark { forecast, .. } => {
@@ -318,6 +367,8 @@ impl Marks {
         let marks = [
             ('@', theme::AMBER_GLOW(), "you", true),
             (HUNT, theme::ERROR(), "hunt", !self.hunts.is_empty()),
+            (DIM, theme::AMBER(), "dim", self.is_any_dim),
+            (TAKEN, theme::ERROR(), "lost", self.is_any_taken),
             ('·', theme::TEXT(), "quiet", true),
             ('~', theme::AMBER(), "rough", true),
             ('!', theme::ERROR(), "storm", true),
@@ -336,6 +387,13 @@ impl Marks {
             ('›', theme::CHAT_AUTHOR(), "ship", over('›')),
             ('x', theme::AMBER_GLOW(), "sent to", over('x')),
             ('*', theme::TEXT(), "named", over('*')),
+            (STATION, theme::AMBER_GLOW(), "station", over(STATION)),
+            (
+                RING,
+                theme::AMBER_GLOW(),
+                "heard of",
+                !self.ringed.is_empty(),
+            ),
             ('+', theme::TEXT_MUTED(), "grave", over('+')),
         ];
         let mut rows: Vec<Vec<Span<'static>>> = vec![Vec::new()];
@@ -361,6 +419,29 @@ impl Marks {
         }
         rows.into_iter().map(Line::from).collect()
     }
+}
+
+/// The outermost sectors of a ring, or the one there is.
+fn edge(ring: Ring) -> Vec<Coord> {
+    let is_in = |x: i32, y: i32| Coord::new(x, y).is_some_and(|at| ring.holds(at));
+    Coord::all()
+        .filter(|at| ring.holds(*at))
+        .filter(|at| {
+            let (x, y) = (i32::from(at.x()), i32::from(at.y()));
+            let beside = [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)];
+            !beside.into_iter().all(|(x, y)| is_in(x, y))
+        })
+        .collect()
+}
+
+/// The fill of a sector with the dark on it. A terminal that keeps its own
+/// background cannot say what that is, and black stands in for it.
+fn dimmed(fill: Color) -> Color {
+    let dark = match theme::BG_CANVAS() {
+        Color::Reset => Color::Rgb(0, 0, 0),
+        canvas => canvas,
+    };
+    theme::blend_toward(fill, dark, DIMMED)
 }
 
 fn built(state: OutpostState) -> Mark {

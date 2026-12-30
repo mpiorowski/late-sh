@@ -20,6 +20,7 @@
     .sector { font-family: var(--font-mono), "Noto Sans Symbols 2"; display: inline-block; width: 2ch; height: 1.2em; line-height: 1.2em; overflow: hidden; white-space: pre; vertical-align: top; font-weight: 700; }
     .sector.dark { color: #4b5563; }
     .sector.deep { color: #33435a; }
+    .sector.taken { color: #f87171; }
     a.sector:hover, a.sector:focus { outline: 1px solid #4ade80; }
     .atlas-legend .sector { background: #111827; font-size: 0.75rem; margin-right: 0.5rem; }
     .atlas-names { columns: 20rem; column-gap: 2rem; }
@@ -76,6 +77,15 @@
         <div class="mt-1 text-xs text-gray-400"><span class="text-gray-200">{{ voice.name }}</span> {{ voice.state }}</div>
         {% endfor %}
     </div>
+
+    {% if !front.is_empty() %}
+    <div class="mb-12">
+        <h2 class="text-xs text-gray-400 mb-3"><span class="text-gray-500">#</span> the front</h2>
+        {% for words in front %}
+        <p class="mb-2 text-sm text-gray-300 leading-relaxed">{{ words }}</p>
+        {% endfor %}
+    </div>
+    {% endif %}
 
     {% if !sieges.is_empty() %}
     <div class="mb-12">

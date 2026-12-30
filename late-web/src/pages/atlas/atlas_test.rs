@@ -10,11 +10,11 @@ use late_core::{
     models::{
         atlas::AtlasWorld,
         atlas_public::{
-            AtlasInk, AtlasPublic, AtlasPublicCell, AtlasPublicFind, AtlasPublicLine,
-            AtlasPublicMark, AtlasPublicOutpost, AtlasPublicOutpostState, AtlasPublicPhase,
-            AtlasPublicPicture, AtlasPublicPlace, AtlasPublicShips, AtlasPublicSiege,
-            AtlasPublicSignal, AtlasPublicSite, AtlasPublicSnapshot, AtlasPublicStroke,
-            AtlasPublicVoice, AtlasPublicVoiceState,
+            AtlasInk, AtlasPublic, AtlasPublicCell, AtlasPublicFind, AtlasPublicFront,
+            AtlasPublicLine, AtlasPublicMark, AtlasPublicOutpost, AtlasPublicOutpostState,
+            AtlasPublicPhase, AtlasPublicPicture, AtlasPublicPlace, AtlasPublicShips,
+            AtlasPublicSiege, AtlasPublicSignal, AtlasPublicSite, AtlasPublicSnapshot,
+            AtlasPublicStroke, AtlasPublicVoice, AtlasPublicVoiceState,
         },
     },
     test_utils::{TestDb, test_db},
@@ -109,6 +109,7 @@ fn snapshot(now: DateTime<Utc>) -> AtlasPublicSnapshot {
                 lit(None),
             ],
         ],
+        front: AtlasPublicFront::default(),
         finds: vec![
             find(place(2, 0), "Rock & <b>Roll</b>", Some("ida")),
             find(place(3, 1), "Cold Harbor", None),
@@ -214,6 +215,57 @@ async fn the_map_is_read_as_it_stands() {
     }
     assert!(!text.contains("out of fuel"));
     assert!(html.contains(r#"href="/atlas/1/2-0-0""#));
+}
+
+/// A sector the dark is on is still lit, one it took is dark, and both show;
+/// a name the dark took is still a link.
+#[tokio::test]
+async fn the_front_is_on_the_map_and_in_words() {
+    let test = test_db().await;
+    let mut snapshot = snapshot(Utc::now());
+    snapshot.rows[0][1] = AtlasPublicCell::Lit {
+        glow: None,
+        stands: None,
+    };
+    snapshot.rows[0][2] = AtlasPublicCell::Dark;
+    snapshot.front = AtlasPublicFront {
+        dim: vec![place(1, 0)],
+        taken: vec![place(2, 0)],
+    };
+    hang(&test, &snapshot).await;
+
+    let (_, html) = get(&router(&test), "/atlas").await;
+
+    let text = read(&html);
+    for expected in [
+        "4 of 8 sectors lit",
+        "░ ◐ ∅*▲!\n",
+        "The dark is on 1 sector.",
+        "no base shelters",
+        "It has 1 sector that was lit before.",
+    ] {
+        assert!(text.contains(expected), "no {expected:?} in\n{text}");
+    }
+    assert!(html.contains(r#"<a class="sector taken" href="/atlas/1/2-0-0""#));
+}
+
+/// With nothing dim there is no sentence before it that names the dark.
+#[tokio::test]
+async fn ground_the_dark_only_kept_is_told_of_by_name() {
+    let test = test_db().await;
+    let mut snapshot = snapshot(Utc::now());
+    snapshot.rows[0][2] = AtlasPublicCell::Dark;
+    snapshot.front = AtlasPublicFront {
+        dim: Vec::new(),
+        taken: vec![place(2, 0)],
+    };
+    hang(&test, &snapshot).await;
+
+    let (_, html) = get(&router(&test), "/atlas").await;
+
+    let text = read(&html);
+    let said = "The dark has 1 sector that was lit before.";
+    assert!(text.contains(said), "no {said:?} in\n{text}");
 }
 
 #[tokio::test]

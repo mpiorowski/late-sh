@@ -28,6 +28,7 @@ fn house(out: Vec<ShipOut>, log: Vec<LogLine>) -> HouseSnapshot {
         plates: HashMap::new(),
         defenders: HashMap::new(),
         memorials: HashMap::new(),
+        keepers: HashMap::new(),
         out,
         log,
         last_page: Vec::new(),
@@ -103,4 +104,16 @@ fn a_map_steps_by_the_minute_and_by_the_second_when_a_ship_is_near() {
     assert!(moves(lands_at - Duration::minutes(5)));
     assert_eq!(step(&out, lands_at), None, "nothing is on its way");
     assert_eq!(step(&house(vec![], vec![]), noon()), None);
+}
+
+/// The dark comes at midnight, and the pages count down to it.
+#[test]
+fn a_dim_sector_moves_the_clock() {
+    let mut front = house(vec![], vec![]);
+    let near = HOME.neighbours().next().expect("a sector beside home");
+    front.map.chart.light(near);
+    assert_eq!(step(&front, noon()), None);
+    front.map.chart.dim(near);
+    let later = noon() + Duration::minutes(1);
+    assert_ne!(step(&front, noon()), step(&front, later));
 }
