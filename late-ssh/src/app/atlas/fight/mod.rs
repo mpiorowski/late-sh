@@ -1,6 +1,8 @@
 #[cfg(test)]
 mod arena_test;
 pub mod autopilot;
+#[cfg(test)]
+mod autopilot_test;
 mod crew;
 mod drill;
 pub mod engine;

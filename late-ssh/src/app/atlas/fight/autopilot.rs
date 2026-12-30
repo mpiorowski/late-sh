@@ -10,7 +10,8 @@ use super::model::{
 };
 use super::sight;
 use super::view::{FightView, FoeParts, FoeSight, PartSight, PartState};
-use crate::app::atlas::content::model::{GunAction, Habit};
+use crate::app::atlas::content::guns::GunId;
+use crate::app::atlas::content::model::{GunAction, Habit, Knack};
 use crate::app::atlas::ship::blueprint::{RoomId, RoomUse, System};
 use crate::app::atlas::unit::{Beats, Health, Layers, Percent};
 
@@ -52,14 +53,27 @@ pub(super) fn fly_at(fight: &mut Fight, part: RoomUse) {
     }
 }
 
-/// Whether every gun that can charge has.
+/// Whether every gun that can charge has. A gun whose shots wait outside is not
+/// waited for: a captain lets go of it while the shell is shut, so it would be
+/// empty again and again as the others stand ready.
 fn all_ready(fight: &Fight) -> bool {
     let ours = &fight.captain;
     let reading = gauge::read(ours, fight.condition);
-    ours.guns
-        .iter()
-        .enumerate()
-        .all(|(slot, gun)| !reading.feeds(slot) || gun.charge >= gun.gun.spec().charge)
+    ours.guns.iter().enumerate().all(|(slot, gun)| {
+        waits_outside(gun.gun) || !reading.feeds(slot) || gun.charge >= gun.gun.spec().charge
+    })
+}
+
+fn waits_outside(gun: GunId) -> bool {
+    match gun.spec().knack {
+        Knack::WaitsOutside => true,
+        Knack::Plain
+        | Knack::TurnsBack
+        | Knack::Borrows { .. }
+        | Knack::SavesUp { .. }
+        | Knack::BurnsHull(_)
+        | Knack::GoesNextDoor => false,
+    }
 }
 
 fn look_around(fight: &mut Fight, part: RoomUse) {

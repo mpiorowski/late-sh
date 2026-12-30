@@ -15,6 +15,7 @@ use crate::app::atlas::content::foes::FoeId;
 use crate::app::atlas::content::hulls::HullId;
 use crate::app::atlas::content::model::Tier;
 use crate::app::atlas::content::parts::PartId;
+use crate::app::atlas::content::signal::VoiceId;
 use crate::app::atlas::content::stations::{Ground, StationId};
 use crate::app::atlas::expedition::RollSeed;
 use crate::app::atlas::ship::model::{Item, Ship};
@@ -43,10 +44,14 @@ const BROUGHT: [HullId; 6] = [
 ];
 /// What a voice is to the best ship there is for it: brutal without its answer
 /// and a fair fight and a bit more with it. And what it is with it to the best
-/// barge, which every captain can have.
+/// barge, which every captain can have; the click is held to every hull below.
 const BRUTAL: std::ops::RangeInclusive<u32> = 13..=32;
 const FAIR: std::ops::RangeInclusive<u32> = 53..=77;
 const BARGE: std::ops::RangeInclusive<u32> = 33..=57;
+/// What the click is to the best ship of each hull, without its answer and with
+/// it: no hull is shut out, and none is sure of it.
+const NO_WALL: std::ops::RangeInclusive<u32> = 8..=30;
+const EVERY_HULL: std::ops::RangeInclusive<u32> = 35..=77;
 /// The parts of the stores that are of use against a voice, the first to be
 /// fitted first.
 const STORES: [PartId; 5] = [
@@ -238,13 +243,13 @@ fn arena_report_of_the_voices() {
 /// of them is the answer.
 fn voice(station: StationId) -> (String, Vec<String>) {
     let spec = station.spec();
-    let foe = spec.answers.expect("asked of those that do").foe();
+    let voice = spec.answers.expect("asked of those that do");
+    let foe = voice.foe();
     let mut told = vec![format!("## {foe:?}")];
-    let [mut without, mut with, mut barge] = [0, 0, 0];
-    for hull in BROUGHT {
+    let shares = BROUGHT.map(|hull| {
         let plain = best(foe, hull, None);
         told.push(format!("{hull:?} without: {}", listed(&plain)));
-        without = without.max(plain[0].0);
+        let mut with = 0;
         for kept in spec.keeps {
             let answered = best(foe, hull, Some(kept.item));
             told.push(format!(
@@ -253,14 +258,44 @@ fn voice(station: StationId) -> (String, Vec<String>) {
                 listed(&answered)
             ));
             with = with.max(answered[0].0);
-            if hull == HullId::Barge {
-                barge = barge.max(answered[0].0);
-            }
         }
-    }
-    let holds = BRUTAL.contains(&without) && FAIR.contains(&with) && BARGE.contains(&barge);
-    let broken = (!holds).then(|| format!("{foe:?}: {without} to {with}, a barge {barge}"));
+        Shares {
+            hull,
+            without: plain[0].0,
+            with,
+        }
+    });
+    let broken = (!holds(voice, &shares)).then(|| format!("{foe:?}: {shares:?}"));
     (told.join("\n"), broken.into_iter().collect())
+}
+
+/// Fights in 100 that the best ship of a hull wins of a voice, without what
+/// answers it and with it.
+#[derive(Debug)]
+struct Shares {
+    hull: HullId,
+    without: u32,
+    with: u32,
+}
+
+/// Every voice is held to the best hull and to the barge. The click is held
+/// to every hull as well: few guns get through to it, so a hull without room
+/// for them would never win.
+fn holds(voice: VoiceId, shares: &[Shares; BROUGHT.len()]) -> bool {
+    let most = |of: fn(&Shares) -> u32| shares.iter().map(of).max().expect("there are hulls");
+    let best = BRUTAL.contains(&most(|won| won.without)) && FAIR.contains(&most(|won| won.with));
+    let barge = shares
+        .iter()
+        .find(|won| won.hull == HullId::Barge)
+        .expect("a barge is brought");
+    match voice {
+        VoiceId::Click => {
+            best && shares
+                .iter()
+                .all(|won| NO_WALL.contains(&won.without) && EVERY_HULL.contains(&won.with))
+        }
+        VoiceId::Hum | VoiceId::Whisper | VoiceId::Carrier => best && BARGE.contains(&barge.with),
+    }
 }
 
 /// Fights won in 100, and the ship they were won with.
