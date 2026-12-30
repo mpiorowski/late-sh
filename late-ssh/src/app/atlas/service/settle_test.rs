@@ -1,9 +1,10 @@
 //! What the clock does, whoever is watching: each thing once, however many
 //! replicas look, and the fights a house wins together.
 
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Duration, NaiveTime, Utc};
 use late_core::models::atlas::{
-    AtlasCaptain, AtlasSiege, AtlasSiegeParams, AtlasWorld, AtlasWorldState,
+    AtlasCaptain, AtlasDeed, AtlasFind, AtlasFindParams, AtlasSector, AtlasSiege, AtlasSiegeParams,
+    AtlasSurvey, AtlasWorld, AtlasWorldState,
 };
 use late_core::models::user::User;
 use tokio::time::Instant;
@@ -11,22 +12,26 @@ use uuid::Uuid;
 
 use super::act::{self, Asked};
 use super::command::{CaptainCommand, CaptainDone, CaptainError, CaptainRefusal};
-use super::fixture::{House, a_nest, ended, house, post_cost, sector_with};
+use super::fixture::{House, a_nest, ended, house, post_cost, sector_with, sky};
 use super::lease::LeaseId;
 use super::queue::PATIENCE;
 use super::rows;
+use super::settle::{Settled, settle};
 use crate::app::atlas::base::model::OutpostState;
 use crate::app::atlas::content::foes::FoeId;
 use crate::app::atlas::content::signal::VoiceId;
-use crate::app::atlas::expedition::{Fuel, RollSeed, Salvage};
+use crate::app::atlas::expedition::{Falls, Fuel, Light, RollSeed, Salvage, Survey};
 use crate::app::atlas::fight::model::FightEnd;
-use crate::app::atlas::house::model::{Deed, OldSignal, Voice, WorldPhase};
-use crate::app::atlas::house::siege;
-use crate::app::atlas::records::spot;
+use crate::app::atlas::house::model::{Deed, OldSignal, Sectors, Voice, WorldPhase};
+use crate::app::atlas::house::{night, siege};
+use crate::app::atlas::records::{Keeper, Kept, spot};
 use crate::app::atlas::ship::captain::Whereabouts;
 use crate::app::atlas::unit::{CaptainId, ExpeditionId, SiegeId, Wins};
-use crate::app::atlas::voyage::model::{Encounter, Facing, HelmOrder, HelmRefusal, Told};
-use crate::app::atlas::world::{Coord, HOME};
+use crate::app::atlas::voyage::expedition;
+use crate::app::atlas::voyage::model::{
+    Encounter, ExpeditionEnd, Facing, HelmOrder, HelmRefusal, Told,
+};
+use crate::app::atlas::world::{Coord, Distance, HOME, SiteSlot};
 
 fn outpost_ground() -> Coord {
     Coord::new(i32::from(HOME.x()) + 7, HOME.y().into()).expect("on the map")
@@ -105,7 +110,7 @@ impl House {
             .ask(user, lease, ended(&captain, FightEnd::Won), now)
             .await?
         {
-            CaptainDone::Helm(told) => Ok(told),
+            CaptainDone::Helm { told, .. } => Ok(told),
             other => panic!("expected the end of a fight, got {other:?}"),
         }
     }
@@ -215,6 +220,36 @@ async fn a_tow_and_the_autopilot_bring_a_ship_home_once() {
     let flown = house.captain(ola, adrift.tow_at).await.captain;
     assert_eq!(flown.whereabouts, Whereabouts::Docked { at: HOME });
     assert_eq!(flown.bank, Salvage(bank.0 + 20), "all of it");
+}
+
+/// Nobody is stuck at a base the dark cut off: the way home costs the time.
+#[tokio::test]
+async fn a_ship_at_a_cut_off_base_is_towed_home_for_nothing() {
+    let house = house().await;
+    let (kira, now, at) = (&house.kira, house.start, outpost_ground());
+    house.build(&house.ola, at, now).await;
+    let lease = house.helm(kira, now).await;
+    let tow = HelmOrder::TowHome;
+    assert_eq!(
+        house.order(kira, lease, tow, now).await,
+        Err(CaptainRefusal::Helm(HelmRefusal::RoadHome))
+    );
+    house
+        .edit(kira, now, |captain| {
+            captain.whereabouts = Whereabouts::Docked { at };
+        })
+        .await;
+    let before = house.captain(kira, now).await.captain;
+    let told = house.order(kira, lease, tow, now).await;
+    let Ok(Told::Towed { lands_at }) = told else {
+        panic!("expected a tow, got {told:?}");
+    };
+    assert!(lands_at > now);
+
+    house.tick(lands_at).await;
+    let after = house.captain(kira, lands_at).await.captain;
+    assert_eq!(after.whereabouts, Whereabouts::Docked { at: HOME });
+    assert_eq!((after.bank, after.ship), (before.bank, before.ship));
 }
 
 #[tokio::test]
@@ -609,4 +644,508 @@ async fn a_gift_that_finds_the_next_world_is_answered_by_its_rules() {
         matches!(told, Err(CaptainError::Refused(CaptainRefusal::Outpost(_)))),
         "{told:?}"
     );
+}
+
+/// The midnight `days` after the day of `now`.
+fn midnight(now: DateTime<Utc>, days: i64) -> DateTime<Utc> {
+    (now.date_naive() + Duration::days(days))
+        .and_time(NaiveTime::MIN)
+        .and_utc()
+}
+
+/// Everything from `HOME` out to `away`, but for `but`.
+fn disc(away: u8, but: Coord) -> impl Iterator<Item = Coord> {
+    Coord::all().filter(move |at| at.distance(HOME) <= Distance(away) && *at != but)
+}
+
+/// What the dark did, with when.
+async fn dark_deeds(house: &House, now: DateTime<Utc>) -> Vec<(DateTime<Utc>, Deed)> {
+    let seen = house.house(now).await;
+    let lines = seen.log.iter().rev();
+    let dark = lines.filter(|line| matches!(line.deed, Deed::WentDim { .. } | Deed::Lost { .. }));
+    dark.map(|line| {
+        assert_eq!(line.captain, None, "nobody's");
+        (line.at, line.deed.clone())
+    })
+    .collect()
+}
+
+/// A sector on its own out past every shelter, with something found in it:
+/// all there is for the dark to come for.
+fn lone_ground() -> Coord {
+    let has_find = |at: &Coord| sky().sector(*at).site(SiteSlot::Main).is_some();
+    Coord::all()
+        .filter(|at| at.distance(HOME) == Distance(6) && has_find(at))
+        .min()
+        .expect("a sector with a site")
+}
+
+#[tokio::test]
+async fn a_night_is_done_once_whoever_looks() {
+    let house = house().await;
+    house.light(disc(7, HOME), house.start).await;
+    house.crowd(3, house.start).await;
+    let before = house.house(house.start).await;
+    let falls = midnight(house.start, 1);
+    house.tick(falls - Duration::seconds(11)).await;
+    assert_eq!(dark_deeds(&house, falls - Duration::seconds(1)).await, []);
+
+    house.tick(falls).await;
+    let expected = night::fall(&before.map, 3, falls.date_naive());
+    let done: Vec<_> = expected.iter().map(|deed| (falls, deed.clone())).collect();
+    assert_eq!(dark_deeds(&house, falls).await, done);
+    let seen = house.house(falls).await;
+    let dim = Coord::all().filter(|at| seen.map.chart.is_dim(*at)).count();
+    assert_eq!(dim, 2, "one for two captains, rounded up");
+
+    // Nothing more of it for the rest of the day.
+    house.tick(falls + Duration::hours(23)).await;
+    assert_eq!(dark_deeds(&house, falls).await, done);
+}
+
+/// Each night with its own day behind it. Whoever sent a ship out played that
+/// day, and on none after it: that the ship comes in once the house is up
+/// again is no play of theirs.
+#[tokio::test]
+async fn the_nights_of_an_outage_are_done_one_by_one_before_the_ships() {
+    let house = house().await;
+    let target = sector_with(2, |holds| holds == Encounter::Still);
+    house.light(disc(7, target), house.start).await;
+    house.crowd(4, house.start).await;
+    send_out(&house, &house.kira, target).await;
+    let mut map = house.house(house.start).await.map.clone();
+
+    let mut expected = Vec::new();
+    for (days, played) in [(1, 5), (2, 0), (3, 0), (4, 0)] {
+        let falls = midnight(house.start, days);
+        for deed in night::fall(&map, played, falls.date_naive()) {
+            if let Deed::WentDim { sectors, .. } = &deed {
+                sectors.iter().for_each(|at| map.chart.dim(*at));
+            } else if let Deed::Lost { sectors, .. } = &deed {
+                sectors.iter().for_each(|at| map.chart.take(*at));
+            }
+            expected.push((falls, deed));
+        }
+    }
+    assert!(!expected.is_empty());
+    let up_again = midnight(house.start, 4) + Duration::hours(9);
+    house.tick(up_again).await;
+
+    assert_eq!(dark_deeds(&house, up_again).await, expected);
+    let seen = house.house(up_again).await;
+    assert!(seen.map.chart.is_lit(target) && seen.out.is_empty());
+    map.chart.light(target);
+    assert_eq!(seen.map.chart, map.chart);
+    let lost = Coord::all().filter(|at| matches!(seen.map.chart.survey(*at), Survey::Taken { .. }));
+    assert_eq!(lost.count(), 3, "one for two captains, rounded up");
+
+    // The ship came in today by itself, so tonight nothing goes dim.
+    let tonight = midnight(house.start, 5);
+    house.tick(tonight).await;
+    assert_eq!(dark_deeds(&house, tonight).await, expected);
+}
+
+/// Until so many wait for the lock of the atlas.
+async fn queued(house: &House, count: i64) {
+    let client = house.test_db.db.get().await.expect("db client");
+    let waiting = async || -> i64 {
+        client
+            .query_one(
+                "SELECT count(*) FROM pg_locks
+                 WHERE locktype = 'advisory' AND NOT granted
+                   AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
+                &[],
+            )
+            .await
+            .expect("count")
+            .get(0)
+    };
+    let seen = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while waiting().await < count {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    });
+    seen.await.expect("they come to the lock");
+}
+
+/// Two replicas that both read that no night was done since the first day, one
+/// on either side of a midnight. Whoever is second still does the one that
+/// the first could not know of, before anything else is done that day.
+#[tokio::test]
+async fn a_midnight_between_two_replicas_is_not_skipped() {
+    let house = house().await;
+    house.light(disc(7, HOME), house.start).await;
+    house.crowd(3, house.start).await;
+    let falls = midnight(house.start, 2);
+    let before = falls - Duration::seconds(1);
+
+    let mut holder = house.test_db.db.get().await.expect("db client");
+    let mut one = house.test_db.db.get().await.expect("db client");
+    let mut other = house.test_db.db.get().await.expect("db client");
+    let tx = holder.transaction().await.expect("tx");
+    let world = AtlasWorld::lock_open(&tx).await.expect("lock");
+    let world_id = world.expect("a world").id;
+    // The lock is given in the order it was asked for.
+    let (first, second, ()) = tokio::join!(
+        settle(&mut one, None, house.svc.clock(before)),
+        async {
+            queued(&house, 1).await;
+            settle(&mut other, None, house.svc.clock(falls)).await
+        },
+        async {
+            queued(&house, 2).await;
+            tx.commit().await.expect("let go");
+        }
+    );
+    let days = |settled: Settled| -> Vec<_> {
+        let nights = settled.nights.expect("done");
+        nights.iter().map(|night| night.day).collect()
+    };
+    assert_eq!(days(first.expect("settle")), [before.date_naive()]);
+    assert_eq!(days(second.expect("settle")), [falls.date_naive()]);
+
+    // Whatever a replica believed, the last one done never moves back.
+    let tx = holder.transaction().await.expect("tx");
+    let (last, earlier) = (falls.date_naive(), before.date_naive());
+    let back = AtlasWorldState::claim_nights_in_tx(&tx, world_id, last, earlier).await;
+    assert!(!back.expect("claim"));
+}
+
+/// All the nights of an outage are one thing: the first goes with the second.
+#[tokio::test]
+async fn an_outage_is_caught_up_on_whole_or_not_at_all() {
+    let house = house().await;
+    let at = lone_ground();
+    house.light([at], house.start).await;
+    house.crowd(1, house.start).await;
+    let (first, second) = (midnight(house.start, 1), midnight(house.start, 2));
+    house
+        .spoil(
+            "ALTER TABLE atlas_sectors
+             ADD CONSTRAINT no_loss CHECK (dark IS DISTINCT FROM 'taken')",
+        )
+        .await;
+    let error = house.svc.settle_house_at(second).await;
+    let error = format!("{:?}", error.expect_err("it cannot be"));
+    assert!(error.contains("night"), "{error}");
+    {
+        let client = house.test_db.db.get().await.expect("db client");
+        let world = AtlasWorld::find_open(&**client).await.expect("read");
+        let world_id = world.expect("a world").id;
+        let state = AtlasWorldState::find(&**client, world_id).await;
+        assert_eq!(state.expect("state").night, house.start.date_naive());
+        let sectors = AtlasSector::list(&**client, world_id).await.expect("read");
+        let surveys: Vec<_> = sectors.iter().map(|sector| sector.survey).collect();
+        assert_eq!(surveys, [AtlasSurvey::Lit { falls: 0 }]);
+        let log = AtlasDeed::list(&**client, world_id).await.expect("read");
+        let log = log.iter().map(|line| rows::parsed::<Deed>(&line.deed));
+        let log: Vec<_> = log.map(|deed| deed.expect("a deed")).collect();
+        assert_eq!(log, [Deed::WorldOpened]);
+    }
+
+    house
+        .spoil("ALTER TABLE atlas_sectors DROP CONSTRAINT no_loss")
+        .await;
+    house.tick(second).await;
+    let (past, sectors) = (HOME, Sectors::try_from(vec![at]).expect("one"));
+    let dim = Deed::WentDim {
+        past,
+        sectors: sectors.clone(),
+    };
+    let lost = Deed::Lost { past, sectors };
+    assert_eq!(
+        dark_deeds(&house, second).await,
+        [(first, dim), (second, lost)]
+    );
+}
+
+/// Each night has the day before it and no more, also when it is done late.
+/// A command does the nights that are due before it is play, so the play is
+/// noted here without one.
+#[tokio::test]
+async fn play_after_midnight_is_not_of_the_nights_before() {
+    let house = house().await;
+    house.light(disc(7, HOME), house.start).await;
+    let falls = midnight(house.start, 2);
+    for user in [&house.kira, &house.ola] {
+        house.captain(user, house.start).await;
+        let mut client = house.test_db.db.get().await.expect("db client");
+        let tx = client.transaction().await.expect("tx");
+        let world = AtlasWorld::lock_open(&tx).await.expect("lock");
+        let (world_id, at) = (world.expect("a world").id, falls + Duration::seconds(15));
+        let noted = AtlasCaptain::note_flown_in_tx(&tx, world_id, user.id, at).await;
+        noted.expect("note");
+        tx.commit().await.expect("commit");
+    }
+    let late = falls + Duration::seconds(20);
+    house.tick(late).await;
+    assert_eq!(dark_deeds(&house, late).await, []);
+
+    let next = house.house(midnight(house.start, 3)).await;
+    let dim = Coord::all().filter(|at| next.map.chart.is_dim(*at)).count();
+    assert_eq!(dim, 1, "one for the two of them");
+}
+
+/// Whoever played the last day of the world before is of the house, and has
+/// lit nothing in this one for the dark to answer.
+#[tokio::test]
+async fn the_first_night_of_a_world_goes_by_who_played_in_it() {
+    let house = house().await;
+    house.crowd(6, house.start).await;
+    let opened = house.start + Duration::hours(1);
+    house.finish_world(house.start, opened).await;
+    house.tick(opened).await;
+    house.light(disc(7, HOME), opened).await;
+    let lease = house.helm(&house.kira, opened).await;
+    let launch = HelmOrder::Launch { from: HOME };
+    let told = house.order(&house.kira, lease, launch, opened).await;
+    told.expect("launch");
+
+    let seen = house.house(midnight(house.start, 1)).await;
+    let dim = Coord::all().filter(|at| seen.map.chart.is_dim(*at)).count();
+    assert_eq!((dim, seen.map.active), (1, 7));
+}
+
+/// An expedition of kira's to `at` that ends as `wanted`. Whether the
+/// autopilot wins is down to its luck, so one that does is looked for.
+async fn sent_to_win(
+    house: &House,
+    at: Coord,
+    wanted: impl Fn(ExpeditionEnd) -> bool,
+    now: DateTime<Utc>,
+) -> DateTime<Utc> {
+    let (kira, me) = (&house.kira, CaptainId(house.kira.id));
+    let lease = house.helm(kira, now).await;
+    let id = ExpeditionId(Uuid::now_v7());
+    let order = HelmOrder::SendOut { id, target: at };
+    let told = house.order(kira, lease, order, now).await;
+    let Ok(Told::SentOut { lands_at }) = told else {
+        panic!("expected it to leave, got {told:?}");
+    };
+    let map = &house.house(now).await.map.clone();
+    let out = house.captain(kira, now).await.captain;
+    let with = |luck| {
+        let mut captain = out.clone();
+        if let Whereabouts::Expedition(flown) = &mut captain.whereabouts {
+            flown.luck = RollSeed(luck);
+        }
+        captain
+    };
+    let luck = (0..300).find(|luck| {
+        let landed = expedition::land(&mut with(*luck), me, map, lands_at);
+        wanted(landed.expect("it is due").0.end)
+    });
+    let lucky = with(luck.expect("it wins one of so many"));
+    house.edit(kira, now, |captain| *captain = lucky).await;
+    house.tick(lands_at).await;
+    let landed = house.captain(kira, lands_at).await;
+    let report = landed.reports.last().expect("a report");
+    assert_eq!(report.flown.id, id);
+    assert!(wanted(report.end), "{:?}", report.end);
+    lands_at
+}
+
+#[tokio::test]
+async fn an_expedition_holds_a_dim_sector_and_takes_a_lost_one_back() {
+    let house = house().await;
+    let kira = &house.kira;
+    // Just past the shelter of home.
+    let at = Coord::new(i32::from(HOME.x()) + 5, HOME.y().into()).expect("on the map");
+    house.light([at], house.start).await;
+    house.crowd(1, house.start).await;
+    let ship = house.captain(kira, house.start).await.captain.ship;
+
+    let day = midnight(house.start, 1) + Duration::hours(9);
+    assert!(house.house(day).await.map.chart.is_dim(at));
+    let is_held = |end| matches!(end, ExpeditionEnd::Held { .. });
+    let held_at = sent_to_win(&house, at, is_held, day).await;
+    let steady = |fell| Survey::Lit {
+        light: Light::Steady,
+        fell,
+        one_found: false,
+        two_found: false,
+    };
+    let seen = house.house(held_at).await;
+    assert_eq!(seen.map.chart.survey(at), steady(None));
+
+    // Nobody comes for it the next time.
+    let day = midnight(house.start, 3) + Duration::hours(9);
+    let survey = house.house(day).await.map.chart.survey(at);
+    assert!(matches!(survey, Survey::Taken { .. }), "{survey:?}");
+    house.edit(kira, day, |captain| captain.ship = ship).await;
+    let is_back = |end| matches!(end, ExpeditionEnd::TookBack { .. });
+    let back_at = sent_to_win(&house, at, is_back, day).await;
+    let seen = house.house(back_at).await;
+    assert_eq!(seen.map.chart.survey(at), steady(Falls::new(1)));
+    let keeper = |how, at| Keeper {
+        how,
+        captain: Some(CaptainId(kira.id)),
+        at,
+    };
+    assert_eq!(
+        seen.keepers[&at],
+        [keeper(Kept::Held, held_at), keeper(Kept::TookBack, back_at)]
+    );
+}
+
+#[tokio::test]
+async fn a_dim_sector_is_held_by_the_first_of_two_who_win_it() {
+    let house = house().await;
+    let (kira, ola, at) = (&house.kira, &house.ola, lone_ground());
+    house.light([at], house.start).await;
+    house.crowd(1, house.start).await;
+    let now = midnight(house.start, 1) + Duration::hours(9);
+    assert!(house.house(now).await.map.chart.is_dim(at));
+
+    let mut helms = Vec::new();
+    for user in [kira, ola] {
+        let lease = house.helm(user, now).await;
+        house.stand_at(user, at, now).await;
+        let hold = house.order(user, lease, HelmOrder::Hold, now).await;
+        assert!(matches!(hold, Ok(Told::Faced { .. })), "{hold:?}");
+        helms.push(lease);
+    }
+    house.win(kira, helms[0], now).await.expect("win");
+    house.win(ola, helms[1], now).await.expect("win");
+
+    let is_held = |deed: &Deed| matches!(deed, Deed::Held { .. });
+    assert_eq!(house.deeds(now, is_held).await, [Deed::Held { at }]);
+    let seen = house.house(now).await;
+    let held = Keeper {
+        how: Kept::Held,
+        captain: Some(CaptainId(kira.id)),
+        at: now,
+    };
+    assert_eq!(seen.keepers[&at], [held]);
+    assert_eq!(seen.captains[&CaptainId(kira.id)], "kira");
+    assert!(seen.map.chart.is_lit(at) && !seen.map.chart.is_dim(at));
+
+    // Whatever a rule believed, the row is held once.
+    let mut client = house.test_db.db.get().await.expect("db client");
+    let tx = client.transaction().await.expect("tx");
+    let world = AtlasWorld::lock_open(&tx).await.expect("lock");
+    let world = world.expect("a world").id;
+    let again = AtlasSector::hold_in_tx(&tx, world, spot(at)).await;
+    assert!(!again.expect("hold it"));
+    let back = AtlasSector::take_back_in_tx(&tx, world, spot(at)).await;
+    assert!(!back.expect("take it back"));
+}
+
+#[tokio::test]
+async fn a_sector_lost_and_taken_back_keeps_its_find_and_its_name() {
+    let house = house().await;
+    let (kira, ola, at) = (&house.kira, &house.ola, lone_ground());
+    {
+        // Lit by its find alone: there is no row for the dark to move.
+        let mut client = house.test_db.db.get().await.expect("db client");
+        let tx = client.transaction().await.expect("tx");
+        let world = AtlasWorld::lock_open(&tx).await.expect("lock");
+        let world_id = world.expect("a world").id;
+        let params = AtlasFindParams {
+            world_id,
+            finder_id: ola.id,
+            at: spot(at),
+            slot: 0,
+            found_at: house.start,
+        };
+        let claimed = AtlasFind::claim_in_tx(&tx, params).await;
+        assert!(claimed.expect("claim"));
+        let named =
+            AtlasFind::name_by_user(&*tx, world_id, ola.id, spot(at), 0, "Cold Lantern").await;
+        assert!(named.expect("name"));
+        tx.commit().await.expect("commit");
+    }
+    house.crowd(1, house.start).await;
+    let before = house.house(house.start).await;
+    let lit = |light, fell| Survey::Lit {
+        light,
+        fell,
+        one_found: false,
+        two_found: false,
+    };
+    assert_eq!(before.map.chart.survey(at), lit(Light::Steady, None));
+    let first = house.house(midnight(house.start, 1)).await;
+    assert_eq!(first.map.chart.survey(at), lit(Light::Dim, None));
+
+    let once = Falls::new(1);
+    let now = midnight(house.start, 2);
+    let lost = house.house(now).await;
+    assert_eq!(
+        lost.map.chart.survey(at),
+        Survey::Taken {
+            fell: once.expect("once"),
+            one_found: false,
+            two_found: false
+        }
+    );
+    assert_eq!(lost.finds, before.finds);
+
+    let lease = house.helm(kira, now).await;
+    house.into_fight(kira, lease, at, Salvage(0), now).await;
+    house.win(kira, lease, now).await.expect("win");
+    let back = house.house(now).await;
+    assert_eq!(back.map.chart.survey(at), lit(Light::Steady, once));
+    assert_eq!(back.finds, before.finds);
+    let took_back = Keeper {
+        how: Kept::TookBack,
+        captain: Some(CaptainId(kira.id)),
+        at: now,
+    };
+    assert_eq!(back.keepers[&at], [took_back]);
+    let is_lit = |deed: &Deed| matches!(deed, Deed::Lit { .. } | Deed::Found { .. });
+    assert_eq!(house.deeds(now, is_lit).await, []);
+}
+
+#[tokio::test]
+async fn the_dark_moves_nothing_in_a_finished_world() {
+    let house = house().await;
+    house.light(disc(7, HOME), house.start).await;
+    house.crowd(4, house.start).await;
+    let first = midnight(house.start, 1);
+    house.tick(first).await;
+    let done = dark_deeds(&house, first).await;
+    let next_at = first + Duration::days(3);
+    house.finish_world(first, next_at).await;
+    let over = house.house(first).await;
+
+    let last = next_at - Duration::seconds(11);
+    house.tick(last).await;
+    let seen = house.house(last).await;
+    assert_eq!(dark_deeds(&house, last).await, done);
+    assert_eq!(seen.map.chart, over.map.chart);
+
+    // And the next one starts with no night behind it.
+    house.tick(next_at).await;
+    assert_eq!(dark_deeds(&house, next_at).await, []);
+}
+
+/// A night falls on the map as it was at midnight, so nobody comes in ahead
+/// of one that is still to be done.
+#[tokio::test]
+async fn a_night_that_fails_is_done_later_as_if_it_had_not() {
+    let house = house().await;
+    let (at, target) = (lone_ground(), a_nest());
+    house.light([at], house.start).await;
+    house.crowd(1, house.start).await;
+    let (_, lands_at) = send_out(&house, &house.kira, target).await;
+    let falls = midnight(house.start, 1).max(lands_at);
+    house
+        .spoil("ALTER TABLE atlas_sectors ADD CONSTRAINT no_dark CHECK (dark IS NULL)")
+        .await;
+    for _ in 0..2 {
+        let error = house.svc.settle_house_at(falls).await;
+        let error = format!("{:?}", error.expect_err("it cannot be"));
+        assert!(error.contains("night"), "{error}");
+    }
+    house
+        .spoil("ALTER TABLE atlas_sectors DROP CONSTRAINT no_dark")
+        .await;
+    house.tick(falls).await;
+    let expected = Deed::WentDim {
+        past: HOME,
+        sectors: vec![at].try_into().expect("one"),
+    };
+    let falls_at = midnight(house.start, 1);
+    assert_eq!(dark_deeds(&house, falls).await, [(falls_at, expected)]);
+    assert!(house.house(falls).await.out.is_empty());
 }

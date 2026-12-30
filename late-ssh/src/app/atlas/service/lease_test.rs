@@ -247,7 +247,10 @@ async fn a_session_is_told_of_its_own_helm_and_of_losing_it() {
             assert_eq!(ask, asked);
             assert_eq!(
                 answer,
-                CaptainAnswer::Done(CaptainDone::Helm(Told::Launched))
+                CaptainAnswer::Done(CaptainDone::Helm {
+                    told: Told::Launched,
+                    heard: vec![],
+                })
             );
             assert_eq!(voyage(&state.expect("a captain").captain).at, HOME);
         }

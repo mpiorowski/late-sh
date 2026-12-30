@@ -5,8 +5,9 @@ use std::collections::HashMap;
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use late_core::models::atlas::{AtlasFind, AtlasFindParams, AtlasPlayer, AtlasWorld};
 use late_core::models::atlas_public::{
-    AtlasPublic, AtlasPublicCell, AtlasPublicMark, AtlasPublicOutpostState, AtlasPublicPicture,
-    AtlasPublicShips, AtlasPublicSignal, AtlasPublicSnapshot, AtlasPublicVoiceState,
+    AtlasPublic, AtlasPublicCell, AtlasPublicFront, AtlasPublicMark, AtlasPublicOutpostState,
+    AtlasPublicPicture, AtlasPublicShips, AtlasPublicSignal, AtlasPublicSnapshot,
+    AtlasPublicVoiceState,
 };
 use uuid::Uuid;
 
@@ -20,11 +21,12 @@ use crate::app::atlas::expedition::Salvage;
 use crate::app::atlas::house::ending;
 use crate::app::atlas::house::model::{Deed, LogLine, OldSignal, OutpostOnMap, OwnedWreck, Siege};
 use crate::app::atlas::name::SiteName;
-use crate::app::atlas::records::{FindRecord, Giver, public_site, spot};
-use crate::app::atlas::ship::model::CrewName;
+use crate::app::atlas::records::{FindRecord, Giver, public_place, public_site, spot};
+use crate::app::atlas::ship::model::{CrewName, Item};
 use crate::app::atlas::unit::{CaptainId, SiegeId, Wins, WreckId};
 use crate::app::atlas::voyage::encounter;
 use crate::app::atlas::voyage::model::{Cargo, Encounter, Wreck};
+use crate::app::atlas::voyage::station;
 use crate::app::atlas::world::{Coord, HOME, SiteSlot};
 use crate::pg_listener::Signal;
 
@@ -48,6 +50,7 @@ fn new_house() -> HouseSnapshot {
         plates: HashMap::new(),
         defenders: HashMap::new(),
         memorials: HashMap::new(),
+        keepers: HashMap::new(),
         out: Vec::new(),
         log: Vec::new(),
         last_page: Vec::new(),
@@ -218,6 +221,61 @@ fn the_log_names_no_sector_that_is_not_lit() {
     );
 }
 
+/// Where the dark is and what it took is on the page, and a line counts what
+/// went without saying which.
+#[test]
+fn the_front_goes_out_and_its_lines_name_no_ground_that_is_lost() {
+    let mut house = new_house();
+    let (dim, taken, post) = (at(40, 16), at(41, 16), at(38, 16));
+    for at in [dim, taken, post] {
+        house.map.chart.light(at);
+    }
+    house.map.chart.dim(dim);
+    house.map.chart.take(taken);
+    for (captain, deed) in [
+        (Some(IDA), Deed::Held { at: dim }),
+        (Some(IDA), Deed::TakenBack { at: dim }),
+        (Some(TOMEK), Deed::Held { at: taken }),
+        (Some(TOMEK), Deed::TakenBack { at: taken }),
+        (
+            None,
+            Deed::WentDim {
+                past: post,
+                sectors: vec![dim].try_into().expect("one"),
+            },
+        ),
+        (
+            None,
+            Deed::Lost {
+                past: HOME,
+                sectors: vec![taken, at(41, 17)].try_into().expect("two"),
+            },
+        ),
+    ] {
+        told(&mut house, captain, deed);
+    }
+
+    let out = snapshot(&house);
+
+    let front = AtlasPublicFront {
+        dim: vec![public_place(dim)],
+        taken: vec![public_place(taken)],
+    };
+    assert_eq!(out.front, front);
+    assert!(matches!(cell(&out, dim), AtlasPublicCell::Lit { .. }));
+    assert_eq!(cell(&out, taken), AtlasPublicCell::Dark);
+    let words: Vec<&str> = out.log.iter().map(|line| line.words.as_str()).collect();
+    assert_eq!(
+        words,
+        [
+            "ida held 40,16 against the dark.",
+            "ida took 40,16 back from the dark.",
+            "The dark is on 1 sector past outpost 38,16.",
+            "The dark took 2 sectors past home.",
+        ]
+    );
+}
+
 /// The fight there is everybody's to follow, and where it is stays with the
 /// house: not in a mark that turns up as the signal is found, not in a line.
 #[test]
@@ -358,6 +416,44 @@ fn a_find_goes_out_once_it_has_a_name_and_without_a_finder_who_is_gone() {
             ground[2].y()
         )
     );
+}
+
+/// Whoever reads the page knows of a station what a captain does who has not
+/// been there: that it is one, who found it and what they called it. Before
+/// it is found the page says nothing.
+#[test]
+fn a_station_goes_out_as_a_find_and_never_what_it_keeps() {
+    let sky = sky();
+    for station in sky.stations() {
+        let mut house = new_house();
+        house.map.chart.scout(station.at);
+        told(&mut house, Some(IDA), Deed::Scouted { at: station.at });
+        assert_eq!(snapshot(&house), snapshot(&new_house()));
+
+        light(&mut house, station.at, Some("Last Lamp"));
+        told(&mut house, Some(IDA), Deed::Lit { at: station.at });
+        let stranger = station::known(&house.map, &house.finds, None);
+        assert_eq!(stranger.len(), 1);
+        assert_eq!(stranger[0].counter, None);
+
+        let out = snapshot(&house);
+        let find = &out.finds[0];
+        assert_eq!(
+            (find.name.as_str(), find.kind.as_str(), &find.finder),
+            ("Last Lamp", "station", &Some("ida".to_string()))
+        );
+        assert!(out.log[0].words.ends_with(" and found a station."));
+        let page = serde_json::to_string(&out).expect("json");
+        let spec = station.kind.spec();
+        let keeps = spec.keeps.iter().map(|kept| match kept.item {
+            Item::Gun(gun) => gun.spec().name,
+            Item::Part(part) => part.spec().name,
+        });
+        let secrets = [spec.kind, spec.looks].into_iter();
+        for secret in secrets.chain(spec.keeper.iter().copied()).chain(keeps) {
+            assert!(!page.contains(secret), "{secret:?} is in {page}");
+        }
+    }
 }
 
 #[test]

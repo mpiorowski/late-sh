@@ -1,12 +1,13 @@
 //! Every command against a real database: what it does when a rule lets it,
 //! and that a refusal, or somebody else's captain, changes nothing.
 
+use chrono::Duration;
 use late_core::models::atlas::ATLAS_CHANGED_CHANNEL;
 use late_core::models::user::User;
 use tokio::time::Instant;
 
 use super::command::{CaptainCommand, CaptainDone, CaptainError, CaptainRefusal};
-use super::fixture::{a_nest, ended, fight, house, post_cost, sector_with, sky, voyage};
+use super::fixture::{a_nest, a_station, ended, fight, house, post_cost, sector_with, sky, voyage};
 use super::lease::Checkpoint;
 use super::queue::PATIENCE;
 use crate::app::atlas::base::model::{DockOrder, DockRefusal, OutpostRefusal, OutpostState};
@@ -19,6 +20,7 @@ use crate::app::atlas::unit::{CaptainId, ExpeditionId, HullPoints};
 use crate::app::atlas::voyage::model::{
     Encounter, ExpeditionEnd, HelmOrder, HelmRefusal, Situation, Told, VoyageEnd,
 };
+use crate::app::atlas::voyage::rumour;
 use crate::app::atlas::world::{Coord, HOME, SiteSlot};
 use uuid::Uuid;
 
@@ -314,6 +316,54 @@ async fn an_order_that_comes_after_a_later_one_does_nothing() {
     assert_eq!(house.captain(kira, now).await.captain, paid_once);
 }
 
+/// One that hung and wakes just before the one the player sent in its place
+/// is ahead of it in line, so it goes by the clock as well: a thing asked for
+/// once is bought once. The end of a fight counts however late it comes.
+#[tokio::test]
+async fn an_order_nobody_waits_for_any_more_is_not_done() {
+    let house = house().await;
+    let (kira, ola, now) = (&house.kira, &house.ola, house.start);
+    let (at, station) = a_station();
+    let item = station.spec().keeps[0].item;
+    house.light([at], now).await;
+    let hers = house.helm(kira, now).await;
+    house.stand_at(kira, at, now).await;
+    house
+        .edit(kira, now, |captain| captain.bank = Salvage(500))
+        .await;
+    let before = house.captain(kira, now).await.captain;
+    let late = async |user_id, lease, command| {
+        let under = Some(house.under(lease));
+        house
+            .svc
+            .command_at(user_id, under, command, Instant::now(), now)
+            .await
+    };
+    let buy = HelmOrder::Buy { item };
+    for command in [
+        CaptainCommand::Helm(buy),
+        CaptainCommand::Dock(DockOrder::Refuel),
+        CaptainCommand::PassFuel {
+            to: id(ola),
+            fuel: Fuel(1),
+        },
+    ] {
+        let told = late(kira.id, hers, command).await;
+        assert!(matches!(told, Err(CaptainError::Failed(_))), "{told:?}");
+    }
+    assert_eq!(house.captain(kira, now).await.captain, before);
+    house.order(kira, hers, buy, now).await.expect("bought");
+    let after = house.captain(kira, now).await.captain;
+    assert_eq!(voyage(&after).cargo.items, [item]);
+
+    let theirs = house.helm(ola, now).await;
+    let captain = house
+        .into_fight(ola, theirs, a_nest(), Salvage(0), now)
+        .await;
+    let won = late(ola.id, theirs, ended(&captain, FightEnd::Won)).await;
+    assert!(won.is_ok(), "{won:?}");
+}
+
 /// Salvage for an outpost needs no helm, and so has no place in line: it
 /// goes by the clock.
 #[tokio::test]
@@ -383,7 +433,10 @@ async fn an_outpost_is_everybodys_and_names_whoever_paid() {
         .iter()
         .map(|giver| (giver.player.username.as_str(), giver.salvage))
         .collect();
-    assert_eq!(plate, [("ola", rest), ("kira", Salvage(40))]);
+    // Whoever gave most is first on the plate.
+    let mut gave = [("ola", rest), ("kira", Salvage(40))];
+    gave.sort_by_key(|(_, salvage)| std::cmp::Reverse(salvage.0));
+    assert_eq!(plate, gave);
     assert_eq!(house.captain(ola, now).await.captain.bank, Salvage(40));
 
     // A base for everybody now, and a level to go.
@@ -416,10 +469,13 @@ async fn a_wreck_is_recovered_once_half_of_it_for_whoever_lost_it() {
         .await;
     assert!(matches!(
         lost,
-        Ok(CaptainDone::Helm(Told::Fought {
-            ended: Some(VoyageEnd::Wrecked { .. }),
+        Ok(CaptainDone::Helm {
+            told: Told::Fought {
+                ended: Some(VoyageEnd::Wrecked { .. }),
+                ..
+            },
             ..
-        }))
+        })
     ));
     let wrecked = house.captain(kira, now).await.captain;
     assert_eq!(wrecked.whereabouts, Whereabouts::Docked { at: HOME });
@@ -478,7 +534,10 @@ async fn fuel_passed_on_sets_a_ship_adrift_going_again() {
     let done = house.ask(ola, theirs, pass.clone(), now).await;
     assert_eq!(
         done,
-        Ok(CaptainDone::Helm(Told::FuelPassed { fuel: Fuel(1) }))
+        Ok(CaptainDone::Helm {
+            told: Told::FuelPassed { fuel: Fuel(1) },
+            heard: vec![],
+        })
     );
     assert_eq!(
         house.ask(ola, theirs, pass, now).await,
@@ -494,6 +553,60 @@ async fn fuel_passed_on_sets_a_ship_adrift_going_again() {
         Fuel(tank.0 - 1)
     );
     assert!(house.house(now).await.map.adrift.is_empty());
+}
+
+/// Who has been to a station and what they heard there is stored with the
+/// captain, and what they buy is paid for and in the hold. The house is told
+/// of none of it.
+#[tokio::test]
+async fn a_captain_who_comes_to_a_station_hears_of_another_and_can_buy() {
+    let house = house().await;
+    let (kira, now) = (&house.kira, house.start);
+    let (at, station) = a_station();
+    let kept = station.spec().keeps[0];
+    house.light_in_peace(at, now).await;
+    let lease = house.helm(kira, now).await;
+    house.beside(kira, lease, at, Salvage(0), now).await;
+    let buy = HelmOrder::Buy { item: kept.item };
+    assert_eq!(
+        house.order(kira, lease, buy, now).await,
+        Err(CaptainRefusal::Helm(HelmRefusal::NoStation))
+    );
+    let bank = Salvage(kept.price.0 + 5);
+    house.edit(kira, now, |captain| captain.bank = bank).await;
+    let log = house.house(now).await.log.clone();
+
+    let jump = CaptainCommand::Helm(HelmOrder::Jump { to: at });
+    let done = house.ask(kira, lease, jump, now).await;
+    let Ok(CaptainDone::Helm { told, heard }) = done else {
+        panic!("expected her there, got {done:?}");
+    };
+    assert_eq!(told, Told::Arrived { met: None });
+    let there = house.captain(kira, now).await.captain;
+    assert_eq!(there.been, [station]);
+    let seen = house.house(now).await;
+    assert_eq!(heard.len(), 1);
+    assert_eq!(rumour::rings(&seen.map, &there), heard);
+
+    let price = kept.price;
+    assert_eq!(
+        house.order(kira, lease, buy, now).await,
+        Ok(Told::Bought {
+            item: kept.item,
+            price
+        })
+    );
+    let after = house.captain(kira, now).await.captain;
+    assert_eq!(after.bank, Salvage(5));
+    assert_eq!(voyage(&after).cargo.items, [kept.item]);
+    assert_eq!(
+        house.order(kira, lease, buy, now).await,
+        Err(CaptainRefusal::Helm(HelmRefusal::NotEnoughSalvage {
+            cost: price,
+            have: Salvage(5)
+        }))
+    );
+    assert_eq!(house.house(now).await.log, log);
 }
 
 #[tokio::test]
@@ -599,37 +712,39 @@ async fn the_house_hears_of_a_ship_that_leaves_and_not_of_one_at_a_dock() {
     assert_eq!(heard.recv().await.as_deref(), Some(ATLAS_CHANGED_CHANNEL));
 }
 
-/// A look around the dock is not play; a sector lit, a gift, a fight and an
-/// expedition that lands are.
+/// Ships are still brought home once a world is over, and that is no play:
+/// neither the night of the next one nor the size of the house goes by it.
+#[tokio::test]
+async fn an_order_in_a_finished_world_is_not_play() {
+    let house = house().await;
+    let (kira, now) = (&house.kira, house.start);
+    let lease = house.helm(kira, now).await;
+    let near = HOME.neighbours().next().expect("a neighbour");
+    house.stand_at(kira, near, now).await;
+    house.finish_world(now, now + Duration::days(3)).await;
+    let told = house.order(kira, lease, HelmOrder::HandOver, now).await;
+    assert!(matches!(told, Ok(Told::HandedOver { .. })), "{told:?}");
+    assert_eq!(house.house(now).await.map.active, 0);
+}
+
+/// An order to the ship is play, and so is salvage for an outpost. A look
+/// around and work at a dock are not.
 #[tokio::test]
 async fn who_counts_as_active_has_played() {
     let house = house().await;
     let (kira, ola, now) = (&house.kira, &house.ola, house.start);
     let lease = house.helm(kira, now).await;
     house.captain(ola, now).await;
-    let quiet = HOME.neighbours().next().expect("a neighbour");
-    house.light([quiet], now).await;
-    for order in [
-        HelmOrder::Launch { from: HOME },
-        HelmOrder::Jump { to: quiet },
-        HelmOrder::Jump { to: HOME },
-        HelmOrder::Dock,
-    ] {
-        house.order(kira, lease, order, now).await.expect("allowed");
-    }
+    house
+        .edit(kira, now, |captain| captain.ship.hull = HullPoints(3))
+        .await;
+    let repair = CaptainCommand::Dock(DockOrder::Repair);
+    house.ask(kira, lease, repair, now).await.expect("repaired");
     assert_eq!(house.house(now).await.map.active, 0);
 
-    let still = HOME
-        .neighbours()
-        .find(|at| *at != quiet)
-        .expect("home has more than one");
-    for order in [
-        HelmOrder::Launch { from: HOME },
-        HelmOrder::Jump { to: still },
-    ] {
-        house.order(kira, lease, order, now).await.expect("allowed");
-    }
-    assert_eq!(house.house(now).await.map.active, 1, "kira lit a sector");
+    let launch = HelmOrder::Launch { from: HOME };
+    house.order(kira, lease, launch, now).await.expect("launch");
+    assert_eq!(house.house(now).await.map.active, 1, "kira launched");
     let at = Coord::new(HOME.x().into(), i32::from(HOME.y()) + 6).expect("on the map");
     house.build(ola, at, now).await;
     assert_eq!(
@@ -637,4 +752,13 @@ async fn who_counts_as_active_has_played() {
         2,
         "ola gave to an outpost"
     );
+
+    // An order that lights nothing keeps kira among them.
+    let later = now + Duration::days(5);
+    let quiet = HOME.neighbours().next().expect("a neighbour");
+    house.light([quiet], later).await;
+    let jump = HelmOrder::Jump { to: quiet };
+    house.order(kira, lease, jump, later).await.expect("jump");
+    let week_on = now + Duration::days(8);
+    assert_eq!(house.house(week_on).await.map.active, 1, "ola is gone");
 }

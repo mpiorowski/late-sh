@@ -7,11 +7,11 @@ use uuid::Uuid;
 
 use super::command::{CaptainCommand, CaptainDone, CaptainRefusal};
 use super::rows::{Unread, Unreadable};
-use super::settle::{Homecoming, Settled};
+use super::settle::{Homecoming, Settled, UndoneNights};
 use crate::app::atlas::fight::model::FightEnd;
 use crate::app::atlas::house::model::{Deed, LogLine};
 use crate::app::atlas::voyage::model::{ExpeditionEnd, Told, VoyageEnd};
-use crate::metrics::{self, AtlasBeat};
+use crate::metrics::{self, AtlasBeat, AtlasGround};
 
 /// A command by name, for the span and the log: a fight in full is no line
 /// of either.
@@ -32,8 +32,8 @@ pub(in crate::app::atlas) fn command(command: &CaptainCommand) -> &'static str {
 /// [`log_lines`]'s.
 pub(in crate::app::atlas) fn done(user_id: Uuid, username: &str, done: &CaptainDone) {
     let beat = match done {
-        CaptainDone::Helm(told) => {
-            tracing::info!(user_id = %user_id, username = %username, told = ?told, "atlas order at the helm");
+        CaptainDone::Helm { told, heard } => {
+            tracing::info!(user_id = %user_id, username = %username, told = ?told, heard = heard.len(), "atlas order at the helm");
             told_beat(told)
         }
         CaptainDone::Dock(order) => {
@@ -77,6 +77,8 @@ fn told_beat(told: &Told) -> Option<AtlasBeat> {
         Told::Ended(VoyageEnd::Docked { .. }) => Some(AtlasBeat::VoyageDocked),
         Told::HandedOver { .. } => Some(AtlasBeat::HandedOver),
         Told::SentOut { .. } => Some(AtlasBeat::SentOut),
+        Told::Bought { .. } => Some(AtlasBeat::Bought),
+        Told::Towed { .. } => Some(AtlasBeat::TowCalled),
         Told::EventGone
         | Told::Unlocked { .. }
         | Told::FuelPassed { .. }
@@ -88,12 +90,51 @@ fn told_beat(told: &Told) -> Option<AtlasBeat> {
 pub(in crate::app::atlas) fn log_lines(lines: &[LogLine]) {
     for line in lines {
         metrics::record_atlas(deed_beat(&line.deed));
+        if let Some((ground, sectors)) = ground(&line.deed) {
+            metrics::record_atlas_ground(ground, sectors);
+        }
         tracing::info!(
             captain = ?line.captain.map(|captain| captain.0),
             at = %line.at,
             deed = ?line.deed,
             "atlas deed"
         );
+    }
+}
+
+/// What a deed moved between the house and the dark, in sectors.
+fn ground(deed: &Deed) -> Option<(AtlasGround, usize)> {
+    match deed {
+        Deed::WentDim { sectors, .. } => Some((AtlasGround::Dimmed, sectors.len())),
+        Deed::Lost { sectors, .. } => Some((AtlasGround::Lost, sectors.len())),
+        Deed::Held { .. } => Some((AtlasGround::Held, 1)),
+        Deed::TakenBack { .. } => Some((AtlasGround::TakenBack, 1)),
+        Deed::Scouted { .. }
+        | Deed::Lit { .. }
+        | Deed::Found { .. }
+        | Deed::Named { .. }
+        | Deed::LockOpened { .. }
+        | Deed::CrewLost { .. }
+        | Deed::Wrecked { .. }
+        | Deed::WreckRecovered { .. }
+        | Deed::WentAdrift { .. }
+        | Deed::FuelPassed { .. }
+        | Deed::OutpostStarted { .. }
+        | Deed::OutpostGiven { .. }
+        | Deed::OutpostStood { .. }
+        | Deed::OutpostRaised { .. }
+        | Deed::WaveBeaten { .. }
+        | Deed::VoiceBeaten { .. }
+        | Deed::HeartBeaten
+        | Deed::WorldOpened
+        | Deed::SiegeOpened { .. }
+        | Deed::SiegeHeld { .. }
+        | Deed::SiegeLost { .. }
+        | Deed::VoiceSilenced { .. }
+        | Deed::VoiceReturned { .. }
+        | Deed::HeartOpened { .. }
+        | Deed::HeartShut
+        | Deed::HeartFell => None,
     }
 }
 
@@ -114,6 +155,10 @@ fn deed_beat(deed: &Deed) -> AtlasBeat {
         Deed::OutpostStood { .. } => AtlasBeat::OutpostStanding,
         Deed::OutpostRaised { .. } => AtlasBeat::OutpostRaised,
         Deed::WaveBeaten { .. } => AtlasBeat::WaveBeaten,
+        Deed::Held { .. } => AtlasBeat::SectorHeld,
+        Deed::TakenBack { .. } => AtlasBeat::SectorTakenBack,
+        Deed::WentDim { .. } => AtlasBeat::SectorsDim,
+        Deed::Lost { .. } => AtlasBeat::SectorsLost,
         Deed::VoiceBeaten { .. } => AtlasBeat::VoiceBeaten,
         Deed::HeartBeaten => AtlasBeat::HeartBeaten,
         Deed::WorldOpened => AtlasBeat::WorldOpened,
@@ -143,9 +188,27 @@ pub(in crate::app::atlas) fn refusal(refusal: CaptainRefusal) -> AtlasBeat {
     }
 }
 
-/// What the clock did, and the ships it could not bring in. The house's own
-/// failure is its caller's to pass on.
+/// What the clock did, and the nights and the ships it could not. That the
+/// house is behind is its caller's to pass on.
 pub(in crate::app::atlas) fn settled(settled: &Settled) {
+    match &settled.nights {
+        Ok(nights) => {
+            for night in nights {
+                metrics::record_atlas(AtlasBeat::NightDone);
+                tracing::info!(day = %night.day, played = night.played, dimmed = night.dimmed, lost = night.lost, "atlas night done");
+            }
+        }
+        Err(UndoneNights { done, today, error }) => {
+            metrics::record_atlas(AtlasBeat::NightFailed);
+            late_core::error_span!(
+                "atlas_night_failed",
+                error = ?error,
+                done = %done,
+                today = %today,
+                "failed to do the atlas nights that are due"
+            );
+        }
+    }
     for ship in &settled.ships {
         let user_id = ship.captain.0;
         metrics::record_atlas(match &ship.how {
@@ -153,6 +216,8 @@ pub(in crate::app::atlas) fn settled(settled: &Settled) {
                 tracing::info!(user_id = %user_id, expedition_id = %report.flown.id.0, target = ?report.flown.target, end = ?report.end, brought = ?report.brought, "atlas expedition landed");
                 match report.end {
                     ExpeditionEnd::Won { .. } => AtlasBeat::ExpeditionWon,
+                    ExpeditionEnd::Held { .. } => AtlasBeat::ExpeditionHeld,
+                    ExpeditionEnd::TookBack { .. } => AtlasBeat::ExpeditionTookBack,
                     ExpeditionEnd::Event { .. } => AtlasBeat::ExpeditionEvent,
                     ExpeditionEnd::Still => AtlasBeat::ExpeditionStill,
                     ExpeditionEnd::TurnedBack { .. } => AtlasBeat::ExpeditionTurnedBack,
@@ -160,7 +225,7 @@ pub(in crate::app::atlas) fn settled(settled: &Settled) {
                 }
             }
             Homecoming::Autopilot(end) => {
-                tracing::info!(user_id = %user_id, end = ?end, "atlas ship came home on autopilot");
+                tracing::info!(user_id = %user_id, end = ?end, "atlas ship came home");
                 AtlasBeat::CameHome
             }
             Homecoming::Tow(end) => {

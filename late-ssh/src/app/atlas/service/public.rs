@@ -3,9 +3,13 @@
 //!
 //! [`snapshot`] is pure, from what the sessions here are shown, and is where
 //! it is decided what leaves the house. A sector nobody lit says that much
-//! and no more. Ships are counted, never placed, and the log keeps to what
-//! was done for the map or for somebody else: where a ship is, what it
-//! carries and what became of its crew stay inside.
+//! and no more, and one the dark took says so. Ships are counted, never
+//! placed, and the log keeps to what was done for the map or for somebody
+//! else: where a ship is, what it carries and what became of its crew stay
+//! inside. A station is a find like any other: what is on its counter is for
+//! who has been there (`voyage::station::known`), and a rumour is one
+//! captain's alone. No captain's own record is in a [`HouseSnapshot`], so
+//! neither can get here.
 //!
 //! [`hang`] writes it. Every replica does after every change of the map, one
 //! at a time and in the order it read them (`AtlasService`'s notify worker),
@@ -21,10 +25,10 @@ use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use late_core::models::atlas::AtlasWorld;
 use late_core::models::atlas_public::{
-    AtlasInk, AtlasPublic, AtlasPublicCell, AtlasPublicFind, AtlasPublicLine, AtlasPublicMark,
-    AtlasPublicOutpost, AtlasPublicOutpostState, AtlasPublicPhase, AtlasPublicPicture,
-    AtlasPublicShips, AtlasPublicSiege, AtlasPublicSignal, AtlasPublicSite, AtlasPublicSnapshot,
-    AtlasPublicStroke, AtlasPublicVoice, AtlasPublicVoiceState,
+    AtlasInk, AtlasPublic, AtlasPublicCell, AtlasPublicFind, AtlasPublicFront, AtlasPublicLine,
+    AtlasPublicMark, AtlasPublicOutpost, AtlasPublicOutpostState, AtlasPublicPhase,
+    AtlasPublicPicture, AtlasPublicShips, AtlasPublicSiege, AtlasPublicSignal, AtlasPublicSite,
+    AtlasPublicSnapshot, AtlasPublicStroke, AtlasPublicVoice, AtlasPublicVoiceState,
 };
 use ratatui::style::Color;
 use tokio_postgres::GenericClient;
@@ -33,7 +37,7 @@ use super::rows::{HouseSnapshot, Trip};
 use crate::app::atlas::base::model::{OutpostLevel, OutpostState};
 use crate::app::atlas::base::outpost;
 use crate::app::atlas::content::signal::VoiceId;
-use crate::app::atlas::expedition::Survey;
+use crate::app::atlas::expedition::{Chart, Light, Survey};
 use crate::app::atlas::house::model::{Deed, LogLine, OldSignal, Voice, WorldPhase};
 use crate::app::atlas::picture::{self, Picture};
 use crate::app::atlas::records::{FindRecord, public_place, public_site};
@@ -124,6 +128,7 @@ pub(in crate::app::atlas) fn snapshot(house: &HouseSnapshot) -> AtlasPublicSnaps
                     .collect()
             })
             .collect(),
+        front: front(&house.map.chart),
         unnamed: number(found - finds.len()),
         finds,
         outposts: outposts(house),
@@ -140,7 +145,9 @@ pub(in crate::app::atlas) fn snapshot(house: &HouseSnapshot) -> AtlasPublicSnaps
             .collect(),
         signal: match house.map.chart.survey(source) {
             Survey::Dark => AtlasPublicSignal::Unfound,
-            Survey::Scouted | Survey::Lit { .. } => signal(&house.map.signal),
+            Survey::Scouted | Survey::Lit { .. } | Survey::Taken { .. } => {
+                signal(&house.map.signal)
+            }
         },
         ships: ships(house),
         log: house
@@ -182,7 +189,7 @@ fn cell(house: &HouseSnapshot, source: Coord, at: Coord) -> AtlasPublicCell {
     match house.map.chart.survey(at) {
         // One somebody has been to is as dark as the rest: a mark that turns
         // up as the signal is found would say where the source is.
-        Survey::Dark | Survey::Scouted => match at.is_deep() {
+        Survey::Dark | Survey::Scouted | Survey::Taken { .. } => match at.is_deep() {
             true => AtlasPublicCell::Deep,
             false => AtlasPublicCell::Dark,
         },
@@ -197,6 +204,25 @@ fn cell(house: &HouseSnapshot, source: Coord, at: Coord) -> AtlasPublicCell {
             }
         }
     }
+}
+
+fn front(chart: &Chart) -> AtlasPublicFront {
+    let mut front = AtlasPublicFront::default();
+    for at in Coord::all() {
+        match chart.survey(at) {
+            Survey::Lit {
+                light: Light::Dim, ..
+            } => front.dim.push(public_place(at)),
+            Survey::Taken { .. } => front.taken.push(public_place(at)),
+            Survey::Dark
+            | Survey::Scouted
+            | Survey::Lit {
+                light: Light::Steady,
+                ..
+            } => {}
+        }
+    }
+    front
 }
 
 fn mark(house: &HouseSnapshot, source: Coord, at: Coord) -> Option<AtlasPublicMark> {
@@ -307,8 +333,9 @@ fn ships(house: &HouseSnapshot) -> AtlasPublicShips {
 
 // The log
 
-/// The sector a deed is of. A line of one that is not lit stays in the house,
-/// whatever the deed. `None` for a deed that says no place, whose sentence
+/// The sector a line names: the one a deed is of, or the base it counts
+/// sectors from. A line of one that is not lit stays in the house, whatever
+/// the deed. `None` for a deed that says no place, whose sentence
 /// has none either: the source's is the house's to know until it is lit.
 fn place(deed: &Deed) -> Option<Coord> {
     match deed {
@@ -327,9 +354,12 @@ fn place(deed: &Deed) -> Option<Coord> {
         | Deed::OutpostStood { at }
         | Deed::OutpostRaised { at, .. }
         | Deed::WaveBeaten { at, .. }
+        | Deed::Held { at }
+        | Deed::TakenBack { at }
         | Deed::SiegeOpened { at, .. }
         | Deed::SiegeHeld { at, .. }
         | Deed::SiegeLost { at, .. } => Some(*at),
+        Deed::WentDim { past, .. } | Deed::Lost { past, .. } => Some(*past),
         Deed::VoiceBeaten { .. }
         | Deed::VoiceSilenced { .. }
         | Deed::VoiceReturned { .. }
@@ -402,6 +432,19 @@ fn sentence(house: &HouseSnapshot, line: &LogLine) -> Option<String> {
             format!("Outpost {} is a {} now.", sector(at), level_name(*to))
         }
         Deed::WaveBeaten { at, .. } => format!("{} beat a wave at outpost {}.", who, sector(at)),
+        Deed::Held { at } => format!("{} held {} against the dark.", who, sector(at)),
+        Deed::TakenBack { at } => format!("{} took {} back from the dark.", who, sector(at)),
+        // How many, and not which: what was lost is not lit.
+        Deed::WentDim { past, sectors } => format!(
+            "The dark is on {} past {}.",
+            count(number(sectors.len()), "sector", "sectors"),
+            base_name(*past)
+        ),
+        Deed::Lost { past, sectors } => format!(
+            "The dark took {} past {}.",
+            count(number(sectors.len()), "sector", "sectors"),
+            base_name(*past)
+        ),
         Deed::VoiceBeaten { voice } => format!("{} won against {}.", who, voice.name()),
         Deed::HeartBeaten => format!("{} won against the heart of the Old Signal.", who),
         Deed::WorldOpened => "A new map opened. All of it is dark.".to_string(),
@@ -442,6 +485,13 @@ fn level_name(level: OutpostLevel) -> &'static str {
         OutpostLevel::Post => "post",
         OutpostLevel::Yard => "yard",
         OutpostLevel::Beacon => "beacon",
+    }
+}
+
+fn base_name(at: Coord) -> String {
+    match at == HOME {
+        true => "home".to_string(),
+        false => format!("outpost {}", sector_name(at)),
     }
 }
 

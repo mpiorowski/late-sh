@@ -20,6 +20,7 @@ use crate::app::atlas::name::SiteName;
 use crate::app::atlas::ship::captain::Captain;
 use crate::app::atlas::unit::{CaptainId, ExpeditionId};
 use crate::app::atlas::voyage::model::{ExpeditionReport, HelmOrder, HelmRefusal, Told};
+use crate::app::atlas::voyage::rumour::Ring;
 use crate::app::atlas::world::{Coord, SiteSlot};
 
 /// What a captain asks.
@@ -74,7 +75,11 @@ impl CaptainCommand {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CaptainDone {
     /// An order at the helm, fuel passed or a fight finished.
-    Helm(Told),
+    Helm {
+        told: Told,
+        /// The rumours that came with it, for nobody but this captain.
+        heard: Vec<Ring>,
+    },
     Dock(DockOrder),
     OutpostPaid {
         at: Coord,

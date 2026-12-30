@@ -12,12 +12,13 @@
 //! Private to `service/`.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::ops::Range;
 
 use anyhow::{Context, Result, bail};
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Duration, NaiveDate, Utc};
 use late_core::models::atlas::{
     AtlasCaptain, AtlasDeed, AtlasFind, AtlasFindParams, AtlasGift, AtlasOutpost, AtlasRest,
-    AtlasSector, AtlasSiege, AtlasSiegeParams, AtlasWorld, AtlasWorldState, AtlasWreck,
+    AtlasSector, AtlasSiege, AtlasSiegeParams, AtlasSpot, AtlasWorld, AtlasWorldState, AtlasWreck,
     AtlasWreckParams,
 };
 use serde_json::Value;
@@ -39,8 +40,10 @@ use crate::app::atlas::voyage::flight;
 use crate::app::atlas::voyage::model::{Cargo, Clock, Facing};
 use crate::app::atlas::world::Coord;
 
-/// How long after they last played a captain still counts as active: ended a
-/// fight, lit a sector, had an expedition land or gave to an outpost.
+/// How long after they last played a captain still counts as active. Playing
+/// is an order to the ship, fuel passed on, a fight flown to its end, or
+/// salvage for an outpost, while the world is open. A ship that lands by
+/// itself, work at a dock, a name given and a report read are not.
 const ACTIVE_FOR: Duration = Duration::days(7);
 
 /// The rows of the shared map, for the rules and for the snapshot alike.
@@ -62,10 +65,12 @@ pub(super) async fn read_map(
     })
 }
 
-/// How many captains played in the last week.
+/// How many captains played in the last week, the last world's included: a
+/// house is as big on the first day of a world as on the last of the one
+/// before.
 pub(super) async fn active(client: &impl GenericClient, now: DateTime<Utc>) -> Result<u32> {
     let flown = AtlasCaptain::count_flown_since(client, now - ACTIVE_FOR).await?;
-    u32::try_from(flown).context("counting the active captains")
+    u32::try_from(flown).context("counting the captains who played")
 }
 
 /// What a ledger wrote.
@@ -81,8 +86,11 @@ pub(super) struct Ledger<'a, 't> {
     tx: &'a Transaction<'t>,
     world_id: Uuid,
     /// As it stood when the ledger was opened, but for the sieges, the
-    /// outposts and the signal, which a deed can move on at once.
+    /// outposts, the signal and what a night does to the chart, which a deed
+    /// can move on at once.
     pub(super) map: HouseMap,
+    /// The last day whose night was done.
+    pub(super) night: NaiveDate,
     /// The signal as stored, to move it on from.
     signal: Option<Value>,
     outposts: Vec<AtlasOutpost>,
@@ -109,6 +117,7 @@ impl<'a, 't> Ledger<'a, 't> {
             tx,
             world_id: world.id,
             map,
+            night: rows.state.night,
             signal: rows.state.signal,
             outposts: rows.outposts,
             captains: BTreeMap::new(),
@@ -322,6 +331,34 @@ impl<'a, 't> Ledger<'a, 't> {
                     .await?
             }
             Deed::HeartBeaten => self.beat_signal(captain()?, Facing::Heart, at).await?,
+            Deed::Held { at: sector } => {
+                Applied::first(AtlasSector::hold_in_tx(tx, world_id, spot(*sector)).await?)
+            }
+            Deed::TakenBack { at: sector } => {
+                Applied::first(AtlasSector::take_back_in_tx(tx, world_id, spot(*sector)).await?)
+            }
+            Deed::WentDim { sectors, .. } => {
+                let spots: Vec<AtlasSpot> = sectors.iter().copied().map(spot).collect();
+                let dimmed = AtlasSector::dim_in_tx(tx, world_id, &spots, at).await?;
+                if dimmed != spots.len() as u64 {
+                    bail!("the dark was on some of these atlas sectors already: {sectors:?}");
+                }
+                for sector in sectors {
+                    self.map.chart.dim(*sector);
+                }
+                Applied::HAPPENED
+            }
+            Deed::Lost { sectors, .. } => {
+                let spots: Vec<AtlasSpot> = sectors.iter().copied().map(spot).collect();
+                let taken = AtlasSector::take_in_tx(tx, world_id, &spots, at).await?;
+                if taken != spots.len() as u64 {
+                    bail!("the dark had some of these atlas sectors already: {sectors:?}");
+                }
+                for sector in sectors {
+                    self.map.chart.take(*sector);
+                }
+                Applied::HAPPENED
+            }
             Deed::HeartFell => {
                 self.finish_world(at).await?;
                 Applied::HAPPENED
@@ -475,6 +512,25 @@ impl<'a, 't> Ledger<'a, 't> {
             self.write(None, vec![deed], self.clock.now).await?;
         }
         Ok(())
+    }
+
+    /// How many captains last played in this world within `window`.
+    pub(super) async fn played_in(&self, window: Range<DateTime<Utc>>) -> Result<u32> {
+        let flown = AtlasCaptain::count_flown_in_world(self.tx, self.world_id, window).await?;
+        u32::try_from(flown).context("counting the captains who played in a world")
+    }
+
+    /// They played just now (see [`ACTIVE_FOR`]). Asked before what they did is
+    /// written, so whoever ends the world played in it: once it is over
+    /// nothing in it is play.
+    pub(super) async fn note_play(&self, me: CaptainId) -> Result<()> {
+        match self.map.phase {
+            WorldPhase::Open => {
+                let now = self.clock.now;
+                AtlasCaptain::note_flown_in_tx(self.tx, self.world_id, me.0, now).await
+            }
+            WorldPhase::Closed { .. } => Ok(()),
+        }
     }
 
     /// Lay out an outpost with the first salvage in it, or put more into
