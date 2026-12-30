@@ -14,3 +14,9 @@ test-group = 'late-ssh-db'
 [[profile.default.overrides]]
 filter = 'test(arena_report)'
 slow-timeout = { period = "60s", terminate-after = 15 }
+
+# The atlas world simulation plays a whole house for months through the real
+# rules: thirty captains for 140 days is close to three minutes on its own.
+[[profile.default.overrides]]
+filter = 'test(world_report) | test(a_house_of)'
+slow-timeout = { period = "60s", terminate-after = 15 }
