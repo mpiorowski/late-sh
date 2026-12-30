@@ -1,14 +1,16 @@
-//! What the house does together: the Old Signal, a siege, the front, the
-//! outposts, and who is out there. A row each, and everything about the one
-//! that is picked. Pure.
+//! What the house does together: the Old Signal and the bearings that find
+//! it, a siege, the front, the outposts, and who is out there. A row each,
+//! and everything about the one that is picked. Pure.
 
 use super::chart;
 use super::front;
 use super::rows::{Row, head, pair, say};
-use super::scene::Scene;
+use super::scene::{Scene, jumps};
 use super::words::{self, Said, Tone, said};
 use crate::app::atlas::base::model::{OutpostLevel, OutpostState};
 use crate::app::atlas::base::outpost;
+use crate::app::atlas::expedition::Survey;
+use crate::app::atlas::house::bearing::Bearing;
 use crate::app::atlas::house::model::{OldSignal, OwnedWreck, Siege};
 use crate::app::atlas::records::{Keeper, Kept};
 use crate::app::atlas::service::rows::{ShipOut, Trip};
@@ -37,6 +39,10 @@ pub(super) enum Affair {
         at: Coord,
         keeper: Keeper,
     },
+    /// The source is still to be found; `at` is new ground past the wall.
+    Bearings {
+        at: Coord,
+    },
     Outpost {
         at: Coord,
     },
@@ -59,6 +65,7 @@ impl Affair {
             | Affair::Dim { at }
             | Affair::Lost { at }
             | Affair::Won { at, .. }
+            | Affair::Bearings { at }
             | Affair::Outpost { at }
             | Affair::Wreck { at, .. }
             | Affair::Ship { at, .. } => at,
@@ -73,6 +80,40 @@ pub(super) fn trip_at(trip: &Trip) -> Coord {
         Trip::Expedition { target, .. } => *target,
         Trip::Homeward { to, .. } => *to,
     }
+}
+
+/// How far the house is with finding the source. Nothing before its first
+/// bearing: a count of something nobody has met says nothing.
+pub(super) fn bearings(scene: &Scene<'_>) -> Option<Said> {
+    let bearings = scene.map().bearings;
+    if scene.is_closed() {
+        return None;
+    }
+    // First: a fix can come of fewer than it takes.
+    if bearings.is_fix() {
+        return Some(said(Tone::Good, "the house has its fix"));
+    }
+    match bearings.taken() {
+        0 => None,
+        taken => Some(said(
+            Tone::Plain,
+            format!("{taken} of {} bearings", Bearing::FIX.get()),
+        )),
+    }
+}
+
+/// Where the next bearing can be taken: past the wall and never lit, beside
+/// the light if there is such a place, and the nearest to the ship of those.
+fn new_ground(scene: &Scene<'_>) -> Option<Coord> {
+    let chart = &scene.map().chart;
+    let is_new = |at: &Coord| match chart.survey(*at) {
+        Survey::Dark | Survey::Scouted => at.is_deep(),
+        Survey::Lit { .. } | Survey::Taken { .. } => false,
+    };
+    let is_far_from_light = |at: Coord| !at.neighbours().any(|near| chart.is_lit(near));
+    Coord::all()
+        .filter(is_new)
+        .min_by_key(|at| (is_far_from_light(*at), jumps(scene.at(), *at)))
 }
 
 /// What burns first.
@@ -92,6 +133,8 @@ pub(super) fn affairs(scene: &Scene<'_>) -> Vec<Affair> {
     let won = front::won(scene)
         .into_iter()
         .map(|(at, keeper)| Affair::Won { at, keeper });
+    let is_sought = scene.source().is_none() && bearings(scene).is_some();
+    let sought = is_sought.then(|| new_ground(scene)).flatten();
     let outposts = map
         .outposts
         .iter()
@@ -115,6 +158,7 @@ pub(super) fn affairs(scene: &Scene<'_>) -> Vec<Affair> {
         .chain(dim)
         .chain(lost)
         .chain(won)
+        .chain(sought.map(|at| Affair::Bearings { at }))
         .chain(outposts)
         .chain(wrecks)
         .chain(ships)
@@ -179,6 +223,10 @@ pub(super) fn affair_line(scene: &Scene<'_>, affair: Affair) -> (Said, Said) {
                 },
             ),
             said(Tone::Plain, format!("by {}", scene.whom(keeper.captain))),
+        ),
+        Affair::Bearings { .. } => (
+            said(Tone::Plain, "The source"),
+            bearings(scene).unwrap_or_else(|| said(Tone::Faint, "over")),
         ),
         Affair::Outpost { at } => (
             said(Tone::Plain, words::opening(&words::base_name(at))),
@@ -269,6 +317,7 @@ pub(super) fn affair(scene: &Scene<'_>, affair: Affair) -> Vec<Row> {
             rows
         }
         Affair::Won { at, .. } => chart::card(scene, at),
+        Affair::Bearings { at } => bearing_rows(scene, at),
         Affair::Outpost { at } => outpost_rows(scene, at),
         Affair::Wreck { at, .. } | Affair::Ship { at, .. } => {
             let mut rows = chart::card(scene, at);
@@ -362,12 +411,45 @@ fn front_rows(scene: &Scene<'_>) -> Vec<Row> {
     rows
 }
 
+/// What the bearings are for, how one is taken, and where.
+fn bearing_rows(scene: &Scene<'_>, at: Coord) -> Vec<Row> {
+    let mut rows = vec![head("The source")];
+    rows.extend(so_far(scene));
+    rows.push(say(
+        Tone::Plain,
+        format!(
+            "A reading says which way the source is, never where. {} bearings say where.",
+            Bearing::FIX.get()
+        ),
+    ));
+    rows.push(say(
+        Tone::Plain,
+        "To take one, light new ground past the wall. The first of each day counts, and none is ever lost.",
+    ));
+    rows.push(say(
+        Tone::Faint,
+        format!(
+            "The nearest new ground is {}, {} from you.",
+            sector_name(at),
+            count(jumps(scene.at(), at).into(), "jump", "jumps")
+        ),
+    ));
+    rows
+}
+
+/// [`bearings`] as a sentence.
+fn so_far(scene: &Scene<'_>) -> Option<Row> {
+    let Said { tone, words } = bearings(scene)?;
+    Some(say(tone, format!("{}.", words::opening(&words))))
+}
+
 fn signal(scene: &Scene<'_>, at: Coord) -> Vec<Row> {
     let mut rows = vec![head(format!("The Old Signal, at {}", sector_name(at)))];
+    rows.extend(so_far(scene));
     rows.push(match &scene.map().signal {
         OldSignal::Singing { .. } => say(
             Tone::Plain,
-            "Four voices guard it. Each is silent for a while once enough captains have won against it. All four silent at once open the heart.",
+            "Four voices guard it. Each keeps the wins against it, and falls silent for a week once it has enough. All four silent at once open the heart, so leave the easy ones for last.",
         ),
         OldSignal::Open { until, .. } => say(
             Tone::Good,

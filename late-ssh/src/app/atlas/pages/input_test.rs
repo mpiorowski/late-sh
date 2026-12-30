@@ -8,7 +8,7 @@ use super::chart::{ACTS, Act, offers};
 use super::input::{Reply, handle, handle_escape};
 use super::scene::jumps;
 use super::scenes_test::{
-    DOWN, ENTER, IDA, LARGE, SMALL, Stage, TOMEK, a_busy_house, ago, at_a_cut_off_dock,
+    DOWN, ENTER, IDA, Keeps, LARGE, SMALL, Stage, TOMEK, a_busy_house, ago, at_a_cut_off_dock,
     at_a_station, at_the_end, by_a_nest, command, fitting_on_a_trip, in_an_event, on_a_dim_sector,
     picking_a_voice, spot, the_front,
 };
@@ -553,7 +553,7 @@ fn no_place_offers_a_key_twice() {
     both.map().chart.dim(spot(6, 1));
     both.fly_to(spot(6, 1));
     let dim = on_a_dim_sector();
-    let mut station = at_a_station();
+    let mut station = at_a_station(Keeps::Part);
     station.press(ENTER);
     let cut_off = at_a_cut_off_dock();
     for stage in [

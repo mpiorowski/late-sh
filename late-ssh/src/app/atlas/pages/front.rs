@@ -64,6 +64,8 @@ pub(super) fn lost(scene: &Scene<'_>) -> Vec<Coord> {
         | Deed::WaveBeaten { .. }
         | Deed::Held { .. }
         | Deed::TakenBack { .. }
+        | Deed::BearingTaken { .. }
+        | Deed::FixMade
         | Deed::VoiceBeaten { .. }
         | Deed::HeartBeaten
         | Deed::WorldOpened

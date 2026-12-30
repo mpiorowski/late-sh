@@ -73,6 +73,9 @@
     <div class="mb-12">
         <h2 class="text-xs text-gray-400 mb-3"><span class="text-gray-500">#</span> the old signal</h2>
         <p class="text-sm text-gray-300 leading-relaxed">{{ signal.words }}</p>
+        {% if let Some(bearings) = bearings %}
+        <p class="mt-2 text-sm text-gray-300 leading-relaxed">{{ bearings }}</p>
+        {% endif %}
         {% for voice in signal.voices %}
         <div class="mt-1 text-xs text-gray-400"><span class="text-gray-200">{{ voice.name }}</span> {{ voice.state }}</div>
         {% endfor %}
