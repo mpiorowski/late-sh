@@ -153,6 +153,33 @@ fn power_price(reactor: ShipPoints) -> Option<(ShipPoints, Salvage)> {
     Some((next, Salvage(FIRST_POWER_PRICE + POWER_PRICE_STEP * built)))
 }
 
+/// What it takes to have a ship built and fitted like this one, from nothing:
+/// its power, every level of its systems, its guns and its parts at what they
+/// cost new. The hull is left out: a bigger one is only room for these. A new
+/// captain's ship is worth 87.
+pub(in crate::app::atlas) fn worth(ship: &Ship) -> Salvage {
+    let power = (ShipPoints::START.get()..ship.reactor.get())
+        .filter_map(ShipPoints::new)
+        .filter_map(power_price)
+        .map(|(_, price)| price);
+    let systems = [
+        System::Guns,
+        System::Shields,
+        System::Engines,
+        System::Scanner,
+        System::Medbay,
+    ];
+    let levels = systems.into_iter().flat_map(|system| {
+        let built = level(ship.systems, system).0;
+        (1..=built).map(move |to| level_price(system, Level(to)))
+    });
+    let guns = ship.guns.iter().map(|gun| Item::Gun(*gun));
+    let parts = ship.parts.iter().map(|part| Item::Part(*part));
+    let fitted = guns.chain(parts).filter_map(store::worth);
+    let all = power.chain(levels).chain(fitted);
+    Salvage(all.map(|price| price.0).sum())
+}
+
 /// A captain who has just opened the atlas: `content::hulls::FIRST_SHIP`,
 /// whole, with a full tank, docked at home.
 pub fn new_captain(world: &World, me: CaptainId, today: NaiveDate) -> Captain {
@@ -186,6 +213,8 @@ pub fn new_captain(world: &World, me: CaptainId, today: NaiveDate) -> Captain {
         whereabouts: Whereabouts::Docked { at: HOME },
         today: nothing_had(today),
         marks: 0,
+        been: Vec::new(),
+        rumours: Vec::new(),
     }
 }
 
@@ -255,7 +284,7 @@ fn quote(
                 Err(DockRefusal::NotABase)
             } else if base == at {
                 Err(DockRefusal::NothingToDo)
-            } else if !outpost::reaches(map, at, base) {
+            } else if !outpost::can_move(map, at, base) {
                 Err(DockRefusal::NoLitWay)
             } else {
                 Ok(unpriced(Change::Move(base)))

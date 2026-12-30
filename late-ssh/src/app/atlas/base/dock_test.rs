@@ -1,7 +1,7 @@
 use chrono::{DateTime, Days, NaiveDate, Utc};
 use uuid::Uuid;
 
-use super::dock::{act, level_cap, new_captain, price, sells_for};
+use super::dock::{act, level_cap, new_captain, price, sells_for, worth};
 use super::model::{DockOrder, DockRefusal, Good, OutpostLevel, OutpostState, WareSlot};
 use super::{store, stowage};
 use crate::app::atlas::content::events::EventId;
@@ -350,6 +350,54 @@ fn every_level_costs_more_than_the_one_before_up_to_the_last() {
             DockOrder::UpgradeReactor => assert_eq!(captain.ship.reactor, ShipPoints::CAP),
             _ => {}
         }
+    }
+}
+
+/// A ship is worth what was paid for it: every level, every point of power
+/// and what is fitted, and nothing for what is in the locker.
+#[test]
+fn a_ship_is_worth_what_was_put_into_it() {
+    let map = house();
+    let mut captain = captain(1_000_000);
+    assert_eq!(worth(&captain.ship), Salvage(87));
+    for order in SYSTEMS
+        .map(DockOrder::UpgradeSystem)
+        .into_iter()
+        .chain([DockOrder::UpgradeReactor])
+    {
+        while price(&captain, &map, order, day(0)).is_some() {
+            let (bank, before) = (captain.bank, worth(&captain.ship));
+            act(&mut captain, &map, order, day(0)).expect("it is rich");
+            let paid = bank.0 - captain.bank.0;
+            assert_eq!(worth(&captain.ship).0 - before.0, paid, "{order:?}");
+        }
+    }
+    let armed = worth(&captain.ship);
+    let gun = Item::Gun(captain.ship.guns[0]);
+    act(
+        &mut captain,
+        &map,
+        DockOrder::TakeOutGun { slot: 0 },
+        day(0),
+    )
+    .expect("it comes out");
+    let new = store::worth(gun).expect("a store sells it");
+    assert_eq!(worth(&captain.ship), Salvage(armed.0 - new.0));
+
+    // From a store, and from the counters of stations.
+    for (thing, new) in [
+        (Item::Part(PartId::LongEar), 30),
+        (Item::Part(PartId::SaltLine), 70),
+        (Item::Gun(GunId::Borrower), 65),
+    ] {
+        captain.ship.guns.clear();
+        captain.ship.parts.clear();
+        let bare = worth(&captain.ship);
+        captain.locker = vec![thing];
+        assert_eq!(worth(&captain.ship), bare, "not in the locker");
+        let fit = DockOrder::Fit { locker: 0 };
+        act(&mut captain, &map, fit, day(0)).expect("there is a slot");
+        assert_eq!(worth(&captain.ship), Salvage(bare.0 + new), "{thing:?}");
     }
 }
 

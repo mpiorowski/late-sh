@@ -46,6 +46,7 @@ fn done(
             at: Coord::new(33, 16).expect("on the map"),
             ship: &mut captain.ship,
             designs: &mut captain.designs,
+            rumours: &mut captain.rumours,
             cargo,
             dice: &mut Dice::new(1, Stream::Voyage),
         },
@@ -218,6 +219,25 @@ fn a_look_around_scouts_the_dark_and_a_fight_is_named() {
     // Eight around it, home among them and lit.
     assert_eq!(deeds.len(), 7);
     assert!(!deeds.contains(&Deed::Scouted { at: HOME }));
+}
+
+/// From a few choices, and never as the whole of what came of one: there may
+/// be no station left to hear of.
+#[test]
+fn some_choices_tell_of_a_station() {
+    let mut captain = captain();
+    done(&mut captain, &mut Cargo::EMPTY.clone(), &[Effect::Rumour]);
+    assert_eq!(captain.rumours.len(), 1);
+
+    let tells = |choice: &&Choice| {
+        let mut outcomes = choice.outcomes.iter();
+        outcomes.any(|outcome| outcome.effects.contains(&Effect::Rumour))
+    };
+    let all = || EventId::ALL.into_iter().flat_map(|event| event.spec().bold);
+    assert_eq!(all().filter(tells).count(), 4);
+    for outcome in all().flat_map(|choice| choice.outcomes) {
+        assert_ne!(outcome.effects, [Effect::Rumour], "{}", outcome.text);
+    }
 }
 
 /// What every outcome takes is a price, and what only bad luck takes is not.

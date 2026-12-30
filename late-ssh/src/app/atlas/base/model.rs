@@ -143,6 +143,8 @@ pub enum DockRefusal {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OutpostRefusal {
     BadGround(BadGround),
+    /// A station is there, and its keeper wants no base on the doorstep.
+    OnStation,
     /// The ship is not there on a trip, with nothing else going on.
     NotThere,
     NoOutpost,

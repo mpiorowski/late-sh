@@ -3,14 +3,16 @@ use std::time::Duration;
 use chrono::{DateTime, Days, TimeDelta, Utc};
 use uuid::Uuid;
 
-use super::encounter::{self, holds, scan_needs, tier};
+use super::encounter::{self, holds, scan_needs, shade, tier};
 use super::flight::{act, base_fell, come_home, fight_over, pass_fuel};
 use super::hunt::{self, Hunt};
 use super::model::{
     Cargo, ChoiceId, Clock, Encounter, Facing, HelmDone, HelmOrder, HelmRefusal, Situation, Stakes,
     Told, Voyage, VoyageEnd, Wreck,
 };
-use crate::app::atlas::base::model::{DockOrder, Good, OutpostLevel, OutpostState, WareSlot};
+use crate::app::atlas::base::model::{
+    DockOrder, DockRefusal, Good, OutpostLevel, OutpostState, WareSlot,
+};
 use crate::app::atlas::base::{dock, store, stowage};
 use crate::app::atlas::content::conditions::ConditionId;
 use crate::app::atlas::content::model::{PartEffect, Requirement};
@@ -194,7 +196,8 @@ fn a_trip_out_and_back_banks_what_it_found() {
         launched,
         Ok(HelmDone {
             deeds: vec![],
-            told: Told::Launched
+            told: Told::Launched,
+            heard: vec![],
         })
     );
     assert_eq!(
@@ -215,6 +218,7 @@ fn a_trip_out_and_back_banks_what_it_found() {
             told: Told::Arrived {
                 met: Some(Encounter::Still)
             },
+            heard: vec![],
         }
     );
     let trip = voyage(&mut captain).clone();
@@ -233,7 +237,8 @@ fn a_trip_out_and_back_banks_what_it_found() {
         back,
         HelmDone {
             deeds: vec![],
-            told: Told::Arrived { met: None }
+            told: Told::Arrived { met: None },
+            heard: vec![],
         }
     );
     let docked = ask(&mut captain, &lit, HelmOrder::Dock).expect("home is a base");
@@ -301,6 +306,7 @@ fn leaving_a_fight_goes_back_and_scouts_what_was_there() {
                     gained: Cargo::EMPTY,
                     ended: None
                 },
+                heard: vec![],
             }
         );
         assert_eq!(voyage(&mut captain).at, beside);
@@ -349,6 +355,7 @@ fn a_fight_lost_is_a_wreck_and_a_tow() {
                     gained: Cargo::EMPTY,
                     ended: Some(VoyageEnd::Wrecked { at, by }),
                 },
+                heard: vec![],
             }
         );
         let mut expected = before;
@@ -493,6 +500,7 @@ fn a_scan_scouts_for_everyone_and_takes_a_jump_of_fuel() {
     let scanned = HelmDone {
         deeds: vec![Deed::Scouted { at }],
         told: Told::Scanned(holds(&map.world, at)),
+        heard: vec![],
     };
     let mut free = captain.clone();
     assert_eq!(ask(&mut captain, &map, order), Ok(scanned.clone()));
@@ -525,6 +533,7 @@ fn a_lit_sector_is_searched_for_its_hidden_sites() {
                 Ok(HelmDone {
                     deeds,
                     told: Told::Searched { site: Some(slot) },
+                    ..
                 }) => {
                     assert_eq!(deeds, [Deed::Found { at, slot }]);
                     map.chart.find(at, slot);
@@ -533,6 +542,7 @@ fn a_lit_sector_is_searched_for_its_hidden_sites() {
                 Ok(HelmDone {
                     deeds,
                     told: Told::Searched { site: None },
+                    ..
                 }) => assert_eq!(deeds, []),
                 Ok(done) => panic!("{done:?}"),
                 Err(refusal) => {
@@ -612,7 +622,8 @@ fn adrift() -> (Captain, HouseMap, Coord) {
         done,
         HelmDone {
             deeds: vec![Deed::WentAdrift { at }],
-            told: Told::Ended(VoyageEnd::Adrift { at })
+            told: Told::Ended(VoyageEnd::Adrift { at }),
+            heard: vec![],
         }
     );
     (captain, map, at)
@@ -698,7 +709,8 @@ fn another_captain_can_pass_fuel_but_not_their_last() {
                 to: other(),
                 fuel: Fuel(3)
             }],
-            told: Told::FuelPassed { fuel: Fuel(3) }
+            told: Told::FuelPassed { fuel: Fuel(3) },
+            heard: vec![],
         })
     );
     assert_eq!(helper.ship.tank, Fuel(tank - 3));
@@ -723,7 +735,7 @@ fn the_autopilot_brings_a_ship_home_on_half_the_fuel_and_real_time() {
         "five sectors take three"
     );
     captain.ship.tank = Fuel(4);
-    let lands_at = now() + TimeDelta::hours(24);
+    let lands_at = now() + TimeDelta::hours(12);
     let done = ask(&mut captain, &map, HelmOrder::HandOver).expect("enough");
     assert_eq!(done.told, Told::HandedOver { lands_at });
     assert_eq!(captain.ship.tank, Fuel(1));
@@ -745,6 +757,75 @@ fn the_autopilot_brings_a_ship_home_on_half_the_fuel_and_real_time() {
     let mut at_base = out_at(HOME);
     let done = ask(&mut at_base, &map, HelmOrder::HandOver).expect("nowhere to go");
     assert!(matches!(done.told, Told::Ended(VoyageEnd::Docked { .. })));
+}
+
+/// An outpost six sectors out with a lit road home, and a captain docked at
+/// it.
+fn at_an_outpost() -> (Captain, HouseMap) {
+    let mut map = house();
+    let post = on(38, 16);
+    map.outposts.push(standing(post, OutpostLevel::Post));
+    for x in 33..38 {
+        map.chart.light(on(x, 16));
+    }
+    let mut captain = captain();
+    captain.whereabouts = Whereabouts::Docked { at: post };
+    (captain, map)
+}
+
+/// Nobody is stranded: a sound ship can fly the gap or be fetched, for
+/// nothing and in as long as an expedition from there takes.
+#[test]
+fn a_ship_that_is_cut_off_is_towed_home_for_nothing() {
+    let (mut captain, mut map) = at_an_outpost();
+    let order = HelmOrder::TowHome;
+    assert_eq!(refused(&captain, &map, order), HelmRefusal::RoadHome);
+    let at_home = self::captain();
+    assert_eq!(refused(&at_home, &map, order), HelmRefusal::RoadHome);
+    map.chart.take(on(35, 16));
+    let docked = captain.clone();
+    let done = ask(&mut captain, &map, order).expect("the road is cut");
+    let lands_at = now() + TimeDelta::hours(24);
+    assert_eq!((done.deeds, done.told), (vec![], Told::Towed { lands_at }));
+    assert_eq!(refused(&captain, &map, order), HelmRefusal::NotDocked);
+    let early = lands_at - TimeDelta::seconds(1);
+    assert_eq!(come_home(&mut captain, early), None);
+    let (at, banked) = (HOME, Cargo::EMPTY);
+    let landed = come_home(&mut captain, lands_at);
+    assert_eq!(landed, Some(VoyageEnd::Docked { at, banked }));
+    let whereabouts = Whereabouts::Docked { at: HOME };
+    assert_eq!(
+        captain,
+        Captain {
+            whereabouts,
+            ..docked
+        }
+    );
+}
+
+/// The same tow for every ship, whatever is wrong with it and also when the
+/// world is finished: none is home at once from a base that stands.
+#[test]
+fn a_ship_that_cannot_fly_waits_for_the_same_tow() {
+    let (sound, mut map) = at_an_outpost();
+    map.chart.take(on(35, 16));
+    let [mut empty, mut broken, mut dry] = [sound.clone(), sound.clone(), sound.clone()];
+    empty.ship.crew.clear();
+    broken.ship.hull = HullPoints(0);
+    dry.ship.tank = Fuel(0);
+    let lands_at = now() + TimeDelta::hours(24);
+    for phase in [WorldPhase::Open, ending::close(now())] {
+        map.phase = phase;
+        for mut captain in [&sound, &empty, &broken, &dry].map(Captain::clone) {
+            let home = DockOrder::MoveTo { base: HOME };
+            let at_once = dock::act(&mut captain, &map, home, now().date_naive());
+            assert_eq!(at_once, Err(DockRefusal::NoLitWay));
+            let done = ask(&mut captain, &map, HelmOrder::TowHome).expect("the road is cut");
+            assert_eq!((done.deeds, done.told), (vec![], Told::Towed { lands_at }));
+            come_home(&mut captain, lands_at).expect("it is due");
+            assert_eq!(captain.whereabouts, Whereabouts::Docked { at: HOME });
+        }
+    }
 }
 
 /// Half to whoever gets there and half to whose it was, or all of it for
@@ -887,7 +968,8 @@ fn the_source_is_lit_when_the_heart_falls() {
             deeds: vec![Deed::Scouted { at }],
             told: Told::Arrived {
                 met: Some(Encounter::OldSignal)
-            }
+            },
+            heard: vec![],
         }
     );
     map.chart.scout(at);
@@ -1075,6 +1157,7 @@ fn an_event_somebody_else_settled_gives_nothing() {
     let gone = HelmDone {
         deeds: vec![],
         told: Told::EventGone,
+        heard: vec![],
     };
     let safe = HelmOrder::Choose(ChoiceId::Safe);
     map.chart.light(at);
@@ -1199,4 +1282,151 @@ fn a_tow_costs_a_sound_ship_nothing() {
     assert!(hull > HullPoints(10));
     ask(&mut captain, &map, HelmOrder::AbandonCargo).expect("adrift");
     assert_eq!(captain.ship.hull, hull);
+}
+
+/// A sector the house has lit past the shallows, dim, with a captain in it
+/// who came from beside it.
+fn at_a_dim_sector() -> (Captain, HouseMap, Coord) {
+    let mut map = house();
+    let (at, _) = nearest(|world, at| at.distance(HOME) > Distance(4) && is_event(world, at));
+    map.chart.light(at);
+    map.chart.dim(at);
+    let mut captain = out_at(at);
+    voyage(&mut captain).came_from = at.neighbours().next().expect("it has neighbours");
+    (captain, map, at)
+}
+
+#[test]
+fn a_dim_sector_is_crossed_like_any_other_and_held_by_a_fight() {
+    let (mut captain, mut map, at) = at_a_dim_sector();
+    let trip = voyage(&mut captain);
+    trip.at = trip.came_from;
+    let crossed = ask(&mut captain, &map, HelmOrder::Jump { to: at }).expect("one jump");
+    assert_eq!(crossed.told, Told::Arrived { met: None });
+    let tank = captain.ship.tank;
+
+    let foe = shade(&map, at).expect("the dark is on it").foe;
+    let done = ask(&mut captain, &map, HelmOrder::Hold).expect("it is dim");
+    assert_eq!((done.deeds, done.told), (vec![], Told::Faced { foe }));
+    let won = over(&mut captain, &map, FightEnd::Won);
+    assert_eq!(won.deeds, [Deed::Held { at }]);
+    let pays = hunt::pays(foe, &captain.ship);
+    let trip = voyage(&mut captain);
+    assert_eq!((trip.cargo.salvage, trip.at), (pays, at));
+    assert_eq!(trip.lit, [], "it was lit all along");
+    assert_eq!(captain.ship.tank, tank);
+
+    map.chart.light(at);
+    assert_eq!(
+        refused(&captain, &map, HelmOrder::Hold),
+        HelmRefusal::NotDim
+    );
+}
+
+/// Whoever is second is paid, and holds nothing. Nor does whoever leaves.
+#[test]
+fn a_dim_sector_is_held_once() {
+    let (mut captain, mut map, at) = at_a_dim_sector();
+    let before = captain.clone();
+    ask(&mut captain, &map, HelmOrder::Hold).expect("it is dim");
+    let fighting = captain.clone();
+    let left = over(&mut captain, &map, FightEnd::Left);
+    assert_eq!(left.deeds, []);
+    let from = voyage(&mut captain).came_from;
+    assert_eq!(voyage(&mut captain).at, from);
+    captain = before;
+    ask(&mut captain, &map, HelmOrder::Hold).expect("and again, the same day");
+
+    map.chart.light(at);
+    let mut second = fighting;
+    let won = over(&mut second, &map, FightEnd::Won);
+    assert_eq!(won.deeds, []);
+    assert!(voyage(&mut second).cargo.salvage > Salvage(0));
+}
+
+/// A shade is in it and not the event it held, and whoever beats it lights
+/// it again, with nothing left to find.
+#[test]
+fn a_sector_the_dark_took_is_taken_back() {
+    let (mut captain, mut map, at) = at_a_dim_sector();
+    map.chart.take(at);
+    assert_eq!(
+        refused(&captain, &map, HelmOrder::Hold),
+        HelmRefusal::NotDim
+    );
+    assert_eq!(
+        refused(&captain, &map, HelmOrder::Scan { at }),
+        HelmRefusal::NothingToScan
+    );
+    let trip = voyage(&mut captain);
+    trip.at = trip.came_from;
+    let tank = captain.ship.tank;
+    let there = shade(&map, at).expect("the dark has it");
+    let done = ask(&mut captain, &map, HelmOrder::Jump { to: at }).expect("one jump");
+    assert_eq!(done.told, Told::Faced { foe: there.foe });
+    let Situation::Fight { fight, stakes } = &voyage(&mut captain).now else {
+        panic!("the fight should be on");
+    };
+    assert_eq!(
+        (*stakes, fight.condition),
+        (Stakes::TakeBack, there.condition)
+    );
+
+    let mut lost = captain.clone();
+    let deeds = over(&mut lost, &map, FightEnd::Left).deeds;
+    assert_eq!(deeds, [], "what is there was known");
+
+    let won = over(&mut captain, &map, FightEnd::Won);
+    assert_eq!(won.deeds, [Deed::TakenBack { at }]);
+    let bounty = hunt::pays(there.foe, &captain.ship);
+    let trip = voyage(&mut captain);
+    assert!(trip.cargo.salvage > bounty, "as a nest pays");
+    assert_eq!(trip.lit, [at]);
+    assert_eq!(captain.ship.tank, tank, "the jump is given back");
+}
+
+/// The one who comes second fought for it all the same: it pays as a nest
+/// does, and only the jump is not given back.
+#[test]
+fn a_sector_is_taken_back_once() {
+    let (mut captain, mut map, at) = at_a_dim_sector();
+    map.chart.take(at);
+    let trip = voyage(&mut captain);
+    trip.at = trip.came_from;
+    let foe = shade(&map, at).expect("the dark has it").foe;
+    ask(&mut captain, &map, HelmOrder::Jump { to: at }).expect("one jump");
+    let tank = captain.ship.tank;
+
+    map.chart.light(at);
+    let won = over(&mut captain, &map, FightEnd::Won);
+    assert_eq!(won.deeds, []);
+    let bounty = hunt::pays(foe, &captain.ship);
+    let trip = voyage(&mut captain);
+    assert!(trip.cargo.salvage > bounty, "as a nest pays");
+    assert_eq!(trip.lit, []);
+    assert_eq!(captain.ship.tank, tank);
+}
+
+/// A fight and an event wait for their captain as long as it takes, and the
+/// sector under them does not. A fight to hold one is paid as that, and gives
+/// no fuel back: it took none.
+#[test]
+fn a_night_may_pass_in_the_middle_of_something() {
+    let (mut captain, mut map, at) = at_a_dim_sector();
+    captain.ship.tank = Fuel(4);
+    let foe = shade(&map, at).expect("the dark is on it").foe;
+    ask(&mut captain, &map, HelmOrder::Hold).expect("it is dim");
+    map.chart.take(at);
+    let won = over(&mut captain, &map, FightEnd::Won);
+    assert_eq!(won.deeds, [Deed::TakenBack { at }], "too late to hold it");
+    assert_eq!(captain.ship.tank, Fuel(4));
+    let pays = hunt::pays(foe, &captain.ship);
+    let trip = voyage(&mut captain);
+    assert_eq!((trip.cargo.salvage, &trip.lit[..]), (pays, &[][..]));
+
+    let mut captain = out_at(at.neighbours().next().expect("it has neighbours"));
+    ask(&mut captain, &house(), HelmOrder::Jump { to: at }).expect("one jump");
+    let gone = ask(&mut captain, &map, HelmOrder::Choose(ChoiceId::Safe)).expect("it is over");
+    assert_eq!((gone.deeds, gone.told), (vec![], Told::EventGone));
+    assert_eq!(voyage(&mut captain).now, Situation::Clear);
 }

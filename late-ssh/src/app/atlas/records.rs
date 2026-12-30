@@ -11,7 +11,9 @@ use late_core::models::atlas::{AtlasFind, AtlasPlayer, AtlasSpot, AtlasWorld};
 use late_core::models::atlas_public::{AtlasPublicPlace, AtlasPublicSite};
 
 use super::expedition::Salvage;
+use super::house::model::{Deed, LogLine};
 use super::name::SiteName;
+use super::unit::CaptainId;
 use super::world::{Coord, Site, SiteSlot, World, WorldSeed};
 
 /// A site somebody found.
@@ -33,6 +35,69 @@ pub struct FindRecord {
 pub struct Giver {
     pub player: AtlasPlayer,
     pub salvage: Salvage,
+}
+
+/// Somebody who won a sector from the dark, for its card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Keeper {
+    pub how: Kept,
+    /// `None` once the account is gone.
+    pub captain: Option<CaptainId>,
+    pub at: DateTime<Utc>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kept {
+    /// It was dim, and was not lost.
+    Held,
+    /// The dark had it.
+    TookBack,
+}
+
+/// Everybody who kept a sector, by sector, in the order of `log`. A line of
+/// the log is all that is stored of it.
+pub fn keepers(log: &[LogLine]) -> HashMap<Coord, Vec<Keeper>> {
+    let mut keepers: HashMap<Coord, Vec<Keeper>> = HashMap::new();
+    for line in log {
+        let (at, how) = match &line.deed {
+            Deed::Held { at } => (*at, Kept::Held),
+            Deed::TakenBack { at } => (*at, Kept::TookBack),
+            Deed::Scouted { .. }
+            | Deed::Lit { .. }
+            | Deed::Found { .. }
+            | Deed::Named { .. }
+            | Deed::LockOpened { .. }
+            | Deed::CrewLost { .. }
+            | Deed::Wrecked { .. }
+            | Deed::WreckRecovered { .. }
+            | Deed::WentAdrift { .. }
+            | Deed::FuelPassed { .. }
+            | Deed::OutpostStarted { .. }
+            | Deed::OutpostGiven { .. }
+            | Deed::OutpostStood { .. }
+            | Deed::OutpostRaised { .. }
+            | Deed::WaveBeaten { .. }
+            | Deed::VoiceBeaten { .. }
+            | Deed::HeartBeaten
+            | Deed::WorldOpened
+            | Deed::WentDim { .. }
+            | Deed::Lost { .. }
+            | Deed::SiegeOpened { .. }
+            | Deed::SiegeHeld { .. }
+            | Deed::SiegeLost { .. }
+            | Deed::VoiceSilenced { .. }
+            | Deed::VoiceReturned { .. }
+            | Deed::HeartOpened { .. }
+            | Deed::HeartShut
+            | Deed::HeartFell => continue,
+        };
+        keepers.entry(at).or_default().push(Keeper {
+            how,
+            captain: line.captain,
+            at: line.at,
+        });
+    }
+    keepers
 }
 
 /// Every find, by sector. `number` is which atlas this is

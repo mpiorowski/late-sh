@@ -6,9 +6,10 @@ use uuid::Uuid;
 use super::dock;
 use super::model::{OutpostLevel, OutpostRefusal, OutpostState};
 use super::outpost::{
-    FIRST_STONE, Given, bases, give, next_cost, reaches, shelter, start, to_go, under_beacon,
+    FIRST_STONE, Given, bases, can_move, give, next_cost, reaches, shelter, start, to_go,
+    under_beacon,
 };
-use crate::app::atlas::expedition::{BadGround, RollSeed, Salvage};
+use crate::app::atlas::expedition::{BadGround, OUTPOST_SPACING, RollSeed, Salvage};
 use crate::app::atlas::house::ending;
 use crate::app::atlas::house::model::{Deed, HouseMap, OutpostOnMap};
 use crate::app::atlas::ship::captain::{Captain, Whereabouts};
@@ -195,6 +196,35 @@ fn salvage_is_refused_and_kept() {
     assert_eq!(captain, before);
 }
 
+/// A dark one says no more than any dark sector does. Beside a station there
+/// is room like anywhere.
+#[test]
+fn nobody_builds_on_a_station() {
+    let mut map = house(32);
+    let stations = map.world.stations().iter().map(|station| station.at);
+    let grounds: Vec<Coord> = stations
+        .filter(|at| at.distance(HOME) >= OUTPOST_SPACING)
+        .collect();
+    for at in grounds {
+        let mut captain = there(rich(100), at);
+        let before = captain.clone();
+        let dark = OutpostRefusal::BadGround(BadGround::Dark);
+        assert_eq!(start(&mut captain, &map, at, FIRST_STONE), Err(dark));
+        map.chart.light(at);
+        let said = start(&mut captain, &map, at, FIRST_STONE);
+        assert_eq!(said, Err(OutpostRefusal::OnStation), "{at:?}");
+        assert_eq!(captain, before);
+
+        let beside = at
+            .neighbours()
+            .find(|near| near.distance(HOME) >= OUTPOST_SPACING)
+            .expect("the far side of it");
+        map.chart.light(beside);
+        let mut captain = there(rich(100), beside);
+        assert!(start(&mut captain, &map, beside, FIRST_STONE).is_ok());
+    }
+}
+
 #[test]
 fn a_fallen_outpost_stands_again_as_a_post() {
     let at = on(38, 16);
@@ -225,10 +255,30 @@ fn a_post_is_dearer_the_farther_out_it_is() {
     assert!(costs.is_sorted_by(|near, far| near < far), "{costs:?}");
 }
 
-/// A small house pays less, each of its captains too, and one that shrinks
-/// while it is saving has what it paid already.
+/// How far out it is sets what each captain pays, and how many they are does
+/// not.
 #[test]
-fn what_a_post_costs_follows_the_size_of_the_house() {
+fn a_captain_pays_the_same_in_a_big_house_and_in_a_small_one() {
+    let costs = |active| {
+        let map = HouseMap {
+            active,
+            ..house(50)
+        };
+        [36, 40, 45, 50].map(|x| {
+            let rising = OutpostState::Rising { paid: Salvage(0) };
+            next_cost(&map, on(x, 16), rising).expect("a post").0
+        })
+    };
+    let a_head = [7, 17, 27, 38];
+    for active in [3, 8, 30, 60] {
+        assert_eq!(costs(active), a_head.map(|one| one * active));
+    }
+    assert_eq!([costs(0), costs(1)], [costs(3); 2], "as three do");
+}
+
+/// A house that shrinks while it is saving has what it paid already.
+#[test]
+fn what_was_paid_counts_when_the_house_is_smaller() {
     let at = on(38, 16);
     let sized = |active| HouseMap {
         active,
@@ -238,11 +288,6 @@ fn what_a_post_costs_follows_the_size_of_the_house() {
         paid: Salvage(paid),
     };
     let cost = |active| next_cost(&sized(active), at, rising(0)).expect("a post").0;
-    let costs = [1, 8, 15, 30, 60].map(cost);
-    assert!(costs.is_sorted(), "{costs:?}");
-    assert!(costs[0] > FIRST_STONE.0 && cost(8) * 30 < cost(30) * 8);
-    assert_eq!(cost(60), cost(600));
-
     let paid = cost(30) - 1;
     assert_eq!(to_go(&sized(30), at, rising(paid)), Some(Salvage(1)));
     let mut map = sized(8);
@@ -262,12 +307,39 @@ fn what_a_post_costs_follows_the_size_of_the_house() {
     );
 }
 
+/// A dim sector is still a road and one the dark took is a gap, until it is
+/// lit again.
 #[test]
-fn ships_move_through_lit_space_and_can_always_come_home() {
+fn a_road_is_cut_where_the_dark_took_a_sector_of_it() {
     let mut map = house(38);
-    let (joined, island) = (on(38, 16), on(50, 20));
-    map.chart.light(island);
-    assert!(reaches(&map, HOME, joined) && reaches(&map, joined, HOME));
-    assert!(!reaches(&map, HOME, island));
-    assert!(reaches(&map, island, HOME));
+    let (post, gap) = (on(38, 16), on(36, 16));
+    let ways = |map: &HouseMap| [reaches(map, HOME, post), reaches(map, post, HOME)];
+    assert_eq!(ways(&map), [true, true]);
+    map.chart.dim(gap);
+    assert_eq!(ways(&map), [true, true]);
+    map.chart.take(gap);
+    assert_eq!(ways(&map), [false, false]);
+    map.chart.light(gap);
+    assert_eq!(ways(&map), [true, true]);
+}
+
+/// With the road cut nothing is moved over the gap at once. A base that fell
+/// is no place to wait, so home takes its ships in, and no other base does.
+#[test]
+fn a_ship_moves_by_road_or_from_a_base_that_fell() {
+    let mut map = house(38);
+    let post = on(38, 16);
+    map.outposts.push(OutpostOnMap {
+        at: post,
+        state: OutpostState::Standing {
+            level: OutpostLevel::Post,
+            toward_next: Salvage(0),
+        },
+    });
+    let ways = |map: &HouseMap| [can_move(map, post, HOME), can_move(map, HOME, post)];
+    assert_eq!(ways(&map), [true, true]);
+    map.chart.take(on(36, 16));
+    assert_eq!(ways(&map), [false, false]);
+    map.outposts[0].state = OutpostState::Fallen { paid: Salvage(0) };
+    assert_eq!(ways(&map), [true, false]);
 }

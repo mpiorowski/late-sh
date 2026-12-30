@@ -8,6 +8,11 @@
 //!   captain who lights it finds its main site;
 //! - jumping away from a fight, or the foe getting away, leaves the sector
 //!   scouted and the ship where it came from (`Voyage::came_from`);
+//! - a dim sector is crossed like any lit one, and its shade is fought by
+//!   asking for it (`HelmOrder::Hold`). In one the dark took, the shade
+//!   fights whoever jumps in, as a nest does. What a win pays goes by which
+//!   of the two it began as, what it does to the map by the sector as it is
+//!   when the fight ends;
 //! - clearing a sector recovers every wreck in it, and so does coming to one
 //!   that is lit, or to the source;
 //! - a ship with an empty tank that is not at a base is adrift as soon as
@@ -18,6 +23,12 @@
 //!   handing over is a way out only while there is some left;
 //! - a wrecked ship with an empty hold is a `Deed::Wrecked` with no cargo:
 //!   news, and no wreck on the map;
+//! - a ship stands at a station once it is in its sector, the sector is lit
+//!   and nothing else is going on. The first time, its keeper has a rumour
+//!   for the captain;
+//! - a base the dark cut off sends a ship home for nothing over as many hours
+//!   as an expedition that far (`HelmOrder::TowHome`), fit to fly or not, so
+//!   nobody has to fly the gap;
 //! - a captain who left or lost one of the house's fights, a wave of a siege
 //!   or a part of the Old Signal, has that one again the next day (UTC);
 //! - no captain is ever anywhere with no order that leads out: with an empty
@@ -36,22 +47,24 @@ use super::event::{self, Scene};
 use super::hunt;
 use super::model::{
     Adrift, Cargo, ChoiceId, Clock, Encounter, Expedition, Facing, HelmDone, HelmOrder,
-    HelmRefusal, Homeward, SharedFight, Situation, Stakes, Told, Voyage, VoyageEnd,
+    HelmRefusal, Homeward, Shade, SharedFight, Situation, Stakes, Told, Voyage, VoyageEnd,
 };
+use super::rumour::{self, Rumour};
 use super::spoils::{self, Came};
+use super::station;
 use crate::app::atlas::base::{dock, outpost, stowage};
 use crate::app::atlas::content::conditions::ConditionId;
 use crate::app::atlas::content::foes::FoeId;
 use crate::app::atlas::content::hulls::HullId;
 use crate::app::atlas::content::signal::HEART_FOE;
-use crate::app::atlas::expedition::{Flight, Fuel, Hours, RollSeed, Salvage};
+use crate::app::atlas::expedition::{Flight, Fuel, Hours, RollSeed, Salvage, Survey};
 use crate::app::atlas::fight::engine;
 use crate::app::atlas::fight::model::{Fight, FightEnd, FightSetup};
 use crate::app::atlas::house::model::{Deed, HouseMap, WorldPhase};
 use crate::app::atlas::house::siege;
 use crate::app::atlas::house::signal::{self, Stand};
 use crate::app::atlas::ship::captain::{Captain, Whereabouts};
-use crate::app::atlas::ship::model::Ship;
+use crate::app::atlas::ship::model::{Item, Ship};
 use crate::app::atlas::unit::{CaptainId, ExpeditionId, HullPoints, SiegeId};
 use crate::app::atlas::world::{Coord, Dice, Distance, HOME, Stream};
 
@@ -75,6 +88,7 @@ pub fn act(
     clock: Clock,
     luck: RollSeed,
 ) -> Result<HelmDone, HelmRefusal> {
+    let knew = captain.rumours.clone();
     let (deeds, told) = match order {
         HelmOrder::Launch { from } => launch(captain, me, map, from, clock, luck)?,
         HelmOrder::Jump { to } => jump(captain, me, map, to)?,
@@ -86,9 +100,12 @@ pub fn act(
         HelmOrder::AbandonCargo => abandon_cargo(captain, map)?,
         HelmOrder::SendOut { id, target } => send_out(captain, map, id, target, clock, luck)?,
         HelmOrder::Defend { siege } => defend(captain, me, map, siege, clock, luck)?,
+        HelmOrder::Hold => hold(captain, map, luck)?,
         HelmOrder::Face(facing) => face(captain, me, map, facing, clock, luck)?,
+        HelmOrder::Buy { item } => buy(captain, map, item)?,
+        HelmOrder::TowHome => tow_home(captain, map, clock)?,
     };
-    Ok(finish(captain, map, clock, deeds, told))
+    Ok(finish(captain, me, map, clock, &knew, deeds, told))
 }
 
 /// The fight the ship is in has ended as `fight`: hull and crew come back to
@@ -110,6 +127,7 @@ pub fn fight_over(
     };
     let stakes = *stakes;
     let at = voyage.at;
+    let knew = captain.rumours.clone();
     let after = engine::aftermath(fight, &captain.ship);
     let before = std::mem::replace(&mut captain.ship, after);
     let ship = &mut captain.ship;
@@ -162,7 +180,7 @@ pub fn fight_over(
         }
     };
     let told = Told::Fought { end, gained, ended };
-    Some(finish(captain, map, clock, deeds, told))
+    Some(finish(captain, me, map, clock, &knew, deeds, told))
 }
 
 /// Give fuel to the ship adrift where this one is, as much of it as fits,
@@ -201,6 +219,7 @@ pub fn pass_fuel(
             fuel: passed,
         }],
         told: Told::FuelPassed { fuel: passed },
+        heard: Vec::new(),
     })
 }
 
@@ -274,6 +293,7 @@ type Done = Result<(Vec<Deed>, Told), HelmRefusal>;
 struct Helm<'a> {
     ship: &'a mut Ship,
     designs: &'a mut Vec<HullId>,
+    rumours: &'a mut Vec<Rumour>,
     voyage: &'a mut Voyage,
 }
 
@@ -290,6 +310,7 @@ fn helm(captain: &mut Captain) -> Result<Helm<'_>, HelmRefusal> {
         Situation::Clear => Ok(Helm {
             ship: &mut captain.ship,
             designs: &mut captain.designs,
+            rumours: &mut captain.rumours,
             voyage,
         }),
         Situation::Event { .. } | Situation::Fight { .. } => Err(HelmRefusal::Busy),
@@ -376,6 +397,16 @@ fn jump(captain: &mut Captain, me: CaptainId, map: &HouseMap, to: Coord) -> Done
         let came = spoils::recover(map, me, to, ship, &mut voyage.cargo);
         return Ok((came.deeds, Told::Arrived { met: None }));
     }
+    // What it held is gone since the house was there.
+    if let Some(shade) = encounter::shade(map, to) {
+        let foe = shade.foe;
+        if voyage.dice.chance(stowage::map_parts(ship).slips_past) {
+            return Ok((Vec::new(), Told::SlippedPast { foe }));
+        }
+        let luck = RollSeed(voyage.dice.next());
+        voyage.now = fight(ship, foe, shade.condition, luck, Stakes::TakeBack);
+        return Ok((Vec::new(), Told::Faced { foe }));
+    }
     let holds = encounter::holds(&map.world, to);
     let met = Some(holds.encounter);
     match holds.encounter {
@@ -421,11 +452,16 @@ fn burn(ship: &mut Ship, fuel: Fuel) -> Result<(), HelmRefusal> {
 fn light(map: &HouseMap, me: CaptainId, ship: &mut Ship, voyage: &mut Voyage) -> Came {
     let at = voyage.at;
     let came = spoils::clear(map, me, at, ship, &mut voyage.cargo);
-    if came.deeds.contains(&Deed::Lit { at }) {
+    if came.deeds.iter().any(|deed| lights(deed, at)) {
         voyage.lit.push(at);
         stowage::fill_tank(ship, JUMP_BACK);
     }
     came
+}
+
+/// Whether a sector that was dark is lit by this.
+fn lights(deed: &Deed, at: Coord) -> bool {
+    *deed == Deed::Lit { at } || *deed == Deed::TakenBack { at }
 }
 
 fn fight(
@@ -484,14 +520,19 @@ fn choose(captain: &mut Captain, me: CaptainId, map: &HouseMap, choice: ChoiceId
         return Err(HelmRefusal::NoSuchChoice);
     };
     let ship = &mut captain.ship;
-    let is_gone = match map.phase {
-        WorldPhase::Open => map.chart.is_lit(voyage.at),
-        WorldPhase::Closed { .. } => true,
+    let is_gone = match (map.phase, map.chart.survey(voyage.at)) {
+        (WorldPhase::Open, Survey::Dark | Survey::Scouted) => false,
+        (WorldPhase::Open, Survey::Lit { .. } | Survey::Taken { .. })
+        | (WorldPhase::Closed { .. }, _) => true,
     };
     if is_gone {
         voyage.now = Situation::Clear;
         // What lies in a lit sector is there for whoever comes, all the same.
-        let came = spoils::clear(map, me, voyage.at, ship, &mut voyage.cargo);
+        // One the dark took since gives nothing up but to a fight.
+        let came = match map.chart.is_lit(voyage.at) {
+            true => spoils::clear(map, me, voyage.at, ship, &mut voyage.cargo),
+            false => Came::nothing(),
+        };
         return Ok((came.deeds, Told::EventGone));
     }
     let Some(outcome) = event::outcome(event, choice, ship, &voyage.cargo, &mut voyage.dice) else {
@@ -504,6 +545,7 @@ fn choose(captain: &mut Captain, me: CaptainId, map: &HouseMap, choice: ChoiceId
             at: voyage.at,
             ship,
             designs: &mut captain.designs,
+            rumours: &mut captain.rumours,
             cargo: &mut voyage.cargo,
             dice: &mut voyage.dice,
         },
@@ -533,6 +575,7 @@ fn open_lock(captain: &mut Captain, map: &HouseMap) -> Done {
     let Helm {
         ship,
         designs,
+        rumours,
         voyage,
     } = helm(captain)?;
     let at = voyage.at;
@@ -550,6 +593,7 @@ fn open_lock(captain: &mut Captain, map: &HouseMap) -> Done {
             at,
             ship,
             designs,
+            rumours,
             cargo: &mut voyage.cargo,
             dice: &mut voyage.dice,
         },
@@ -586,7 +630,7 @@ fn hand_over(captain: &mut Captain, map: &HouseMap, clock: Clock) -> Done {
         // Nobody is left out there with a tank too low to come back on.
         WorldPhase::Closed { .. } => {}
     }
-    let lands_at = after(clock, Flight::over(distance).hours());
+    let lands_at = after(clock, Flight::over(distance).hours_home());
     let homeward = Homeward {
         to,
         from: voyage.at,
@@ -677,6 +721,18 @@ fn defend(
     Ok((Vec::new(), Told::Faced { foe: siege.foe }))
 }
 
+fn hold(captain: &mut Captain, map: &HouseMap, luck: RollSeed) -> Done {
+    open(map)?;
+    let Helm { ship, voyage, .. } = helm(captain)?;
+    let shade = match map.chart.is_dim(voyage.at) {
+        true => encounter::shade(map, voyage.at),
+        false => None,
+    };
+    let Shade { foe, condition } = shade.ok_or(HelmRefusal::NotDim)?;
+    voyage.now = fight(ship, foe, condition, luck, Stakes::Hold);
+    Ok((Vec::new(), Told::Faced { foe }))
+}
+
 fn face(
     captain: &mut Captain,
     me: CaptainId,
@@ -710,13 +766,55 @@ fn face(
     Ok((Vec::new(), Told::Faced { foe }))
 }
 
+fn buy(captain: &mut Captain, map: &HouseMap, item: Item) -> Done {
+    open(map)?;
+    let have = captain.bank;
+    let Helm { ship, voyage, .. } = helm(captain)?;
+    let station = station::open_at(map, voyage.at).ok_or(HelmRefusal::NoStation)?;
+    let mut keeps = station.spec().keeps.iter();
+    let kept = keeps
+        .find(|kept| kept.item == item)
+        .ok_or(HelmRefusal::NotKept)?;
+    let price = kept.price;
+    if have < price {
+        return Err(HelmRefusal::NotEnoughSalvage { cost: price, have });
+    }
+    let loose = &mut voyage.cargo.items;
+    if loose.len() >= usize::from(spoils::hold(ship).items) {
+        return Err(HelmRefusal::HoldFull);
+    }
+    loose.push(item);
+    captain.bank = Salvage(have.0 - price.0);
+    Ok((Vec::new(), Told::Bought { item, price }))
+}
+
+fn tow_home(captain: &mut Captain, map: &HouseMap, clock: Clock) -> Done {
+    let Whereabouts::Docked { at } = captain.whereabouts else {
+        return Err(HelmRefusal::NotDocked);
+    };
+    if outpost::can_move(map, at, HOME) {
+        return Err(HelmRefusal::RoadHome);
+    }
+    let lands_at = after(clock, Flight::over(at.distance(HOME)).hours());
+    captain.whereabouts = Whereabouts::Homeward(Homeward {
+        to: HOME,
+        from: at,
+        cargo: Cargo::EMPTY,
+        left_at: clock.now,
+        lands_at,
+    });
+    Ok((Vec::new(), Told::Towed { lands_at }))
+}
+
 /// The fight of the house's that this is one captain's part in.
 fn shared(stakes: Stakes) -> Option<SharedFight> {
     match stakes {
         Stakes::Siege { siege } => Some(SharedFight::Siege { siege }),
         Stakes::Voice { voice } => Some(SharedFight::Voice { voice }),
         Stakes::Heart => Some(SharedFight::Heart),
-        Stakes::Nest | Stakes::Event { .. } | Stakes::Hunt => None,
+        Stakes::Nest | Stakes::Event { .. } | Stakes::Hunt | Stakes::Hold | Stakes::TakeBack => {
+            None
+        }
     }
 }
 
@@ -750,16 +848,20 @@ fn won(
     let mut came = Came::nothing();
     let (cargo, dice) = (&mut voyage.cargo, &mut voyage.dice);
     came.gained = match stakes {
-        Stakes::Hunt => spoils::trophy(map, at, foe, ship, cargo, dice),
+        Stakes::Hunt | Stakes::Hold => spoils::trophy(map, at, foe, ship, cargo, dice),
         Stakes::Nest
         | Stakes::Event { .. }
+        | Stakes::TakeBack
         | Stakes::Siege { .. }
         | Stakes::Voice { .. }
         | Stakes::Heart => spoils::loot(map, at, foe, ship, cargo, dice),
     };
     match stakes {
         Stakes::Hunt => came.add(spoils::recover(map, me, at, ship, &mut voyage.cargo)),
-        Stakes::Nest | Stakes::Event { .. } => came.add(light(map, me, ship, voyage)),
+        Stakes::Hold => came.add(spoils::keep(map, me, at, ship, &mut voyage.cargo)),
+        Stakes::Nest | Stakes::Event { .. } | Stakes::TakeBack => {
+            came.add(light(map, me, ship, voyage))
+        }
         Stakes::Siege { siege } => {
             let counts = map
                 .sieges
@@ -791,19 +893,31 @@ fn won(
 fn left_dark(map: &HouseMap, at: Coord, stakes: Stakes) -> Option<Deed> {
     match stakes {
         Stakes::Nest | Stakes::Event { .. } => event::scouted(map, at),
-        Stakes::Siege { .. } | Stakes::Hunt | Stakes::Voice { .. } | Stakes::Heart => None,
+        // Where a shade is, it is known.
+        Stakes::Siege { .. }
+        | Stakes::Hunt
+        | Stakes::Hold
+        | Stakes::TakeBack
+        | Stakes::Voice { .. }
+        | Stakes::Heart => None,
     }
 }
 
-/// The end of every order: a ship left with an empty tank is adrift, and in
-/// a finished world nothing is a deed.
+/// The end of every order: what there was to hear is heard, a ship left with
+/// an empty tank is adrift, and in a finished world nothing is a deed.
 fn finish(
     captain: &mut Captain,
+    me: CaptainId,
     map: &HouseMap,
     clock: Clock,
+    knew: &[Rumour],
     mut deeds: Vec<Deed>,
     told: Told,
 ) -> HelmDone {
+    match map.phase {
+        WorldPhase::Open => listen(captain, me, map, &deeds),
+        WorldPhase::Closed { .. } => {}
+    }
     let told = match run_dry(captain, map, clock) {
         None => told,
         Some(at) => {
@@ -827,7 +941,34 @@ fn finish(
         WorldPhase::Open => {}
         WorldPhase::Closed { .. } => deeds.clear(),
     }
-    HelmDone { deeds, told }
+    HelmDone {
+        deeds,
+        told,
+        heard: rumour::news(knew, &captain.rumours),
+    }
+}
+
+/// Read the logs of the wrecks an order brought in, and call on the keeper
+/// of the station the ship has come to stand at.
+fn listen(captain: &mut Captain, me: CaptainId, map: &HouseMap, deeds: &[Deed]) {
+    let Whereabouts::Voyage(voyage) = &mut captain.whereabouts else {
+        return;
+    };
+    let (at, dice) = (voyage.at, &mut voyage.dice);
+    rumour::read_logs(&mut captain.rumours, map, me, deeds, at, dice);
+    match voyage.now {
+        Situation::Clear => {}
+        Situation::Event { .. } | Situation::Fight { .. } => return,
+    }
+    // The map is as it was before the order.
+    let is_lit = map.chart.is_lit(at) || deeds.iter().any(|deed| lights(deed, at));
+    if let Some(station) = map.world.station(at)
+        && is_lit
+        && !captain.been.contains(&station)
+    {
+        captain.been.push(station);
+        rumour::hear(&mut captain.rumours, map, at, dice);
+    }
 }
 
 /// Set a ship adrift that has no fuel, no base and nothing else going on.

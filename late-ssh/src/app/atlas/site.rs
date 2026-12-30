@@ -2,6 +2,8 @@
 //! rare each is. The world decides what a sector holds, the picture draws
 //! it, and both read the kind from here.
 
+use super::content::stations::StationId;
+
 /// A kind of place. One picture family each (`picture::draw`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SiteKind {
@@ -29,6 +31,10 @@ pub enum SiteKind {
     Ruin,
     /// A thing that should not be there.
     Anomaly,
+    /// A place where somebody keeps a counter. Which one is for the picture
+    /// and the rules: what a captain may be told of it is
+    /// `voyage::station::known`.
+    Station(StationId),
 }
 
 /// How often a kind turns up. Ordered, rarest last.
@@ -41,7 +47,9 @@ pub enum Rarity {
 }
 
 impl SiteKind {
-    pub const ALL: [SiteKind; 12] = [
+    /// The ones a sector gets by luck. A station is put where it is
+    /// (`World::new`).
+    pub const WILD: [SiteKind; 12] = [
         SiteKind::Rock,
         SiteKind::Ice,
         SiteKind::Gas,
@@ -63,7 +71,8 @@ impl SiteKind {
                 Rarity::Uncommon
             }
             SiteKind::Garden | SiteKind::Wreck | SiteKind::Ruin => Rarity::Rare,
-            SiteKind::Anomaly => Rarity::Singular,
+            // There is one of each kind of station in a world, or none.
+            SiteKind::Anomaly | SiteKind::Station(_) => Rarity::Singular,
         }
     }
 
@@ -82,6 +91,7 @@ impl SiteKind {
             SiteKind::Wreck => "wreck",
             SiteKind::Ruin => "ruin",
             SiteKind::Anomaly => "anomaly",
+            SiteKind::Station(_) => "station",
         }
     }
 }

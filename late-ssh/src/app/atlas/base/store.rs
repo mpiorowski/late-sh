@@ -11,8 +11,9 @@ use super::outpost;
 use super::stowage;
 use crate::app::atlas::content::guns::GunId;
 use crate::app::atlas::content::hulls::HullId;
-use crate::app::atlas::content::model::{HullFrom, Market, Tier};
+use crate::app::atlas::content::model::{HullFrom, Market, PartFrom, Tier};
 use crate::app::atlas::content::parts::PartId;
+use crate::app::atlas::content::stations;
 use crate::app::atlas::expedition::Salvage;
 use crate::app::atlas::house::model::HouseMap;
 use crate::app::atlas::ship::model::{Item, Practice, Skill};
@@ -140,9 +141,13 @@ pub fn worth(item: Item) -> Option<Salvage> {
     match item {
         Item::Gun(gun) => match gun.spec().market {
             Market::Ships { price, .. } => Some(price),
+            Market::Stations => stations::price(item),
             Market::Bodies => None,
         },
-        Item::Part(part) => Some(part.spec().price),
+        Item::Part(part) => match part.spec().from {
+            PartFrom::Stores { price, .. } => Some(price),
+            PartFrom::Stations => stations::price(item),
+        },
     }
 }
 
@@ -168,7 +173,7 @@ fn guns_to(best: Tier) -> Vec<(Item, Tier)> {
         .into_iter()
         .filter_map(|gun| match gun.spec().market {
             Market::Ships { tier, .. } if tier <= best => Some((Item::Gun(gun), tier)),
-            Market::Ships { .. } | Market::Bodies => None,
+            Market::Ships { .. } | Market::Stations | Market::Bodies => None,
         })
         .collect()
 }
@@ -176,8 +181,10 @@ fn guns_to(best: Tier) -> Vec<(Item, Tier)> {
 fn parts_to(best: Tier) -> Vec<(Item, Tier)> {
     PartId::ALL
         .into_iter()
-        .map(|part| (Item::Part(part), part.spec().tier))
-        .filter(|(_, tier)| *tier <= best)
+        .filter_map(|part| match part.spec().from {
+            PartFrom::Stores { tier, .. } if tier <= best => Some((Item::Part(part), tier)),
+            PartFrom::Stores { .. } | PartFrom::Stations => None,
+        })
         .collect()
 }
 

@@ -46,6 +46,13 @@ pub fn map_parts(ship: &Ship) -> MapParts {
             | PartEffect::FasterDrive(_)
             | PartEffect::SlowerStatic(_)
             | PartEffect::FasterRepair(_)
+            | PartEffect::KeepsStaticOut(_)
+            | PartEffect::GunsKeepCharge
+            | PartEffect::EnginesAtOnce
+            | PartEffect::LayersForCrew
+            | PartEffect::StopsLines
+            | PartEffect::StaticPowers(_)
+            | PartEffect::ChokesBoarders(_)
             | PartEffect::Key => {}
         }
     }

@@ -1,9 +1,10 @@
 use chrono::{DateTime, TimeDelta, Utc};
 use uuid::Uuid;
 
-use super::encounter::holds;
+use super::encounter::{holds, shade};
 use super::expedition::land;
 use super::model::{Cargo, Encounter, Expedition, ExpeditionEnd, ExpeditionReport};
+use super::spoils::bounty;
 use crate::app::atlas::base::dock;
 use crate::app::atlas::expedition::{RollSeed, Salvage};
 use crate::app::atlas::house::ending;
@@ -115,9 +116,11 @@ fn a_nest_is_fought_and_nobody_dies_of_it() {
                 assert_eq!(deeds, [Deed::Scouted { at: *at }]);
                 assert_eq!(report.brought, Cargo::EMPTY);
             }
-            ExpeditionEnd::Event { .. } | ExpeditionEnd::Still | ExpeditionEnd::AlreadyLit => {
-                panic!("{report:?}")
-            }
+            ExpeditionEnd::Held { .. }
+            | ExpeditionEnd::TookBack { .. }
+            | ExpeditionEnd::Event { .. }
+            | ExpeditionEnd::Still
+            | ExpeditionEnd::AlreadyLit => panic!("{report:?}"),
         }
         let home: Vec<_> = captain.ship.crew.iter().map(|hand| hand.id).collect();
         assert_eq!(home, crew);
@@ -148,6 +151,53 @@ fn an_event_is_looked_at_and_left() {
         let (report, deeds) = landed(&mut sent_to(at, 1), &known);
         assert_eq!((report.brought, deeds), (Cargo::EMPTY, vec![]));
     }
+}
+
+/// The autopilot fights the shade: on a dim sector for the pay of a hunt, in
+/// one the dark took as in a nest, with nothing to find in either.
+#[test]
+fn an_expedition_holds_a_dim_sector_and_takes_a_lost_one_back() {
+    let grounds = Coord::all().filter(|at| (5..=6).contains(&at.distance(HOME).0));
+    let (mut held, mut took, mut turned) = (0, 0, 0);
+    for (at, luck) in grounds.take(40).zip(0..) {
+        let mut map = house();
+        map.chart.light(at);
+        map.chart.dim(at);
+        for is_dim in [true, false] {
+            if !is_dim {
+                map.chart.take(at);
+            }
+            let foe = shade(&map, at).expect("the dark is there").foe;
+            let mut captain = sent_to(at, luck);
+            let pays = bounty(foe, &captain.ship);
+            let (report, deeds) = landed(&mut captain, &map);
+            assert_eq!(report.finds, []);
+            match report.end {
+                ExpeditionEnd::Held { foe: beaten } => {
+                    held += 1;
+                    assert!(is_dim && beaten == foe);
+                    assert_eq!(deeds, [Deed::Held { at }]);
+                    assert_eq!(report.brought.salvage, pays);
+                }
+                ExpeditionEnd::TookBack { foe: beaten } => {
+                    took += 1;
+                    assert!(!is_dim && beaten == foe);
+                    assert_eq!(deeds, [Deed::TakenBack { at }]);
+                    assert!(report.brought.salvage > pays);
+                }
+                ExpeditionEnd::TurnedBack { foe: by } => {
+                    turned += 1;
+                    assert_eq!((by, deeds), (foe, vec![]));
+                    assert_eq!(report.brought, Cargo::EMPTY);
+                }
+                ExpeditionEnd::Won { .. }
+                | ExpeditionEnd::Event { .. }
+                | ExpeditionEnd::Still
+                | ExpeditionEnd::AlreadyLit => panic!("{report:?}"),
+            }
+        }
+    }
+    assert!(held > 0 && took > 0 && turned > 0, "{held} {took} {turned}");
 }
 
 #[test]

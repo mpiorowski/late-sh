@@ -14,8 +14,12 @@ pub mod hunt;
 #[cfg(test)]
 mod hunt_test;
 pub mod model;
+pub mod rumour;
+#[cfg(test)]
+mod rumour_test;
 #[cfg(test)]
 mod sim;
-#[cfg(test)]
-mod sim_test;
 mod spoils;
+pub mod station;
+#[cfg(test)]
+mod station_test;

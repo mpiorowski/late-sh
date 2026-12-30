@@ -8,6 +8,7 @@ use crate::app::atlas::content::foes::FoeId;
 use crate::app::atlas::content::guns::GunId;
 use crate::app::atlas::content::hulls::{FIRST_SHIP, HullId};
 use crate::app::atlas::content::parts::PartId;
+use crate::app::atlas::content::stations::StationId;
 use crate::app::atlas::expedition::{Fuel, Salvage, ShipPoints};
 use crate::app::atlas::fight::model::{
     Aim, Design, Doing, Drive, Fed, Fight, GunState, Jam, Person, PersonId, RoomState, Shields,
@@ -175,6 +176,8 @@ fn mid_fight() -> Captain {
             tried: vec![],
         },
         marks: 0,
+        been: vec![StationId::SaltHouse],
+        rumours: vec![],
     }
 }
 
@@ -184,6 +187,22 @@ fn a_captain_in_a_fight_is_stored_and_read_back_whole() {
     let stored = serde_json::to_value(&captain).expect("a captain can be stored");
     let read: Captain = serde_json::from_value(stored).expect("and read back");
     assert_eq!(read, captain);
+}
+
+/// A row from before there were stations.
+#[test]
+fn a_captain_stored_without_stations_has_been_to_none() {
+    let mut stored = serde_json::to_value(mid_fight()).expect("a captain can be stored");
+    let fields = stored.as_object_mut().expect("a captain is an object");
+    for new in ["been", "rumours"] {
+        fields.remove(new).expect("it is stored");
+    }
+    let read: Captain = serde_json::from_value(stored).expect("and read back");
+    let expected = Captain {
+        been: vec![],
+        ..mid_fight()
+    };
+    assert_eq!(read, expected);
 }
 
 #[test]

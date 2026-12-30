@@ -12,6 +12,7 @@ use std::ops::RangeInclusive;
 
 use serde::{Deserialize, Serialize};
 
+use super::content::stations::{Ground, StationId};
 use super::site::{Rarity, SiteKind};
 use super::unit::Percent;
 
@@ -49,6 +50,26 @@ pub const DOORSTEP: Distance = Distance(2);
 /// The shallows, past the doorstep: what lives here is less drowsy,
 /// and there may be storms. Past them the dark is what it is.
 pub const SHALLOWS: Distance = Distance(4);
+
+/// Where the stations of a world stand. From the source inward, because the
+/// kinds that may stand far out are the fewest: in this order there is always
+/// one left to pick.
+const STANDS: [Ground; 7] = [
+    Ground::NearSource,
+    Ground::Deep,
+    Ground::Deep,
+    Ground::Deep,
+    Ground::BeforeWall,
+    Ground::BeforeWall,
+    Ground::Shallows,
+];
+/// The nearest two of them are, so the way from one to the next is a trip.
+const STATION_SPACING: Distance = Distance(6);
+/// How far the one near the source is from it: never beside it.
+const NEAR_SOURCE: RangeInclusive<Distance> = Distance(2)..=Distance(4);
+/// The farthest from home the ones in the deep are: nearer than the source,
+/// whichever way they lie.
+const DEEP_STATIONS_TO: Distance = Distance(22);
 
 /// Signal lost per sector away from the source.
 const SIGNAL_PER_SECTOR: f64 = 2.0;
@@ -326,11 +347,19 @@ impl Sector {
     }
 }
 
-/// One world: its seed, and where that hides the source.
+/// A station and where it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Station {
+    pub kind: StationId,
+    pub at: Coord,
+}
+
+/// One world: its seed, and where that hides the source and the stations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct World {
     seed: WorldSeed,
     source: Coord,
+    stations: [Station; STANDS.len()],
 }
 
 impl World {
@@ -343,7 +372,24 @@ impl World {
             })
             .collect();
         let source = *Dice::new(seed.0, Stream::Source).pick(&hiding);
-        World { seed, source }
+        World {
+            seed,
+            source,
+            stations: hide_stations(seed, source),
+        }
+    }
+
+    /// Every station, found or not. For the rules alone, like
+    /// [`World::is_source`]: a player learns of one by `voyage::station` and
+    /// `voyage::rumour`.
+    pub(super) fn stations(&self) -> &[Station] {
+        &self.stations
+    }
+
+    /// The station whose sector `at` is.
+    pub(super) fn station(&self, at: Coord) -> Option<StationId> {
+        let here = self.stations.iter().find(|station| station.at == at);
+        here.map(|station| station.kind)
     }
 
     /// Luck that is the world's own: the same roll for whoever asks.
@@ -394,10 +440,17 @@ impl World {
                 }),
             };
         }
-        let main = self.site(at, seeds[0], out);
+        let station = self.station(at);
+        let main = match station {
+            Some(kind) => Site {
+                kind: SiteKind::Station(kind),
+                ..self.site(at, seeds[0], out)
+            },
+            None => self.site(at, seeds[0], out),
+        };
         let one = self.site(at, seeds[1], out + HIDDEN_BONUS);
         let two = self.site(at, seeds[2], out + HIDDEN_BONUS);
-        let sites = match (empty, hidden) {
+        let sites = match (empty && station.is_none(), hidden) {
             (true, _) => Sites::Empty,
             (false, 0..55) => Sites::One(main),
             (false, 55..88) => Sites::Two(main, one),
@@ -448,7 +501,7 @@ impl World {
     fn site(&self, at: Coord, seed: u64, out: u64) -> Site {
         let mut dice = Dice::new(seed, Stream::Site);
         let rarity = rarity(&mut dice, out);
-        let kinds = SiteKind::ALL.map(|kind| (kind.rarity() == rarity).then_some(kind));
+        let kinds = SiteKind::WILD.map(|kind| (kind.rarity() == rarity).then_some(kind));
         let kinds: Vec<SiteKind> = kinds.into_iter().flatten().collect();
         let kind = *dice.pick(&kinds);
         let away = f64::from(at.distance(self.source).0);
@@ -460,6 +513,56 @@ impl World {
             // Only the source itself reads 100.
             signal: Signal(signal.round().clamp(0.0, 99.0) as u8),
         }
+    }
+}
+
+/// Which stations a world has and where: no kind twice, none near another,
+/// and at least one whose things make a fair fight of a voice of the Old
+/// Signal. Every world has every voice.
+fn hide_stations(seed: WorldSeed, source: Coord) -> [Station; STANDS.len()] {
+    let answers = |kind: StationId| kind.spec().answers.is_some();
+    let mut dice = Dice::new(seed.0, Stream::Stations);
+    let mut hidden: Vec<Station> = Vec::new();
+    STANDS.map(|ground| {
+        let is_last = hidden.len() + 1 == STANDS.len();
+        let needs_answer = is_last && !hidden.iter().any(|one| answers(one.kind));
+        let kinds: Vec<StationId> = StationId::ALL
+            .into_iter()
+            .filter(|kind| kind.spec().stands.contains(&ground))
+            .filter(|kind| hidden.iter().all(|one| one.kind != *kind))
+            .filter(|kind| !needs_answer || answers(*kind))
+            .collect();
+        let sectors: Vec<Coord> = Coord::all()
+            .filter(|at| ground_at(source, *at) == Some(ground))
+            .filter(|at| {
+                let mut others = hidden.iter();
+                others.all(|one| one.at.distance(*at) >= STATION_SPACING)
+            })
+            .collect();
+        let station = Station {
+            kind: *dice.pick(&kinds),
+            at: *dice.pick(&sectors),
+        };
+        hidden.push(station);
+        station
+    })
+}
+
+/// Which kind of ground `at` is for a station, if one may stand there.
+fn ground_at(source: Coord, at: Coord) -> Option<Ground> {
+    let (out, from_source) = (at.distance(HOME), at.distance(source));
+    if from_source < *NEAR_SOURCE.start() {
+        None
+    } else if NEAR_SOURCE.contains(&from_source) {
+        Some(Ground::NearSource)
+    } else if at.is_deep() {
+        (out <= DEEP_STATIONS_TO).then_some(Ground::Deep)
+    } else if out > SHALLOWS {
+        Some(Ground::BeforeWall)
+    } else if out > DOORSTEP {
+        Some(Ground::Shallows)
+    } else {
+        None
     }
 }
 
@@ -539,6 +642,20 @@ pub(super) enum Stream {
     },
     /// The names of a captain's first crew (`base::dock::new_captain`).
     Muster,
+    /// Which of two sectors as far out the dark is on first on one night
+    /// (`house::night::fall`), the day counted from the common era.
+    Night {
+        day: u32,
+        at: Coord,
+    },
+    /// What came with the dark to a sector it took so many times before
+    /// (`voyage::encounter::shade`).
+    Shade {
+        at: Coord,
+        fell: u16,
+    },
+    /// Which stations there are and where ([`hide_stations`]).
+    Stations,
 }
 
 impl Stream {
@@ -556,9 +673,12 @@ impl Stream {
             Stream::Siege { day } => (12 << 32) | u64::from(day),
             Stream::Muster => 13 << 32,
             Stream::Raid => 14 << 32,
+            Stream::Stations => 15 << 32,
             // Eleven bits hold every index.
             Stream::Shelf { base, day } => (1 << 48) | (u64::from(day) << 11) | base.index() as u64,
             Stream::Hunt { day, at } => (2 << 48) | (u64::from(day) << 11) | at.index() as u64,
+            Stream::Night { day, at } => (3 << 48) | (u64::from(day) << 11) | at.index() as u64,
+            Stream::Shade { at, fell } => (4 << 48) | (u64::from(fell) << 11) | at.index() as u64,
             Stream::Bend { x, y } => (7 << 32) | (u64::from(y) << 8) | u64::from(x),
         }
     }

@@ -2,7 +2,8 @@
 //! salvage does, and what a standing one is good for. Pure.
 //!
 //! Where one may be started is `expedition::check_ground`: a lit sector far
-//! enough from every other, the fallen and the rising ones included.
+//! enough from every other, the fallen and the rising ones included. Nor on a
+//! station: its counter is a trip to fly, and not a thing to live beside.
 
 use std::collections::{HashSet, VecDeque};
 
@@ -14,19 +15,16 @@ use crate::app::atlas::voyage::encounter::{self, Belt};
 use crate::app::atlas::voyage::model::Situation;
 use crate::app::atlas::world::{Coord, Distance, HOME};
 
-/// What a post asks of each captain who shares in it, around home, half way to
-/// the wall, up to it, and past it. Salvage is richer the farther out, and so
-/// is what a base costs: at every distance the house saves for the next one.
-const NEAR_POST: u32 = 18;
-const MID_POST: u32 = 46;
-const FAR_POST: u32 = 72;
-const DEEP_POST: u32 = 100;
-/// Every active captain shares in it but so many: a small house also has fewer
-/// ships to go on with from the base, so its captains pay less each, and
-/// reaches the source about as soon as a big one.
-const FREE_OF_CHARGE: u32 = 5;
-const FEWEST_SHARES: u32 = 2;
-const MOST_SHARES: u32 = 54;
+/// What a post asks of each active captain, around home, half way to the wall,
+/// up to it, and past it: the same of each, however big the house. Salvage is
+/// richer the farther out, and so is what a base costs: at every distance the
+/// house saves for the next one.
+const NEAR_POST: u32 = 7;
+const MID_POST: u32 = 17;
+const FAR_POST: u32 = 27;
+const DEEP_POST: u32 = 38;
+/// A house smaller than this pays as one of this many.
+const FEWEST_SHARES: u32 = 3;
 /// A yard, and a beacon, in posts.
 const YARD_IN_POSTS: u32 = 1;
 const BEACON_IN_POSTS: u32 = 2;
@@ -80,11 +78,19 @@ pub fn shelter(map: &HouseMap, at: Coord) -> Coord {
     }
 }
 
-/// Whether a docked ship can be moved from one base to the other for
-/// nothing: joined through lit space, or home, which always has a tow to
-/// send, so nobody is stuck on an outpost the light does not reach.
+/// Whether a ship docked at `from` can be moved to the base at `to` at once
+/// and for nothing: joined to it through lit space. With the road cut it is
+/// flown over the gap or towed home, whatever shape it is in
+/// (`HelmOrder::TowHome`). Home takes in one at a base that fell all the
+/// same: there is no dock there to wait at.
+pub fn can_move(map: &HouseMap, from: Coord, to: Coord) -> bool {
+    reaches(map, from, to) || (to == HOME && !is_base(map, from))
+}
+
+/// Whether there is a road through the light from one base to the other. A
+/// dim sector is still a road.
 pub fn reaches(map: &HouseMap, from: Coord, to: Coord) -> bool {
-    if to == HOME || from == to {
+    if from == to {
         return true;
     }
     let mut seen = HashSet::from([from]);
@@ -129,11 +135,7 @@ pub fn next_cost(map: &HouseMap, at: Coord, state: OutpostState) -> Option<Salva
         Belt::Far => FAR_POST,
         Belt::Deep => DEEP_POST,
     };
-    let shares = map
-        .active
-        .saturating_sub(FREE_OF_CHARGE)
-        .clamp(FEWEST_SHARES, MOST_SHARES);
-    Some(Salvage(posts * post * shares))
+    Some(Salvage(posts * post * map.active.max(FEWEST_SHARES)))
 }
 
 /// What is still missing for its next step. Never nothing: a house that has
@@ -169,6 +171,9 @@ pub fn start(
     match check_ground(&map.chart, &bases(map), &building, at) {
         Ok(()) => {}
         Err(bad) => return Err(OutpostRefusal::BadGround(bad)),
+    }
+    if map.world.station(at).is_some() {
+        return Err(OutpostRefusal::OnStation);
     }
     match &captain.whereabouts {
         Whereabouts::Voyage(voyage) if voyage.at == at && voyage.now == Situation::Clear => {}
