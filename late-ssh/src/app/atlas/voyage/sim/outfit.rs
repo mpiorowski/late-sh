@@ -6,7 +6,7 @@ use std::cmp::Reverse;
 use super::captain::{SERVES, is_sound};
 use super::chronicle::{Flow, Place, Wrong};
 use super::house::{House, wealth};
-use super::kit::{self, Job, guns_among, shoots, takes_spikes};
+use super::kit::{self, Job, Rig, guns_among, shoots, takes_spikes};
 use super::ways::lit_path;
 use crate::app::atlas::base::model::{
     DockOrder, DockRefusal, Good, OutpostLevel, OutpostState, Ware, WareSlot,
@@ -14,7 +14,7 @@ use crate::app::atlas::base::model::{
 use crate::app::atlas::base::outpost::{self, Given};
 use crate::app::atlas::base::{dock, store, stowage};
 use crate::app::atlas::content::guns::GunId;
-use crate::app::atlas::expedition::{Salvage, ShipPoints, check_ground};
+use crate::app::atlas::expedition::{Salvage, check_ground};
 use crate::app::atlas::fight::pilots::Hand;
 use crate::app::atlas::house::model::OutpostOnMap;
 use crate::app::atlas::ship::blueprint::System;
@@ -162,35 +162,62 @@ impl House {
     /// Half of what came home to the house, and the rest on whatever the ship
     /// is shortest of, saved up for if it has to be.
     pub(super) fn spend(&mut self, player: Place) {
-        let yards: Vec<Coord> = self
-            .bases_from(HOME)
-            .outposts()
-            .iter()
-            .copied()
-            .filter(|base| outpost::level_at(&self.map, *base) >= Some(OutpostLevel::Yard))
-            .collect();
-        for base in std::iter::once(HOME).chain(yards) {
+        self.get_ready(player);
+        // What the ship is fitted out for and what is kept by change with what
+        // is bought, and not with where the ship is docked: reading them anew
+        // for every thing on every shelf is most of a long world's time.
+        let mut purse = self.purse(player);
+        for base in self.stores() {
             self.dock(player, DockOrder::MoveTo { base });
-            self.stock_up(player);
+            self.stock_up(player, &mut purse);
         }
         self.dock(player, DockOrder::MoveTo { base: HOME });
-        let job = self.job(player);
-        self.fit(player, &job);
+        self.fit(player, &purse.job);
         self.give(player);
-        while let Some(order) = self.next_upgrade(player) {
+        while let Some(order) = self.next_upgrade(player, &purse.job) {
             if !self.has_to_spare(player, order) || !self.dock(player, order) {
                 break;
             }
         }
     }
 
+    /// Home, and every yard that home can be reached from.
+    pub(super) fn stores(&self) -> Vec<Coord> {
+        let bases = self.bases_from(HOME);
+        let outposts = bases.outposts().iter().copied();
+        let yards =
+            outposts.filter(|base| outpost::level_at(&self.map, *base) >= Some(OutpostLevel::Yard));
+        std::iter::once(HOME).chain(yards).collect()
+    }
+
     /// Whether what the order costs leaves what they put by.
     fn has_to_spare(&self, player: Place, order: DockOrder) -> bool {
+        self.leaves(player, order, self.put_by(player))
+    }
+
+    /// Whether what the order costs leaves `put_by` in the bank.
+    fn leaves(&self, player: Place, order: DockOrder, put_by: Salvage) -> bool {
         let captain = &self.players[player].captain;
-        let put_by = self.put_by(player);
         dock::price(captain, &self.map, order, self.now.date_naive())
             .is_some_and(|price| price.0 + put_by.0 <= captain.bank.0)
     }
+
+    fn purse(&self, player: Place) -> Purse {
+        Purse {
+            job: self.job(player),
+            put_by: self.put_by(player),
+            is_ready: self.is_getting_ready(player),
+        }
+    }
+}
+
+/// What a captain shops with: what the ship is fitted out for, what stays in
+/// the bank, and whether the hull and the guns for the source have been seen to
+/// (`ready.rs`).
+struct Purse {
+    job: Job,
+    put_by: Salvage,
+    is_ready: bool,
 }
 
 /// Whether what an order costs makes the ship better, and does not only keep
@@ -224,6 +251,7 @@ fn is_a_surprise(said: DockRefusal) -> bool {
         | DockRefusal::NotEnoughSalvage { .. }
         | DockRefusal::NoSuchThing
         | DockRefusal::NoFreeSlot
+        | DockRefusal::FittedAlready
         | DockRefusal::BoughtAlready
         | DockRefusal::CrewFull
         | DockRefusal::FullSize
@@ -236,7 +264,7 @@ impl House {
     /// A gun for an empty slot, crew for an empty berth, a hull that is better
     /// in every way that counts, the first time one is on the shelf here and
     /// in reach of the purse.
-    fn stock_up(&mut self, player: Place) {
+    fn stock_up(&mut self, player: Place, purse: &mut Purse) {
         let Some(at) = self.docked_at(player) else {
             return;
         };
@@ -248,7 +276,6 @@ impl House {
         wares.sort_by_key(|(ware, _)| !matches!(ware.good, Good::Crew(_)));
         let hand = self.hand(player);
         for (ware, slot) in wares {
-            let job = self.job(player);
             let captain = &self.players[player].captain;
             let order = DockOrder::Buy {
                 ware: WareSlot(slot),
@@ -257,16 +284,17 @@ impl House {
             let has_it = match ware.good {
                 Good::Crew(_) => true,
                 Good::Item(_) | Good::Spikes(_) | Good::Design(_) => {
-                    self.has_to_spare(player, order)
+                    self.leaves(player, order, purse.put_by)
                 }
             };
-            if !wants(captain, &ware.good, hand, &job) || !has_it || !self.dock(player, order) {
+            if !has_it || !wants(captain, &ware.good, hand, purse) || !self.dock(player, order) {
                 continue;
             }
             if let Good::Design(design) = ware.good {
                 self.dock(player, DockOrder::SwitchDesign(design));
             }
-            self.fit(player, &job);
+            self.fit(player, &purse.job);
+            *purse = self.purse(player);
         }
     }
 
@@ -287,14 +315,16 @@ impl House {
     /// for. What is of no more use is sold.
     pub(super) fn fit(&mut self, player: Place, job: &Job) {
         let hand = self.hand(player);
-        while self.dock(player, DockOrder::TakeOutGun { slot: 0 }) {}
         let captain = &self.players[player].captain;
-        let guns = kit::best_guns(&captain.ship, &guns_among(&captain.locker), hand, job);
+        let is_for_source = self.is_getting_ready(player) && kit::goes_by_chance(hand, job);
+        let Rig { guns, parts } = match is_for_source {
+            true => self.put_together(player, job),
+            false => kit::rig(captain, hand, job),
+        };
+        while self.dock(player, DockOrder::TakeOutGun { slot: 0 }) {}
         for gun in guns {
             self.fit_in(player, Item::Gun(gun));
         }
-        let captain = &self.players[player].captain;
-        let parts = kit::best_parts(&captain.ship, &captain.locker, &job.first);
         let spare = |house: &House| {
             let fitted = &house.players[player].captain.ship.parts;
             (0..)
@@ -318,6 +348,7 @@ impl House {
                 break;
             }
         }
+        self.players[player].fitted_for = job.foes.clone();
     }
 
     fn fit_in(&mut self, player: Place, item: Item) {
@@ -330,28 +361,36 @@ impl House {
     }
 
     /// Guns the routine is no good with go, and parts with no room for them,
-    /// and past a few guns the cheapest. The answer to a voice never does.
+    /// and past a few guns the cheapest. Whoever gets ready for the source keeps
+    /// all that may do for one of the voices, and sells what they have too many
+    /// of. The answer to a voice never goes.
     fn to_sell(&self, player: Place) -> Option<u8> {
-        let useless = |item: &Item| match item {
-            Item::Gun(gun) => !shoots(*gun),
-            Item::Part(_) => true,
+        let captain = &self.players[player].captain;
+        let is_ready = self.is_getting_ready(player);
+        let useless = |item: &Item| match (is_ready, item) {
+            (true, _) => is_too_many(captain, *item),
+            (false, Item::Gun(gun)) => !shoots(*gun),
+            (false, Item::Part(_)) => true,
         };
         let spares: Vec<(u8, &Item)> = (0..)
-            .zip(&self.players[player].captain.locker)
+            .zip(&captain.locker)
             .filter(|(_, item)| kit::answers(**item).is_none())
             .collect();
         let (place, item) = spares
             .iter()
             .min_by_key(|(_, item)| (!useless(item), store::worth(**item)))?;
-        (useless(item) || spares.len() > keeps(self.hand(player))).then_some(*place)
+        let is_one_more = !is_ready && spares.len() > keeps(self.hand(player));
+        (useless(item) || is_one_more).then_some(*place)
     }
 
     /// The cheapest next step of the ones a fight is won with, and the medbay
     /// once there is none of those left.
-    fn next_upgrade(&self, player: Place) -> Option<DockOrder> {
+    fn next_upgrade(&self, player: Place, job: &Job) -> Option<DockOrder> {
         let captain = &self.players[player].captain;
         let steady = |guns: &[GunId]| guns.iter().filter(|gun| !takes_spikes(**gun)).count();
-        if steady(&captain.ship.guns) < 2 {
+        // At the source two spike guns can be what they want.
+        let is_by_chance = kit::goes_by_chance(self.hand(player), job);
+        if !is_by_chance && steady(&captain.ship.guns) < 2 {
             // A second gun that needs no spikes comes before everything: room
             // to feed it if there is one, and the purse kept for it if not.
             let spare = guns_among(&captain.locker);
@@ -384,7 +423,7 @@ impl House {
         if one.is_done {
             return;
         }
-        if is_built_up(&one.captain.ship) {
+        if kit::is_built_up(&one.captain.ship) {
             if bank >= PILE {
                 self.players[player].is_done = true;
                 self.trouble(Some(player), Wrong::NothingToBuy { bank });
@@ -395,15 +434,21 @@ impl House {
     }
 }
 
-/// Whether this captain is better off with it.
-fn wants(captain: &Captain, good: &Good, hand: Hand, job: &Job) -> bool {
+/// Whether this captain is better off with it. Whoever gets ready for the source
+/// has bought what they want of guns, parts and hulls, and has turned the rest
+/// down.
+fn wants(captain: &Captain, good: &Good, hand: Hand, purse: &Purse) -> bool {
     let ship = &captain.ship;
     let spec = ship.design.spec();
+    let is_by_chance = kit::goes_by_chance(hand, &purse.job);
     match good {
-        Good::Item(item) => {
-            let mut guns = guns_among(&captain.locker);
-            guns.extend(&ship.guns);
-            kit::is_of_use(ship, &guns, *item, hand, job)
+        Good::Item(item) => !purse.is_ready && kit::is_of_use(captain, *item, hand, &purse.job),
+        // For the source all it holds, for a gun that they may not fly with
+        // until then.
+        Good::Spikes(_) if is_by_chance => {
+            let spare = guns_among(&captain.locker);
+            let mut guns = ship.guns.iter().chain(&spare);
+            guns.any(|gun| takes_spikes(*gun)) && ship.spikes < spec.spikes
         }
         Good::Spikes(_) => {
             ship.guns.iter().any(|gun| takes_spikes(*gun)) && ship.spikes.0 * 2 < spec.spikes.0
@@ -411,23 +456,35 @@ fn wants(captain: &Captain, good: &Good, hand: Hand, job: &Job) -> bool {
         Good::Crew(_) => stowage::has_berth(ship),
         Good::Design(design) => {
             let new = design.spec();
-            new.hull > spec.hull && new.gun_slots >= spec.gun_slots
+            !purse.is_ready && new.hull > spec.hull && new.gun_slots >= spec.gun_slots
         }
     }
 }
 
-/// Every level and all the power there is.
-fn is_built_up(ship: &Ship) -> bool {
-    [
-        (ship.systems.guns, System::Guns),
-        (ship.systems.shields, System::Shields),
-        (ship.systems.engines, System::Engines),
-        (ship.systems.scanner, System::Scanner),
-        (ship.systems.medbay, System::Medbay),
-    ]
-    .into_iter()
-    .all(|(level, system)| level >= dock::level_cap(system))
-        && ship.reactor == ShipPoints::CAP
+/// Whether they have more of it than any hull of theirs has a use for: a gun for
+/// every slot, one of a part that does something in a fight, and none that only
+/// earns.
+fn is_too_many(captain: &Captain, item: Item) -> bool {
+    let Ship {
+        design,
+        guns,
+        parts,
+        ..
+    } = &captain.ship;
+    let spares = captain
+        .locker
+        .iter()
+        .filter(|other| **other == item)
+        .count();
+    match item {
+        Item::Gun(gun) => {
+            let fitted = guns.iter().filter(|other| **other == gun).count();
+            let hulls = captain.designs.iter().chain([design]);
+            let slots = hulls.map(|design| design.spec().gun_slots).max();
+            fitted + spares > usize::from(slots.expect("they fly one"))
+        }
+        Item::Part(part) => !kit::fights(part) || usize::from(parts.contains(&part)) + spares > 1,
+    }
 }
 
 /// Guns that lie in the locker for another day: more of them for whoever picks

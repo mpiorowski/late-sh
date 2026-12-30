@@ -4,6 +4,7 @@ use super::house::House;
 use super::roster::house;
 use crate::app::atlas::base::model::{OutpostLevel, OutpostState};
 use crate::app::atlas::expedition::Salvage;
+use crate::app::atlas::house::bearing::Bearings;
 use crate::app::atlas::house::model::OutpostOnMap;
 use crate::app::atlas::house::signal;
 use crate::app::atlas::world::{HOME, WorldSeed};
@@ -20,7 +21,7 @@ fn quiet(day: u32, lit: usize) -> Dusk {
         outposts: Vec::new(),
         sieges: Vec::new(),
         signal: signal::untouched(1),
-        source_known: false,
+        bearings: Bearings::NONE,
         source_reached: false,
         front: Front::default(),
         moved: Moved::default(),
@@ -44,6 +45,7 @@ fn run(seats: &str, worlds: &[(u32, Option<u32>)], days: Vec<Dusk>) -> Chronicle
             seed: WorldSeed(1),
             opened: Day(*opened),
             fell: fell.map(Day),
+            sung: Default::default(),
         })
         .collect();
     told.days = days;

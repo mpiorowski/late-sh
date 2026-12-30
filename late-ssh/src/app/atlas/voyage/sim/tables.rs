@@ -1,7 +1,7 @@
 //! The tables of the report: captains, fights, foes, events and salvage, each
 //! counted up from the chronicle.
 
-use super::chronicle::{Chose, Chronicle, Flow, Flown, Fought, Out, Place, place};
+use super::chronicle::{Chose, Chronicle, Day, Flow, Flown, Fought, Out, Place, place};
 use super::house::Run;
 use super::roster::{Days, Habit, Seat, name};
 use crate::app::atlas::content::events::EventId;
@@ -9,7 +9,6 @@ use crate::app::atlas::content::foes::FoeId;
 use crate::app::atlas::fight::model::FightEnd;
 use crate::app::atlas::fight::pilots::Hand;
 use crate::app::atlas::house::ending;
-use crate::app::atlas::house::model::Deed;
 use crate::app::atlas::voyage::model::{ChoiceId, ExpeditionEnd, Stakes};
 
 /// Rows under a head, the first column to the left and the rest to the right,
@@ -54,7 +53,7 @@ pub(super) fn middle(mut of: Vec<u32>) -> Option<u32> {
     of.get(of.len() / 2).copied()
 }
 
-fn percent(of: Option<u32>) -> String {
+pub(super) fn percent(of: Option<u32>) -> String {
     of.map_or("-".to_string(), |of| format!("{of}%"))
 }
 
@@ -98,7 +97,14 @@ fn is_wreck(end: FightEnd) -> bool {
     }
 }
 
-/// One row a captain: what they did.
+/// The days this captain's ship was finished on, one a world at the most.
+pub(super) fn finished_on(told: &Chronicle, by: Place) -> Vec<Day> {
+    let mine = told.finished.iter().filter(|(_, who)| *who == by);
+    mine.map(|(day, _)| *day).collect()
+}
+
+/// One row a captain: what they did, and the days on which their ship had all
+/// there is to build.
 pub(super) fn captains(run: &Run) -> String {
     let told = &run.told;
     let last = told.days.last().expect("a run has a day");
@@ -127,6 +133,13 @@ pub(super) fn captains(run: &Run) -> String {
                 record.banked.to_string(),
                 ship.0.to_string(),
                 record.given.to_string(),
+                match finished_on(told, by).as_slice() {
+                    [] => "never".to_string(),
+                    days => {
+                        let days: Vec<String> = days.iter().map(|day| day.0.to_string()).collect();
+                        days.join(", ")
+                    }
+                },
             ]
             .to_vec()
         })
@@ -147,6 +160,7 @@ pub(super) fn captains(run: &Run) -> String {
         "home",
         "ship worth",
         "outposts",
+        "finished",
     ];
     table(&head, &rows)
 }
@@ -546,7 +560,7 @@ pub(super) fn expeditions(told: &Chronicle) -> String {
     )
 }
 
-const LANDINGS: [&str; 7] = [
+const LANDINGS: [&str; 8] = [
     "won a fight",
     "held a dim sector",
     "took a sector back",
@@ -554,6 +568,7 @@ const LANDINGS: [&str; 7] = [
     "came on an event",
     "turned back hurt",
     "sector was lit already",
+    "heard only static",
 ];
 
 fn landing(end: ExpeditionEnd) -> &'static str {
@@ -565,6 +580,7 @@ fn landing(end: ExpeditionEnd) -> &'static str {
         ExpeditionEnd::Event { .. } => "came on an event",
         ExpeditionEnd::TurnedBack { .. } => "turned back hurt",
         ExpeditionEnd::AlreadyLit => "sector was lit already",
+        ExpeditionEnd::Static => "heard only static",
     }
 }
 
@@ -573,8 +589,7 @@ fn landing(end: ExpeditionEnd) -> &'static str {
 /// fell.
 pub(super) fn last_pages(told: &Chronicle) -> String {
     let mut pages = String::new();
-    let logs = told.log.split(|(_, line)| line.deed == Deed::WorldOpened);
-    for (world, page) in told.worlds.iter().zip(logs) {
+    for (world, page) in told.worlds.iter().zip(told.pages()) {
         let Some(fell) = world.fell else {
             continue;
         };

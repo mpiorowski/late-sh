@@ -197,6 +197,8 @@ fn nothing_was_refused(run: &Run) {
         | Wrong::GoingBack { .. }
         | Wrong::NoNewLight { .. }
         | Wrong::NoFront(_)
+        | Wrong::NoBearing(_)
+        | Wrong::OnlyStatic
         | Wrong::RoadStaysCut { .. }
         | Wrong::CutOff { .. }
         | Wrong::SiegeLost(_)

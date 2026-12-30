@@ -4,14 +4,17 @@
 use std::time::Duration;
 
 use super::chronicle::{
-    Chronicle, Crossing, Dark, Day, Dusk, Front, Idle, Offer, Place, Trouble, Wrong, place,
+    Chronicle, Crossing, Dark, Day, Dusk, Front, Idle, NoBearing, Offer, Place, Trouble, Wrong,
+    first_on, place,
 };
 use super::house::Run;
 use super::roster::name;
+use super::trials::Tally;
 use super::{dark, stations, tables};
 use crate::app::atlas::base::model::{OutpostLevel, OutpostState};
 use crate::app::atlas::expedition::Survey;
 use crate::app::atlas::fight::model::FightEnd;
+use crate::app::atlas::house::bearing::Bearing;
 use crate::app::atlas::house::model::{Deed, OldSignal, OutpostOnMap, Siege, Voice};
 use crate::app::atlas::voyage::model::Stakes;
 use crate::app::atlas::world::{Coord, HOME, WorldSeed};
@@ -32,6 +35,26 @@ const AT_THE_WALL: usize = 10;
 pub(super) fn wall_on(days: &[Dusk]) -> Option<Day> {
     let day = days.iter().find(|dusk| dusk.at_wall >= AT_THE_WALL)?;
     Some(day.day)
+}
+
+/// The day the house first has ground lit past the wall.
+fn past_wall_on(days: &[Dusk]) -> Option<Day> {
+    let day = days.iter().find(|dusk| dusk.deep_lit > 0)?;
+    Some(day.day)
+}
+
+/// The day the house first has its fix on the source.
+fn fix_on(days: &[Dusk]) -> Option<Day> {
+    let day = days.iter().find(|dusk| dusk.bearings.is_fix())?;
+    Some(day.day)
+}
+
+/// The day a captain first wins against a voice.
+fn voice_on(told: &Chronicle) -> Option<Day> {
+    told.log
+        .iter()
+        .find(|(_, line)| matches!(line.deed, Deed::VoiceBeaten { .. }))
+        .map(|(day, _)| *day)
 }
 
 /// The day a ship first comes to the source.
@@ -114,14 +137,16 @@ fn in_short(run: &Run) -> String {
             on(wall_on(&told.days))
         ),
         format!(
-            "where the source is, known: {}; a ship there: {}",
-            on(told
-                .days
-                .iter()
-                .find(|dusk| dusk.source_known)
-                .map(|dusk| dusk.day)),
-            on(source_on(&told.days))
+            "the way to the source: the first light past the wall {}, the fix {}, the first \
+             ship on the source's sector {}, the first voice won {}",
+            on(past_wall_on(&told.days)),
+            on(fix_on(&told.days)),
+            on(source_on(&told.days)),
+            on(voice_on(told))
         ),
+        format!("bearings by the calendar: {}", bearings(told)),
+        format!("from the fix to the fall of the heart: {}", the_end(told)),
+        finished(told, last.records.len()),
         format!(
             "fights at the helm: {}, won {}, crew lost {lost}",
             told.fights.len(),
@@ -141,10 +166,103 @@ fn in_short(run: &Run) -> String {
             }
             None => "nobody was ever at the helm".to_string(),
         },
+        trials(told),
         format!("things that went wrong: {}", told.wrongs.len()),
     ]
     .map(|line| format!("  {line}\n"))
     .concat()
+}
+
+/// What it took to find out which ship does best at the source, and how often the
+/// cap on that left a captain without what they asked for.
+fn trials(told: &Chronicle) -> String {
+    let Tally {
+        entries,
+        fights,
+        took,
+        unflown,
+        by_estimate,
+        not_twice,
+    } = told.trials;
+    format!(
+        "ships tried for the source, outside the world: {entries} entries, {fights} fights, \
+         {:.1} s; {unflown} more were asked for and never flown, {by_estimate} choices were left \
+         to the estimate, and {not_twice} between two that were close had no second look",
+        took.as_secs_f64()
+    )
+}
+
+/// The first bearing, the fix, and the days that gave none after the first one,
+/// in every world, all by the calendar: a bearing is of a day from midnight to
+/// midnight, and the last day of the run is not over.
+fn bearings(told: &Chronicle) -> String {
+    let today = told.days.last().expect("a run has a day").day;
+    told.pages()
+        .map(|page| {
+            let taken: Vec<Day> = page
+                .iter()
+                .filter(|(_, line)| matches!(line.deed, Deed::BearingTaken { .. }))
+                .map(|(_, line)| Day::of(line.at))
+                .collect();
+            let Some(first) = taken.first() else {
+                return "none taken".to_string();
+            };
+            let fix = first_on(page, |deed| *deed == Deed::FixMade);
+            let fell = first_on(page, |deed| *deed == Deed::HeartFell);
+            let until = fix.or(fell).unwrap_or(today);
+            let before = taken.iter().filter(|day| **day < until).count();
+            let lost = (until.0 - first.0) as usize - before;
+            let count = taken.len();
+            match fix {
+                Some(fix) => format!(
+                    "the first on day {}, the fix on day {} after {count} of them, {lost} days \
+                     without one in between",
+                    first.0, fix.0
+                ),
+                None => format!(
+                    "the first on day {}, {count} of {} taken and no fix, {lost} days without one \
+                     since",
+                    first.0,
+                    Bearing::FIX.get()
+                ),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+/// How long the end of every world took.
+fn the_end(told: &Chronicle) -> String {
+    let today = told.days.last().expect("a run has a day").day;
+    told.pages()
+        .map(|page| {
+            let fix = first_on(page, |deed| *deed == Deed::FixMade);
+            let fell = first_on(page, |deed| *deed == Deed::HeartFell);
+            match (fix, fell) {
+                (None, _) => "no fix".to_string(),
+                (Some(fix), Some(fell)) => format!("{} days", fell.0 - fix.0),
+                (Some(fix), None) => format!("not fallen after {} days", today.0 - fix.0),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+/// When the ships of the house had all the power and every level there is: each
+/// captain's first, whichever world it was in.
+fn finished(told: &Chronicle, captains: usize) -> String {
+    let mut days: Vec<Option<Day>> = (0..captains)
+        .map(|by| tables::finished_on(told, by).first().copied())
+        .collect();
+    days.sort_by_key(|day| (day.is_none(), *day));
+    let done = days.iter().flatten().count();
+    let nth = |place: usize| on(days.get(place).copied().flatten());
+    format!(
+        "ships finished, all power and every system at the top: {done} of {captains}, the first \
+         {}, the middle one {}",
+        nth(0),
+        nth(captains / 2)
+    )
 }
 
 fn house(told: &Chronicle) -> String {
@@ -199,9 +317,14 @@ fn day_line(dusk: &Dusk, before: Option<&Dusk>) -> String {
     for siege in &dusk.sieges {
         line += &format!("  {}", siege_line(siege));
     }
-    if dusk.source_known {
-        line += &format!("  {}", signal(&dusk.signal));
-    }
+    line += &match dusk.bearings.is_fix() {
+        true => format!("  {}", signal(&dusk.signal)),
+        false => format!(
+            "  bearings {} of {}",
+            dusk.bearings.taken(),
+            Bearing::FIX.get()
+        ),
+    };
     line
 }
 
@@ -246,7 +369,8 @@ fn news(deed: &Deed) -> Option<String> {
     match deed {
         Deed::SiegeHeld { at: base, .. } => Some(format!("siege of {} held", at(*base))),
         Deed::SiegeLost { at: base, .. } => Some(format!("{} LOST to a siege", at(*base))),
-        Deed::VoiceSilenced { .. }
+        Deed::FixMade
+        | Deed::VoiceSilenced { .. }
         | Deed::VoiceReturned { .. }
         | Deed::HeartOpened { .. }
         | Deed::HeartShut
@@ -271,6 +395,7 @@ fn news(deed: &Deed) -> Option<String> {
         | Deed::TakenBack { .. }
         | Deed::WentDim { .. }
         | Deed::Lost { .. }
+        | Deed::BearingTaken { .. }
         | Deed::VoiceBeaten { .. }
         | Deed::HeartBeaten
         | Deed::SiegeOpened { .. } => None,
@@ -384,7 +509,7 @@ fn firsts(told: &Chronicle) -> String {
 }
 
 /// Deeds a run is not whole without, as [`deed`] calls them.
-const WORTH_SEEING: [&str; 25] = [
+const WORTH_SEEING: [&str; 27] = [
     "found a hidden site",
     "named a site",
     "opened a lock",
@@ -402,6 +527,8 @@ const WORTH_SEEING: [&str; 25] = [
     "held a dim sector",
     "sectors were lost",
     "took a sector back",
+    "took a bearing",
+    "made the fix on the source",
     "beat a voice",
     "a voice was silenced",
     "a voice came back",
@@ -441,6 +568,8 @@ fn deed(deed: &Deed) -> &'static str {
         Deed::TakenBack { .. } => "took a sector back",
         Deed::WentDim { .. } => "sectors went dim",
         Deed::Lost { .. } => "sectors were lost",
+        Deed::BearingTaken { .. } => "took a bearing",
+        Deed::FixMade => "made the fix on the source",
         Deed::VoiceBeaten { .. } => "beat a voice",
         Deed::HeartBeaten => "beat the heart",
         Deed::WorldOpened => "a new world opened",
@@ -524,6 +653,14 @@ fn kind(what: Wrong) -> &'static str {
         Wrong::NobodyDares => "a day with no fight anybody dared",
         Wrong::NoFront(Front { dim: 0, .. }) => "a day with no dim sector at all",
         Wrong::NoFront(_) => "a day with a dim sector nobody could reach and dared to hold",
+        Wrong::NoBearing(why) => match why {
+            NoBearing::NobodyLooked => "a day with no bearing: no ship at a base with its captain",
+            NoBearing::NoGround => "a day with no bearing: no new ground past the wall in reach",
+            NoBearing::NobodyDared { .. } => "a day with no bearing: nobody dared to go for it",
+            NoBearing::NobodyWent { .. } => "a day with no bearing: nobody who dared was fit to go",
+            NoBearing::NotLit { .. } => "a day with no bearing: whoever went for it lit nothing",
+        },
+        Wrong::OnlyStatic => "a ship went to the source, or looked at it, before the fix",
         Wrong::RoadStaysCut { .. } => "one more week an outpost had no road home",
         Wrong::CutOff { then, .. } => match then {
             Crossing::Home => "a captain was cut off, and flew home over the gap",
@@ -545,7 +682,19 @@ fn kind(what: Wrong) -> &'static str {
 
 fn sentence(what: Wrong) -> String {
     match what {
-        Wrong::NothingToDo(_) | Wrong::NobodyDares => kind(what).to_string(),
+        Wrong::NothingToDo(_) | Wrong::NobodyDares | Wrong::OnlyStatic => kind(what).to_string(),
+        Wrong::NoBearing(why) => match why {
+            NoBearing::NobodyLooked | NoBearing::NoGround => kind(what).to_string(),
+            NoBearing::NobodyDared { reached_by } => {
+                format!("no bearing: {reached_by} captains could fly to new ground, none dared")
+            }
+            NoBearing::NobodyWent { dared_by } => {
+                format!("no bearing: {dared_by} captains dared to go, none had a ship fit for it")
+            }
+            NoBearing::NotLit { tried_by } => {
+                format!("no bearing: {tried_by} captains went for new ground, none lit any")
+            }
+        },
         Wrong::NoFront(front) => format!(
             "no front: {} sectors dim, {} captains could fly to one, none dared",
             front.dim, front.reached_by
