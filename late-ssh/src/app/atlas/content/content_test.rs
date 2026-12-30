@@ -6,8 +6,8 @@ use super::guns::GunId;
 use super::hulls::{FIRST_SHIP, HullId};
 use super::locks::LockId;
 use super::model::{
-    ConditionRule, Effect, EventFoe, EventOutcome, FoeSpec, GunAction, Hit, Knack, Market, Nature,
-    PartEffect, PartFrom, Rank, Requirement, Tier,
+    ConditionRule, Effect, EventFoe, EventOutcome, FoeSpec, GunAction, Habit, Hit, Knack, Market,
+    Nature, PartEffect, PartFrom, Rank, Requirement, Tier,
 };
 use super::parts::PartId;
 use super::signal::{HEART_FOE, VoiceId};
@@ -487,6 +487,66 @@ fn every_foe_can_fire_what_it_carries_and_every_tier_has_its_foes() {
     }
 }
 
+/// A captain is told what a foe carries before the fight.
+#[test]
+fn no_foe_carries_a_part_that_does_nothing_for_it() {
+    for id in FoeId::ALL {
+        for part in id.spec().parts {
+            let effect = part.spec().effect;
+            assert!(helps(id.spec(), effect), "{id:?} has no use for {part:?}");
+        }
+    }
+}
+
+/// Whether a fight goes any other way for a foe with this effect.
+fn helps(foe: &FoeSpec, effect: PartEffect) -> bool {
+    let has = |system| {
+        let mut rooms = foe.body.rooms.iter();
+        rooms.any(|room| room.holds == RoomUse::System(system))
+    };
+    match effect {
+        // There is no storm at the source.
+        PartEffect::HalvesCondition => foe.tier != Tier::Source,
+        PartEffect::FreeScanner(_) => foe.guns.iter().any(|gun| is_aimed(*gun)),
+        PartEffect::KeepsStaticOut(system) => has(system),
+        PartEffect::EnginesAtOnce => has(System::Engines),
+        PartEffect::SpareLayers(_)
+        | PartEffect::FasterGuns(_)
+        | PartEffect::SlowerStatic(_)
+        | PartEffect::GunsKeepCharge
+        | PartEffect::StopsLines
+        | PartEffect::StaticPowers(_) => true,
+        // A body mends without hands, and has nobody to lose.
+        PartEffect::FasterRepair(_) | PartEffect::LayersForCrew => match foe.nature {
+            Nature::Glyph => false,
+            Nature::DeadShip { motes } => motes > 0,
+        },
+        PartEffect::FasterDrive(_) => match foe.habit {
+            Habit::Runs { .. } => true,
+            Habit::Hunts(_) | Habit::Smothers | Habit::Boards | Habit::Hungry => false,
+        },
+        // Nobody boards a foe, and the rest is for the map.
+        PartEffect::ChokesBoarders(_)
+        | PartEffect::Key
+        | PartEffect::CarriesWrecks
+        | PartEffect::MoreSalvage(_)
+        | PartEffect::SlipsPast(_)
+        | PartEffect::BiggerTank(_) => false,
+    }
+}
+
+/// Whether a gun is aimed at a room, which takes a scanner.
+fn is_aimed(gun: GunId) -> bool {
+    match gun.spec().action {
+        GunAction::Scatter { .. } => false,
+        GunAction::Pulse { .. }
+        | GunAction::Spike { .. }
+        | GunAction::Cutter { .. }
+        | GunAction::Jammer { .. }
+        | GunAction::Brood { .. } => true,
+    }
+}
+
 fn spends_spikes(gun: GunId) -> bool {
     match gun.spec().action {
         GunAction::Spike { .. } => true,
@@ -685,34 +745,75 @@ fn a_gun_bends_a_rule_exactly_when_a_station_keeps_it() {
     }
 }
 
-/// The seven of a world, from the source inward. Any kind that may stand on
-/// a ground and is not picked yet will do there, but the last has to answer a
-/// voice if none before it does: whatever came before, there is one left.
+/// Where the seven of a world stand, from the source inward: `world.rs` has
+/// the same.
+const STANDS: [Ground; 7] = [
+    Ground::NearSource,
+    Ground::Deep,
+    Ground::Deep,
+    Ground::Deep,
+    Ground::BeforeWall,
+    Ground::BeforeWall,
+    Ground::Shallows,
+];
+
+/// The seven of a world: three that answer a voice each, on any grounds they
+/// may stand on but not all past the wall, and then from the source inward
+/// four that answer none. Whichever voice has no answer, wherever the three
+/// stand and whatever was picked before, there is a kind left for each.
 #[test]
 fn a_world_is_never_short_of_a_kind_of_station() {
-    let grounds = [
-        Ground::NearSource,
-        Ground::Deep,
-        Ground::Deep,
-        Ground::Deep,
-        Ground::BeforeWall,
-        Ground::BeforeWall,
-        Ground::Shallows,
-    ];
-    pick_on(&grounds, &mut Vec::new());
+    for left_out in VoiceId::ALL {
+        let answers: Vec<StationId> = StationId::ALL
+            .into_iter()
+            .filter(|id| id.spec().answers.is_some_and(|voice| voice != left_out))
+            .collect();
+        assert_eq!(answers.len(), 3, "without {left_out:?}: {answers:?}");
+        let seatings = seatings(&answers);
+        assert!(!seatings.is_empty(), "no place for {answers:?}");
+        for seated in seatings {
+            let left: Vec<Ground> = (0..STANDS.len())
+                .filter(|stand| !seated.contains(stand))
+                .map(|stand| STANDS[stand])
+                .collect();
+            pick_on(&left, &mut Vec::new());
+        }
+    }
 }
 
-/// Every way to go on from what is picked.
+/// Every way to seat these, each on a place in [`STANDS`], with one of them
+/// before the wall.
+fn seatings(kinds: &[StationId]) -> Vec<Vec<usize>> {
+    let mut seatings: Vec<Vec<usize>> = vec![Vec::new()];
+    for kind in kinds {
+        seatings = seatings
+            .iter()
+            .flat_map(|seated| {
+                (0..STANDS.len())
+                    .filter(move |stand| kind.spec().stands.contains(&STANDS[*stand]))
+                    .filter(move |stand| !seated.contains(stand))
+                    .map(move |stand| [seated.as_slice(), &[stand]].concat())
+            })
+            .collect();
+    }
+    seatings.retain(|seated| {
+        seated.iter().any(|stand| match STANDS[*stand] {
+            Ground::Shallows | Ground::BeforeWall => true,
+            Ground::Deep | Ground::NearSource => false,
+        })
+    });
+    seatings
+}
+
+/// Every way to go on from what is picked, of the kinds that answer nothing.
 fn pick_on(grounds: &[Ground], picked: &mut Vec<StationId>) {
     let Some((ground, rest)) = grounds.split_first() else {
         return;
     };
-    let answers = |id: &StationId| id.spec().answers.is_some();
-    let needs_answer = rest.is_empty() && !picked.iter().any(answers);
     let open: Vec<StationId> = StationId::ALL
         .into_iter()
-        .filter(|id| id.spec().stands.contains(ground) && !picked.contains(id))
-        .filter(|id| !needs_answer || answers(id))
+        .filter(|id| id.spec().answers.is_none() && id.spec().stands.contains(ground))
+        .filter(|id| !picked.contains(id))
         .collect();
     assert!(!open.is_empty(), "nothing for {ground:?} after {picked:?}");
     for id in open {

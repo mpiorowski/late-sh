@@ -71,12 +71,14 @@ fn mid_fight() -> Fight {
             gun: ours,
             aim: Aim::Room(eyes),
             lands_in: Beats(1),
+            has_waited: false,
         },
         Shot {
             from: Side::Foe,
             gun: theirs,
             aim: Aim::Room(engines),
             lands_in: Beats(2),
+            has_waited: false,
         },
     ];
     fight
@@ -160,6 +162,7 @@ fn kept_waiting() -> Fight {
         gun: GunId::PatientKnock,
         aim: Aim::Body,
         lands_in: Beats(0),
+        has_waited: true,
     }];
     fight
 }
@@ -290,6 +293,7 @@ fn gallery() -> String {
         gun: GunId::LightPulse,
         aim: Aim::Body,
         lands_in: Beats(2),
+        has_waited: false,
     }];
     let mut hand = desk();
     hand.turn_clock();
@@ -598,6 +602,7 @@ fn a_heavy_shot_is_drawn_from_the_muzzle_on() {
                     gun: GunId::FirstNote,
                     aim: Aim::Body,
                     lands_in: Beats(left),
+                    has_waited: false,
                 }];
                 let frame = read(size, &desk(), &fight);
                 assert_ne!(frame, clear, "{from:?}, {left} beats to go");
@@ -831,43 +836,100 @@ fn every_part_is_on_the_row_of_parts() {
     }
 }
 
-/// The Old Signal has the most guns there are, and is too tall for its rhythm
-/// to have a row: the two share one.
+/// How a gun of the foe is written on the row of its guns, in the two lengths
+/// it has.
+const EMPTY: [&str; 2] = ["────────", "────"];
+const READY: [&str; 2] = [" READY", "FULL"];
+const DARK: [&str; 2] = ["dark", "dark"];
+
+/// Whether every gun is on the row, whole and in its place: each with its
+/// name, or its name once for those alike that stand together.
+fn has_every_gun(row: &str, guns: &[GunId], cell: &str) -> bool {
+    let named = |gun: GunId| format!("  {} {cell}", gun.spec().name);
+    let each: Vec<String> = guns.iter().map(|gun| named(*gun)).collect();
+    let once: Vec<String> = guns
+        .chunk_by(|one, other| one == other)
+        .map(|alike| named(alike[0]) + &format!(" {cell}").repeat(alike.len() - 1))
+        .collect();
+    [each, once].iter().any(|told| {
+        let mut rest = row;
+        told.iter().all(|words| match rest.split_once(words) {
+            Some((_, after)) => {
+                rest = after;
+                true
+            }
+            None => false,
+        })
+    })
+}
+
+/// Of every ship, for a full crew takes the row a rhythm would have, and the
+/// two share one: at every charge, for a gun that is ready or dark is written
+/// another way.
 #[test]
 fn every_gun_and_the_rhythm_of_a_foe_fit() {
-    for foe in FoeId::ALL {
-        let what = foe.spec().name;
-        let mut fight = meeting(HullId::Skiff, foe);
-        see(&mut fight, 3);
-        for phase in 0..foe.spec().rhythm.len().max(1) {
-            let before = &foe.spec().rhythm[..phase];
-            fight.beat = Beats(before.iter().map(|phase| phase.lasts.0).sum());
-            let frame = read(SMALL, &desk(), &fight);
-            let guns = foe.spec().guns;
-            // Ours may be of the same name, further down.
-            let row = rows_with(&frame, &format!("{} ─", guns[0].spec().name)).swap_remove(0);
-            for gun in guns {
-                assert!(row.contains(gun.spec().name), "{what}\n{frame}");
-            }
-            // Nothing is aimed anywhere yet, and the last of them says so
-            // where there is room: beside three of them at most, and not on
-            // a row they share.
-            let last = guns[guns.len() - 1].spec().name;
-            let shared = !row.contains(" its guns");
-            let is_full = shared || guns.len() > 3;
-            let ends = row.ends_with("ship") || (is_full && row.ends_with(&format!("{last} ────")));
-            assert!(ends, "{what}\n{frame}");
-            if let Some(now) = foe.spec().rhythm.get(phase) {
-                let left = words::seconds(now.lasts);
-                let row = rows_with(&frame, &format!(" {left} ")).pop();
-                let row = row.unwrap_or_else(|| panic!("{what} says how long\n{frame}"));
-                assert!(
-                    row.contains("then ") || row.contains(" > "),
-                    "{what}\n{frame}"
-                );
+    for design in HullId::ALL {
+        for foe in FoeId::ALL {
+            for cells in [EMPTY, READY, DARK] {
+                every_gun_and_the_rhythm_fit(design, foe, cells);
             }
         }
     }
+}
+
+fn every_gun_and_the_rhythm_fit(design: HullId, foe: FoeId, cells: [&str; 2]) {
+    let what = format!("{} and {}", design.spec().name, foe.spec().name);
+    let mut fight = meeting(design, foe);
+    see(&mut fight, 3);
+    match cells {
+        EMPTY => {}
+        READY => {
+            for gun in &mut fight.foe.guns {
+                gun.charge = gun.gun.spec().charge;
+            }
+        }
+        _ => fight.foe.systems.guns = Level(0),
+    }
+    for phase in 0..foe.spec().rhythm.len().max(1) {
+        let before = &foe.spec().rhythm[..phase];
+        fight.beat = Beats(before.iter().map(|phase| phase.lasts.0).sum());
+        let frame = read(SMALL, &desk(), &fight);
+        let guns = foe.spec().guns;
+        let told = frame.lines().find_map(|row| {
+            let cell = cells.iter().find(|cell| has_every_gun(row, guns, cell))?;
+            Some((row, *cell))
+        });
+        let (row, cell) = told.unwrap_or_else(|| panic!("{what}: a gun is cut\n{frame}"));
+        // Nothing is aimed anywhere yet, and the last of them says so
+        // where there is room: beside three of them at most, and not on
+        // a row they share. A dark one points nowhere.
+        let shared = !row.contains(" its guns");
+        let is_silent = shared || guns.len() > 3 || cells == DARK;
+        let ends = row.ends_with("ship") || (is_silent && row.ends_with(cell));
+        assert!(ends, "{what}\n{frame}");
+        if let Some(now) = foe.spec().rhythm.get(phase) {
+            let left = words::seconds(now.lasts);
+            let row = rows_with(&frame, &format!(" {left} ")).pop();
+            let row = row.unwrap_or_else(|| panic!("{what} says how long\n{frame}"));
+            assert!(
+                row.contains("then ") || row.contains(" > "),
+                "{what}\n{frame}"
+            );
+        }
+    }
+}
+
+/// Guns alike keep a charge each where they share a name: the next shot is
+/// the fullest of them.
+#[test]
+fn guns_that_share_a_name_keep_their_own_charge() {
+    let mut fight = meeting(HullId::Bell, FoeId::Whisper);
+    see(&mut fight, 3);
+    let whole = GunId::YourName.spec().charge.0;
+    fight.foe.guns[1].charge = Beats(whole / 2);
+    fight.foe.guns[3].charge = Beats(whole);
+    let frame = read(SMALL, &desk(), &fight);
+    assert!(frame.contains("your name ──── ━━── ──── FULL"), "{frame}");
 }
 
 const SHUT: fn(&Phase) -> bool = |phase| phase.guard == Guard::Shut;

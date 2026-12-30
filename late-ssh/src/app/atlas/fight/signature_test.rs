@@ -64,6 +64,7 @@ fn shot(from: Side, gun: GunId, aim: Aim) -> Shot {
         gun,
         aim,
         lands_in: Beats(1),
+        has_waited: false,
     }
 }
 
@@ -112,6 +113,97 @@ fn a_patient_knock_waits_for_the_shell_and_another_gun_glances_off() {
     assert_eq!(hull_after(GunId::HeavyPulse), 0);
     // Two shots of three, for double: both came down on the open shell.
     assert_eq!(hull_after(GunId::PatientKnock), 12);
+}
+
+#[test]
+fn a_knock_that_waited_is_through_before_the_layers_are_up() {
+    // The hull it took and the layers left, of two.
+    let took = |from: Beats| {
+        let mut fight = against(FoeId::Click, GunId::PatientKnock, &[]);
+        fight.beat = from;
+        fight.foe.shields.up = Layers(2);
+        fight.foe.shields.spare = Layers(2);
+        let works = room(&fight, Side::Foe, RoomUse::Heart);
+        fight.shots = vec![shot(US, GunId::PatientKnock, Aim::Room(works))];
+        while !fight.shots.is_empty() {
+            beat(&mut fight);
+        }
+        let hull = fight.foe.hull_max.0 - fight.foe.hull.0;
+        (hull, fight.foe.shields.up)
+    };
+    let winding = FoeId::Click.spec().rhythm[0].lasts;
+    assert_eq!(took(Beats(0)), (6, Layers(2)));
+    assert_eq!(took(winding), (0, Layers(1)), "it had nothing to wait for");
+}
+
+/// Whatever a gun that waits outside throws one day, no layer is in its way.
+/// The layer a lead curtain gives is not in the way but for the crew, and what
+/// goes through a shield costs it that, waited or not: there is none here.
+#[test]
+fn a_shot_that_waited_meets_no_layer_whatever_it_is() {
+    // The hull and the rooms it broke, who is aboard and the layers left.
+    let after = |gun: GunId, has_waited: bool, layers: u8| {
+        let mut fight = plain(&[]);
+        let [guns, shields] = [GUNS, SHIELDS].map(|holds| room(&fight, US, holds));
+        let aim = match gun.spec().action {
+            GunAction::Cutter { .. } => Aim::Line {
+                from: guns,
+                to: shields,
+            },
+            GunAction::Pulse { .. }
+            | GunAction::Spike { .. }
+            | GunAction::Jammer { .. }
+            | GunAction::Scatter { .. }
+            | GunAction::Brood { .. } => Aim::Room(guns),
+        };
+        fight.captain.shields.up = Layers(layers);
+        fight.shots = vec![Shot {
+            has_waited,
+            ..shot(Side::Foe, gun, aim)
+        }];
+        beat(&mut fight);
+        let ours = &fight.captain;
+        let broken: Vec<u8> = ours.rooms.iter().map(|room| room.damage.0).collect();
+        let took = (ours.hull, broken, ours.people.len());
+        (took, ours.shields.up.0)
+    };
+    for gun in [
+        GunId::HeavyPulse,
+        GunId::Scatter,
+        GunId::Splinter,
+        GunId::Broadcast,
+        GunId::Hatch,
+    ] {
+        let (bare, _) = after(gun, false, 0);
+        assert_eq!(after(gun, true, 1), (bare, 1), "{gun:?}");
+    }
+    // And one that did not wait does.
+    for gun in [GunId::HeavyPulse, GunId::Scatter, GunId::Hatch] {
+        let (bare, _) = after(gun, false, 0);
+        let (took, left) = after(gun, false, 1);
+        assert!(took != bare && left == 0, "{gun:?}");
+    }
+}
+
+/// A stored fight may hold a shot on the beat it lands. That is not to have
+/// waited.
+#[test]
+fn a_shot_about_to_land_is_stopped_unless_it_waited() {
+    let left = |has_waited: bool| {
+        let mut fight = against(FoeId::Lurk, GunId::Borrower, &[]);
+        fight.foe.shields.up = Layers(2);
+        fight.foe.shields.spare = Layers(2);
+        fight.shots = vec![Shot {
+            lands_in: Beats(0),
+            has_waited,
+            ..shot(US, GunId::Borrower, Aim::Body)
+        }];
+        let hull = fight.foe.hull;
+        beat(&mut fight);
+        (fight.foe.hull == hull, fight.foe.shields.up)
+    };
+    assert_eq!(left(false), (true, Layers(1)));
+    assert_eq!(left(true), (false, Layers(2)));
 }
 
 #[test]
@@ -270,7 +362,7 @@ fn a_skeleton_key_breaks_what_is_behind_the_doors_too() {
     let broken = |gun: GunId| {
         let mut fight = against(FoeId::Whisper, gun, &[]);
         // Past the shut half of its rhythm.
-        fight.beat = Beats(36);
+        fight.beat = FoeId::Whisper.spec().rhythm[0].lasts;
         let words = room(&fight, Side::Foe, RoomUse::Heart);
         fight.foe.systems.shields.level = Level(3);
         fight.foe.systems.engines.level = Level(2);
@@ -449,9 +541,9 @@ fn a_lead_curtain_gives_a_layer_for_a_life() {
             hull - fight.captain.hull.0,
         )
     };
-    assert_eq!(hurt(&[], 1), (40, 1, 1));
-    assert_eq!(hurt(&[PartId::LeadCurtain], 1), (100, 0, 1));
-    assert_eq!(hurt(&[PartId::LeadCurtain], 0), (40, 0, 1), "a bare one");
+    assert_eq!(hurt(&[], 1), (40, 1, 4));
+    assert_eq!(hurt(&[PartId::LeadCurtain], 1), (100, 0, 4));
+    assert_eq!(hurt(&[PartId::LeadCurtain], 0), (40, 0, 4), "a bare one");
 }
 
 /// It is one layer for a whole line, and none for a room with nobody in it.

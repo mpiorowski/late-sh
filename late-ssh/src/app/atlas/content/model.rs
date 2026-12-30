@@ -126,7 +126,8 @@ pub enum GunAction {
 pub enum Knack {
     Plain,
     /// Its shots do not glance off a shut shell: they hang in front of it
-    /// and come down on the beat it is no longer shut.
+    /// and come down on the beat it is no longer shut, past the layers of the
+    /// shield. One that did not have to wait is stopped by them as any other.
     WaitsOutside,
     /// As it fires, the heaviest shot the other side has in the air turns
     /// round and flies where this gun is aimed. A throw of motes does not

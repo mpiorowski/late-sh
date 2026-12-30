@@ -62,6 +62,7 @@ fn incoming(gun: GunId, aim: Aim) -> Shot {
         gun,
         aim,
         lands_in: Beats(1),
+        has_waited: false,
     }
 }
 

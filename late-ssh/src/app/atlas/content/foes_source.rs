@@ -13,13 +13,14 @@ use crate::app::atlas::ship::blueprint::{Area, Blueprint, RoomUse, System, Tile}
 use crate::app::atlas::ship::model::SystemLevels;
 use crate::app::atlas::unit::{Beats, HullPoints, Level, Percent, Power, Spikes};
 
-/// - beats the plain approach: four layers, and all the time there is. What
-///   it does to you is take things away, one at a time, to a tune.
+/// - beats the plain approach: three layers, and three drifts at once. What
+///   it does to you is take things away, one at a time, to a tune, and the
+///   guns of whoever keeps no static out of them are the first to go.
 /// - clock: it swells, and static comes down on whatever has power; it dies
 ///   away, open and silent, and swells again.
 /// - two ways: go dark for the swell and be charged when it dies away. Or a
 ///   hush of your own on the second wave and everything behind it.
-/// - weak point: the last wave, two levels, which is how it hears you. It
+/// - weak point: the last wave, three levels, which is how it hears you. It
 ///   keeps the second whole and lets this one go.
 pub(super) static HUM: FoeSpec = FoeSpec {
     name: "the hum",
@@ -52,30 +53,36 @@ pub(super) static HUM: FoeSpec = FoeSpec {
             door(Tile { x: 15, y: 8 }, 2, 3),
         ],
     },
-    hull: HullPoints(73),
-    reactor: Power(20),
+    hull: HullPoints(93),
+    reactor: Power(22),
     systems: SystemLevels {
-        guns: Level(10),
-        shields: Level(7),
+        guns: Level(14),
+        shields: Level(6),
         engines: Level(0),
-        scanner: Level(2),
+        scanner: Level(3),
         medbay: Level(0),
     },
-    guns: &[GunId::LongNote, GunId::Drift, GunId::Drift, GunId::Verse],
+    guns: &[
+        GunId::Drift,
+        GunId::Drift,
+        GunId::Drift,
+        GunId::Tick,
+        GunId::Stare,
+    ],
     parts: &[],
     spikes: Spikes(0),
     habit: Habit::Smothers,
     rhythm: &[
         Phase {
             name: "swelling",
-            lasts: Beats(45),
+            lasts: Beats(60),
             fire: Fire::Fires,
             guard: Guard::Sound,
             air: Air::Thick,
         },
         Phase {
             name: "dying away",
-            lasts: Beats(40),
+            lasts: Beats(35),
             fire: Fire::Holds,
             guard: Guard::Open,
             air: Air::Clear,
@@ -89,12 +96,14 @@ pub(super) static HUM: FoeSpec = FoeSpec {
     },
 };
 
-/// - beats the plain approach: while it is wound nothing marks it, and once
-///   it strikes not one of your layers comes back between two ticks.
-/// - clock: it winds, shut and silent; then it strikes, twice as fast as
-///   before, and only then is it open. For ever.
-/// - two ways: give the shields up and put their power in the guns: when it
-///   strikes it is a race. Or spikes, while it winds.
+/// - beats the plain approach: while it is wound nothing marks it, and when
+///   it strikes there are five layers in front of whatever you fire at it.
+/// - clock: it winds, shut and silent, for a long time; then it strikes,
+///   twice as fast as before, and only then is it open, for as long as one
+///   volley takes. However many guns there are, each fires once, and most of
+///   that is spent on the layers.
+/// - two ways: shots that wait outside while it winds, and come down all
+///   together, past the layers, when it opens. Or spikes, while it winds.
 /// - weak point: the key in its back, three levels: it stops turning out of
 ///   the way, and nothing winds it up again.
 pub(super) static CLICK: FoeSpec = FoeSpec {
@@ -129,23 +138,23 @@ pub(super) static CLICK: FoeSpec = FoeSpec {
             door(Tile { x: 13, y: 10 }, 2, 3),
         ],
     },
-    hull: HullPoints(80),
-    reactor: Power(17),
+    hull: HullPoints(95),
+    reactor: Power(24),
     systems: SystemLevels {
-        guns: Level(4),
-        shields: Level(4),
+        guns: Level(9),
+        shields: Level(9),
         engines: Level(3),
         scanner: Level(0),
         medbay: Level(0),
     },
-    guns: &[GunId::Tick, GunId::Stare],
-    parts: &[PartId::LongEar],
+    guns: &[GunId::Stare, GunId::Tick, GunId::Tick, GunId::Tick],
+    parts: &[PartId::LongEar, PartId::WetBlanket],
     spikes: Spikes(0),
     habit: Habit::Hunts(System::Shields),
     rhythm: &[
         Phase {
             name: "winding",
-            lasts: Beats(55),
+            lasts: Beats(70),
             fire: Fire::Holds,
             guard: Guard::Shut,
             air: Air::Clear,
@@ -166,14 +175,15 @@ pub(super) static CLICK: FoeSpec = FoeSpec {
     },
 };
 
-/// - beats the plain approach: the hull is hardly touched. It is killing the
-///   crew, by name, straight through the shields.
+/// - beats the plain approach: it is killing the crew, by name, straight
+///   through the shields, and two layers of its own stop what is fired
+///   back.
 /// - clock: it listens, shut; then it speaks, open. People heal more slowly
 ///   than it does that.
 /// - two ways: feed the medbay while it listens, and walk people out of the
-///   room it is looking at: scanner three tells you which. Or stop it moving
-///   and be quicker.
-/// - weak point: the lower lip, two levels. It cannot turn its head without
+///   room it is looking at: scanner three tells you which. Or spikes, which
+///   ask its layers nothing, and be quicker.
+/// - weak point: the lower lip, three levels. It cannot turn its head without
 ///   it, and it was never the breath that was easy to hit.
 pub(super) static WHISPER: FoeSpec = FoeSpec {
     name: "the whisper",
@@ -209,20 +219,20 @@ pub(super) static WHISPER: FoeSpec = FoeSpec {
             door(Tile { x: 20, y: 7 }, 2, 4),
         ],
     },
-    hull: HullPoints(78),
-    reactor: Power(15),
+    hull: HullPoints(69),
+    reactor: Power(19),
     systems: SystemLevels {
-        guns: Level(7),
-        shields: Level(3),
-        engines: Level(2),
-        scanner: Level(3),
+        guns: Level(9),
+        shields: Level(4),
+        engines: Level(3),
+        scanner: Level(4),
         medbay: Level(0),
     },
     guns: &[
         GunId::YourName,
         GunId::YourName,
         GunId::YourName,
-        GunId::Breath,
+        GunId::YourName,
     ],
     parts: &[],
     spikes: Spikes(60),
@@ -230,14 +240,14 @@ pub(super) static WHISPER: FoeSpec = FoeSpec {
     rhythm: &[
         Phase {
             name: "listening",
-            lasts: Beats(35),
+            lasts: Beats(50),
             fire: Fire::Holds,
             guard: Guard::Shut,
             air: Air::Clear,
         },
         Phase {
             name: "speaking",
-            lasts: Beats(45),
+            lasts: Beats(80),
             fire: Fire::Fires,
             guard: Guard::Open,
             air: Air::Clear,
@@ -251,15 +261,15 @@ pub(super) static WHISPER: FoeSpec = FoeSpec {
     },
 };
 
-/// - beats the plain approach: the broadcast crosses the whole ship and
-///   shields only take the edge off. While it is sent nothing reaches the
-///   mast.
+/// - beats the plain approach: two broadcasts at a time cross the whole ship
+///   and hurt the hull in every room of it, and shields only take the edge
+///   off. While they are sent nothing reaches the mast.
 /// - clock: on the air it holds its fire and static comes down on whatever
 ///   has power. Then the broadcast, shut; then it is off the air, and open.
 /// - two ways: dark rooms, then hands to mend, then every gun. Or jam the
 ///   near waves through the shut shell and it never goes out.
-/// - weak point: the near waves: eight levels for two things to send, and
-///   with a few of them gone it can only send one.
+/// - weak point: the near waves: nine levels for two broadcasts, and
+///   with a few of them gone it can only send the one.
 pub(super) static CARRIER: FoeSpec = FoeSpec {
     name: "the carrier",
     blurb: "everything else you heard out here was riding on it",
@@ -294,23 +304,23 @@ pub(super) static CARRIER: FoeSpec = FoeSpec {
             door(Tile { x: 15, y: 10 }, 3, 4),
         ],
     },
-    hull: HullPoints(65),
-    reactor: Power(19),
+    hull: HullPoints(51),
+    reactor: Power(24),
     systems: SystemLevels {
-        guns: Level(8),
+        guns: Level(9),
         shields: Level(3),
-        engines: Level(1),
-        scanner: Level(3),
+        engines: Level(2),
+        scanner: Level(4),
         medbay: Level(0),
     },
-    guns: &[GunId::Broadcast, GunId::Swallow],
-    parts: &[],
+    guns: &[GunId::Broadcast, GunId::Broadcast],
+    parts: &[PartId::LoadingRail, PartId::WetBlanket],
     spikes: Spikes(0),
     habit: Habit::Hunts(System::Engines),
     rhythm: &[
         Phase {
             name: "on the air",
-            lasts: Beats(40),
+            lasts: Beats(55),
             fire: Fire::Holds,
             guard: Guard::Sound,
             air: Air::Thick,
@@ -324,7 +334,7 @@ pub(super) static CARRIER: FoeSpec = FoeSpec {
         },
         Phase {
             name: "off the air",
-            lasts: Beats(45),
+            lasts: Beats(35),
             fire: Fire::Fires,
             guard: Guard::Open,
             air: Air::Clear,

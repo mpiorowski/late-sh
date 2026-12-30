@@ -230,7 +230,7 @@ pub(super) static SPLINTER: GunSpec = GunSpec {
     },
     knack: Knack::Plain,
     power: Power(1),
-    charge: Beats(40),
+    charge: Beats(56),
     market: Market::Ships {
         price: Salvage(44),
         tier: Tier::Far,

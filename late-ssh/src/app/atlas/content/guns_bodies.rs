@@ -429,15 +429,15 @@ pub(super) static YOUR_NAME: GunSpec = GunSpec {
     blurb: "it says it very softly, very near",
     action: GunAction::Spike {
         hit: Hit {
-            hull: HullPoints(1),
+            hull: HullPoints(4),
             room: Level(0),
             crew: Health(60),
-            leaves_static: Percent(0),
+            leaves_static: Percent(10),
         },
     },
     knack: Knack::Plain,
-    power: Power(2),
-    charge: Beats(44),
+    power: Power(1),
+    charge: Beats(40),
     market: Market::Bodies,
 };
 
@@ -446,16 +446,16 @@ pub(super) static BROADCAST: GunSpec = GunSpec {
     blurb: "all of you, all at once, at full power",
     action: GunAction::Cutter {
         hit: Hit {
-            hull: HullPoints(2),
-            room: Level(2),
-            crew: Health(20),
+            hull: HullPoints(8),
+            room: Level(3),
+            crew: Health(10),
             leaves_static: Percent(0),
         },
-        weakened: Percent(12),
+        weakened: Percent(6),
     },
     knack: Knack::Plain,
     power: Power(4),
-    charge: Beats(58),
+    charge: Beats(46),
     market: Market::Bodies,
 };
 

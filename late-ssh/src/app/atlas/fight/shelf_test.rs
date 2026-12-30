@@ -1,16 +1,22 @@
 //! What the stations keep, measured: every signature thing in the kits of the
 //! arena, against every foe from where its station may stand on out, beside
 //! the same kits without it. And the voices of the Old Signal with their
-//! answers, for a captain who keeps time.
+//! answers: the finished ships that go there, with the best guns and parts of
+//! the stores, flown by a captain who keeps time in the still air of the source.
 
 use std::fmt::Write as _;
 
-use super::arena_test::{Kit, MOST_WON, TIERS, foes, kits, ship, with_gun};
-use super::pilots::Hand;
+use super::arena_test::{Kit, MOST_WON, TIERS, finished, foes, kits, sets, ship, with_gun};
+use super::engine;
+use super::model::{FightEnd, FightSetup};
+use super::pilots::{self, Hand};
 use super::play_test::{Score, flown_by};
 use crate::app::atlas::content::foes::FoeId;
+use crate::app::atlas::content::hulls::HullId;
 use crate::app::atlas::content::model::Tier;
+use crate::app::atlas::content::parts::PartId;
 use crate::app::atlas::content::stations::{Ground, StationId};
+use crate::app::atlas::expedition::RollSeed;
 use crate::app::atlas::ship::model::{Item, Ship};
 use crate::app::atlas::world::{Dice, Stream};
 
@@ -26,10 +32,39 @@ const EXTREMES: usize = 4;
 /// many as leave it no use against one.
 const ANSWERS: i32 = 10;
 const NO_USE: i32 = 2;
-/// What a voice is to a captain who keeps time: a fair fight with its answer,
-/// one in two, and a brutal one without, one in five.
-const FAIR: std::ops::RangeInclusive<u32> = 42..=62;
-const BRUTAL: std::ops::RangeInclusive<u32> = 10..=27;
+/// Every hull a captain can fly to the source in by then.
+const BROUGHT: [HullId; 6] = [
+    HullId::Barge,
+    HullId::Bell,
+    HullId::Lantern,
+    HullId::Outrigger,
+    HullId::Afterglow,
+    HullId::Knife,
+];
+/// What a voice is to the best ship there is for it: brutal without its answer
+/// and a fair fight and a bit more with it. And what it is with it to the best
+/// barge, which every captain can have.
+const BRUTAL: std::ops::RangeInclusive<u32> = 13..=32;
+const FAIR: std::ops::RangeInclusive<u32> = 53..=77;
+const BARGE: std::ops::RangeInclusive<u32> = 33..=57;
+/// The parts of the stores that are of use against a voice, the first to be
+/// fitted first.
+const STORES: [PartId; 5] = [
+    PartId::LoadingRail,
+    PartId::LongEar,
+    PartId::SparePlates,
+    PartId::WetBlanket,
+    PartId::PatchKit,
+];
+/// Sets of guns of one hull that are looked over, evenly out of all there are.
+const LOOKED_OVER: usize = 400;
+/// Fights of each set in a look, and how many of the sets go on from it.
+const LOOKS: [(u64, usize); 2] = [(2, 24), (10, 6)];
+/// Fights of each of those with every choice of parts, and the ships that are
+/// measured of them, by a luck no look has seen.
+const FITTED: u64 = 10;
+const LAST: usize = 3;
+const MEASURED: std::ops::Range<u64> = 1000..1160;
 
 fn from(ground: Ground) -> Tier {
     match ground {
@@ -186,7 +221,8 @@ fn arena_report_of_the_stations() {
 }
 
 /// A voice is a fair fight with what answers it and a brutal one without, and
-/// that for whoever flies well: the design's reason to look for a station.
+/// that for whoever flies well in a finished ship: the design's reason to look
+/// for a station.
 #[test]
 #[ignore = "the balance: make test ARGS=\"-p late-ssh --lib --run-ignored all --no-capture -E 'test(atlas::fight::shelf_test)'\""]
 fn arena_report_of_the_voices() {
@@ -197,28 +233,125 @@ fn arena_report_of_the_voices() {
     measured(&answers, voice);
 }
 
-/// The voice a station answers, with each thing it keeps and without. The best
+/// The voice a station answers, for each hull with the best guns and parts for
+/// it: without what the station keeps, and with each thing of that. The best
 /// of them is the answer.
 fn voice(station: StationId) -> (String, Vec<String>) {
     let spec = station.spec();
     let foe = spec.answers.expect("asked of those that do").foe();
-    let mut told = Vec::new();
-    let mut holds = false;
-    for kept in spec.keeps {
-        let ships = pairs(foe.spec().tier, kept.item, CLOSE, 11);
-        let [routine, aim, timing] =
-            [Hand::Autopilot, Hand::Aim, Hand::Timing].map(|hand| both(hand, foe, &ships));
-        told.push(format!(
-            "{foe:?} with the {}: autopilot {}, aim {}, timing {}",
-            name(kept.item),
-            from_to(routine),
-            from_to(aim),
-            from_to(timing)
-        ));
-        let [with, without] = timing.map(|score| score.won_percent());
-        holds |= FAIR.contains(&with) && BRUTAL.contains(&without);
+    let mut told = vec![format!("## {foe:?}")];
+    let [mut without, mut with, mut barge] = [0, 0, 0];
+    for hull in BROUGHT {
+        let plain = best(foe, hull, None);
+        told.push(format!("{hull:?} without: {}", listed(&plain)));
+        without = without.max(plain[0].0);
+        for kept in spec.keeps {
+            let answered = best(foe, hull, Some(kept.item));
+            told.push(format!(
+                "  with the {}: {}",
+                name(kept.item),
+                listed(&answered)
+            ));
+            with = with.max(answered[0].0);
+            if hull == HullId::Barge {
+                barge = barge.max(answered[0].0);
+            }
+        }
     }
-    let out = told.join("\n");
-    let broken = (!holds).then(|| out.clone());
-    (out, broken.into_iter().collect())
+    let holds = BRUTAL.contains(&without) && FAIR.contains(&with) && BARGE.contains(&barge);
+    let broken = (!holds).then(|| format!("{foe:?}: {without} to {with}, a barge {barge}"));
+    (told.join("\n"), broken.into_iter().collect())
+}
+
+/// Fights won in 100, and the ship they were won with.
+type Won = (u32, Ship);
+
+/// The ships of a hull that win most of a foe, the best first, with a thing
+/// aboard: every set of guns in a quick look, and the best of those with every
+/// choice of parts.
+fn best(foe: FoeId, hull: HullId, thing: Option<Item>) -> Vec<Won> {
+    let (gun, part) = match thing {
+        Some(Item::Gun(gun)) => (Some(gun), None),
+        Some(Item::Part(part)) => (None, Some(part)),
+        None => (None, None),
+    };
+    let slots = usize::from(hull.spec().part_slots) - usize::from(part.is_some());
+    let choices: Vec<Vec<PartId>> = choices(slots)
+        .into_iter()
+        .map(|stores| part.into_iter().chain(stores).collect())
+        .collect();
+    let all = sets(hull, gun);
+    let every = all.len().div_ceil(LOOKED_OVER);
+    let mut left: Vec<Ship> = all
+        .iter()
+        .step_by(every)
+        .map(|guns| finished(hull, guns, &choices[0]))
+        .collect();
+    for (fights, most) in LOOKS {
+        left = first(foe, left, fights, most);
+    }
+    let fitted = left.iter().flat_map(|ship| {
+        let guns = &ship.guns;
+        choices.iter().map(|parts| finished(hull, guns, parts))
+    });
+    let mut won: Vec<Won> = first(foe, fitted.collect(), FITTED, LAST)
+        .into_iter()
+        .map(|ship| (shares(foe, &ship, MEASURED).0, ship))
+        .collect();
+    won.sort_by_key(|(won, _)| std::cmp::Reverse(*won));
+    won
+}
+
+/// Every choice of so many parts of the stores, the ones to be fitted first
+/// before the others.
+fn choices(slots: usize) -> Vec<Vec<PartId>> {
+    (0..1_u32 << STORES.len())
+        .filter(|chosen| chosen.count_ones() as usize == slots)
+        .map(|chosen| {
+            let each = STORES.iter().enumerate();
+            each.filter(|(place, _)| (chosen >> place) & 1 == 1)
+                .map(|(_, part)| *part)
+                .collect()
+        })
+        .collect()
+}
+
+/// The `most` ships that do best against a foe in so many fights each.
+fn first(foe: FoeId, mut ships: Vec<Ship>, fights: u64, most: usize) -> Vec<Ship> {
+    ships.sort_by_cached_key(|ship| {
+        let (won, worn) = shares(foe, ship, 0..fights);
+        std::cmp::Reverse(won + worn)
+    });
+    ships.truncate(most);
+    ships
+}
+
+/// Fights won, and how much of the foe's hull was gone at the end of all of
+/// them, both in 100.
+fn shares(foe: FoeId, ship: &Ship, lucks: std::ops::Range<u64>) -> (u32, u32) {
+    let fights = (lucks.end - lucks.start) as u32;
+    let (mut won, mut worn) = (0, 0);
+    for luck in lucks {
+        let fight = engine::start(&FightSetup {
+            ship: ship.clone(),
+            foe,
+            condition: None,
+            luck: RollSeed(luck),
+        });
+        let fight = pilots::fly(fight, Hand::Timing);
+        won += u32::from(fight.end == Some(FightEnd::Won));
+        let [left, whole] = [fight.foe.hull, fight.foe.hull_max].map(|hull| u32::from(hull.0));
+        worn += 100 - left * 100 / whole;
+    }
+    (won * 100 / fights, worn / fights)
+}
+
+fn listed(best: &[Won]) -> String {
+    let each = best.iter().map(|(won, ship)| {
+        let guns = ship.guns.iter().map(|gun| gun.spec().name);
+        let parts = ship.parts.iter().map(|part| part.spec().name);
+        let aboard: Vec<&str> = guns.chain(parts).collect();
+        format!("{won} {}", aboard.join(", "))
+    });
+    each.collect::<Vec<String>>().join("; ")
 }
