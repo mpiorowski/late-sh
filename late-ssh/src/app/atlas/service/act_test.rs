@@ -601,10 +601,7 @@ async fn a_captain_who_comes_to_a_station_hears_of_another_and_can_buy() {
     assert_eq!(voyage(&after).cargo.items, [kept.item]);
     assert_eq!(
         house.order(kira, lease, buy, now).await,
-        Err(CaptainRefusal::Helm(HelmRefusal::NotEnoughSalvage {
-            cost: price,
-            have: Salvage(5)
-        }))
+        Err(CaptainRefusal::Helm(HelmRefusal::HaveOne))
     );
     assert_eq!(house.house(now).await.log, log);
 }

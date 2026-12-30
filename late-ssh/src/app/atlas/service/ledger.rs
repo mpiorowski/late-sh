@@ -86,8 +86,8 @@ pub(super) struct Ledger<'a, 't> {
     tx: &'a Transaction<'t>,
     world_id: Uuid,
     /// As it stood when the ledger was opened, but for the sieges, the
-    /// outposts, the signal and what a night does to the chart, which a deed
-    /// can move on at once.
+    /// outposts, the signal, the bearings and what a night does to the chart,
+    /// which a deed can move on at once.
     pub(super) map: HouseMap,
     /// The last day whose night was done.
     pub(super) night: NaiveDate,
@@ -357,6 +357,22 @@ impl<'a, 't> Ledger<'a, 't> {
                 for sector in sectors {
                     self.map.chart.take(*sector);
                 }
+                Applied::HAPPENED
+            }
+            Deed::BearingTaken { nth, .. } => {
+                let (number, day) = (i16::from(nth.get()), at.date_naive());
+                let is_next =
+                    AtlasWorldState::take_bearing_in_tx(tx, world_id, number, day).await?;
+                if !is_next || self.map.bearings.take(day) != Some(*nth) {
+                    bail!("atlas bearing {number} of {day} is not the next one");
+                }
+                Applied::HAPPENED
+            }
+            Deed::FixMade => {
+                if !AtlasWorldState::make_fix_in_tx(tx, world_id).await? {
+                    bail!("the atlas house got its fix twice");
+                }
+                self.map.bearings.fix();
                 Applied::HAPPENED
             }
             Deed::HeartFell => {

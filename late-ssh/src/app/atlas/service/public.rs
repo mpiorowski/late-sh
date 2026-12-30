@@ -25,10 +25,11 @@ use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use late_core::models::atlas::AtlasWorld;
 use late_core::models::atlas_public::{
-    AtlasInk, AtlasPublic, AtlasPublicCell, AtlasPublicFind, AtlasPublicFront, AtlasPublicLine,
-    AtlasPublicMark, AtlasPublicOutpost, AtlasPublicOutpostState, AtlasPublicPhase,
-    AtlasPublicPicture, AtlasPublicShips, AtlasPublicSiege, AtlasPublicSignal, AtlasPublicSite,
-    AtlasPublicSnapshot, AtlasPublicStroke, AtlasPublicVoice, AtlasPublicVoiceState,
+    AtlasInk, AtlasPublic, AtlasPublicBearings, AtlasPublicCell, AtlasPublicFind, AtlasPublicFront,
+    AtlasPublicLine, AtlasPublicMark, AtlasPublicOutpost, AtlasPublicOutpostState,
+    AtlasPublicPhase, AtlasPublicPicture, AtlasPublicShips, AtlasPublicSiege, AtlasPublicSignal,
+    AtlasPublicSite, AtlasPublicSnapshot, AtlasPublicStroke, AtlasPublicVoice,
+    AtlasPublicVoiceState,
 };
 use ratatui::style::Color;
 use tokio_postgres::GenericClient;
@@ -38,6 +39,7 @@ use crate::app::atlas::base::model::{OutpostLevel, OutpostState};
 use crate::app::atlas::base::outpost;
 use crate::app::atlas::content::signal::VoiceId;
 use crate::app::atlas::expedition::{Chart, Light, Survey};
+use crate::app::atlas::house::bearing::{Bearing, Bearings};
 use crate::app::atlas::house::model::{Deed, LogLine, OldSignal, Voice, WorldPhase};
 use crate::app::atlas::picture::{self, Picture};
 use crate::app::atlas::records::{FindRecord, public_place, public_site};
@@ -129,6 +131,7 @@ pub(in crate::app::atlas) fn snapshot(house: &HouseSnapshot) -> AtlasPublicSnaps
             })
             .collect(),
         front: front(&house.map.chart),
+        bearings: Some(bearings(house.map.bearings)),
         unnamed: number(found - finds.len()),
         finds,
         outposts: outposts(house),
@@ -223,6 +226,16 @@ fn front(chart: &Chart) -> AtlasPublicFront {
         }
     }
     front
+}
+
+fn bearings(bearings: Bearings) -> AtlasPublicBearings {
+    match bearings.is_fix() {
+        true => AtlasPublicBearings::Fix,
+        false => AtlasPublicBearings::Taking {
+            taken: bearings.taken(),
+            of: Bearing::FIX.get(),
+        },
+    }
 }
 
 fn mark(house: &HouseSnapshot, source: Coord, at: Coord) -> Option<AtlasPublicMark> {
@@ -336,7 +349,8 @@ fn ships(house: &HouseSnapshot) -> AtlasPublicShips {
 /// The sector a line names: the one a deed is of, or the base it counts
 /// sectors from. A line of one that is not lit stays in the house, whatever
 /// the deed. `None` for a deed that says no place, whose sentence
-/// has none either: the source's is the house's to know until it is lit.
+/// has none either: the source's is the house's to know until it is lit, and
+/// a bearing counts whatever became of the ground it was taken on.
 fn place(deed: &Deed) -> Option<Coord> {
     match deed {
         Deed::Scouted { at }
@@ -360,7 +374,9 @@ fn place(deed: &Deed) -> Option<Coord> {
         | Deed::SiegeHeld { at, .. }
         | Deed::SiegeLost { at, .. } => Some(*at),
         Deed::WentDim { past, .. } | Deed::Lost { past, .. } => Some(*past),
-        Deed::VoiceBeaten { .. }
+        Deed::BearingTaken { .. }
+        | Deed::FixMade
+        | Deed::VoiceBeaten { .. }
         | Deed::VoiceSilenced { .. }
         | Deed::VoiceReturned { .. }
         | Deed::HeartBeaten
@@ -445,6 +461,13 @@ fn sentence(house: &HouseSnapshot, line: &LogLine) -> Option<String> {
             count(number(sectors.len()), "sector", "sectors"),
             base_name(*past)
         ),
+        Deed::BearingTaken { nth, .. } => format!(
+            "{} took a bearing, {} of {}.",
+            who,
+            nth.get(),
+            Bearing::FIX.get()
+        ),
+        Deed::FixMade => "The house has a fix on the source.".to_string(),
         Deed::VoiceBeaten { voice } => format!("{} won against {}.", who, voice.name()),
         Deed::HeartBeaten => format!("{} won against the heart of the Old Signal.", who),
         Deed::WorldOpened => "A new map opened. All of it is dark.".to_string(),

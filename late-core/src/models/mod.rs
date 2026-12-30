@@ -30,6 +30,8 @@ pub mod atlas;
 pub mod atlas_public;
 #[cfg(test)]
 mod atlas_public_test;
+#[cfg(test)]
+mod atlas_test;
 pub mod audio_ban;
 pub mod bartender_memory;
 #[cfg(test)]

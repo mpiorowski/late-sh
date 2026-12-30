@@ -63,6 +63,18 @@ async fn stored_state(house: &House, user_id: Uuid) -> AtlasCaptain {
     row.expect("read").expect("a captain")
 }
 
+/// Fifty and no fix is a fix nobody was told of.
+#[tokio::test]
+async fn bearings_there_cannot_be_are_an_error() {
+    let house = house().await;
+    house
+        .spoil("UPDATE atlas_worlds SET bearings = 50, bearing_day = '2026-05-04'")
+        .await;
+    let read = house.svc.refresh_house_at(house.start).await;
+    let error = format!("{:?}", read.err().expect("refused loudly"));
+    assert!(error.contains("no fix"), "{error}");
+}
+
 #[tokio::test]
 async fn a_report_that_does_not_read_back_is_in_nobodys_way() {
     let house = house().await;

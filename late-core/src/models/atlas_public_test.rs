@@ -5,8 +5,8 @@ use chrono::{DateTime, Duration, TimeZone, Utc};
 
 use super::atlas::{AtlasRest, AtlasWorld, AtlasWorldState};
 use super::atlas_public::{
-    AtlasPublic, AtlasPublicCell, AtlasPublicFront, AtlasPublicPhase, AtlasPublicPlace,
-    AtlasPublicShips, AtlasPublicSignal, AtlasPublicSite, AtlasPublicSnapshot,
+    AtlasPublic, AtlasPublicBearings, AtlasPublicCell, AtlasPublicFront, AtlasPublicPhase,
+    AtlasPublicPlace, AtlasPublicShips, AtlasPublicSignal, AtlasPublicSite, AtlasPublicSnapshot,
 };
 use crate::db::PooledClient;
 use crate::test_utils::test_db;
@@ -17,6 +17,7 @@ fn dark(opened_at: DateTime<Utc>) -> AtlasPublicSnapshot {
         phase: AtlasPublicPhase::Open,
         rows: vec![vec![AtlasPublicCell::Dark, AtlasPublicCell::Deep]],
         front: AtlasPublicFront::default(),
+        bearings: None,
         finds: Vec::new(),
         unnamed: 0,
         outposts: Vec::new(),
@@ -110,13 +111,19 @@ async fn the_next_world_has_a_number_of_its_own_and_starts_with_nothing() {
     }
 }
 
-/// A row from before the dark took ground back.
+/// A row from before the dark took ground back and there were bearings.
 #[test]
-fn a_map_stored_without_a_front_has_none() {
+fn a_map_stored_without_a_front_or_bearings_has_none() {
     let start = Utc.with_ymd_and_hms(2026, 5, 4, 12, 0, 0).unwrap();
-    let mut stored = serde_json::to_value(dark(start)).expect("a map can be stored");
+    let map = AtlasPublicSnapshot {
+        bearings: Some(AtlasPublicBearings::Fix),
+        ..dark(start)
+    };
+    let mut stored = serde_json::to_value(map).expect("a map can be stored");
     let fields = stored.as_object_mut().expect("a map is an object");
-    fields.remove("front").expect("it is stored");
+    for field in ["front", "bearings"] {
+        fields.remove(field).expect("it is stored");
+    }
     let read: AtlasPublicSnapshot = serde_json::from_value(stored).expect("and read back");
     assert_eq!(read, dark(start));
 }

@@ -65,6 +65,7 @@ fn told_beat(told: &Told) -> Option<AtlasBeat> {
         Told::Arrived { .. } => Some(AtlasBeat::Jumped),
         Told::SlippedPast { .. } => Some(AtlasBeat::SlippedPast),
         Told::Scanned(_) => Some(AtlasBeat::Scanned),
+        Told::Static => Some(AtlasBeat::HeardStatic),
         Told::Searched { .. } => Some(AtlasBeat::Searched),
         Told::Chosen { .. } => Some(AtlasBeat::EventChosen),
         Told::Faced { .. } => Some(AtlasBeat::Faced),
@@ -124,6 +125,8 @@ fn ground(deed: &Deed) -> Option<(AtlasGround, usize)> {
         | Deed::OutpostStood { .. }
         | Deed::OutpostRaised { .. }
         | Deed::WaveBeaten { .. }
+        | Deed::BearingTaken { .. }
+        | Deed::FixMade
         | Deed::VoiceBeaten { .. }
         | Deed::HeartBeaten
         | Deed::WorldOpened
@@ -159,6 +162,8 @@ fn deed_beat(deed: &Deed) -> AtlasBeat {
         Deed::TakenBack { .. } => AtlasBeat::SectorTakenBack,
         Deed::WentDim { .. } => AtlasBeat::SectorsDim,
         Deed::Lost { .. } => AtlasBeat::SectorsLost,
+        Deed::BearingTaken { .. } => AtlasBeat::BearingTaken,
+        Deed::FixMade => AtlasBeat::FixMade,
         Deed::VoiceBeaten { .. } => AtlasBeat::VoiceBeaten,
         Deed::HeartBeaten => AtlasBeat::HeartBeaten,
         Deed::WorldOpened => AtlasBeat::WorldOpened,
@@ -222,6 +227,7 @@ pub(in crate::app::atlas) fn settled(settled: &Settled) {
                     ExpeditionEnd::Still => AtlasBeat::ExpeditionStill,
                     ExpeditionEnd::TurnedBack { .. } => AtlasBeat::ExpeditionTurnedBack,
                     ExpeditionEnd::AlreadyLit => AtlasBeat::ExpeditionAlreadyLit,
+                    ExpeditionEnd::Static => AtlasBeat::ExpeditionStatic,
                 }
             }
             Homecoming::Autopilot(end) => {

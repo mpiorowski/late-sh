@@ -8,7 +8,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::{DateTime, TimeZone, Utc};
+use chrono::{DateTime, TimeDelta, TimeZone, Utc};
 use late_core::models::atlas::{AtlasCaptain, AtlasRest, AtlasSector, AtlasWorld, AtlasWorldState};
 use late_core::models::user::User;
 use late_core::test_utils::{TestDb, create_test_user};
@@ -17,6 +17,7 @@ use tokio::time::Instant;
 use super::act::Acted;
 use super::command::{CaptainCommand, CaptainDone, CaptainError, CaptainRefusal, CaptainState};
 use super::lease::{LeaseId, Reached, TakeOver, UnderLease};
+use super::ledger::Ledger;
 use super::queue::PATIENCE;
 use super::rows::{self, HouseSnapshot};
 use crate::app::atlas::base::model::OutpostState;
@@ -25,7 +26,8 @@ use crate::app::atlas::content::model::Habit;
 use crate::app::atlas::content::stations::StationId;
 use crate::app::atlas::expedition::Salvage;
 use crate::app::atlas::fight::model::{Fight, FightEnd};
-use crate::app::atlas::house::model::HouseMap;
+use crate::app::atlas::house::bearing;
+use crate::app::atlas::house::model::{Deed, HouseMap};
 use crate::app::atlas::records::spot;
 use crate::app::atlas::ship::captain::{Captain, Whereabouts};
 use crate::app::atlas::svc::AtlasService;
@@ -204,6 +206,28 @@ impl House {
                 .expect("light");
         }
         tx.commit().await.expect("commit");
+    }
+
+    /// The bearings of the `count` days before today's: kira lights ground past
+    /// the wall on each, none of it the source, with all that comes of it.
+    pub(in crate::app::atlas) async fn take_bearings(&self, count: i64, now: DateTime<Utc>) {
+        let sky = sky();
+        let deep = Coord::all().filter(|at| at.is_deep() && !sky.is_source(*at));
+        for (at, days) in deep.zip((1..=count).rev()) {
+            let then = now - TimeDelta::days(days);
+            let mut client = self.test_db.db.get().await.expect("db client");
+            let tx = client.transaction().await.expect("tx");
+            let world = AtlasWorld::lock_open(&tx).await.expect("lock");
+            let world = world.expect("a world");
+            let ledger = Ledger::open(&tx, world, self.svc.clock(then)).await;
+            let mut ledger = ledger.expect("ledger");
+            let mut deeds = vec![Deed::Lit { at }];
+            deeds.extend(bearing::taken(&ledger.map, &deeds, then.date_naive()));
+            let wrote = ledger.write(Some(CaptainId(self.kira.id)), deeds, then);
+            wrote.await.expect("write");
+            ledger.close().await.expect("close");
+            tx.commit().await.expect("commit");
+        }
     }
 
     pub(in crate::app::atlas) async fn reach(
