@@ -14,7 +14,7 @@ use crate::app::atlas::house::model::{HouseMap, OutpostOnMap};
 use crate::app::atlas::ship::blueprint::System;
 use crate::app::atlas::ship::captain::{Captain, Today, Whereabouts};
 use crate::app::atlas::ship::model::{CrewId, Item, Ship};
-use crate::app::atlas::unit::{CaptainId, Health, HullPoints, Level};
+use crate::app::atlas::unit::{CaptainId, Health, HullPoints, Level, Spikes};
 use crate::app::atlas::voyage::flight;
 use crate::app::atlas::voyage::model::{Clock, HelmOrder, Situation};
 use crate::app::atlas::world::{Coord, HOME, World, WorldSeed};
@@ -294,6 +294,49 @@ fn a_ware_is_bought_once_a_day() {
         })
     );
     assert_eq!(captain.ship, again.ship);
+}
+
+/// Spikes are there as often as they are asked for, until the rack is full, and
+/// nothing else is. A bundle is sold whole, also to a rack with less room.
+#[test]
+fn a_rack_is_filled_in_one_day_at_one_store() {
+    let map = house();
+    let mut captain = captain(500);
+    captain.ship.design = HullId::Barge;
+    captain.ship.spikes = Spikes(0);
+    assert_eq!(HullId::Barge.spec().spikes, Spikes(12));
+    let wares = store::stock(&map, HOME, day(0)).expect("home sells").wares;
+    let buy = |wanted: fn(&Good) -> bool| {
+        let slot = wares.iter().position(|ware| wanted(&ware.good));
+        let slot = slot.expect("home always has it") as u8;
+        DockOrder::Buy {
+            ware: WareSlot(slot),
+        }
+    };
+    let spikes = buy(|good| matches!(good, Good::Spikes(_)));
+    let gun = buy(|good| matches!(good, Good::Item(Item::Gun(_))));
+    assert_eq!(act(&mut captain, &map, gun, day(0)), Ok(()));
+
+    for carried in [3, 6, 9, 12] {
+        let bank = captain.bank;
+        let cost = price(&captain, &map, spikes, day(0)).expect("for sale");
+        assert_eq!(act(&mut captain, &map, spikes, day(0)), Ok(()));
+        assert_eq!(captain.ship.spikes, Spikes(carried));
+        assert_eq!(captain.bank, Salvage(bank.0 - cost.0));
+    }
+    let full = captain.clone();
+    for (order, refusal) in [
+        (spikes, DockRefusal::NothingToDo),
+        (gun, DockRefusal::BoughtAlready),
+    ] {
+        assert_eq!(act(&mut captain, &map, order, day(0)), Err(refusal));
+        assert_eq!(captain, full);
+    }
+
+    captain.ship.spikes = Spikes(11);
+    assert_eq!(act(&mut captain, &map, spikes, day(0)), Ok(()));
+    assert_eq!(captain.ship.spikes, Spikes(12));
+    assert_eq!(captain.bank, Salvage(full.bank.0 - 6));
 }
 
 /// The way back for a captain who lost their crew and every salvage: at home

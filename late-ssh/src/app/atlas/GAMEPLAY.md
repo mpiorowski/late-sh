@@ -385,7 +385,9 @@ hidden site there. An expedition to a lit sector searches it the same way.
   aboard, until it has two. The last two of a crew cannot be let go.
 - **The store** at each base has a small stock that changes every day: a
   few guns, a part or two, sometimes crew. Different bases stock different
-  things, and bigger outposts stock better.
+  things, and bigger outposts stock better. A captain buys each thing on
+  a shelf once a day. Spikes are the exception: every store sells them,
+  three at a time, as often as they are asked for, until the rack is full.
 - **An outpost** is started by anyone whose ship is there on a trip, on a
   lit sector far enough from other bases, and paid for by anyone from any
   dock. It stands when it is paid in full. Its
@@ -607,18 +609,15 @@ A rumour says roughly where a station is that nobody has found yet.
   and has its fix on the source in ten to twelve. A house of eight does
   the same within two weeks more. Two worlds differ by no more than three
   weeks. Measured by the world simulation on five worlds, with captains
-  who aim and keep time: the wall on day 22 for thirty, on day 15 and 20
-  for eight who all play every day and on day 21 and 23 for a mixed
-  eight; the fix on day 69 for thirty, on day 62 and 65 for the keen
-  eight and on day 77 and 82 for the mixed eight. The fix comes a week
-  or two early for a keen house.
+  who aim and keep time: the wall on day 20 for thirty, on day 15 and 16
+  for eight who all play every day and on day 18 and 19 for a mixed
+  eight; the fix on day 65 for thirty, on day 63 for both keen eights
+  and on day 70 and 77 for the mixed eights. The fix comes about a week
+  early for thirty and for a keen house.
 - From the fix to the fall of the heart takes one to three weeks. Measured:
-  6, 11 and 12 days for a keen eight and 16 days for one mixed eight.
-  Missed for the other mixed eight (not fallen 63 days after its fix) and
-  for thirty (not fallen after 43): both are stuck on the click, the one
-  voice they have no ship for, at 1 win in 401 tries between them. The
-  click without its answer, or with the answer beside the wrong gun, is a
-  wall and not a brutal fight, and is due another pass.
+  9 days for thirty. Missed on both sides for eight: 3 to 5 days for a
+  keen eight, whose ships are all finished weeks before the fix, and 23
+  and 31 days for a mixed eight, where three captains carry the fights.
 - A captain at the helm has at least three fights worth flying to on every
   day of the atlas, the first and the last. Counted: the hunts of the day
   the tank reaches, one of them harder on purpose, and plain fights the
@@ -680,12 +679,19 @@ eight, one of thirty.
   100 without its answer and 55 to 75 with it; the best barge with the
   answer wins 35 to 55. Measured in fights won in 100, best ship without,
   best ship with, best barge with: the hum 15, 66 and 56 with a salt
-  line, the click 31, 57 and 41 with a patient knock, the carrier 21, 68
+  line, the click 26, 72 and 68 with a patient knock, the carrier 21, 68
   and 51 with fire doors, the whisper 28, 56 and 51 with a lead curtain.
-  With the answer the best hull is the bell for three voices. A ship with
-  ordinary guns that do not suit the voice wins next to nothing, answer
-  or no answer: against the click, a barge with the knock beside a
-  hammer, a stutter, hail or a snow gun wins none in 100.
+  The click is held to every hull and not to the barge alone, as few
+  guns get through to it: each hull's best ship wins 8 to 30 without the
+  knock and 35 to 77 with it. Measured: 12 to 26 without and 43 to 72
+  with. A ship with ordinary guns that do not suit the voice wins next to
+  nothing, answer or no answer: against the click the knock wants a spike
+  gun beside it, and a barge with the knock beside a hammer, a stutter,
+  hail or a snow gun wins 0 to 2 in 100. All of this is flown in time. A
+  captain who aims and does not keep time does better than that at the
+  whisper, in a copy of the fight outside the arena: 55 in 100 without
+  the answer in an outrigger, and 72 in a barge with it. The whisper is
+  not yet held to the better of the two hands.
 - No signature thing breaks the two in three rule above, and each is the
   best answer to at least one enemy and of no use against another.
   Measured: none goes over 62. The skeleton key's best answer is the lost

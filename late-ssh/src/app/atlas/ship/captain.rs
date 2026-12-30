@@ -65,8 +65,9 @@ pub struct Today {
     pub day: NaiveDate,
     pub free_repair_used: bool,
     pub free_tank_used: bool,
-    /// Wares bought, by base. A store holds the same for everyone and one
-    /// captain's buying takes nothing off another's shelf.
+    /// Wares bought, by base, but for spikes, which a store never runs out
+    /// of. A store holds the same for everyone and one captain's buying takes
+    /// nothing off another's shelf.
     pub bought: Vec<(Coord, WareSlot)>,
     /// Where they won one of the day's hunts (`voyage::hunt`).
     #[serde(default)]
