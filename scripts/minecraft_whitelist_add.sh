@@ -13,13 +13,14 @@
 # is not touched here. The script prints the exact gh command that adds any
 # names it is missing, for a volume recreated from scratch.
 #
-# Optional env (same conventions as scripts/connect_db.sh):
-#   KUBECTL=kubectl  KUBE_CONTEXT=<ctx>  KUBE_NAMESPACE=default
+# Always talks to the late.sh cluster, whatever kubectl's current context is
+# (which it leaves alone). Optional env:
+#   KUBECTL=kubectl  KUBE_CONTEXT=late-sh-r  KUBE_NAMESPACE=default
 
 set -euo pipefail
 
 usage() {
-  sed -n '2,17p' "$0" >&2
+  sed -n '2,18p' "$0" >&2
 }
 
 if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
@@ -33,20 +34,16 @@ if [[ $# -eq 0 ]]; then
 fi
 
 KUBECTL="${KUBECTL:-kubectl}"
+KUBE_CONTEXT="${KUBE_CONTEXT:-late-sh-r}"
 KUBE_NAMESPACE="${KUBE_NAMESPACE:-default}"
 DEPLOYMENT="deploy/minecraft"
-
-KUBECTL_ARGS=()
-if [[ -n "${KUBE_CONTEXT:-}" ]]; then
-  KUBECTL_ARGS+=(--context "${KUBE_CONTEXT}")
-fi
 
 require_cmd() {
   command -v "$1" >/dev/null 2>&1 || { echo "$1 is required" >&2; exit 1; }
 }
 
 rcon() {
-  "${KUBECTL}" "${KUBECTL_ARGS[@]}" exec -n "${KUBE_NAMESPACE}" "${DEPLOYMENT}" -- rcon-cli "$@"
+  "${KUBECTL}" --context "${KUBE_CONTEXT}" exec -n "${KUBE_NAMESPACE}" "${DEPLOYMENT}" -- rcon-cli "$@"
 }
 
 # Prints the canonical Java Edition name for $1, or fails with a reason.
@@ -93,10 +90,13 @@ for arg in "$@"; do
 done
 
 for name in "${names[@]}"; do
-  echo "-> $(rcon whitelist add "${name}")"
+  # Assigned before the echo: set -e ignores a failure inside echo "$(...)".
+  reply="$(rcon whitelist add "${name}")"
+  echo "-> ${reply}"
 done
 
-echo "-> $(rcon whitelist list)"
+reply="$(rcon whitelist list)"
+echo "-> ${reply}"
 
 seed="$(gh variable get MINECRAFT_WHITELIST --env production)"
 merged="${seed}"
