@@ -1,0 +1,143 @@
+{% extends "pages/app.html" %}
+{% import "pages/shared/meta.html" as meta %}
+
+{% block title %}the atlas - late.sh{% endblock %}
+{% block meta %}{% call meta::card(card.title, card.description, card.url, card.image, card.image_alt) %}{% endcall %}{% endblock %}
+
+{% block content %}
+<link rel="stylesheet" href="/static/board.css">
+<style>
+    /* 128 characters across: it fills the column on a desk and scrolls
+       sideways on a phone. Every sector is a box of its own, two characters
+       wide, so a glyph from the symbol font (`board.css`) cannot push the rest of
+       its row. */
+    .atlas-map { overflow-x: auto; background: #111827; border: 1px solid #4b5563; padding: 0.75rem; }
+    .atlas-map > div { width: max-content; margin: 0 auto; font-size: 0.68rem; }
+    /* Where the map opens when it does not fit: home is in the middle. A
+       browser that does not know this one opens it at the left edge. */
+    .atlas-start { width: 1px; scroll-initial-target: nearest; scroll-snap-align: center; }
+    .atlas-row { height: 1.2em; line-height: 1.2em; white-space: nowrap; }
+    .sector { font-family: var(--font-mono), "Noto Sans Symbols 2"; display: inline-block; width: 2ch; height: 1.2em; line-height: 1.2em; overflow: hidden; white-space: pre; vertical-align: top; font-weight: 700; }
+    .sector.dark { color: #4b5563; }
+    .sector.deep { color: #33435a; }
+    a.sector:hover, a.sector:focus { outline: 1px solid #4ade80; }
+    .atlas-legend .sector { background: #111827; font-size: 0.75rem; margin-right: 0.5rem; }
+    .atlas-names { columns: 20rem; column-gap: 2rem; }
+    .atlas-names li { break-inside: avoid; padding-bottom: 0.5rem; }
+</style>
+
+<div class="max-w-4xl mx-auto pt-8 sm:pt-14 pb-20">
+
+    <div class="mb-10 text-xs text-gray-400">
+        <a href="/" class="hover:text-gray-200">late.sh</a>
+        <span class="text-gray-500 mx-2">/</span>
+        <span class="text-gray-200">atlas</span>
+    </div>
+
+    <h1 class="text-2xl sm:text-3xl text-gray-100 tracking-tight mb-3">the atlas</h1>
+    <div class="mb-8 text-sm text-gray-300 leading-relaxed">
+        <p>one dark map that players light up together. what they clear stays lit for everyone, and what they find carries the name its finder gave it.</p>
+        {% if let Some(ending) = ending %}
+        <p class="mt-2 text-green-400">{{ ending }}</p>
+        {% endif %}
+        <p class="mt-2 text-xs text-gray-400">map {{ number }}, open since {{ opened }}. as it stood on {{ written }} UTC.</p>
+    </div>
+
+    <div class="mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-300">
+        {% for words in tally %}
+        <span>{{ words }}</span>
+        {% endfor %}
+    </div>
+
+    <div class="atlas-map mb-4" tabindex="0" aria-label="the map">
+        <div>
+            <div class="atlas-start mx-auto"></div>
+            {%- for row in rows %}
+            <div class="atlas-row">
+                {%- for sector in row -%}
+                {% include "pages/atlas/sector.html" %}
+                {%- endfor -%}
+            </div>
+            {%- endfor %}
+        </div>
+    </div>
+
+    <div class="atlas-legend mb-12 flex flex-wrap gap-x-4 gap-y-2 text-xs text-gray-400">
+        {% for item in legend %}
+        {% let sector = item.sample %}
+        <span>{% include "pages/atlas/sector.html" %}{{ item.words }}</span>
+        {% endfor %}
+    </div>
+
+    <div class="mb-12">
+        <h2 class="text-xs text-gray-400 mb-3"><span class="text-gray-500">#</span> the old signal</h2>
+        <p class="text-sm text-gray-300 leading-relaxed">{{ signal.words }}</p>
+        {% for voice in signal.voices %}
+        <div class="mt-1 text-xs text-gray-400"><span class="text-gray-200">{{ voice.name }}</span> {{ voice.state }}</div>
+        {% endfor %}
+    </div>
+
+    {% if !sieges.is_empty() %}
+    <div class="mb-12">
+        <h2 class="text-xs text-gray-400 mb-3"><span class="text-gray-500">#</span> under siege</h2>
+        {% for siege in sieges %}
+        <div class="border border-red-900/60 bg-red-950/20 px-4 py-3 text-sm text-gray-300">
+            <div>the dark is at outpost {{ siege.at }}, {{ siege.left }} left</div>
+            <div class="mt-1 text-xs text-gray-400"><span class="text-red-400">{{ siege.bar }}</span> {{ siege.won }}, each from a different captain</div>
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if !outposts.is_empty() %}
+    <div class="mb-12">
+        <h2 class="text-xs text-gray-400 mb-3"><span class="text-gray-500">#</span> outposts</h2>
+        <div class="space-y-3">
+            {% for outpost in outposts %}
+            <div class="border border-gray-600 bg-gray-900/20 px-4 py-3 text-sm text-gray-300">
+                <div><span class="text-gray-100">outpost {{ outpost.at }}</span> <span class="{{ outpost.class }}">{{ outpost.state }}</span></div>
+                {% if let Some(bar) = outpost.bar %}<div class="text-xs {{ outpost.class }}">{{ bar }}</div>{% endif %}
+                {% if !outpost.built_by.is_empty() %}<div class="mt-1 text-xs text-gray-400">built by {{ outpost.built_by }}</div>{% endif %}
+                {% if !outpost.held_by.is_empty() %}<div class="mt-1 text-xs text-gray-400">held by {{ outpost.held_by }}</div>{% endif %}
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
+    <div class="mb-12">
+        <h2 class="text-xs text-gray-400 mb-3"><span class="text-gray-500">#</span> names on the map</h2>
+        {% if !finds.is_empty() %}
+        <ul class="atlas-names text-sm">
+            {% for find in finds %}
+            <li>
+                <a href="{{ find.href }}" class="text-green-400 hover:text-green-300">{{ find.name }}</a>
+                <div class="text-xs text-gray-400">{{ find.kind }} at {{ find.at }}, by {{ find.finder }}</div>
+            </li>
+            {% endfor %}
+        </ul>
+        {% endif %}
+        {% if let Some(unnamed) = unnamed %}
+        <p class="mt-2 text-xs text-gray-400">{{ unnamed }}</p>
+        {% else if finds.is_empty() %}
+        <p class="text-xs text-gray-400">nothing has been found yet.</p>
+        {% endif %}
+    </div>
+
+    {% if !log.is_empty() %}
+    <div class="mb-12">
+        <h2 class="text-xs text-gray-400 mb-3"><span class="text-gray-500">#</span> the log</h2>
+        <div class="space-y-1 text-xs text-gray-300">
+            {% for line in log %}
+            <div class="flex gap-3"><span class="shrink-0 w-24 text-gray-400">{{ line.at }}</span><span class="min-w-0">{{ line.words }}</span></div>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
+    <div class="mt-16 border-t border-gray-600 pt-5 text-xs text-gray-400">
+        played in the terminal: <span class="text-green-400">ssh late.sh</span>
+    </div>
+
+</div>
+{% endblock %}

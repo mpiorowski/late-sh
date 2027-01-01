@@ -1,0 +1,58 @@
+{% extends "pages/app.html" %}
+{% import "pages/shared/meta.html" as meta %}
+
+{% block title %}{{ name }} - the atlas - late.sh{% endblock %}
+{% block meta %}{% call meta::card(card.title, card.description, card.url, card.image, card.image_alt) %}{% endcall %}{% endblock %}
+
+{% block content %}
+<link rel="stylesheet" href="/static/board.css">
+<style>
+    /* The paper the game draws its pictures on. Every character is in a box
+       of its own: the braille comes from another font (`board.css`) than
+       the rest. */
+    .find-card { background: #111827; border: 1px solid #4b5563; padding: 1rem 0; }
+    .find-picture { width: max-content; margin: 0 auto; font-family: var(--font-mono), "Noto Sans Symbols 2"; font-size: clamp(0.85rem, 3.6vw, 1.25rem); }
+    .find-picture div { height: 1.2em; line-height: 1.2em; white-space: nowrap; }
+    .find-picture span { display: inline-block; width: 1ch; height: 1.2em; white-space: pre; vertical-align: top; }
+</style>
+
+<div class="max-w-lg mx-auto pt-8 sm:pt-14 pb-20">
+
+    <div class="mb-10 text-xs text-gray-400">
+        <a href="/" class="hover:text-gray-200">late.sh</a>
+        <span class="text-gray-500 mx-2">/</span>
+        <a href="/atlas" class="hover:text-gray-200">atlas</a>
+        <span class="text-gray-500 mx-2">/</span>
+        <span class="text-gray-200">{{ at }}</span>
+    </div>
+
+    <div class="find-card mb-4">
+        <div class="find-picture" role="img" aria-label="a picture of {{ name }}">
+            {%- for line in picture %}
+            <div>
+                {%- for cell in line -%}
+                <span style="color:{{ cell.color }}">{{ cell.ch }}</span>
+                {%- endfor -%}
+            </div>
+            {%- endfor %}
+        </div>
+    </div>
+
+    <h1 class="text-2xl sm:text-3xl text-gray-100 tracking-tight mb-2">{{ name }}</h1>
+    <div class="space-y-1 text-sm text-gray-300">
+        <div>{{ kind }}, {{ rarity }}</div>
+        <div>found by <span class="text-green-500">{{ finder }}</span> on {{ found }}</div>
+        <div class="text-gray-400">sector {{ at }}, signal {{ reading }} of 100</div>
+    </div>
+
+    <p class="mt-10 text-sm text-gray-300 leading-relaxed">
+        a place on the atlas, the dark map players of late.sh light up together. whoever finds a place names it, once.
+        <a href="/atlas" class="text-green-400 hover:text-green-300">see the whole map</a>
+    </p>
+
+    <div class="mt-16 border-t border-gray-600 pt-5 text-xs text-gray-400">
+        played in the terminal: <span class="text-green-400">ssh late.sh</span>
+    </div>
+
+</div>
+{% endblock %}
