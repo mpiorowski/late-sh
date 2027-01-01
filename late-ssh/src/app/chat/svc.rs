@@ -3842,9 +3842,8 @@ impl ChatService {
             Wording::Activity => ChatMessage::create_activity_line(&tx, message).await?,
             Wording::Headline(_) => ChatMessage::create_headline(&tx, message).await?,
         };
-        match listed {
-            Some(kind) => BulletinItem::record(&tx, chat.id, kind).await?,
-            None => {}
+        if let Some(kind) = listed {
+            BulletinItem::record(&tx, chat.id, kind).await?;
         }
         tx.commit().await.context("storing the message")?;
         match wording {

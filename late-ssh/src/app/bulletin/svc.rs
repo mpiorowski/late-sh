@@ -336,9 +336,8 @@ pub(crate) fn open_from_command(app: &mut App) {
 
 /// Close the modal, and store what the account has now read.
 pub(crate) fn close(app: &mut App) {
-    match app.bulletin.close_modal() {
-        Some(through) => app.bulletin.service.acknowledge(app.user_id, through),
-        None => {}
+    if let Some(through) = app.bulletin.close_modal() {
+        app.bulletin.service.acknowledge(app.user_id, through);
     }
 }
 

@@ -902,10 +902,7 @@ fn make_app_with_chat_service_and_permissions(
             None => late_core::models::user::LandingPage::Clubhouse,
         },
         paper_at_login: false,
-        bulletin_pop: match world.bulletin_pop {
-            Some(pop) => pop,
-            None => true,
-        },
+        bulletin_pop: world.bulletin_pop.unwrap_or(true),
         is_draining: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         handoff_idle: Duration::from_secs(5 * 60),
         resume: world.resume,

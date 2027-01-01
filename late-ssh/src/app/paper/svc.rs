@@ -1515,23 +1515,15 @@ fn drain_events(app: &mut App) -> bool {
     // among what was dropped. A pop nobody asked for is not owed a second
     // try, and a session that waited on forever would hold back every pop
     // behind it (`PaperState::is_opening`).
-    match (lagged, app.paper.awaiting) {
-        (
-            true,
-            Some(Awaited {
-                trigger: PaperTrigger::Login,
-                ..
-            }),
-        ) => app.paper.awaiting = None,
-        (
-            true,
-            Some(Awaited {
-                trigger: PaperTrigger::Command | PaperTrigger::Browse,
-                ..
-            }),
-        )
-        | (true, None)
-        | (false, Some(_) | None) => {}
+    let unanswered = match lagged {
+        true => app.paper.awaiting,
+        false => None,
+    };
+    if let Some(Awaited { trigger, .. }) = unanswered {
+        match trigger {
+            PaperTrigger::Login => app.paper.awaiting = None,
+            PaperTrigger::Command | PaperTrigger::Browse => {}
+        }
     }
     changed
 }
