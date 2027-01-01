@@ -79,18 +79,22 @@ pub(super) fn static_falls(vessel: &Vessel, beat: Beats) -> bool {
     }
 }
 
+/// Whether its shell is shut.
+pub(super) fn is_shut(vessel: &Vessel, beat: Beats) -> bool {
+    match phase(vessel, beat).guard {
+        Guard::Shut => true,
+        Guard::Sound | Guard::Open => false,
+    }
+}
+
 /// Whether a shot comes to nothing on it. A shut shell is a shell: spikes go
 /// through it as they go through any, and so does a jam.
 pub(super) fn glances(vessel: &Vessel, beat: Beats, action: GunAction) -> bool {
-    let shut = match phase(vessel, beat).guard {
-        Guard::Shut => true,
-        Guard::Sound | Guard::Open => false,
-    };
     match action {
         GunAction::Jammer { .. } | GunAction::Spike { .. } => false,
         GunAction::Pulse { .. }
         | GunAction::Scatter { .. }
         | GunAction::Cutter { .. }
-        | GunAction::Brood { .. } => shut,
+        | GunAction::Brood { .. } => is_shut(vessel, beat),
     }
 }

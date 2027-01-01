@@ -1,10 +1,10 @@
 //! Every gun, and everything a body fires. The entries are in
-//! `guns_ships.rs` and `guns_bodies.rs`.
+//! `guns_ships.rs`, `guns_kept.rs` and `guns_bodies.rs`.
 
 use serde::{Deserialize, Serialize};
 
 use super::model::GunSpec;
-use super::{guns_bodies as bodies, guns_ships as ships};
+use super::{guns_bodies as bodies, guns_kept as kept, guns_ships as ships};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -52,6 +52,23 @@ pub enum GunId {
     SnowGun,
     /// Buries a shell and finds what dodges. Never the part you wanted.
     Hail,
+    // Signature guns, each kept by one kind of station.
+    /// Everything fired at a shut shell lands the moment it opens. Slow and
+    /// plain against what never shuts.
+    PatientKnock,
+    /// Worth as much as what is thrown at you, if you fire it in time.
+    ReturnPost,
+    /// Wants a thick shell in front of it. Hardly marks a bare body.
+    Borrower,
+    /// Save up while there is nothing to shoot at. A cut in the power spends
+    /// it all on nothing.
+    Tally,
+    /// All the power goes elsewhere, and no jam reaches it. Dear in a long
+    /// fight.
+    BoneGun,
+    /// Go for the part with the most doors. Wasted on a body with its parts
+    /// in a row.
+    SkeletonKey,
     /// What a small throat fires.
     Spit,
     /// Little and often: it keeps one shield layer down by itself.
@@ -113,7 +130,7 @@ pub enum GunId {
 }
 
 impl GunId {
-    pub const ALL: [GunId; 49] = [
+    pub const ALL: [GunId; 55] = [
         GunId::LightPulse,
         GunId::TwinPulse,
         GunId::Stutter,
@@ -134,6 +151,12 @@ impl GunId {
         GunId::Scatter,
         GunId::SnowGun,
         GunId::Hail,
+        GunId::PatientKnock,
+        GunId::ReturnPost,
+        GunId::Borrower,
+        GunId::Tally,
+        GunId::BoneGun,
+        GunId::SkeletonKey,
         GunId::Spit,
         GunId::Flick,
         GunId::Breath,
@@ -187,6 +210,12 @@ impl GunId {
             GunId::Scatter => &ships::SCATTER,
             GunId::SnowGun => &ships::SNOW_GUN,
             GunId::Hail => &ships::HAIL,
+            GunId::PatientKnock => &kept::PATIENT_KNOCK,
+            GunId::ReturnPost => &kept::RETURN_POST,
+            GunId::Borrower => &kept::BORROWER,
+            GunId::Tally => &kept::TALLY,
+            GunId::BoneGun => &kept::BONE_GUN,
+            GunId::SkeletonKey => &kept::SKELETON_KEY,
             GunId::Spit => &bodies::SPIT,
             GunId::Flick => &bodies::FLICK,
             GunId::Breath => &bodies::BREATH,

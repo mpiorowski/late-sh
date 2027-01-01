@@ -3,6 +3,12 @@
 //!
 //! Every one has a choice open to every ship and a safe one, and the safe one
 //! costs nothing but what the others might have brought.
+//!
+//! A bold one is a bet: over the events of a tier it costs, in hull, fuel,
+//! health and worse fights, about what it pays over the safe one. So it is
+//! right for a ship that can take the loss and wrong for one that cannot. A
+//! choice that asks for a part, a system or a skill is the reward for having
+//! it: it pays more than it costs. `content_test` holds the tables to this.
 
 use serde::{Deserialize, Serialize};
 

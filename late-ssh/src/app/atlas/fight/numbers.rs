@@ -98,6 +98,10 @@ pub(super) const THICK_FALLS: u32 = 10;
 
 // Shots.
 
+/// How fast a gun that is switched off charges on a ship where one does at
+/// all, in percent of one that has its power.
+pub(super) const DARK_CHARGE: u32 = 50;
+
 /// Beats a shot flies, by what it is. A volley fired together lands in the
 /// order a volley wants: jammers, scatter, the small pulses, spikes, the
 /// heavy pulses, then cutters.
@@ -146,6 +150,8 @@ pub(super) const STATIC_CRAWLS: u32 = 30;
 pub(super) const STATIC_EATS: u16 = 1;
 /// Health it takes from everybody in it, in percent of a point a beat.
 pub(super) const STATIC_BURNS: u32 = 50;
+/// Power a room full of it gives, on a ship where it gives any.
+pub(super) const STATIC_STOKES: u8 = 2;
 
 // People.
 

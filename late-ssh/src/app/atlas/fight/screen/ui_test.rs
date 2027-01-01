@@ -13,11 +13,14 @@ use crate::app::atlas::content::foes::FoeId;
 use crate::app::atlas::content::guns::GunId;
 use crate::app::atlas::content::hulls::HullId;
 use crate::app::atlas::content::model::{Guard, Phase};
+use crate::app::atlas::content::parts::PartId;
 use crate::app::atlas::fight::engine;
+use crate::app::atlas::fight::engine_test::out_of_joint;
 use crate::app::atlas::fight::model::{
     Aim, Doing, Fight, FightEnd, GunSlot, Jam, Moment, Person, PersonId, RoomState, Shot, Side,
     Static, Trigger, Who,
 };
+use crate::app::atlas::fight::numbers;
 use crate::app::atlas::fight::sight;
 use crate::app::atlas::ship::blueprint::{RoomId, System};
 use crate::app::atlas::ship::model::CrewName;
@@ -142,6 +145,68 @@ fn motes(fight: &mut Fight, name: &str, many: u8) {
             doing: Doing::Wrecking,
         });
     }
+}
+
+/// A shot of a patient knock on the shut shell of a howler, and a tally that
+/// has saved up two and a half.
+fn kept_waiting() -> Fight {
+    let mut fight = phase(FoeId::Howler, 12, SHUT);
+    fight.captain.guns[0].gun = GunId::PatientKnock;
+    let tally = &mut fight.captain.guns[1];
+    tally.gun = GunId::Tally;
+    tally.charge = Beats(GunId::Tally.spec().charge.0 * 5 / 2);
+    fight.shots = vec![Shot {
+        from: Side::Captain,
+        gun: GunId::PatientKnock,
+        aim: Aim::Body,
+        lands_in: Beats(0),
+    }];
+    fight
+}
+
+fn waiting(fight: &Fight) -> Desk {
+    let mut desk = desk();
+    desk.turn_clock();
+    let from = Side::Captain;
+    desk.hear(&sight::view(fight), &[Moment::Waits { from }]);
+    desk
+}
+
+/// The parts the stations keep, at work: static in the shields, a gun with no
+/// power and most of its charge.
+fn fitted_out() -> Fight {
+    let mut fight = fight();
+    fight.captain.parts = vec![
+        PartId::StaticStove,
+        PartId::SlowCoil,
+        PartId::LeadCurtain,
+        PartId::FireDoors,
+        PartId::SaltLine,
+    ];
+    leave_static(&mut fight, "shields", 60);
+    let gun = &mut fight.captain.guns[1];
+    gun.on = false;
+    gun.charge = Beats(GunId::LightPulse.spec().charge.0 * 3 / 4);
+    see(&mut fight, 3);
+    fight
+}
+
+fn saved(fight: &Fight) -> Desk {
+    let mut desk = desk();
+    desk.turn_clock();
+    let on = Side::Captain;
+    let view = sight::view(fight);
+    let [guns, shields] = ["guns", "shields"].map(|name| room(fight, name));
+    let took = Moment::StaticTook {
+        on,
+        room: Some(shields),
+    };
+    desk.hear(&view, &[took, Moment::StaticKeptOut { on, room: guns }]);
+    desk.hear(
+        &view,
+        &[Moment::LineStopped { on }, Moment::LayerForCrew { on }],
+    );
+    desk
 }
 
 fn gallery() -> String {
@@ -271,6 +336,49 @@ fn gallery() -> String {
         &desk(),
         &signal,
     );
+
+    let mut saving = kept_waiting();
+    see(&mut saving, 3);
+    frame(
+        "a patient knock waits outside a shut howler and a tally has saved two, 120 by 36",
+        LARGE,
+        &waiting(&saving),
+        &saving,
+    );
+    frame("the same, 80 by 24", SMALL, &waiting(&saving), &saving);
+    let mut turned = fight_with(&[GunId::ReturnPost, GunId::BoneGun]);
+    see(&mut turned, 3);
+    let guns = room(&turned, "guns");
+    let mut hand = desk();
+    hand.turn_clock();
+    hand.hear(
+        &sight::view(&turned),
+        &[
+            Moment::Turned {
+                by: Side::Captain,
+                shot: Some(GunId::Spit),
+            },
+            Moment::Burned {
+                on: Side::Captain,
+                room: Some(guns),
+                hull: HullPoints(1),
+            },
+        ],
+    );
+    frame(
+        "a shot turned back and a bone gun fired, 80 by 24",
+        SMALL,
+        &hand,
+        &turned,
+    );
+    let fitted = fitted_out();
+    frame(
+        "static feeds the reactor, a dark gun keeps its charge, a layer and a door save the crew, 120 by 36",
+        LARGE,
+        &saved(&fitted),
+        &fitted,
+    );
+    frame("the same, 80 by 24", SMALL, &saved(&fitted), &fitted);
 
     let mut won = mid_fight();
     see(&mut won, 1);
@@ -475,6 +583,82 @@ fn an_unknown_shot_coming_in_does_not_say_what_it_is_or_where_it_goes() {
     assert!(!known.contains('?'), "{known}");
 }
 
+/// A heavy shot is slow, and there to be seen on every beat of its way.
+#[test]
+fn a_heavy_shot_is_drawn_from_the_muzzle_on() {
+    let mut fight = fight();
+    see(&mut fight, 3);
+    for size in [SMALL, LARGE] {
+        let clear = read(size, &desk(), &fight);
+        for from in [Side::Foe, Side::Captain] {
+            for left in 1..=numbers::FLIGHT_HEAVY {
+                let mut fight = fight.clone();
+                fight.shots = vec![Shot {
+                    from,
+                    gun: GunId::FirstNote,
+                    aim: Aim::Body,
+                    lands_in: Beats(left),
+                }];
+                let frame = read(size, &desk(), &fight);
+                assert_ne!(frame, clear, "{from:?}, {left} beats to go");
+            }
+        }
+    }
+}
+
+/// A layer kept from theirs stands before ours, and is not the one the power
+/// is bringing back.
+#[test]
+fn a_borrowed_layer_does_not_fill_the_shield() {
+    let mut fight = fight();
+    fight.captain.shields.up = Layers(1);
+    fight.captain.shields.spare = Layers(1);
+    for size in [SMALL, LARGE] {
+        let frame = read(size, &desk(), &fight);
+        assert!(frame.contains("s shields ▮▮ +0%"), "{frame}");
+        assert!(frame.contains("shield )·"), "{frame}");
+    }
+    let frame = read(LARGE, &desk(), &fight);
+    assert!(frame.contains('┊'), "the one to come is a trace\n{frame}");
+    fight.captain.shields.up = Layers(2);
+    let frame = read(LARGE, &desk(), &fight);
+    assert!(frame.contains("s shields ▮▮ full"), "{frame}");
+}
+
+#[test]
+fn a_dark_tally_says_how_many_shots_it_has_saved() {
+    let mut fight = fight_with(&[GunId::Tally, GunId::LightPulse]);
+    fight.captain.parts = vec![PartId::SlowCoil];
+    let whole = GunId::Tally.spec().charge.0;
+    fight.captain.guns[0].on = false;
+    for (charge, long, short) in [
+        (whole / 2, " dark 50% ", " 50% "),
+        (whole, " dark 1/3 ", " 1/3 "),
+        (whole * 5 / 2, " dark 2/3 ", " 2/3 "),
+    ] {
+        fight.captain.guns[0].charge = Beats(charge);
+        for (size, words) in [(LARGE, long), (SMALL, short)] {
+            let frame = read(size, &desk(), &fight);
+            let row = rows_with(&frame, "tally").pop().expect("a row");
+            assert!(row.contains(words), "{words}\n{frame}");
+        }
+    }
+}
+
+/// A stored fight may hold any number, and has to be drawn all the same.
+#[test]
+fn a_fight_out_of_joint_is_drawn() {
+    for broken in [false, true] {
+        let mut fight = out_of_joint(broken);
+        for size in [SMALL, LARGE] {
+            let frame = read(size, &desk(), &fight);
+            assert!(frame.contains("borrower"), "{frame}");
+        }
+        engine::beat(&mut fight);
+        read(LARGE, &desk(), &fight);
+    }
+}
+
 #[test]
 fn a_ship_shows_its_trouble_on_the_picture_and_on_the_board() {
     let mut fight = mid_fight();
@@ -666,10 +850,12 @@ fn every_gun_and_the_rhythm_of_a_foe_fit() {
                 assert!(row.contains(gun.spec().name), "{what}\n{frame}");
             }
             // Nothing is aimed anywhere yet, and the last of them says so
-            // where there is room.
+            // where there is room: beside three of them at most, and not on
+            // a row they share.
             let last = guns[guns.len() - 1].spec().name;
             let shared = !row.contains(" its guns");
-            let ends = row.ends_with("ship") || (shared && row.ends_with(&format!("{last} ────")));
+            let is_full = shared || guns.len() > 3;
+            let ends = row.ends_with("ship") || (is_full && row.ends_with(&format!("{last} ────")));
             assert!(ends, "{what}\n{frame}");
             if let Some(now) = foe.spec().rhythm.get(phase) {
                 let left = words::seconds(now.lasts);
@@ -789,6 +975,10 @@ fn free_power_says_how_much_faster_it_makes_the_guns() {
     fight.captain.systems.shields.asked = Power(0);
     assert!(heading(&fight, SMALL).contains("free 2/8, guns +24%"));
     assert!(heading(&fight, LARGE).contains("power 2 free of 8, guns +24%"));
+    // As wide as its column, it would touch the border.
+    fight.captain.reactor = Power(10);
+    see(&mut fight, 0);
+    assert!(heading(&fight, LARGE).contains("/10, guns +48% "));
     // The most the guns can use, and the widest the words get.
     fight.captain.reactor = Power(16);
     see(&mut fight, 0);
@@ -871,12 +1061,20 @@ fn an_alarm_says_what_can_be_done() {
         room: room(fight, "medbay"),
         motes: 3,
     };
+    let choking = |fight: &mut Fight| {
+        fight.captain.parts = vec![PartId::BilgeValve];
+        Moment::Boarded {
+            on: Side::Captain,
+            room: room(fight, "shields"),
+            motes: 3,
+        }
+    };
     let hurt = |_: &mut Fight| Moment::BadlyHurt { person: TEODRA };
     let died = |fight: &mut Fight| Moment::Died {
         name: CrewName("Abel".to_string()),
         room: room(fight, "helm"),
     };
-    let cases: [(Happens, &str, &str); 6] = [
+    let cases: [(Happens, &str, &str); 7] = [
         (
             noisy,
             "Static: send someone in to clear it, or cut the room's power and it fades.",
@@ -896,6 +1094,11 @@ fn an_alarm_says_what_can_be_done() {
             boarded,
             "Send crew into that room to fight them, more than one if you can.",
             "Send crew in to fight them.",
+        ),
+        (
+            choking,
+            "Cut that room's power and they choke in the dark, or send crew in to fight.",
+            "Cut the room's power: they choke.",
         ),
         (
             hurt,

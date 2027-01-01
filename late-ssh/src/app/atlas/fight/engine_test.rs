@@ -727,14 +727,16 @@ fn engines_dodge_nothing_on_the_beat_they_come_up_on() {
 }
 
 /// The fight with every number of it that a stored one may hold too far out,
-/// and with everything in it broken as well or nothing.
-fn out_of_joint(broken: bool) -> Fight {
+/// and with everything in it broken as well or nothing. The first gun borrows
+/// layers, and the second is off on a ship whose guns charge all the same.
+pub(super) fn out_of_joint(broken: bool) -> Fight {
     let mut fight = started();
     fight.beat = Beats(u32::MAX);
     fight.condition = Some(ConditionId::Surge);
     for vessel in [&mut fight.captain, &mut fight.foe] {
         vessel.reactor = Power(u8::MAX);
         vessel.turning = Level(u8::MAX);
+        vessel.shields.up = Layers(u8::MAX);
         vessel.shields.spare = Layers(3);
         vessel.shields.charge = Beats(u32::MAX);
         vessel.systems.guns = Level(u8::MAX);
@@ -750,6 +752,9 @@ fn out_of_joint(broken: bool) -> Fight {
             ..vessel.guns[0]
         };
         vessel.guns = vec![gun; 40];
+        vessel.guns[0].gun = GunId::Borrower;
+        vessel.guns[1].on = false;
+        vessel.parts = vec![PartId::SlowCoil];
         for room in vessel.rooms.iter_mut().filter(|_| broken) {
             room.damage = Level(u8::MAX);
             room.jam = Some(Jam {
@@ -767,7 +772,12 @@ fn out_of_joint(broken: bool) -> Fight {
         lands_in: Beats(0),
         ..incoming(GunId::Needle, Aim::Body)
     };
-    fight.shots = vec![landed];
+    let borrows = Shot {
+        from: US,
+        gun: GunId::Borrower,
+        ..landed
+    };
+    fight.shots = vec![landed, borrows];
     fight
 }
 

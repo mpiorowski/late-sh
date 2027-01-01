@@ -14,14 +14,20 @@ pub mod model;
 mod noise;
 mod numbers;
 #[cfg(test)]
+pub mod pilots;
+#[cfg(test)]
 mod play_test;
 mod rhythm;
 #[cfg(test)]
 mod rhythm_test;
 pub mod screen;
+#[cfg(test)]
+mod shelf_test;
 pub mod sight;
 #[cfg(test)]
 mod sight_test;
+#[cfg(test)]
+mod signature_test;
 mod strike;
 mod told;
 pub mod view;

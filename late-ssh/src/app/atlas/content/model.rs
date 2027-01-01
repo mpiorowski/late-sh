@@ -89,6 +89,7 @@ pub struct GunSpec {
     pub name: &'static str,
     pub blurb: &'static str,
     pub action: GunAction,
+    pub knack: Knack,
     /// All of it or the gun is off.
     pub power: Power,
     /// Beats to a full charge with nobody helping.
@@ -119,6 +120,36 @@ pub enum GunAction {
     Brood { motes: u8 },
 }
 
+/// The rule of a fight a gun bends, over and above what it does. All but the
+/// signature guns of the stations are plain.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Knack {
+    Plain,
+    /// Its shots do not glance off a shut shell: they hang in front of it
+    /// and come down on the beat it is no longer shut.
+    WaitsOutside,
+    /// As it fires, the heaviest shot the other side has in the air turns
+    /// round and flies where this gun is aimed. A throw of motes does not
+    /// turn. With nothing in the air to turn it fires its own.
+    TurnsBack,
+    /// A layer it takes down goes up on its own ship as a spare one, while
+    /// there are fewer than `most` of those.
+    Borrows {
+        most: Layers,
+    },
+    /// Held, it goes on charging past ready, up to `most` charges, and lets
+    /// go of all of them at once.
+    SavesUp {
+        most: u8,
+    },
+    /// Every time it fires it takes this much off its own ship's hull. It
+    /// never fires the last of it away.
+    BurnsHull(HullPoints),
+    /// The rooms behind every door of the room it hits lose as many levels as
+    /// that one does. The hull is hit once.
+    GoesNextDoor,
+}
+
 /// What one shot that lands does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Hit {
@@ -136,6 +167,9 @@ pub struct Hit {
 pub enum Market {
     /// Sold, and found from `tier` outward.
     Ships { price: Salvage, tier: Tier },
+    /// A signature gun: kept by one kind of station ([`super::stations`],
+    /// which has its price) and never on a shelf or in a find.
+    Stations,
     /// Part of a body, never loose.
     Bodies,
 }
@@ -146,9 +180,16 @@ pub struct PartSpec {
     pub name: &'static str,
     pub blurb: &'static str,
     pub effect: PartEffect,
-    pub price: Salvage,
-    /// Found and sold from here outward.
-    pub tier: Tier,
+    pub from: PartFrom,
+}
+
+/// How a captain comes by a part.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PartFrom {
+    /// Found and sold from `tier` outward.
+    Stores { price: Salvage, tier: Tier },
+    /// A signature part, as [`Market::Stations`] is for a gun.
+    Stations,
 }
 
 /// The one rule a part bends. Two of the same part do not add up.
@@ -170,6 +211,26 @@ pub enum PartEffect {
     SlowerStatic(Percent),
     /// Crew repair this much faster.
     FasterRepair(Percent),
+    /// Static never takes the room of this system: it does not settle there
+    /// and does not crawl in.
+    KeepsStaticOut(System),
+    /// A gun without its power keeps the charge it has. One that is switched
+    /// off goes on charging, slowly, while its room works and it has a spike
+    /// if it takes one. It does not fire until the power is back.
+    GunsKeepCharge,
+    /// Engines are at what they are given on the beat after, not a level at
+    /// a time.
+    EnginesAtOnce,
+    /// While a layer is up, a hit that comes through the shields hurts nobody:
+    /// where it would, it takes a layer down instead.
+    LayersForCrew,
+    /// A line drawn across this ship stops in the first room it crosses.
+    StopsLines,
+    /// Rooms with static in them give the reactor power, up to this in all.
+    StaticPowers(Power),
+    /// Boarders lose this much health a beat in the room of a system that
+    /// takes no power.
+    ChokesBoarders(Health),
 
     // On the map: `voyage/` has the rule.
     /// Opens the locks that ask for it ([`Requirement::Part`]) and does
@@ -277,7 +338,8 @@ pub enum Habit {
     /// Leaves static where it feeds best, then puts its power into its
     /// shell and waits.
     Smothers,
-    /// Goes where the crew are thinnest, and with motes first.
+    /// Goes where the crew are thinnest, and with motes first. What it has
+    /// that goes through a shield looks for whoever is hurt worst.
     Boards,
     /// At whatever is weakest, until its hull is under this much of whole;
     /// then all of its power goes to getting away.
@@ -417,6 +479,9 @@ pub enum Effect {
     },
     /// The dark sectors this near are scouted.
     Reveal(Distance),
+    /// The captain hears of the nearest station nobody has found. Nothing
+    /// when there is none left to hear of, so it never stands alone.
+    Rumour,
     /// A fight. Always the last effect of its outcome.
     Fight(EventFoe),
 }

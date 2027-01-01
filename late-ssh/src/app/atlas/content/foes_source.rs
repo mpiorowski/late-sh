@@ -52,7 +52,7 @@ pub(super) static HUM: FoeSpec = FoeSpec {
             door(Tile { x: 15, y: 8 }, 2, 3),
         ],
     },
-    hull: HullPoints(43),
+    hull: HullPoints(73),
     reactor: Power(20),
     systems: SystemLevels {
         guns: Level(10),
@@ -61,7 +61,7 @@ pub(super) static HUM: FoeSpec = FoeSpec {
         scanner: Level(2),
         medbay: Level(0),
     },
-    guns: &[GunId::LongNote, GunId::Drift, GunId::Verse],
+    guns: &[GunId::LongNote, GunId::Drift, GunId::Drift, GunId::Verse],
     parts: &[],
     spikes: Spikes(0),
     habit: Habit::Smothers,
@@ -129,7 +129,7 @@ pub(super) static CLICK: FoeSpec = FoeSpec {
             door(Tile { x: 13, y: 10 }, 2, 3),
         ],
     },
-    hull: HullPoints(41),
+    hull: HullPoints(80),
     reactor: Power(17),
     systems: SystemLevels {
         guns: Level(4),
@@ -145,14 +145,14 @@ pub(super) static CLICK: FoeSpec = FoeSpec {
     rhythm: &[
         Phase {
             name: "winding",
-            lasts: Beats(35),
+            lasts: Beats(55),
             fire: Fire::Holds,
             guard: Guard::Shut,
             air: Air::Clear,
         },
         Phase {
             name: "striking",
-            lasts: Beats(45),
+            lasts: Beats(30),
             fire: Fire::Pours,
             guard: Guard::Open,
             air: Air::Clear,
@@ -209,7 +209,7 @@ pub(super) static WHISPER: FoeSpec = FoeSpec {
             door(Tile { x: 20, y: 7 }, 2, 4),
         ],
     },
-    hull: HullPoints(58),
+    hull: HullPoints(78),
     reactor: Power(15),
     systems: SystemLevels {
         guns: Level(7),
@@ -218,7 +218,12 @@ pub(super) static WHISPER: FoeSpec = FoeSpec {
         scanner: Level(3),
         medbay: Level(0),
     },
-    guns: &[GunId::YourName, GunId::Breath],
+    guns: &[
+        GunId::YourName,
+        GunId::YourName,
+        GunId::YourName,
+        GunId::Breath,
+    ],
     parts: &[],
     spikes: Spikes(60),
     habit: Habit::Boards,
@@ -289,7 +294,7 @@ pub(super) static CARRIER: FoeSpec = FoeSpec {
             door(Tile { x: 15, y: 10 }, 3, 4),
         ],
     },
-    hull: HullPoints(37),
+    hull: HullPoints(65),
     reactor: Power(19),
     systems: SystemLevels {
         guns: Level(8),

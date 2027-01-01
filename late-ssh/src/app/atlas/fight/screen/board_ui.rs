@@ -12,8 +12,10 @@ use super::ui::{Drawn, Pen, Spot, health_color, share};
 use super::vessel_ui::{Pip, RoomPower, aim_in_hand, dial_power, is_aimed, part_power};
 use super::words::{self, Blind};
 use super::{input, letters};
-use crate::app::atlas::content::model::{Air, Fire, Guard, Phase};
-use crate::app::atlas::fight::model::{Aim, Dial, Doing, GunSlot, Person, Side, Trigger, Who};
+use crate::app::atlas::content::model::{Air, Fire, Guard, Knack, Phase};
+use crate::app::atlas::fight::model::{
+    Aim, Dial, Doing, GunSlot, GunState, Person, Side, Trigger, Who,
+};
 use crate::app::atlas::fight::view::{
     FightView, FoeGun, FoeSight, GunCharge, HelmState, PartSight, PartState, PhaseSight,
     RhythmSight,
@@ -577,7 +579,7 @@ fn power_column(
         pen.write(&format!(" {}", text_layout::fit(name, 7)), name_style);
         pen.skip(1);
         let power = dial_power(view, dial);
-        for (step, pip) in (1..).zip(power.pips()) {
+        for (step, pip) in (1..=u8::MAX).zip(power.pips()) {
             let at = pen.write(&pip.ch().to_string(), pip.style());
             drawn.mark(
                 at,
@@ -612,14 +614,16 @@ fn free_power(pen: &mut Pen<'_>, view: &FightView<'_>) {
         free if free > numbers::SPARE_MOST => theme::AMBER(),
         _ => theme::SUCCESS(),
     };
-    let faster = gauge::spare(ours, &gauge::read(ours, view.condition));
-    let whole = ours.reactor.0;
+    let reading = gauge::read(ours, view.condition);
+    let faster = gauge::spare(ours, &reading);
+    let whole = reading.gives;
     let guns = format!("guns +{faster}%");
     let long = [" power ".to_string(), format!("{free} free of {whole}, ")];
     let short = [" free ".to_string(), format!("{free}/{whole}, ")];
     let fits = |words: &[String; 2]| {
         let columns: usize = words.iter().map(|words| text_layout::width(words)).sum();
-        columns + text_layout::width(&guns) <= usize::from(pen.room())
+        // Short of the border, not up to it.
+        columns + text_layout::width(&guns) < usize::from(pen.room())
     };
     let [lead, count] = if fits(&long) { long } else { short };
     pen.write(&lead, fg(theme::TEXT_DIM()));
@@ -746,7 +750,13 @@ fn guns_column(
             .get(usize::from(slot.0))
             .copied()
             .unwrap_or(GunCharge::Dark);
-        let bar = charge_bar(&mut pen, charge, gun.on, widths.charge, theme::SUCCESS());
+        let bar = match told_charge(view, gun, charge, usize::from(widths.charge)) {
+            Some((words, style)) => pen.write(
+                &text_layout::pad_center(&words, widths.charge.into()),
+                style,
+            ),
+            None => charge_bar(&mut pen, charge, gun.on, widths.charge, theme::SUCCESS()),
+        };
         drawn.mark(
             Rect {
                 width: bar.right() - cost.x,
@@ -768,6 +778,55 @@ fn guns_column(
         };
         let trigger = pen.write(words, style);
         drawn.mark(trigger, Spot::Trigger(slot));
+    }
+}
+
+/// What a charge comes to where more is to be said of it than how full it is,
+/// in `room` columns: how many shots a gun has saved up, and what one with no
+/// power has all the same.
+fn told_charge(
+    view: &FightView<'_>,
+    gun: &GunState,
+    charge: GunCharge,
+    room: usize,
+) -> Option<(String, Style)> {
+    let spec = gun.gun.spec();
+    let shortest = |long: String, short: String| match text_layout::width(&long) <= room {
+        true => long,
+        false => short,
+    };
+    let saved = match spec.knack {
+        Knack::SavesUp { most } => {
+            let saved = (gun.charge.0 / spec.charge.0).min(most.into());
+            Some(format!("{saved}/{most}"))
+        }
+        Knack::Plain
+        | Knack::WaitsOutside
+        | Knack::TurnsBack
+        | Knack::Borrows { .. }
+        | Knack::BurnsHull(_)
+        | Knack::GoesNextDoor => None,
+    };
+    match charge {
+        GunCharge::Ready => saved.map(|saved| {
+            let style = theme::punch_through(theme::SUCCESS()).add_modifier(Modifier::BOLD);
+            (shortest(format!("READY {saved}"), saved), style)
+        }),
+        GunCharge::Dark => {
+            let keeps = gauge::read(view.ours, view.condition)
+                .bends
+                .guns_keep_charge;
+            let kept = u64::from(gun.charge.0) * 100 / u64::from(spec.charge.0);
+            let words = match saved {
+                Some(saved) if kept >= 100 => saved,
+                Some(_) | None => format!("{}%", kept.min(100)),
+            };
+            (keeps && kept > 0).then(|| {
+                let words = shortest(format!("dark {words}"), words);
+                (words, fg(theme::AMBER_DIM()))
+            })
+        }
+        GunCharge::Charging(_) => None,
     }
 }
 

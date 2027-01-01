@@ -60,7 +60,9 @@ pub(super) fn spread(
                 _ => None,
             })
             .filter(|room| {
-                vessel.rooms[usize::from(room.0)].noise.is_none() && feeds(vessel, reading, *room)
+                vessel.rooms[usize::from(room.0)].noise.is_none()
+                    && feeds(vessel, reading, *room)
+                    && !kept_out(vessel, reading, *room)
             })
             .collect();
         if open.is_empty() {
@@ -104,9 +106,14 @@ pub(super) fn drift(vessel: &mut Vessel, reading: &Reading, dice: &mut Dice, tol
     }
 }
 
-/// Static takes a room, or what is there is as strong as new.
+/// Static takes a room, or what is there is as strong as new. A room it is
+/// kept out of it leaves alone.
 pub(super) fn settle(vessel: &mut Vessel, reading: &Reading, room: RoomId, told: &mut Told) {
     let on = gauge::owner(vessel);
+    if kept_out(vessel, reading, room) {
+        told.tell_inside(on, Moment::StaticKeptOut { on, room });
+        return;
+    }
     let state = &mut vessel.rooms[usize::from(room.0)];
     match &mut state.noise {
         Some(noise) => noise.strength = numbers::STATIC_WHOLE,
@@ -135,6 +142,14 @@ fn feeds(vessel: &Vessel, reading: &Reading, room: RoomId) -> bool {
         RoomUse::System(system) => reading.takes.get(system) > 0,
         RoomUse::Heart => true,
         RoomUse::Helm | RoomUse::Plain => false,
+    }
+}
+
+/// Whether a part keeps static out of a room.
+fn kept_out(vessel: &Vessel, reading: &Reading, room: RoomId) -> bool {
+    match vessel.design.blueprint().rooms[usize::from(room.0)].holds {
+        RoomUse::System(system) => reading.bends.keeps_static_out == Some(system),
+        RoomUse::Helm | RoomUse::Heart | RoomUse::Plain => false,
     }
 }
 
