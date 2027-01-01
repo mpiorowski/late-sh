@@ -331,6 +331,11 @@ pub struct Shot {
     pub aim: Aim,
     /// 0 for one that hangs outside a shut shell.
     pub lands_in: Beats,
+    /// It hung outside a shut shell: no layer of the shield is in its way. A
+    /// lead curtain is another thing, and gives one for the crew all the same.
+    /// Only a gun that waits outside has such a shot.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_waited: bool,
 }
 
 /// What a side can ask of its vessel.

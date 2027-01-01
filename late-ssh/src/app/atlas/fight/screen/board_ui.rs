@@ -345,13 +345,34 @@ pub(super) fn rhythm_row(buf: &mut Buffer, area: Rect, sight: RhythmSight) {
 
 // Its guns
 
-/// How the row of its guns says where one points.
+/// How the row of its guns is written, from what says most to what takes the
+/// least room.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Aims {
-    ByName,
-    ByLetter,
-    /// The picture of the ship says it alone.
-    Unsaid,
+enum GunsSay {
+    /// The room each points at by name.
+    RoomNames,
+    RoomLetters,
+    /// The picture of the ship alone says where they point.
+    NoRooms,
+    /// Nor that, and guns alike that stand together share a name, with a bar
+    /// each.
+    NameOnce,
+}
+
+impl GunsSay {
+    const ALL: [GunsSay; 4] = [
+        GunsSay::RoomNames,
+        GunsSay::RoomLetters,
+        GunsSay::NoRooms,
+        GunsSay::NameOnce,
+    ];
+
+    fn bar(self) -> u16 {
+        match self {
+            GunsSay::RoomNames => 8,
+            GunsSay::RoomLetters | GunsSay::NoRooms | GunsSay::NameOnce => 4,
+        }
+    }
 }
 
 /// Its guns and how charged each is, and where they point. `rhythm` is what
@@ -389,50 +410,58 @@ pub(super) fn foe_guns_row(
     };
     pen.write(lead, dim);
     let letters = letters::ours(view.ours.design.blueprint().rooms);
-    let aim_at = |slot: usize, say: Aims| -> String {
+    let aim_at = |slot: usize, say: GunsSay| -> String {
         let room = |room: RoomId| match say {
-            Aims::ByName => words::room_name(view.ours, room).to_string(),
-            Aims::ByLetter | Aims::Unsaid => letters[usize::from(room.0)].to_string(),
+            GunsSay::RoomNames => words::room_name(view.ours, room).to_string(),
+            GunsSay::RoomLetters | GunsSay::NoRooms | GunsSay::NameOnce => {
+                letters[usize::from(room.0)].to_string()
+            }
         };
         let aims = inside.map_or(&[][..], |inside| &inside.aims);
         let aim = aims.iter().find(|(at, _)| usize::from(at.0) == slot);
         match (aim, say) {
-            (None, _) | (_, Aims::Unsaid) => String::new(),
-            (Some((_, Aim::Body)), Aims::ByName) => " at the ship".to_string(),
-            (Some((_, Aim::Body)), Aims::ByLetter) => " at ship".to_string(),
+            (None, _) | (_, GunsSay::NoRooms | GunsSay::NameOnce) => String::new(),
+            (Some((_, Aim::Body)), GunsSay::RoomNames) => " at the ship".to_string(),
+            (Some((_, Aim::Body)), GunsSay::RoomLetters) => " at ship".to_string(),
             (Some((_, Aim::Room(at))), _) => format!(" at {}", room(*at)),
             (Some((_, Aim::Line { from, to })), _) => {
                 format!(" {} to {}", room(*from), room(*to))
             }
         }
     };
-    // Rooms by name, or by letter and with shorter bars where a foe has more
-    // guns than that leaves room for.
-    let wide = |say: Aims, bar: usize| -> usize {
+    let is_named = |slot: usize, say: GunsSay| match say {
+        GunsSay::RoomNames | GunsSay::RoomLetters | GunsSay::NoRooms => true,
+        GunsSay::NameOnce => slot == 0 || guns[slot - 1].gun != guns[slot].gun,
+    };
+    let wide = |say: GunsSay| -> usize {
         guns.iter()
             .enumerate()
             .map(|(slot, foe)| {
-                3 + text_layout::width(foe.gun.spec().name)
-                    + bar
-                    + text_layout::width(&aim_at(slot, say))
+                let name = match is_named(slot, say) {
+                    true => 2 + text_layout::width(foe.gun.spec().name),
+                    false => 0,
+                };
+                name + 1 + usize::from(say.bar()) + text_layout::width(&aim_at(slot, say))
             })
             .sum()
     };
     let room = usize::from(pen.room());
     let least = rhythm.map_or(0, |sight| columns(&telling(sight, 0)));
-    let (say, bar) = [(Aims::ByName, 8), (Aims::ByLetter, 4)]
+    let say = GunsSay::ALL
         .into_iter()
-        .find(|(say, bar)| wide(*say, usize::from(*bar)) + least <= room)
-        .unwrap_or((Aims::Unsaid, 4));
+        .find(|say| wide(*say) + least <= room)
+        .unwrap_or(GunsSay::NameOnce);
     if let Some(sight) = rhythm {
-        let left = room.saturating_sub(wide(say, usize::from(bar)));
+        let left = room.saturating_sub(wide(say));
         lay(&mut pen, &telling(sight, left));
     }
     for (slot, FoeGun { gun, charge }) in guns.iter().enumerate() {
-        pen.skip(2);
-        pen.write(gun.spec().name, fg(theme::TEXT()));
+        if is_named(slot, say) {
+            pen.skip(2);
+            pen.write(gun.spec().name, fg(theme::TEXT()));
+        }
         pen.skip(1);
-        charge_bar(&mut pen, *charge, true, bar, theme::ERROR());
+        charge_bar(&mut pen, *charge, true, say.bar(), theme::ERROR());
         pen.write(&aim_at(slot, say), bold(theme::ERROR()));
     }
 }
@@ -444,10 +473,16 @@ fn charge_bar(pen: &mut Pen<'_>, charge: GunCharge, on: bool, columns: u16, colo
         (GunCharge::Charging(Percent(n)), _) => {
             pen.bar(f32::from(n.min(99)) / 100.0, columns, color)
         }
-        (GunCharge::Ready, _) => pen.write(
-            &text_layout::pad_center("READY", width),
-            theme::punch_through(color).add_modifier(Modifier::BOLD),
-        ),
+        (GunCharge::Ready, _) => {
+            let words = match width < "READY".len() {
+                true => "FULL",
+                false => "READY",
+            };
+            pen.write(
+                &text_layout::pad_center(words, width),
+                theme::punch_through(color).add_modifier(Modifier::BOLD),
+            )
+        }
         (GunCharge::Dark, false) => pen.write(
             &text_layout::pad_right("off", width),
             fg(theme::TEXT_FAINT()),

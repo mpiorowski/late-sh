@@ -156,6 +156,7 @@ fn let_go(fight: &mut Fight, side: Side, volley: Volley, told: &mut Told) {
             gun,
             aim: aim_as(action, aim, target),
             lands_in: Beats(flies),
+            has_waited: false,
         };
         put_in_the_air(fight, shot);
         return;
@@ -167,6 +168,7 @@ fn let_go(fight: &mut Fight, side: Side, volley: Volley, told: &mut Told) {
             gun,
             aim,
             lands_in: Beats(flies + apart.max(u32::from(charges > 1)) * shot),
+            has_waited: false,
         };
         put_in_the_air(fight, shot);
     }
@@ -240,11 +242,9 @@ pub(super) fn flight(action: GunAction) -> (u8, u32, u32) {
 }
 
 /// Every shot flies a beat, and those that are there come down, but for one
-/// that waits outside a shut shell: it hangs there, first in the row.
+/// that waits outside a shut shell: it hangs there, first in the row, and is
+/// through as the shell opens, before a layer of shield is in its way.
 pub(super) fn fly(fight: &mut Fight, told: &mut Told) {
-    let hung = fight
-        .shots
-        .partition_point(|shot| shot.lands_in == Beats(0));
     for shot in &mut fight.shots {
         shot.lands_in.0 = shot.lands_in.0.saturating_sub(1);
     }
@@ -253,15 +253,18 @@ pub(super) fn fly(fight: &mut Fight, told: &mut Told) {
         .partition_point(|shot| shot.lands_in == Beats(0));
     let down: Vec<Shot> = fight.shots.drain(..down).collect();
     let mut outside: Vec<Shot> = Vec::new();
-    for (place, shot) in down.into_iter().enumerate() {
+    for shot in down {
         if !waits(fight, &shot) {
             land(fight, shot, told);
             continue;
         }
-        if place >= hung {
+        if !shot.has_waited {
             told.tell(Moment::Waits { from: shot.from });
         }
-        outside.push(shot);
+        outside.push(Shot {
+            has_waited: true,
+            ..shot
+        });
     }
     fight.shots.splice(0..0, outside);
 }
@@ -303,11 +306,16 @@ fn land(fight: &mut Fight, shot: Shot, told: &mut Told) {
         told.tell(Moment::Stopped { at });
         return;
     }
-    let up = target.shields.up.0;
+    // What is in its way: nothing of what comes up as the shell opens.
+    let layers = match shot.has_waited {
+        true => 0,
+        false => target.shields.up.0,
+    };
     let bare = rhythm::bare(target, *beat);
     match action {
         GunAction::Pulse { hit, .. } | GunAction::Scatter { hit, .. } => {
-            if stopped(target, at, told) {
+            if layers > 0 {
+                stop(target, at, told);
                 borrow(engine::vessel_mut(fight, shot.from), spec.knack, told);
                 return;
             }
@@ -322,7 +330,7 @@ fn land(fight: &mut Fight, shot: Shot, told: &mut Told) {
             go_next_door(target, spec.knack, room, hit.room, told);
         }
         GunAction::Cutter { hit, weakened } => {
-            let left = 100u32.saturating_sub(u32::from(weakened.0) * u32::from(up));
+            let left = 100u32.saturating_sub(u32::from(weakened.0) * u32::from(layers));
             let hit = weaker(hit, left);
             if hit.hull == HullPoints(0) && hit.room.0 == 0 {
                 told.tell(Moment::Stopped { at });
@@ -349,7 +357,8 @@ fn land(fight: &mut Fight, shot: Shot, told: &mut Told) {
             });
         }
         GunAction::Brood { motes } => {
-            if stopped(target, at, told) {
+            if layers > 0 {
+                stop(target, at, told);
                 return;
             }
             let room = room_hit(target, shot.aim, dice);
@@ -395,13 +404,10 @@ fn dodged(
     roll < (dodge + wild).min(u64::from(numbers::DODGE_MOST))
 }
 
-/// Whether a layer took the shot, and went down for it.
-fn stopped(target: &mut Vessel, at: Side, told: &mut Told) -> bool {
-    let is_up = lose_layer(target, told);
-    if is_up {
-        told.tell(Moment::Stopped { at });
-    }
-    is_up
+/// A layer takes the shot, and goes down for it.
+fn stop(target: &mut Vessel, at: Side, told: &mut Told) {
+    lose_layer(target, told);
+    told.tell(Moment::Stopped { at });
 }
 
 /// Whether there was a layer to lose.

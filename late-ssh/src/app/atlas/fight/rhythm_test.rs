@@ -49,6 +49,7 @@ fn struck(foe: FoeId, beat: Beats, gun: GunId, layers: u8) -> (u16, u8) {
         gun,
         aim: Aim::Room(RoomId(heart.expect("it has one") as u8)),
         lands_in: Beats(1),
+        has_waited: false,
     }];
     let before = fight.foe.hull.0;
     engine::beat(&mut fight);

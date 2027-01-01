@@ -31,6 +31,7 @@ fn seen_with(scanner: u8, condition: Option<ConditionId>, parts: &[PartId]) -> F
         gun: GunId::Spit,
         aim: Aim::Room(RoomId(2)),
         lands_in: Beats(9),
+        has_waited: false,
     }];
     // One beat for the scanner to have looked.
     fight.foe.systems.guns = Level(0);
@@ -247,6 +248,7 @@ fn moments_say_no_more_than_the_scanner_shows() {
             gun: GunId::Needle,
             aim: Aim::Room(RoomId(2)),
             lands_in: Beats(1),
+            has_waited: false,
         }];
         fight.foe.systems.engines.asked = Power(0);
         fight.foe.shields.up = Layers(0);

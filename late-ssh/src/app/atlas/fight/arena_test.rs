@@ -52,6 +52,9 @@ fn outfit(tier: Tier) -> Outfit {
     }
 }
 
+/// The levels of a ship with nothing left to build.
+const FINISHED: [u8; 5] = [8, 8, 6, 4, 3];
+
 /// Two guns, repeated over the slots for as far as the levels feed them, a
 /// hull and one part.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -179,6 +182,37 @@ pub(super) fn kits(tier: Tier) -> Vec<Kit> {
     kits
 }
 
+/// Every set of guns off the shelves that a finished ship of a hull can feed,
+/// with `first` in it if there is one. A slot is empty only where nothing more
+/// can be fed.
+pub(super) fn sets(hull: HullId, first: Option<GunId>) -> Vec<Vec<GunId>> {
+    let shelf: Vec<GunId> = GunId::ALL
+        .into_iter()
+        .filter(|gun| sold_by(*gun, Tier::Source))
+        .collect();
+    let slots = usize::from(hull.spec().gun_slots);
+    let takes = |set: &[GunId]| -> u8 { set.iter().map(|gun| gun.spec().power.0).sum() };
+    let feeds = |set: &[GunId], gun: GunId| takes(set) + gun.spec().power.0 <= FINISHED[0];
+    let mut open: Vec<(Vec<GunId>, usize)> = vec![(first.into_iter().collect(), 0)];
+    let mut whole = Vec::new();
+    while let Some((set, from)) = open.pop() {
+        let is_full = set.len() == slots || !shelf.iter().any(|gun| feeds(&set, *gun));
+        if is_full {
+            whole.push(set);
+            continue;
+        }
+        // In the order of the shelf, so that no set comes twice.
+        for (place, gun) in shelf.iter().enumerate().skip(from) {
+            if feeds(&set, *gun) {
+                let more = set.iter().copied().chain([*gun]).collect();
+                open.push((more, place));
+            }
+        }
+    }
+    whole.retain(|set| set.iter().any(|gun| hurts_hulls(*gun)));
+    whole
+}
+
 fn crew(size: usize, practice: Practice) -> Vec<CrewMember> {
     const TRADES: [Skill; 6] = [
         Skill::Helm,
@@ -219,7 +253,30 @@ fn crew(size: usize, practice: Practice) -> Vec<CrewMember> {
 }
 
 pub(super) fn ship(tier: Tier, kit: &Kit) -> Ship {
-    let outfit = outfit(tier);
+    built(outfit(tier), kit)
+}
+
+/// The ship of a captain with nothing left to build, who goes to the source
+/// with these parts.
+pub(super) fn finished(hull: HullId, guns: &[GunId], parts: &[PartId]) -> Ship {
+    let whole = Outfit {
+        reactor: 16,
+        levels: FINISHED,
+        crew: 6,
+        practice: Practice::VETERAN,
+    };
+    let bare = Kit {
+        hull,
+        guns: guns.to_vec(),
+        part: None,
+    };
+    Ship {
+        parts: parts.to_vec(),
+        ..built(whole, &bare)
+    }
+}
+
+fn built(outfit: Outfit, kit: &Kit) -> Ship {
     let hull = kit.hull.spec();
     let [guns, shields, engines, scanner, medbay] = outfit.levels.map(Level);
     Ship {
