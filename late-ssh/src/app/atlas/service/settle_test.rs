@@ -25,8 +25,9 @@ use crate::app::atlas::fight::model::FightEnd;
 use crate::app::atlas::house::model::{Deed, OldSignal, Sectors, Voice, WorldPhase};
 use crate::app::atlas::house::{night, siege};
 use crate::app::atlas::records::{Keeper, Kept, spot};
-use crate::app::atlas::ship::captain::Whereabouts;
+use crate::app::atlas::ship::captain::{Captain, Whereabouts};
 use crate::app::atlas::unit::{CaptainId, ExpeditionId, SiegeId, Wins};
+use crate::app::atlas::voyage::encounter;
 use crate::app::atlas::voyage::expedition;
 use crate::app::atlas::voyage::model::{
     Encounter, ExpeditionEnd, Facing, HelmOrder, HelmRefusal, Told,
@@ -430,11 +431,197 @@ async fn a_voice_grows_back_once_and_the_heart_shuts() {
     ));
 }
 
+/// Past the wall with nothing in the way, the nearest first, and none that
+/// [`House::take_bearings`] lights.
+fn quiet_deep() -> impl Iterator<Item = Coord> {
+    let sky = sky();
+    let mut all: Vec<Coord> = Coord::all()
+        .filter(|at| at.is_deep() && at.y() > HOME.y())
+        .filter(|at| encounter::holds(&sky, *at).encounter == Encounter::Still)
+        .collect();
+    all.sort_by_key(|at| (at.distance(HOME), *at));
+    all.into_iter()
+}
+
+/// Send a ship with all the fuel it takes. When it lands.
+async fn send_deep(house: &House, user: &User, target: Coord, now: DateTime<Utc>) -> DateTime<Utc> {
+    let fuel = |captain: &mut Captain| captain.ship.tank = Fuel(60);
+    house.edit(user, now, fuel).await;
+    let lease = house.helm(user, now).await;
+    let id = ExpeditionId(Uuid::now_v7());
+    let order = HelmOrder::SendOut { id, target };
+    match house.order(user, lease, order, now).await {
+        Ok(Told::SentOut { lands_at }) => lands_at,
+        other => panic!("expected it to leave, got {other:?}"),
+    }
+}
+
+/// Of the day the ship was there, and one for all who were there that day. The
+/// map counts the same ones when it is read again.
+#[tokio::test]
+async fn a_bearing_is_of_the_day_a_ship_landed_and_there_is_one_a_day() {
+    let house = house().await;
+    let ground: Vec<Coord> = quiet_deep().take(3).collect();
+    let lands_at = send_deep(&house, &house.kira, ground[0], house.start).await;
+    send_deep(&house, &house.ola, ground[1], house.start).await;
+    let late = house.start + Duration::days(3);
+    house.tick(late).await;
+    let taken = async |now| {
+        let seen = house.house(now).await;
+        let mut taken = Vec::new();
+        for line in seen.log.iter().rev() {
+            if let Deed::BearingTaken { at, nth } = line.deed {
+                taken.push((line.at, line.captain, at, nth.get()));
+            }
+        }
+        assert_eq!(usize::from(seen.map.bearings.taken()), taken.len());
+        taken
+    };
+    // Both were due at the same moment, so either was the first.
+    let first = taken(late).await;
+    let (kira, ola) = (CaptainId(house.kira.id), CaptainId(house.ola.id));
+    let hers = [(lands_at, Some(kira), ground[0], 1)];
+    let theirs = [(lands_at, Some(ola), ground[1], 1)];
+    assert!(first == hers || first == theirs, "{first:?}");
+
+    let lands_at = send_deep(&house, &house.kira, ground[2], late).await;
+    house.tick(lands_at).await;
+    let both = taken(lands_at).await;
+    assert_eq!(both[0], first[0]);
+    assert_eq!(both[1..], [(lands_at, Some(kira), ground[2], 2)]);
+}
+
+/// Two orders a moment apart, one on either side of midnight, and the later one
+/// has the lock first. The day before had its chance, and what the next read of
+/// the map counts is what the log tells of.
+#[tokio::test]
+async fn a_day_that_comes_in_after_the_next_one_gives_no_bearing() {
+    let house = house().await;
+    let (kira, ola) = (&house.kira, &house.ola);
+    let after = midnight(house.start, 1);
+    let before = after - Duration::seconds(1);
+    let ground: Vec<Coord> = quiet_deep().take(2).collect();
+    let hers = house.helm(kira, before).await;
+    house
+        .beside(kira, hers, ground[0], Salvage(0), before)
+        .await;
+    let theirs = house.helm(ola, before).await;
+    house
+        .beside(ola, theirs, ground[1], Salvage(0), before)
+        .await;
+
+    for (user, lease, to, now) in [
+        (kira, hers, ground[0], after),
+        (ola, theirs, ground[1], before),
+    ] {
+        let jump = HelmOrder::Jump { to };
+        house.order(user, lease, jump, now).await.expect("jump");
+    }
+
+    let seen = house.house(after).await;
+    assert!(ground.iter().all(|at| seen.map.chart.is_lit(*at)));
+    let is_bearing = |deed: &Deed| matches!(deed, Deed::BearingTaken { .. });
+    let taken: Vec<_> = seen
+        .log
+        .iter()
+        .filter(|line| is_bearing(&line.deed))
+        .collect();
+    let [line] = taken[..] else {
+        panic!("expected one bearing, got {taken:?}");
+    };
+    assert_eq!((line.captain, line.at), (Some(CaptainId(kira.id)), after));
+    assert_eq!(seen.map.bearings.taken(), 1);
+}
+
+#[tokio::test]
+async fn the_last_bearing_makes_the_fix_and_the_source_can_be_found() {
+    let house = house().await;
+    let (kira, now) = (&house.kira, house.start);
+    let source = sector_with(1, |holds| holds == Encounter::OldSignal);
+    house.take_bearings(49, now).await;
+    let lease = house.helm(kira, now).await;
+    house.beside(kira, lease, source, Salvage(0), now).await;
+    let fuel = |captain: &mut Captain| captain.ship.tank = Fuel(60);
+    house.edit(kira, now, fuel).await;
+    let jump = HelmOrder::Jump { to: source };
+    assert_eq!(house.order(kira, lease, jump, now).await, Ok(Told::Static));
+    let before = house.house(now).await;
+    assert_eq!(before.map.chart.survey(source), Survey::Dark);
+    assert_eq!(
+        (before.map.bearings.taken(), before.map.bearings.is_fix()),
+        (49, false)
+    );
+
+    let at = quiet_deep().next().expect("a quiet one");
+    let lands_at = send_deep(&house, &house.ola, at, now).await;
+    house.tick(lands_at).await;
+    let scouted = Deed::Scouted { at: source };
+    let of_it =
+        |deed: &Deed| matches!(deed, Deed::BearingTaken { .. } | Deed::FixMade) || *deed == scouted;
+    let deeds = house.deeds(lands_at, of_it).await;
+    let [
+        ..,
+        Deed::BearingTaken { at: on, nth },
+        Deed::FixMade,
+        Deed::Scouted { .. },
+    ] = deeds[..]
+    else {
+        panic!("expected the last one, the fix and the source, got {deeds:?}");
+    };
+    assert_eq!((on, nth.get()), (at, 50));
+    let fixed = house.house(lands_at).await;
+    assert!(fixed.map.bearings.is_fix());
+    assert_eq!(fixed.map.chart.survey(source), Survey::Scouted);
+
+    house
+        .edit(kira, lands_at, |captain| {
+            if let Whereabouts::Voyage(voyage) = &mut captain.whereabouts {
+                voyage.at = voyage.came_from;
+            }
+        })
+        .await;
+    let lease = house.helm(kira, lands_at).await;
+    let told = house.order(kira, lease, jump, lands_at).await;
+    assert!(matches!(told, Ok(Told::Arrived { .. })), "{told:?}");
+}
+
+/// A house with nothing left to light past the wall has its fix at once, and
+/// the next read of the map knows it with one bearing of fifty.
+#[tokio::test]
+async fn the_last_ground_past_the_wall_makes_the_fix_too() {
+    let house = house().await;
+    let (kira, now) = (&house.kira, house.start);
+    let source = sector_with(1, |holds| holds == Encounter::OldSignal);
+    let last = quiet_deep().next().expect("a quiet one");
+    let rest = Coord::all().filter(|at| at.is_deep() && *at != source && *at != last);
+    house.light(rest, now).await;
+    assert!(!house.house(now).await.map.bearings.is_fix());
+
+    let lands_at = send_deep(&house, kira, last, now).await;
+    house.tick(lands_at).await;
+    let scouted = Deed::Scouted { at: source };
+    let of_it =
+        |deed: &Deed| matches!(deed, Deed::BearingTaken { .. } | Deed::FixMade) || *deed == scouted;
+    let deeds = house.deeds(lands_at, of_it).await;
+    let [
+        Deed::BearingTaken { at, nth },
+        Deed::FixMade,
+        Deed::Scouted { .. },
+    ] = deeds[..]
+    else {
+        panic!("expected a bearing, the fix and the source, got {deeds:?}");
+    };
+    assert_eq!((at, nth.get()), (last, 1));
+    let bearings = house.house(lands_at).await.map.bearings;
+    assert_eq!((bearings.taken(), bearings.is_fix()), (1, true));
+}
+
 #[tokio::test]
 async fn the_heart_falls_to_two_captains_and_the_next_world_opens_once() {
     let house = house().await;
     let (kira, ola, now) = (&house.kira, &house.ola, house.start);
     let source = sector_with(1, |holds| holds == Encounter::OldSignal);
+    house.take_bearings(50, now).await;
     // Two wins for the heart, whether kira and ola count yet or not.
     house.crowd(5, now).await;
     house

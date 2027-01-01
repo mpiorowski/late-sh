@@ -27,6 +27,10 @@ pub struct AtlasPublicSnapshot {
     pub rows: Vec<Vec<AtlasPublicCell>>,
     #[serde(default)]
     pub front: AtlasPublicFront,
+    /// How near the house is to finding the source. `None` in a row written
+    /// before there were bearings.
+    #[serde(default)]
+    pub bearings: Option<AtlasPublicBearings>,
     /// The named finds, the newest first.
     pub finds: Vec<AtlasPublicFind>,
     /// How many more were found and have no name yet.
@@ -62,6 +66,18 @@ pub struct AtlasPublicFront {
     /// The house had them and the dark took them back. Their cells are dark
     /// like any other, and what was named there keeps its name.
     pub taken: Vec<AtlasPublicPlace>,
+}
+
+/// What the house has to take past the wall, one a day at most, before the
+/// source can be found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AtlasPublicBearings {
+    /// `taken` so far, of the `of` it takes.
+    Taking { taken: u8, of: u8 },
+    /// The source can be found: it has all of them, or it has lit all the
+    /// ground there is to take one on.
+    Fix,
 }
 
 /// A sector. One that is not lit says that and no more, not even whether

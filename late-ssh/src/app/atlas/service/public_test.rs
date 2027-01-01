@@ -5,9 +5,9 @@ use std::collections::HashMap;
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use late_core::models::atlas::{AtlasFind, AtlasFindParams, AtlasPlayer, AtlasWorld};
 use late_core::models::atlas_public::{
-    AtlasPublic, AtlasPublicCell, AtlasPublicFront, AtlasPublicMark, AtlasPublicOutpostState,
-    AtlasPublicPicture, AtlasPublicShips, AtlasPublicSignal, AtlasPublicSnapshot,
-    AtlasPublicVoiceState,
+    AtlasPublic, AtlasPublicBearings, AtlasPublicCell, AtlasPublicFront, AtlasPublicMark,
+    AtlasPublicOutpostState, AtlasPublicPicture, AtlasPublicShips, AtlasPublicSignal,
+    AtlasPublicSnapshot, AtlasPublicVoiceState,
 };
 use uuid::Uuid;
 
@@ -274,6 +274,48 @@ fn the_front_goes_out_and_its_lines_name_no_ground_that_is_lost() {
             "The dark took 2 sectors past home.",
         ]
     );
+}
+
+/// How far the house is and who took it there goes out, and never where: not
+/// of a bearing whose ground the dark has, and not of the source.
+#[test]
+fn the_bearings_go_out_with_who_took_them_and_no_place() {
+    let mut house = new_house();
+    let taken = |snapshot: &AtlasPublicSnapshot| snapshot.bearings.expect("it is known");
+    let none = AtlasPublicBearings::Taking { taken: 0, of: 50 };
+    assert_eq!(taken(&snapshot(&house)), none);
+
+    let ground = at(50, 16);
+    house.map.chart.light(ground);
+    house.map.chart.take(ground);
+    let mut last = None;
+    let mut take = |house: &mut HouseSnapshot, days: std::ops::Range<i64>| {
+        for day in days {
+            let day = (now() + Duration::days(day)).date_naive();
+            last = house.map.bearings.take(day);
+        }
+        let nth = last.expect("one of that day");
+        told(house, Some(IDA), Deed::BearingTaken { at: ground, nth });
+    };
+    take(&mut house, 0..17);
+    let out = snapshot(&house);
+    let some = AtlasPublicBearings::Taking { taken: 17, of: 50 };
+    assert_eq!(taken(&out), some);
+    assert_eq!(out.log[0].words, "ida took a bearing, 17 of 50.");
+
+    take(&mut house, 17..50);
+    told(&mut house, Some(IDA), Deed::FixMade);
+    let out = snapshot(&house);
+    assert_eq!(taken(&out), AtlasPublicBearings::Fix);
+    let words: Vec<&str> = out.log.iter().map(|line| line.words.as_str()).collect();
+    assert_eq!(
+        words[1..],
+        [
+            "ida took a bearing, 50 of 50.",
+            "The house has a fix on the source.",
+        ]
+    );
+    assert_eq!(out.signal, AtlasPublicSignal::Unfound);
 }
 
 /// The fight there is everybody's to follow, and where it is stays with the

@@ -82,6 +82,8 @@ impl Night {
                 Deed::Lost { sectors, .. } => lost += sectors.len(),
                 Deed::Scouted { .. }
                 | Deed::Lit { .. }
+                | Deed::BearingTaken { .. }
+                | Deed::FixMade
                 | Deed::Found { .. }
                 | Deed::Named { .. }
                 | Deed::LockOpened { .. }
@@ -200,6 +202,10 @@ pub(in crate::app::atlas) async fn settle(
             }
         }
     }
+    // In the order they fell due, so that each day's first new ground past the
+    // wall gives its bearing. What was lit on an earlier day and is written
+    // after a later day's bearing gives none: a ship that failed here for a
+    // while, or an order that waited for the lock across a midnight.
     for due in AtlasCaptain::list_due(&*client, world.id, now).await? {
         let captain = CaptainId(due);
         match bring_in(client, world.id, captain, clock).await {

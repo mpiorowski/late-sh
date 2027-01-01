@@ -67,7 +67,9 @@
     {"held":{"at":[30,15]}},
     {"taken_back":{"at":[30,15]}},
     {"went_dim":{"past":[32,16],"sectors":[[40,16]]}},
-    {"lost":{"past":[32,16],"sectors":[[40,16]]}}
+    {"lost":{"past":[32,16],"sectors":[[40,16]]}},
+    {"bearing_taken":{"at":[50,16],"nth":17}},
+    "fix_made"
   ],
   "events": [
     "tapping_hull",
@@ -260,7 +262,8 @@
     {"brought":{"items":[{"gun":"light_pulse"},{"part":"long_ear"}],"salvage":12},"end":"already_lit","finds":["Main",{"Hidden":"One"}],"flown":{"from":[32,16],"id":"00000000-0000-0000-0000-000000000003","lands_at":"2026-05-04T12:00:00.500Z","left_at":"2026-05-04T12:00:00.500Z","luck":18446744073709551615,"target":[30,15]}},
     {"brought":{"items":[{"gun":"light_pulse"},{"part":"long_ear"}],"salvage":12},"end":{"held":{"foe":"lurk"}},"finds":["Main",{"Hidden":"One"}],"flown":{"from":[32,16],"id":"00000000-0000-0000-0000-000000000003","lands_at":"2026-05-04T12:00:00.500Z","left_at":"2026-05-04T12:00:00.500Z","luck":18446744073709551615,"target":[30,15]}},
     {"brought":{"items":[{"gun":"light_pulse"},{"part":"long_ear"}],"salvage":12},"end":{"took_back":{"foe":"lurk"}},"finds":["Main",{"Hidden":"One"}],"flown":{"from":[32,16],"id":"00000000-0000-0000-0000-000000000003","lands_at":"2026-05-04T12:00:00.500Z","left_at":"2026-05-04T12:00:00.500Z","luck":18446744073709551615,"target":[30,15]}},
-    {"brought":{"items":[{"gun":"light_pulse"},{"part":"long_ear"}],"salvage":12},"end":{"took_back":{"foe":"lurk"}},"finds":["Main",{"Hidden":"One"}],"flown":{"from":[32,16],"id":"00000000-0000-0000-0000-000000000003","lands_at":"2026-05-04T12:00:00.500Z","left_at":"2026-05-04T12:00:00.500Z","luck":18446744073709551615,"target":[30,15]},"heard":[{"middle":[31,16],"reach":"close"}]}
+    {"brought":{"items":[{"gun":"light_pulse"},{"part":"long_ear"}],"salvage":12},"end":{"took_back":{"foe":"lurk"}},"finds":["Main",{"Hidden":"One"}],"flown":{"from":[32,16],"id":"00000000-0000-0000-0000-000000000003","lands_at":"2026-05-04T12:00:00.500Z","left_at":"2026-05-04T12:00:00.500Z","luck":18446744073709551615,"target":[30,15]},"heard":[{"middle":[31,16],"reach":"close"}]},
+    {"brought":{"items":[],"salvage":0},"end":"static","finds":[],"flown":{"from":[32,16],"id":"00000000-0000-0000-0000-000000000003","lands_at":"2026-05-04T12:00:00.500Z","left_at":"2026-05-04T12:00:00.500Z","luck":18446744073709551615,"target":[30,15]}}
   ],
   "signals": [
     {"singing":{"voices":[{"sings":{"last_win":"2026-05-04T12:00:00.500Z","needs":2,"won_by":["00000000-0000-0000-0000-000000000001"]}},{"sings":{"last_win":null,"needs":2,"won_by":["00000000-0000-0000-0000-000000000001"]}},{"silent":{"until":"2026-05-04T12:00:00.500Z"}},{"silent":{"until":"2026-05-04T12:00:00.500Z"}}]}},

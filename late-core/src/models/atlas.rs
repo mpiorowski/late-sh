@@ -119,6 +119,17 @@ pub struct AtlasWorldState {
     pub rest: Option<AtlasRest>,
     /// The last day whose night was done.
     pub night: NaiveDate,
+    pub bearings: AtlasBearings,
+}
+
+/// What a house has of its way to the source.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AtlasBearings {
+    pub taken: i16,
+    /// The day of the last one; `None` exactly while there is none
+    /// (`atlas_worlds_a_bearing_has_its_day`).
+    pub last: Option<NaiveDate>,
+    pub has_fix: bool,
 }
 
 /// The days between a world that is over and the next one.
@@ -139,6 +150,11 @@ impl From<Row> for AtlasWorldState {
                 next_at: row.get("next_at"),
             }),
             night: row.get("night"),
+            bearings: AtlasBearings {
+                taken: row.get("bearings"),
+                last: row.get("bearing_day"),
+                has_fix: row.get("has_fix"),
+            },
         }
     }
 }
@@ -147,7 +163,8 @@ impl AtlasWorldState {
     pub async fn find(client: &impl GenericClient, world_id: Uuid) -> Result<Self> {
         let row = client
             .query_one(
-                "SELECT signal, finished_at, next_at, night FROM atlas_worlds WHERE id = $1",
+                "SELECT signal, finished_at, next_at, night, bearings, bearing_day, has_fix
+                 FROM atlas_worlds WHERE id = $1",
                 &[&world_id],
             )
             .await?;
@@ -191,6 +208,36 @@ impl AtlasWorldState {
             )
             .await?;
         Ok(claimed == 1)
+    }
+
+    /// Take bearing number `nth`, the one of `day`. False when it is not the
+    /// next one, `day` is no later than the last one's, or there is a fix.
+    pub async fn take_bearing_in_tx(
+        tx: &Transaction<'_>,
+        world_id: Uuid,
+        nth: i16,
+        day: NaiveDate,
+    ) -> Result<bool> {
+        let taken = tx
+            .execute(
+                "UPDATE atlas_worlds SET bearings = $2::SMALLINT, bearing_day = $3
+                 WHERE id = $1 AND bearings + 1 = $2::SMALLINT
+                   AND (bearing_day IS NULL OR bearing_day < $3) AND NOT has_fix",
+                &[&world_id, &nth, &day],
+            )
+            .await?;
+        Ok(taken == 1)
+    }
+
+    /// The house can find the source from here on. False when it could.
+    pub async fn make_fix_in_tx(tx: &Transaction<'_>, world_id: Uuid) -> Result<bool> {
+        let made = tx
+            .execute(
+                "UPDATE atlas_worlds SET has_fix = true WHERE id = $1 AND NOT has_fix",
+                &[&world_id],
+            )
+            .await?;
+        Ok(made == 1)
     }
 
     /// The heart fell. False when the world was over already.

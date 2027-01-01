@@ -17,12 +17,12 @@
 
 use std::collections::{HashMap, HashSet};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use chrono::{DateTime, Utc};
 use late_core::models::atlas::{
-    AtlasCaptain, AtlasCaptainParams, AtlasDeed, AtlasDefender, AtlasFind, AtlasGift, AtlasLease,
-    AtlasOut, AtlasOutpost, AtlasOutpostLevel, AtlasPlace, AtlasRest, AtlasSector, AtlasSiege,
-    AtlasSurvey, AtlasWorld, AtlasWorldState, AtlasWreck,
+    AtlasBearings, AtlasCaptain, AtlasCaptainParams, AtlasDeed, AtlasDefender, AtlasFind,
+    AtlasGift, AtlasLease, AtlasOut, AtlasOutpost, AtlasOutpostLevel, AtlasPlace, AtlasRest,
+    AtlasSector, AtlasSiege, AtlasSurvey, AtlasWorld, AtlasWorldState, AtlasWreck,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -32,6 +32,7 @@ use uuid::Uuid;
 use super::lease::{Helm, LeaseId};
 use crate::app::atlas::base::model::{OutpostLevel, OutpostState};
 use crate::app::atlas::expedition::{Chart, Falls, Light, Salvage, Survey};
+use crate::app::atlas::house::bearing::Bearings;
 use crate::app::atlas::house::ending;
 use crate::app::atlas::house::model::{
     AdriftOnMap, Deed, HouseMap, LogLine, OldSignal, OutpostOnMap, OwnedWreck, Siege, Tally, Voice,
@@ -244,6 +245,7 @@ pub(super) fn house_map(rows: &MapRows) -> Result<(HouseMap, Vec<Unread>)> {
         active: rows.active,
         phase: phase(rows.state.rest),
         chart,
+        bearings: bearings(rows.state.bearings)?,
         outposts,
         opened,
         wrecks,
@@ -372,6 +374,8 @@ fn other_captain(deed: &Deed) -> Option<CaptainId> {
         | Deed::TakenBack { .. }
         | Deed::WentDim { .. }
         | Deed::Lost { .. }
+        | Deed::BearingTaken { .. }
+        | Deed::FixMade
         | Deed::VoiceBeaten { .. }
         | Deed::HeartBeaten
         | Deed::WorldOpened
@@ -568,6 +572,19 @@ fn survey(stored: AtlasSurvey) -> Result<Survey> {
             two_found: false,
         }),
     }
+}
+
+fn bearings(stored: AtlasBearings) -> Result<Bearings> {
+    let taken = u8::try_from(stored.taken).context("reading how many atlas bearings are taken")?;
+    let mut bearings = Bearings::read(taken, stored.last)
+        .with_context(|| format!("no atlas house has bearings like these: {stored:?}"))?;
+    match (bearings.is_fix(), stored.has_fix) {
+        (true, true) | (false, false) => {}
+        // It ran out of ground to take them on.
+        (false, true) => bearings.fix(),
+        (true, false) => bail!("an atlas house has all its bearings and no fix: {stored:?}"),
+    }
+    Ok(bearings)
 }
 
 fn fell(stored: i16) -> Result<Option<Falls>> {
