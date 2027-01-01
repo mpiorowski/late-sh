@@ -142,6 +142,7 @@ fn the_lit_tab_is_the_page_the_screen_belongs_to() {
         (Screen::Nethack, Screen::Games),
         (Screen::Darkroom, Screen::Games),
         (Screen::Realm, Screen::Games),
+        (Screen::Atlas, Screen::Games),
         (Screen::DailyMatch, Screen::Dashboard),
         (Screen::HouseTable, Screen::Dashboard),
         (Screen::Scratchpad, Screen::Dashboard),

@@ -6,7 +6,7 @@ use crate::app::door::hub::state::*;
 use crate::app::games::chips::cooldown::{CooldownReward, CooldownTimers};
 
 fn public() -> &'static [HubGame] {
-    HubGame::roster(false)
+    HubGame::roster(false, true)
 }
 
 /// The timers of an account no milestone has paid yet: one active `cooldown`
@@ -29,7 +29,7 @@ fn open_timers() -> CooldownTimers {
 }
 
 fn runner() -> &'static [HubGame] {
-    HubGame::roster(true)
+    HubGame::roster(true, true)
 }
 
 /// The rail is one loop: the cards, then the live rows, and back round.
@@ -63,7 +63,7 @@ fn the_rail_wraps_the_cards_alone_when_nobody_is_live() {
 #[test]
 fn select_jumps_directly() {
     let mut s = State::default();
-    s.select(public(), 10);
+    s.select(public(), 11);
     assert_eq!(s.selected_game(public()), HubGame::GreenDragon);
     s.select(public(), 99);
     assert_eq!(s.selected_game(public()), HubGame::GreenDragon);
@@ -77,6 +77,7 @@ fn all_games_are_listed_in_order() {
             "Night City",
             "Lateania",
             "Realm",
+            "Atlas",
             "DCSS",
             "NetHack",
             "Brogue",
@@ -103,6 +104,22 @@ fn night_city_heads_the_runner_roster_only() {
     assert!(!public().contains(&HubGame::NightCity));
     assert_eq!(HubGame::NightCity.group(), HubGroup::House);
     assert_eq!(State::default().selected_game(runner()), HubGame::NightCity);
+}
+
+/// With the atlas switched off its card is on nobody's hub, and nothing else
+/// moves.
+#[test]
+fn the_atlas_is_on_the_hub_only_while_it_is_switched_on() {
+    for is_runner in [true, false] {
+        let on = HubGame::roster(is_runner, true);
+        assert!(on.contains(&HubGame::Atlas));
+        let rest: Vec<HubGame> = on
+            .iter()
+            .copied()
+            .filter(|game| *game != HubGame::Atlas)
+            .collect();
+        assert_eq!(HubGame::roster(is_runner, false), rest);
+    }
 }
 
 /// The selection is a game, not a row: joining #deadchannel puts Night

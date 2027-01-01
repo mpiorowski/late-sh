@@ -20,6 +20,9 @@ pub mod picture;
 mod picture_test;
 pub mod records;
 pub mod service;
+pub mod session;
+#[cfg(test)]
+mod session_test;
 pub mod ship;
 pub mod site;
 pub mod svc;

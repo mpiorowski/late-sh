@@ -88,7 +88,8 @@ async fn every_other_row_goes_where_it_says_and_esc_stays_in_the_chat() {
     app.handle_input(b"\x1b[B\r");
     assert_eq!(app.screen, Screen::Games);
     assert_eq!(
-        app.games_hub_state.selected_game(HubGame::roster(false)),
+        app.games_hub_state
+            .selected_game(HubGame::roster(false, true)),
         HubGame::Dcss
     );
 

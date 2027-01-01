@@ -74,6 +74,7 @@ fn a_screen_off_the_cycle_belongs_to_the_page_it_is_reached_from() {
         (Screen::Lateania, Page::Games),
         (Screen::Darkroom, Page::Games),
         (Screen::Realm, Page::Games),
+        (Screen::Atlas, Page::Games),
         (Screen::Nightcap, Page::Clubhouse),
         (Screen::City, Page::Clubhouse),
         (Screen::DailyMatch, Page::Dashboard),

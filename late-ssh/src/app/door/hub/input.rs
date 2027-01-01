@@ -20,9 +20,9 @@ use crate::app::state::App;
 /// Returns `false` for keys it does not own (digit/Tab nav, `q`, `?`) so
 /// they fall through to the global handlers.
 pub(crate) fn handle_event(app: &mut App, event: &ParsedInput) -> bool {
-    use super::state::{HubGame, RailEntry, rail_step};
+    use super::state::{HubGame, RailEntry, rail_step, roster_of};
 
-    let roster = HubGame::roster(app.is_runner());
+    let roster = roster_of(app);
     let selected = app.games_hub_state.selected_game(roster);
 
     // An open watch owns the page and every event on it. A preview is the
@@ -115,6 +115,7 @@ pub(crate) fn handle_event(app: &mut App, event: &ParsedInput) -> bool {
                     HubGame::NightCity
                     | HubGame::Lateania
                     | HubGame::Realm
+                    | HubGame::Atlas
                     | HubGame::Minecraft
                     | HubGame::VintageStory
                     | HubGame::Rebels
@@ -241,14 +242,13 @@ fn select_rail_entry(
 /// modal open. The modal only lives on the hub; the door screens' `c` key
 /// bounces through here so the landing hint works on both surfaces.
 pub(crate) fn open_rc_modal(app: &mut App, game: DoorRcGame) {
-    use super::state::HubGame;
+    use super::state::{HubGame, roster_of};
 
     let hub_game = match game {
         DoorRcGame::Nethack => HubGame::Nethack,
         DoorRcGame::Dcss => HubGame::Dcss,
     };
-    app.games_hub_state
-        .select_game(HubGame::roster(app.is_runner()), hub_game);
+    app.games_hub_state.select_game(roster_of(app), hub_game);
     app.set_screen(Screen::Games);
     app.door_rc_modal = Some(game);
 }
@@ -290,6 +290,7 @@ fn launch_selection(app: &mut App, game: super::state::HubGame) {
         // and joining happens from it (`j`), after seeing the map. Nothing
         // to open between seasons, which lasts a sweeper tick at most.
         HubGame::Realm => crate::app::door::realm::input::open_realm(app),
+        HubGame::Atlas => app.set_screen(Screen::Atlas),
         HubGame::Minecraft | HubGame::VintageStory => {
             unreachable!("a server card has no door card")
         }
@@ -364,6 +365,7 @@ fn unavailable(app: &App, game: super::state::HubGame) -> Option<&'static str> {
         HubGame::NightCity
         | HubGame::Lateania
         | HubGame::Realm
+        | HubGame::Atlas
         | HubGame::Minecraft
         | HubGame::VintageStory
         | HubGame::GreenDragon

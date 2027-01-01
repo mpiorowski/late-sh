@@ -139,7 +139,7 @@ async fn the_big_games_name_the_hub_and_enter_opens_it() {
     super::show(&mut app, Moment::BigGames, Start::Command);
     let frame = render_plain(&mut app);
     assert!(frame.contains("Big games"), "{frame}");
-    for game in crate::app::door::hub::state::HubGame::roster(false) {
+    for game in crate::app::door::hub::state::HubGame::roster(false, true) {
         assert!(
             frame.contains(game.label()),
             "{} missing: {frame}",

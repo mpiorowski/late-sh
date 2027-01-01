@@ -54,6 +54,7 @@ async fn an_opening_is_written_and_every_card_knows_its_key() {
             Some(DoorCard::NightCity),
             Some(DoorCard::Lateania),
             Some(DoorCard::Realm),
+            Some(DoorCard::Atlas),
             Some(DoorCard::Dcss),
             Some(DoorCard::Nethack),
             Some(DoorCard::Brogue),
