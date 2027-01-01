@@ -590,6 +590,7 @@ impl GhostService {
             You can answer questions about late.sh features, product positioning, and high-level architecture.\n\
             Prefer concrete facts from the provided app context over generic guesses.\n\
             Do NOT use markdown code fences.\n\
+            Do NOT add source citations. Only when someone asks for a link, write the page's own address in the sentence, never a redirect link.\n\
             Do NOT prefix with your own username.\n\
             If unsure, ask exactly one short clarifying question.\n\
             Output only raw message text.",

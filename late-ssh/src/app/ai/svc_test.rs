@@ -192,3 +192,48 @@ async fn generate_json_with_images_is_none_with_ai_off() {
     assert_eq!(reply, None);
     assert!(calls.lock().expect("calls").is_empty());
 }
+
+/// Gemini writes a grounded answer's sources into the text as
+/// `[cite: url, url]`, most of them long Google redirect links. None of it
+/// reaches a reader, and the sentence closes up where it stood.
+#[tokio::test]
+async fn generate_reply_drops_the_search_citations() {
+    let (endpoint, _calls) = fake_gemini(
+        "Her sisters earned royalties [cite: https://www.britannica.com/topic/Happy-Birthday-to-You, \
+         https://en.wikipedia.org/wiki/Happy_Birthday_to_You]. Warner/Chappell made $2 million a year \
+         [cite: https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQGX2z8I_f9j-OG3=]. \
+         See https://late.sh [the site].",
+    )
+    .await;
+    let ai = AiService::at_endpoint(true, Some("test-key".to_string()), endpoint);
+
+    let reply = ai.generate_reply("system", "history").await.expect("call");
+
+    assert_eq!(
+        reply.as_deref(),
+        Some(
+            "Her sisters earned royalties. Warner/Chappell made $2 million a year. \
+             See https://late.sh [the site]."
+        )
+    );
+}
+
+/// The grounded JSON path carries the same citations inside its strings.
+#[tokio::test]
+async fn generate_json_with_search_drops_the_search_citations() {
+    let (endpoint, _calls) = fake_gemini(
+        "```json\n{\"summary\": \"a song [cite: https://example.com/a]\", \"blurb\": \"old [cite: 1, 2].\"}\n```",
+    )
+    .await;
+    let ai = AiService::at_endpoint(true, Some("test-key".to_string()), endpoint);
+
+    let reply = ai
+        .generate_json_with_search("system", "prompt")
+        .await
+        .expect("call");
+
+    assert_eq!(
+        reply.as_deref(),
+        Some(r#"{"summary": "a song", "blurb": "old."}"#)
+    );
+}
