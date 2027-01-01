@@ -27,7 +27,10 @@ use crate::app::{
 
 use super::{
     catalog::{CompanionSection, ShopCategory},
-    state::{PendingCustomTitle, PendingRoomEffect, PendingUsernameEffect, ShopState},
+    state::{
+        CustomGradientField, PendingCustomTitle, PendingRoomEffect, PendingUsernameEffect,
+        ShopState,
+    },
     svc::ShopCatalogItem,
 };
 
@@ -876,7 +879,7 @@ fn rental_active(item: &ShopCatalogItem, state: &ShopState) -> bool {
 }
 
 fn draw_username_effect_confirm(frame: &mut Frame, area: Rect, pending: &PendingUsernameEffect) {
-    let popup = centered_rect(58, 10, area);
+    let popup = centered_rect(66, 10, area);
     frame.render_widget(Clear, popup);
     let block = Block::default()
         .title(" Pick a Style ")
@@ -893,13 +896,15 @@ fn draw_username_effect_confirm(frame: &mut Frame, area: Rect, pending: &Pending
 
     // Each swatch previews in its real colors; the selected one is bracketed.
     let mut style_spans = vec![Span::raw("  style    ")];
-    for (index, option) in pending.options.iter().copied().enumerate() {
-        let selected = index == pending.selected;
-        let base = if selected {
+    let swatch = |selected: bool| {
+        if selected {
             Style::default().add_modifier(Modifier::BOLD)
         } else {
             Style::default()
-        };
+        }
+    };
+    for (index, option) in pending.options.iter().copied().enumerate() {
+        let selected = index == pending.selected;
         style_spans.push(Span::styled(
             if selected { "[" } else { " " }.to_string(),
             Style::default().fg(theme::AMBER_DIM()),
@@ -907,15 +912,37 @@ fn draw_username_effect_confirm(frame: &mut Frame, area: Rect, pending: &Pending
         style_spans.extend(styled_name_spans(
             username_effect_option_label(option),
             resolve(option, 0),
-            base,
+            swatch(selected),
         ));
         style_spans.push(Span::styled(
             if selected { "]" } else { " " }.to_string(),
             Style::default().fg(theme::AMBER_DIM()),
         ));
     }
+    if let Some(draft) = &pending.custom {
+        let selected = pending.custom_selected();
+        style_spans.push(Span::styled(
+            if selected { "[" } else { " " }.to_string(),
+            Style::default().fg(theme::AMBER_DIM()),
+        ));
+        match draft.effect() {
+            Some(effect) => style_spans.extend(styled_name_spans(
+                "custom",
+                resolve(effect, 0),
+                swatch(selected),
+            )),
+            None => style_spans.push(Span::styled(
+                "custom",
+                swatch(selected).fg(theme::TEXT_DIM()),
+            )),
+        }
+        style_spans.push(Span::styled(
+            if selected { "]" } else { " " }.to_string(),
+            Style::default().fg(theme::AMBER_DIM()),
+        ));
+    }
 
-    let lines = vec![
+    let mut lines = vec![
         Line::from(vec![
             Span::raw("  activate "),
             Span::styled(
@@ -926,6 +953,48 @@ fn draw_username_effect_confirm(frame: &mut Frame, area: Rect, pending: &Pending
             ),
         ]),
         Line::from(style_spans),
+    ];
+    if pending.custom_selected()
+        && let Some(draft) = &pending.custom
+    {
+        let field = |label: &'static str, text: &str, focused: bool| {
+            let mut spans = vec![
+                Span::styled(label, Style::default().fg(theme::TEXT_DIM())),
+                Span::styled(
+                    text.to_string(),
+                    Style::default()
+                        .fg(if focused {
+                            theme::TEXT_BRIGHT()
+                        } else {
+                            theme::TEXT_DIM()
+                        })
+                        .add_modifier(if focused {
+                            Modifier::BOLD
+                        } else {
+                            Modifier::empty()
+                        }),
+                ),
+            ];
+            if focused {
+                spans.push(Span::styled("█", Style::default().fg(theme::AMBER_GLOW())));
+            }
+            spans
+        };
+        let mut colors = vec![Span::raw("  colors   ")];
+        colors.extend(field(
+            "start ",
+            &draft.start,
+            draft.focused == CustomGradientField::Start,
+        ));
+        colors.push(Span::raw("   "));
+        colors.extend(field(
+            "end ",
+            &draft.end,
+            draft.focused == CustomGradientField::End,
+        ));
+        lines.push(Line::from(colors));
+    }
+    lines.extend([
         Line::from(vec![
             Span::raw("  price    "),
             Span::styled(
@@ -941,7 +1010,21 @@ fn draw_username_effect_confirm(frame: &mut Frame, area: Rect, pending: &Pending
             ),
         ]),
         Line::from(""),
-        Line::from(vec![
+    ]);
+    if pending.custom_selected() {
+        lines.push(Line::from(vec![
+            Span::raw("  "),
+            Span::styled("Tab", Style::default().fg(theme::AMBER_DIM())),
+            Span::styled(" field    ", Style::default().fg(theme::TEXT_DIM())),
+            Span::styled("←/→", Style::default().fg(theme::AMBER_DIM())),
+            Span::styled(" style    ", Style::default().fg(theme::TEXT_DIM())),
+            Span::styled("Enter", Style::default().fg(theme::AMBER_DIM())),
+            Span::styled(" buy    ", Style::default().fg(theme::TEXT_DIM())),
+            Span::styled("Esc", Style::default().fg(theme::AMBER_DIM())),
+            Span::styled(" cancel", Style::default().fg(theme::TEXT_DIM())),
+        ]));
+    } else {
+        lines.push(Line::from(vec![
             Span::raw("  "),
             Span::styled("←/→", Style::default().fg(theme::AMBER_DIM())),
             Span::styled(" style    ", Style::default().fg(theme::TEXT_DIM())),
@@ -949,8 +1032,8 @@ fn draw_username_effect_confirm(frame: &mut Frame, area: Rect, pending: &Pending
             Span::styled(" buy    ", Style::default().fg(theme::TEXT_DIM())),
             Span::styled("Esc/n", Style::default().fg(theme::AMBER_DIM())),
             Span::styled(" cancel", Style::default().fg(theme::TEXT_DIM())),
-        ]),
-    ];
+        ]));
+    }
 
     frame.render_widget(
         Paragraph::new(lines).style(Style::default().bg(theme::BG_CANVAS())),

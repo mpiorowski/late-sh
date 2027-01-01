@@ -59,6 +59,37 @@ pub(crate) fn handle_input(app: &mut App, event: &ParsedInput) -> bool {
         return true;
     }
     if app.shop_state.pending_username_effect().is_some() {
+        let custom_selected = app
+            .shop_state
+            .pending_username_effect()
+            .is_some_and(|pending| pending.custom_selected());
+        if custom_selected {
+            match event {
+                ParsedInput::Byte(b'\t') => {
+                    app.shop_state.switch_custom_gradient_field();
+                    return true;
+                }
+                ParsedInput::Byte(0x7F | 0x08) => {
+                    app.shop_state.backspace_custom_gradient();
+                    return true;
+                }
+                ParsedInput::Paste(pasted) => {
+                    for ch in String::from_utf8_lossy(pasted).chars() {
+                        app.shop_state.push_custom_gradient_char(ch);
+                    }
+                    return true;
+                }
+                ParsedInput::Char(ch) if *ch == '#' || ch.is_ascii_hexdigit() => {
+                    app.shop_state.push_custom_gradient_char(*ch);
+                    return true;
+                }
+                ParsedInput::Byte(byte) if *byte == b'#' || byte.is_ascii_hexdigit() => {
+                    app.shop_state.push_custom_gradient_char(*byte as char);
+                    return true;
+                }
+                _ => {}
+            }
+        }
         match event {
             ParsedInput::Arrow(b'D')
             | ParsedInput::Byte(b'h' | b'H' | b'k' | b'K')

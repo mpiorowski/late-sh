@@ -1829,6 +1829,32 @@ async fn username_effect_rebuy_replaces_the_live_effect() {
 }
 
 #[tokio::test]
+async fn username_effect_custom_gradient_purchases_and_round_trips() {
+    let test_db = test_db().await;
+    let user = create_test_user(&test_db.db, "username-effect-custom-gradient").await;
+    let mut client = test_db.db.get().await.expect("db client");
+    UserChips::admin_grant(&**client, user.id, USERNAME_GRADIENT_PRICE)
+        .await
+        .expect("fund chips");
+
+    let custom = UsernameEffect::Gradient(GradientPair::Custom {
+        start: [18, 52, 86],
+        end: [255, 0, 170],
+    });
+    let row = purchase_item_by_sku_with_username_effect(
+        &mut client,
+        user.id,
+        USERNAME_GRADIENT_SKU,
+        custom,
+    )
+    .await
+    .expect("custom gradient purchase")
+    .username_effect
+    .expect("effect row");
+    assert_eq!(UsernameEffect::from_payload(&row.payload), Some(custom));
+}
+
+#[tokio::test]
 async fn username_effect_expired_rows_are_excluded_from_active_queries() {
     let test_db = test_db().await;
     let user = create_test_user(&test_db.db, "username-effect-expired").await;

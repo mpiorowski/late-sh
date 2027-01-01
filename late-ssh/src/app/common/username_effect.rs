@@ -141,6 +141,10 @@ fn gradient_rgb(pair: late_core::models::username_effect::GradientPair) -> (Colo
         GradientPair::Forest => (Color::Rgb(150, 220, 110), Color::Rgb(60, 180, 150)),
         GradientPair::Candy => (Color::Rgb(255, 120, 180), Color::Rgb(150, 170, 255)),
         GradientPair::Flare => (Color::Rgb(255, 90, 90), Color::Rgb(255, 220, 130)),
+        GradientPair::Custom { start, end } => (
+            Color::Rgb(start[0], start[1], start[2]),
+            Color::Rgb(end[0], end[1], end[2]),
+        ),
     }
 }
 

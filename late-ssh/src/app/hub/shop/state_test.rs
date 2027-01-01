@@ -371,6 +371,107 @@ fn username_effect_options_map_variants() {
     assert!(username_effect_options(None).is_empty());
 }
 
+fn gradient_item() -> ShopCatalogItem {
+    ShopCatalogItem {
+        sku: "username_gradient_day".to_string(),
+        name: "Name Gradient".to_string(),
+        username_effect_variant: Some("gradient".to_string()),
+        ..glow_item()
+    }
+}
+
+#[test]
+fn gradient_picker_reveals_a_custom_option_after_the_presets() {
+    let mut state = ShopState::for_test_snapshot(snapshot_with(vec![gradient_item()]));
+    state.activate_selected(None);
+    let pending = state.pending_username_effect().expect("picker armed");
+    assert_eq!(pending.options.len(), 6);
+    assert!(pending.custom.is_some());
+    assert_eq!(pending.option_count(), 7);
+
+    // Cycling left from the first preset lands on the custom option.
+    state.cycle_pending_username_effect(-1);
+    let pending = state.pending_username_effect().expect("armed");
+    assert_eq!(pending.selected, 6);
+    assert!(pending.custom_selected());
+    assert_eq!(pending.selected_effect(), None, "empty hex is incomplete");
+
+    // Glow has no custom option and still cycles over its six colors.
+    let mut glow = make_state_with_glow_item();
+    glow.activate_selected(None);
+    assert_eq!(
+        glow.pending_username_effect()
+            .expect("armed")
+            .option_count(),
+        6
+    );
+}
+
+#[test]
+fn custom_gradient_hex_entry_switches_fields_and_validates() {
+    let mut state = ShopState::for_test_snapshot(snapshot_with(vec![gradient_item()]));
+    state.activate_selected(None);
+    state.cycle_pending_username_effect(-1);
+    assert!(
+        state
+            .pending_username_effect()
+            .expect("armed")
+            .custom_selected()
+    );
+
+    for ch in "#123456".chars() {
+        state.push_custom_gradient_char(ch);
+    }
+    // Non-hex characters are ignored and the field stops at seven chars.
+    state.push_custom_gradient_char('z');
+    state.push_custom_gradient_char('0');
+    let draft = state
+        .pending_username_effect()
+        .expect("armed")
+        .custom
+        .clone()
+        .expect("custom");
+    assert_eq!(draft.start, "#123456");
+    assert_eq!(draft.end, "");
+    assert_eq!(
+        state
+            .pending_username_effect()
+            .expect("armed")
+            .selected_effect(),
+        None
+    );
+
+    let banner = state.confirm_pending_username_effect().expect("banner");
+    assert!(matches!(banner.kind, BannerKind::Error), "{banner:?}");
+    assert!(
+        state.pending_username_effect().is_some(),
+        "incomplete hex leaves the modal open"
+    );
+
+    state.switch_custom_gradient_field();
+    for ch in "#ff00aa".chars() {
+        state.push_custom_gradient_char(ch);
+    }
+    assert_eq!(
+        state
+            .pending_username_effect()
+            .expect("armed")
+            .selected_effect(),
+        Some(UsernameEffect::Gradient(GradientPair::Custom {
+            start: [0x12, 0x34, 0x56],
+            end: [0xff, 0x00, 0xaa],
+        }))
+    );
+    state.backspace_custom_gradient();
+    assert_eq!(
+        state
+            .pending_username_effect()
+            .expect("armed")
+            .selected_effect(),
+        None
+    );
+}
+
 #[test]
 fn expired_username_effect_prunes_and_flags_change() {
     let mut state = make_state_with_glow_item();
