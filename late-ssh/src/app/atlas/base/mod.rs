@@ -1,6 +1,10 @@
 pub mod dock;
+#[cfg(test)]
+mod dock_test;
 pub mod model;
 pub mod outpost;
+#[cfg(test)]
+mod outpost_test;
 pub mod store;
 #[cfg(test)]
 mod store_test;
