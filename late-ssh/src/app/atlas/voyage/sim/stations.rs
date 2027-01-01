@@ -3,11 +3,16 @@
 //! A run plays one house: which thing is the best answer to which enemy is
 //! measured by `fight/shelf_test.rs`, and it says so.
 
-use super::chronicle::{Chronicle, Day, Fought, Place, Played, RingEnd, place};
+use std::cmp::Reverse;
+
+use super::chronicle::{
+    Chronicle, Day, Fought, Place, Played, RingEnd, Sung, Waits, first_on, place,
+};
 use super::kit;
 use super::report;
 use super::roster::{Habit, name};
-use super::tables::{share, table};
+use super::tables::{middle, percent, share, table};
+use crate::app::atlas::content::hulls::HullId;
 use crate::app::atlas::content::signal::VoiceId;
 use crate::app::atlas::content::stations::StationId;
 use crate::app::atlas::fight::model::FightEnd;
@@ -34,6 +39,9 @@ pub(super) fn section(told: &Chronicle) -> String {
         counters(told, &stood),
         rings(told),
         voices(told),
+        kept(told),
+        hulls(told),
+        flown(told),
         things(told),
     ]
     .join("\n")
@@ -145,8 +153,8 @@ fn won_of(fights: &[&Fought]) -> String {
     }
 }
 
-/// The fights against `voice`, or any of them, with its answer fitted or
-/// without it, or either.
+/// The fights against `voice`, or any of them, with its answer aboard in the
+/// fight or without it, or either. One left in the locker is not aboard.
 fn faced(
     told: &Chronicle,
     voice: Option<VoiceId>,
@@ -252,6 +260,23 @@ fn rings(told: &Chronicle) -> String {
     )
 }
 
+/// How many days of the calendar each world took from its fix to the first time
+/// `voice` was silent.
+fn silenced(told: &Chronicle, voice: VoiceId) -> String {
+    told.pages()
+        .map(|page| {
+            let fix = first_on(page, |deed| *deed == Deed::FixMade);
+            let silent = first_on(page, |deed| *deed == Deed::VoiceSilenced { voice });
+            match (fix, silent) {
+                (None, _) => "no fix".to_string(),
+                (Some(_), None) => "never".to_string(),
+                (Some(fix), Some(silent)) => (silent.0 - fix.0).to_string(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 fn voices(told: &Chronicle) -> String {
     let rows: Vec<Vec<String>> = VoiceId::ALL
         .into_iter()
@@ -268,6 +293,7 @@ fn voices(told: &Chronicle) -> String {
             [voice.name().to_string(), answer]
                 .into_iter()
                 .chain(cells.into_iter().flatten())
+                .chain([silenced(told, voice)])
                 .collect()
         })
         .collect();
@@ -277,14 +303,170 @@ fn voices(told: &Chronicle) -> String {
         "fights",
         "won",
         "",
-        "without it",
+        "not aboard",
         "won",
         "",
-        "with it",
+        "aboard",
+        "won",
+        "",
+        "days from the fix to its first silence",
+    ];
+    table(&head, &rows)
+}
+
+/// What became of the wins against each voice, in every world: whether the days
+/// it keeps them for, or stays silent for, are what a house runs out of.
+fn kept(told: &Chronicle) -> String {
+    let rows: Vec<Vec<String>> = VoiceId::ALL
+        .into_iter()
+        .map(|voice| {
+            let of = |count: fn(&Sung) -> usize| {
+                let sung = told.worlds.iter().map(|world| &world.sung[voice as usize]);
+                let counts: Vec<String> = sung.map(|sung| count(sung).to_string()).collect();
+                counts.join(", ")
+            };
+            vec![
+                voice.name().to_string(),
+                of(|sung| sung.most),
+                of(|sung| sung.forgotten),
+                of(|sung| sung.hurried),
+                of(|sung| sung.returned),
+            ]
+        })
+        .collect();
+    let head = [
+        "wins against it",
+        "most held while it sang",
+        "times forgotten",
+        "finished early, so as not to be",
+        "times back whole after a silence",
+    ];
+    let Waits {
+        begun,
+        days,
+        in_vain,
+    } = told.waits;
+    format!(
+        "  the plan: no voice is given its last win before all are one short or silent, or its \
+         wins are\n  about to go, so the most held leaves out the win that silenced it, and a heart \
+         that shut brings\n  all four back\n{}  waits for the answer to a voice, while it was for \
+         sale: {begun}, {days} days in all, and {in_vain} for nothing\n",
+        table(&head, &rows)
+    )
+}
+
+/// What each hull won against the voices, with the answer aboard and without:
+/// whether the house brings its best ship. A hull nobody flew there has no row.
+fn hulls(told: &Chronicle) -> String {
+    let rows: Vec<Vec<String>> = HullId::ALL
+        .into_iter()
+        .filter_map(|design| {
+            let tries = [None, Some(false), Some(true)]
+                .map(|answered| faced(told, None, answered, |one| one.design == design));
+            let is_flown = !tries[0].is_empty();
+            let cells = tries.iter().flat_map(|fights| {
+                [
+                    fights.len().to_string(),
+                    won(fights).to_string(),
+                    share(won(fights), fights.len()),
+                ]
+            });
+            let row = [design.spec().name.to_string()].into_iter().chain(cells);
+            is_flown.then(|| row.collect())
+        })
+        .collect();
+    let head = [
+        "hull at a voice",
+        "tries",
+        "won",
+        "",
+        "answer not aboard",
+        "won",
+        "",
+        "aboard",
         "won",
         "",
     ];
     table(&head, &rows)
+}
+
+/// The hull and the guns that went at each voice, what the trials had said they
+/// would win, and how whole the ship was when it began and the voice when it was
+/// not beaten.
+fn flown(told: &Chronicle) -> String {
+    let mut sets: Vec<(VoiceId, HullId, String, Vec<&Fought>)> = Vec::new();
+    for (at, one) in told.fights.iter().enumerate() {
+        let Stakes::Voice { voice } = one.stakes else {
+            continue;
+        };
+        let guns = guns_aboard(told, at);
+        let set = sets.iter_mut().find(|(against, hull, set, _)| {
+            *against == voice && *hull == one.design && *set == guns
+        });
+        match set {
+            Some((_, _, _, fights)) => fights.push(one),
+            None => sets.push((voice, one.design, guns, vec![one])),
+        }
+    }
+    sets.sort_by_key(|(voice, _, _, fights)| (*voice as usize, Reverse(fights.len())));
+    let rows: Vec<Vec<String>> = sets
+        .iter()
+        .map(|(voice, hull, guns, fights)| {
+            let left = fights.iter().filter(|one| one.end == FightEnd::Left);
+            let unbeaten = fights.iter().filter(|one| one.end != FightEnd::Won);
+            vec![
+                voice.name().to_string(),
+                hull.spec().name.to_string(),
+                guns.clone(),
+                fights.len().to_string(),
+                won(fights).to_string(),
+                share(won(fights), fights.len()),
+                expected(fights),
+                left.count().to_string(),
+                percent(middle(fights.iter().map(|one| one.hull).collect())),
+                percent(middle(unbeaten.map(|one| one.foe_hull).collect())),
+            ]
+        })
+        .collect();
+    table(
+        &[
+            "voice",
+            "hull",
+            "guns aboard",
+            "fights",
+            "won",
+            "",
+            "expected",
+            "left",
+            "hull at the start",
+            "its hull unbeaten",
+        ],
+        &rows,
+    )
+}
+
+/// What the trials had said, in the middle, and of how many of these fights if
+/// not of all: the parts may differ from one to the next, and so may what was
+/// known.
+fn expected(fights: &[&Fought]) -> String {
+    let said: Vec<u32> = fights.iter().filter_map(|one| one.expected).collect();
+    let known = said.len();
+    match known == fights.len() || known == 0 {
+        true => percent(middle(said)),
+        false => format!("{} of {known}", percent(middle(said))),
+    }
+}
+
+/// By name, so that the same guns in other slots are the same set.
+fn guns_aboard(told: &Chronicle, fight: usize) -> String {
+    let mut guns: Vec<&str> = told
+        .carried
+        .iter()
+        .filter(|(at, item)| *at == fight && matches!(item, Item::Gun(_)))
+        .map(|(_, item)| item_name(*item))
+        .collect();
+    guns.sort_unstable();
+    guns.join(", ")
 }
 
 /// Whether more than two fights in three were won.

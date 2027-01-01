@@ -1,12 +1,16 @@
 //! What captains make of the Old Signal: which voice they go for, what they
-//! want aboard for it, and when they have had enough of one. Whoever aims or
-//! keeps time does not go at a voice while its answer is there to be bought,
-//! and nobody goes a fourth time in a row at one that beat them three times
-//! with the same ship, not for some days.
+//! want aboard for it, and what the house holds back. They go for the voice that
+//! is hardest for the house first, once a day each and however often they lose
+//! ([`in_order`]), and the house keeps to a plan ([`is_held`]). Whoever aims or
+//! keeps time stays away from a voice for a few days while its answer is there
+//! to be bought. What they fly with is for the fitting to say, and they face what
+//! they were fitted out for.
+
+use chrono::{DateTime, TimeDelta, Utc};
 
 use super::captain::{is_sound, is_strong};
-use super::chronicle::{Place, Wrong};
-use super::house::{House, Loss};
+use super::chronicle::{Day, Place, Wrong};
+use super::house::{House, Player};
 use super::kit::{self, Job};
 use crate::app::atlas::content::foes::FoeId;
 use crate::app::atlas::content::signal::{HEART_FOE, VoiceId};
@@ -14,24 +18,51 @@ use crate::app::atlas::fight::model::FightEnd;
 use crate::app::atlas::fight::pilots::Hand;
 use crate::app::atlas::house::model::{OldSignal, Voice};
 use crate::app::atlas::house::signal::{self, Stand};
+use crate::app::atlas::ship::captain::Whereabouts;
 use crate::app::atlas::ship::model::Item;
-use crate::app::atlas::voyage::model::{Facing, HelmOrder, SharedFight, Stakes};
+use crate::app::atlas::voyage::model::{Facing, HelmOrder, SharedFight};
 use crate::app::atlas::world::Coord;
 
-/// Losses in a row to one voice after which it is somebody else's turn.
-const GIVES_UP: i32 = 3;
 /// Fights of a house against one voice, with not one of them won, after which
 /// something is wrong with it, and again after as many more.
 const HOLDS_OUT: usize = 30;
+/// How old the last win against a voice may be for its wins to be safe. It
+/// forgets them after 14 days (`house::signal`), so the house has the days that
+/// are left to win once more.
+const SAFE_FOR: TimeDelta = TimeDelta::days(10);
+/// Days that somebody stays away from a voice for its answer, and in which they
+/// have to earn what they are short of. No more than a voice has left once its
+/// wins are not safe.
+const LONGEST_WAIT: u32 = 4;
+/// Losses in a row to one voice after which somebody is of more help against
+/// another.
+const NO_HELP: u32 = 3;
 
-/// Whether they have what a voice is a fair fight with.
+/// The fights of the house against one voice, and how many it won.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Bouts {
+    pub fights: usize,
+    pub won: usize,
+}
+
+/// Whether somebody stays away from a voice for its answer: once in a world.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Wait {
+    NotYet,
+    Since(Day),
+    /// They have waited for as long as they do.
+    Over,
+}
+
+/// How somebody stands with the answer to a voice.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Answer {
-    Owned,
-    /// No station they know of has it and can be got to.
-    Unheard,
-    /// On a counter they have stood at.
-    ForSale,
+    /// It keeps them from nothing: they have it, or go without it.
+    Settled,
+    /// Theirs, and the ship went out without it and for something else.
+    LeftBehind,
+    /// For sale, and they wait until they have it.
+    Awaited,
 }
 
 /// A voice that sings for a captain and that they have not tried today, as
@@ -40,25 +71,80 @@ pub(super) enum Answer {
 pub(super) struct Weighed {
     pub voice: VoiceId,
     pub answer: Answer,
-    /// Wins of the house it still takes.
-    pub missing: usize,
+    /// The plan of the house leaves it alone for now.
+    pub is_held: bool,
+    /// It takes one more win, and the ones it has taken are about to go.
+    pub is_urgent: bool,
     /// How often in a row it has beaten them.
-    pub losses: i32,
-    /// They have lost to it too often for now.
-    pub had_enough: bool,
+    pub losses: u32,
 }
 
-/// The voices they go for, the first one first: one they have the answer to
-/// before the others, then the one that is nearest to falling, and of two
-/// alike the one that has beaten them less.
-pub(super) fn in_order(hand: Hand, mut singing: Vec<Weighed>) -> Vec<VoiceId> {
-    let waits_for_answer = match hand {
-        Hand::Careless | Hand::Autopilot => false,
-        Hand::Aim | Hand::Timing => true,
-    };
-    singing.retain(|one| !one.had_enough && !(waits_for_answer && one.answer == Answer::ForSale));
-    singing.sort_by_key(|one| (one.answer != Answer::Owned, one.missing, one.losses));
+/// The voices they go for, the first one first, of what is `singing` from the
+/// hardest for the house to the easiest: the hardest, but after one that is to be
+/// finished before it forgets, and before those that beat them so often in a row
+/// that they are no help there. None that the house holds back, none whose answer
+/// they wait for, and none whose answer they left behind, which is for the next
+/// trip.
+pub(super) fn in_order(mut singing: Vec<Weighed>) -> Vec<VoiceId> {
+    singing.retain(|one| {
+        let is_for_now = match one.answer {
+            Answer::Settled => true,
+            Answer::LeftBehind | Answer::Awaited => false,
+        };
+        is_for_now && !one.is_held
+    });
+    singing.sort_by_key(|one| (!one.is_urgent, one.losses >= NO_HELP));
     singing.into_iter().map(|one| one.voice).collect()
+}
+
+/// The plan of the house. Holding a voice at one win short has an end, as only
+/// a win makes its wins last longer and the next one silences it. So:
+///
+/// - The last win waits: while any voice is more than one win short of silence,
+///   none is given its last one, and when every voice is one short or silent they
+///   are finished one after the other.
+/// - It waits only while it is safe: once the last win against a voice is
+///   [`SAFE_FOR`] old it is finished, whatever the others are at. It is silent
+///   for a week then, which is what they have left.
+/// - The easiest comes last: while the hardest is more than one win short, nobody
+///   starts on the easiest. Whoever is of no use against the hardest goes for the
+///   next hardest.
+///
+/// A voice that takes a single win, as in a house of six or fewer, is never held
+/// back.
+fn is_held(
+    signal: &OldSignal,
+    voice: VoiceId,
+    hardest_first: &[VoiceId; 4],
+    now: DateTime<Utc>,
+) -> bool {
+    let [hardest, .., easiest] = hardest_first;
+    let is_last_win = missing(signal, voice) == 1
+        && !is_time_to_finish(signal)
+        && !is_about_to_go(signal, voice, now);
+    let is_early =
+        voice == *easiest && held(signal, voice) == Some(0) && missing(signal, *hardest) > 1;
+    is_last_win || is_early
+}
+
+fn is_time_to_finish(signal: &OldSignal) -> bool {
+    VoiceId::ALL
+        .into_iter()
+        .all(|voice| missing(signal, voice) <= 1)
+}
+
+/// Whether a voice is one win short, and has been for as long as its wins are
+/// safe.
+fn is_about_to_go(signal: &OldSignal, voice: VoiceId, now: DateTime<Utc>) -> bool {
+    let voices = match signal {
+        OldSignal::Singing { voices } => voices,
+        OldSignal::Open { .. } | OldSignal::Fallen { .. } => return false,
+    };
+    let is_old = match &voices[voice as usize] {
+        Voice::Sings { last_win, .. } => last_win.is_some_and(|last| last + SAFE_FOR <= now),
+        Voice::Silent { .. } => false,
+    };
+    is_old && missing(signal, voice) == 1
 }
 
 impl House {
@@ -68,41 +154,110 @@ impl House {
         if self.sings_for(player, Facing::Heart) && self.is_untried(player, SharedFight::Heart) {
             return Some(Facing::Heart);
         }
-        let voice = self.voices(player).into_iter().next()?;
+        let voice = in_order(self.weigh(player)).into_iter().next()?;
         Some(Facing::Voice(voice))
     }
 
-    fn voices(&self, player: Place) -> Vec<VoiceId> {
+    fn weigh(&self, player: Place) -> Vec<Weighed> {
         let one = &self.players[player];
-        let on_sale: Vec<Item> = self
-            .counters(player)
-            .into_iter()
-            .flat_map(|(_, keeps)| keeps.iter().map(|kept| kept.item))
-            .collect();
-        let singing = VoiceId::ALL
+        let signal = &self.map.signal;
+        let hardest_first = self.hardest_first();
+        let awaited = self.awaited(player);
+        hardest_first
             .into_iter()
             .filter(|voice| {
                 self.sings_for(player, Facing::Voice(*voice))
                     && self.is_untried(player, SharedFight::Voice { voice: *voice })
             })
             .map(|voice| {
-                let (lost, answer) = (one.outsung[voice as usize], kit::answer(voice));
+                let is_urgent = is_about_to_go(signal, voice, self.now);
                 Weighed {
                     voice,
-                    answer: if kit::owns(&one.captain, answer) {
-                        Answer::Owned
-                    } else if on_sale.contains(&answer) {
-                        Answer::ForSale
+                    answer: if is_left_behind(one, voice) {
+                        Answer::LeftBehind
+                    } else if awaited.contains(&voice) && !is_urgent {
+                        Answer::Awaited
                     } else {
-                        Answer::Unheard
+                        Answer::Settled
                     },
-                    missing: missing(&self.map.signal, voice),
-                    losses: lost.map_or(0, |lost| lost.times),
-                    had_enough: self.has_had_enough(player, lost),
+                    is_held: is_held(signal, voice, &hardest_first, self.now),
+                    is_urgent,
+                    losses: one.outsung[voice as usize],
                 }
             })
+            .collect()
+    }
+
+    /// The voices as the house has them, the hardest first: the one that the
+    /// fewest captains with a ship for the source have the answer to, and of two
+    /// alike the one it wins less often against.
+    fn hardest_first(&self) -> [VoiceId; 4] {
+        let could: Vec<&Player> = (0..self.players.len())
+            .filter(|player| self.is_at_helm(*player))
+            .map(|player| &self.players[player])
+            .filter(|one| is_strong(&one.captain.ship))
             .collect();
-        in_order(self.hand(player), singing)
+        let mut voices = VoiceId::ALL;
+        voices.sort_by_cached_key(|voice| {
+            let answer = kit::answer(*voice);
+            let owners = could.iter().filter(|one| kit::owns(&one.captain, answer));
+            let Bouts { fights, won } = self.bouts[*voice as usize];
+            // As if one more was won and one more lost: a first fight says little.
+            (owners.count(), (won + 1) * 1000 / (fights + 2))
+        });
+        voices
+    }
+
+    /// The voices whose answer they mean to have before they go: it is on a
+    /// counter they can get to, and at what they earn they can pay for it before
+    /// the wait is over.
+    fn awaited(&self, player: Place) -> Vec<VoiceId> {
+        let after = self.after(player);
+        if after.is_empty() {
+            return Vec::new();
+        }
+        let one = &self.players[player];
+        let counters = self.counters(player);
+        counters
+            .iter()
+            .flat_map(|(_, keeps)| keeps.iter())
+            .filter(|kept| after.contains(&kept.item))
+            .filter(|kept| {
+                let short = kept.price.0.saturating_sub(one.captain.bank.0);
+                short * one.record.days <= one.record.banked * LONGEST_WAIT
+            })
+            .filter_map(|kept| kit::answers(kept.item))
+            .filter(|voice| match one.waits[*voice as usize] {
+                Wait::NotYet | Wait::Since(_) => true,
+                Wait::Over => false,
+            })
+            .collect()
+    }
+
+    /// One more day that they stay away from a voice for its answer, or the end of
+    /// that. One that the house holds back is not waited for.
+    pub(super) fn count_waits(&mut self, player: Place) {
+        for one in self.weigh(player) {
+            match one.answer {
+                Answer::Awaited if !one.is_held => {}
+                Answer::Settled | Answer::LeftBehind | Answer::Awaited => continue,
+            }
+            let wait = &mut self.players[player].waits[one.voice as usize];
+            let told = &mut self.told.waits;
+            match *wait {
+                Wait::NotYet => {
+                    *wait = Wait::Since(self.day);
+                    told.begun += 1;
+                    told.days += 1;
+                }
+                Wait::Since(day) if self.day.0 - day.0 < LONGEST_WAIT => told.days += 1,
+                Wait::Since(_) => {
+                    *wait = Wait::Over;
+                    told.in_vain += 1;
+                }
+                Wait::Over => unreachable!("nobody waits any more"),
+            }
+        }
     }
 
     fn sings_for(&self, player: Place, what: Facing) -> bool {
@@ -115,11 +270,27 @@ impl House {
         !self.players[player].captain.today.tried.contains(&today)
     }
 
-    fn has_had_enough(&self, player: Place, lost: Option<Loss>) -> bool {
-        lost.is_some_and(|lost| lost.times >= GIVES_UP) && self.is_shy_of(player, lost)
+    /// The signal is as it is `after` a fight or some time, and what that did to
+    /// the wins against each voice is written down: forgetting them is no deed.
+    pub(super) fn move_signal(&mut self, after: OldSignal) {
+        let before = std::mem::replace(&mut self.map.signal, after);
+        let world = self.told.worlds.last_mut().expect("a world is played");
+        for (voice, sung) in VoiceId::ALL.into_iter().zip(&mut world.sung) {
+            let was = held(&before, voice);
+            let Some(is) = held(&self.map.signal, voice) else {
+                let is_early = !is_time_to_finish(&before);
+                sung.hurried += usize::from(is_early && is_about_to_go(&before, voice, self.now));
+                continue;
+            };
+            match was {
+                None => sung.returned += 1,
+                Some(was) => sung.forgotten += usize::from(is < was),
+            }
+            sung.most = sung.most.max(is);
+        }
     }
 
-    /// The answers they want and have not got: to every voice they have still
+    /// The answers they want and can still buy: to every voice they have still
     /// to win against, once they know where it sings and have a ship for it.
     /// Whoever does not aim does not think of it.
     pub(super) fn after(&self, player: Place) -> Vec<Item> {
@@ -128,36 +299,58 @@ impl House {
             Hand::Aim | Hand::Timing => {}
         }
         let captain = &self.players[player].captain;
-        if !self.source_known || !is_strong(&captain.ship) {
+        if !self.knows_source() || !is_strong(&captain.ship) {
             return Vec::new();
         }
         VoiceId::ALL
             .into_iter()
             .filter(|voice| self.sings_for(player, Facing::Voice(*voice)))
             .map(kit::answer)
-            .filter(|answer| !kit::owns(captain, *answer))
+            .filter(|answer| !kit::owns(captain, *answer) && !self.went_down(player, *answer))
             .collect()
     }
 
-    /// What the ship is fitted out with for the source: the guns for the first
-    /// they go for, and the answers they have to all of them.
+    /// What the ship is fitted out for at the source: the one they go for, with
+    /// its answer if they have it. An answer to another voice is a part like any
+    /// other, and goes into a slot that nothing better is there for.
     pub(super) fn job_at_source(&self, player: Place, facing: Facing) -> Job {
         let captain = &self.players[player].captain;
+        let answer = match facing {
+            Facing::Voice(voice) => Some(kit::answer(voice)),
+            Facing::Heart => None,
+        };
         Job {
             foes: vec![foe(facing)],
-            first: self
-                .voices(player)
+            first: answer
                 .into_iter()
-                .map(kit::answer)
                 .filter(|answer| kit::owns(captain, *answer))
                 .collect(),
         }
     }
 
+    /// What is ahead of them at the source, whatever they have tried today and
+    /// whether the way there is known yet: every voice they have still to win
+    /// against, and the heart when there is none.
+    pub(super) fn ahead(&self, player: Place) -> Vec<Job> {
+        let voices: Vec<Facing> = VoiceId::ALL
+            .into_iter()
+            .map(Facing::Voice)
+            .filter(|voice| self.sings_for(player, *voice))
+            .collect();
+        let ahead = match voices.is_empty() {
+            true => vec![Facing::Heart],
+            false => voices,
+        };
+        ahead
+            .into_iter()
+            .map(|facing| self.job_at_source(player, facing))
+            .collect()
+    }
+
     /// Whether there is something at the source for them to go to, whatever
     /// happened to them on the way there before.
     pub(super) fn goal(&self, player: Place) -> Option<Facing> {
-        match self.source_known && is_strong(&self.players[player].captain.ship) {
+        match self.knows_source() && is_strong(&self.players[player].captain.ship) {
             true => self.to_face(player),
             false => None,
         }
@@ -168,10 +361,11 @@ impl House {
     }
 
     /// At the source, one fight after another for as long as the ship is
-    /// sound and there is one left for them.
+    /// sound and there is one left for them. Before the fix there is none.
     pub(super) fn face_source(&mut self, player: Place) {
         while let Some(at) = self.free_at(player)
             && self.map.world.is_source(at)
+            && self.knows_source()
         {
             self.source_reached = true;
             if !is_sound(&self.players[player].captain.ship) {
@@ -187,28 +381,53 @@ impl House {
         }
     }
 
-    /// Whether the whole house gets nowhere against the voice the last fight
-    /// was with.
-    pub(super) fn judge_the_voice(&mut self, voice: VoiceId) {
-        let opened = self.told.worlds.last().expect("a world is played").opened;
-        let ends: Vec<FightEnd> = self
-            .told
-            .fights
-            .iter()
-            .filter(|one| one.day >= opened && one.stakes == Stakes::Voice { voice })
-            .map(|one| one.end)
-            .collect();
-        let fights = ends.len();
-        if !ends.contains(&FightEnd::Won) && fights > HOLDS_OUT && fights % HOLDS_OUT == 1 {
+    /// How the last fight with a voice ended, and whether the whole house gets
+    /// nowhere against it.
+    pub(super) fn judge_the_voice(&mut self, voice: VoiceId, end: FightEnd) {
+        let bouts = &mut self.bouts[voice as usize];
+        bouts.fights += 1;
+        bouts.won += usize::from(end == FightEnd::Won);
+        let Bouts { fights, won } = *bouts;
+        if won == 0 && fights > HOLDS_OUT && fights % HOLDS_OUT == 1 {
             self.trouble(None, Wrong::VoiceHoldsOut { voice, fights });
         }
     }
+}
+
+/// Whether the answer to a voice is theirs and not aboard, on a trip that was not
+/// for it: nothing is fitted out there. The ship that was fitted out for it went
+/// without because that is better.
+fn is_left_behind(one: &Player, voice: VoiceId) -> bool {
+    let is_out = match &one.captain.whereabouts {
+        Whereabouts::Voyage(_) => true,
+        Whereabouts::Docked { .. }
+        | Whereabouts::Expedition(_)
+        | Whereabouts::Homeward(_)
+        | Whereabouts::Adrift(_) => false,
+    };
+    let answer = kit::answer(voice);
+    is_out
+        && one.fitted_for != [voice.foe()]
+        && kit::owns(&one.captain, answer)
+        && !kit::is_fitted(&one.captain.ship, answer)
 }
 
 fn foe(facing: Facing) -> FoeId {
     match facing {
         Facing::Voice(voice) => voice.foe(),
         Facing::Heart => HEART_FOE,
+    }
+}
+
+/// The wins of the house against a voice that sings; `None` while it is silent
+/// or the heart is open.
+fn held(signal: &OldSignal, voice: VoiceId) -> Option<usize> {
+    match signal {
+        OldSignal::Singing { voices } => match &voices[voice as usize] {
+            Voice::Sings { won_by, .. } => Some(won_by.len()),
+            Voice::Silent { .. } => None,
+        },
+        OldSignal::Open { .. } | OldSignal::Fallen { .. } => None,
     }
 }
 

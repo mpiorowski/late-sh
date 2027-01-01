@@ -4,14 +4,17 @@
 use chrono::{DateTime, Datelike, TimeDelta, Utc, Weekday};
 
 use super::roster::Seat;
+use super::trials::Tally;
 use crate::app::atlas::base::model::{DockOrder, DockRefusal};
 use crate::app::atlas::content::events::EventId;
 use crate::app::atlas::content::foes::FoeId;
+use crate::app::atlas::content::hulls::HullId;
 use crate::app::atlas::content::signal::VoiceId;
 use crate::app::atlas::content::stations::StationId;
 use crate::app::atlas::expedition::Salvage;
 use crate::app::atlas::fight::model::FightEnd;
-use crate::app::atlas::house::model::{LogLine, OldSignal, OutpostOnMap, Siege};
+use crate::app::atlas::house::bearing::Bearings;
+use crate::app::atlas::house::model::{Deed, LogLine, OldSignal, OutpostOnMap, Siege};
 use crate::app::atlas::ship::model::Item;
 use crate::app::atlas::unit::{CaptainId, Wins};
 use crate::app::atlas::voyage::model::{ChoiceId, ExpeditionEnd, HelmOrder, HelmRefusal, Stakes};
@@ -28,6 +31,13 @@ const FIRST_MONDAY: i64 = 4;
 impl Day {
     pub(super) fn midnight(self) -> DateTime<Utc> {
         DateTime::<Utc>::UNIX_EPOCH + TimeDelta::days(FIRST_MONDAY + i64::from(self.0) - 1)
+    }
+
+    /// The day of the calendar that `at` is in, which the rules count bearings
+    /// by. An evening is in the one after it by the days of a run.
+    pub(super) fn of(at: DateTime<Utc>) -> Day {
+        let days = (at - DateTime::<Utc>::UNIX_EPOCH).num_days() - FIRST_MONDAY + 1;
+        Day(u32::try_from(days).expect("a run begins on its first Monday"))
     }
 
     /// When everybody looks in.
@@ -53,16 +63,36 @@ pub(super) struct Chronicle {
     pub fights: Vec<Fought>,
     pub flights: Vec<Flown>,
     pub choices: Vec<Chose>,
-    /// The signature things aboard in a fight, by its place in `fights`.
+    /// The guns and parts aboard in a fight, by its place in `fights`.
     pub carried: Vec<(usize, Item)>,
     /// First visits to stations, what was bought there, and the rings.
     pub called: Vec<Called>,
     pub bought: Vec<Bought>,
     pub heard: Vec<Heard>,
+    /// Whose ship had all the power and every level there is, and since when:
+    /// once a world.
+    pub finished: Vec<(Day, Place)>,
     pub books: Vec<Entry>,
     /// The house's log, every world's after the one before.
     pub log: Vec<(Day, LogLine)>,
     pub wrongs: Vec<Trouble>,
+    pub waits: Waits,
+    /// What the trials of ships for the source took, once the run is over.
+    pub trials: Tally,
+}
+
+impl Chronicle {
+    /// The log of each world, in the order of `worlds`.
+    pub(super) fn pages(&self) -> impl Iterator<Item = &[(Day, LogLine)]> {
+        self.log.split(|(_, line)| line.deed == Deed::WorldOpened)
+    }
+}
+
+/// The day of the calendar on which the first deed of a log that `is` one was
+/// done.
+pub(super) fn first_on(page: &[(Day, LogLine)], is: impl Fn(&Deed) -> bool) -> Option<Day> {
+    let (_, line) = page.iter().find(|(_, line)| is(&line.deed))?;
+    Some(Day::of(line.at))
 }
 
 /// A world of the run.
@@ -72,6 +102,33 @@ pub(super) struct Played {
     pub opened: Day,
     /// The day its heart fell.
     pub fell: Option<Day>,
+    /// Of each voice, by `VoiceId`.
+    pub sung: [Sung; VoiceId::ALL.len()],
+}
+
+/// What became of the wins against one voice.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Sung {
+    /// The most it ever held at once while it sang.
+    pub most: usize,
+    /// How often it lost them, because nobody won against it for too long.
+    pub forgotten: usize,
+    /// How often the house gave it its last win before the other voices were as
+    /// far, because it was about to lose the others.
+    pub hurried: usize,
+    /// How often it came back whole after it was silent, the times that the
+    /// heart shut on the house included.
+    pub returned: usize,
+}
+
+/// Captains who stayed away from a voice for its answer, which was for sale.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Waits {
+    /// How often one began, the days of all of them, and how many went on for as
+    /// long as they may and ended without the answer.
+    pub begun: usize,
+    pub days: usize,
+    pub in_vain: usize,
 }
 
 /// The house at the end of one day.
@@ -89,9 +146,9 @@ pub(super) struct Dusk {
     pub outposts: Vec<OutpostOnMap>,
     pub sieges: Vec<Siege>,
     pub signal: OldSignal,
-    /// The house knows where it is: a ship, a scan or an event has shown it.
-    pub source_known: bool,
-    /// A ship has been there.
+    /// Toward the fix, and with it the house knows where the source is.
+    pub bearings: Bearings,
+    /// A ship has been at the source, and there was more than static.
     pub source_reached: bool,
     /// What the dark was on in the morning, before anybody looked in.
     pub front: Front,
@@ -184,12 +241,21 @@ impl Offer {
 pub(super) struct Fought {
     pub day: Day,
     pub by: Place,
+    /// The hull they flew.
+    pub design: HullId,
     pub out: Out,
     pub foe: FoeId,
     pub stakes: Stakes,
     pub end: FightEnd,
-    /// Of the whole hull, in percent.
+    /// Fights in a hundred that the trials had said the ship would win, if they
+    /// had it.
+    pub expected: Option<u32>,
+    /// What the ship had of its hull when it began, and what the fight took of
+    /// it, both of the whole hull and in percent.
+    pub hull: u32,
     pub hull_cost: u32,
+    /// What the foe had left of its own at the end, in percent.
+    pub foe_hull: u32,
     pub crew_lost: usize,
     pub beats: u32,
 }
@@ -503,6 +569,11 @@ pub(super) enum Wrong {
     /// No captain at the helm could fly to a dim sector they dared to fight
     /// for.
     NoFront(Front),
+    /// A day past the wall with captains at the helm and no bearing.
+    NoBearing(NoBearing),
+    /// A ship went to the source, or looked at it, before the house had its
+    /// fix. Once one has, the others keep away.
+    OnlyStatic,
     /// An outpost with no road home for so many days.
     RoadStaysCut {
         base: Coord,
@@ -552,6 +623,22 @@ pub(super) enum Idle {
     NothingDared,
     /// Nothing dark and no hunt in reach at all.
     NothingInReach,
+}
+
+/// Why nobody took the bearing of a day.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum NoBearing {
+    /// Nobody at the helm had a ship at a base.
+    NobodyLooked,
+    /// No new ground past the wall was in reach of any of them.
+    NoGround,
+    /// So many could have flown to some, and had no ship for it or not the
+    /// nerve.
+    NobodyDared { reached_by: usize },
+    /// So many would have, and the ship was not fit when it came to it.
+    NobodyWent { dared_by: usize },
+    /// So many left for it, and none of them lit any.
+    NotLit { tried_by: usize },
 }
 
 /// Who came to a siege, and who did not and why.

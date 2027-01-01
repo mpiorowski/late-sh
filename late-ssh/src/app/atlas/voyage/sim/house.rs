@@ -10,13 +10,18 @@ use std::time::Duration;
 use chrono::{DateTime, TimeDelta, Utc};
 use uuid::Uuid;
 
+use super::bearings::Lookout;
 use super::chronicle::{
     Chronicle, Dark, Day, Dusk, Entry, Flow, Flown, Front, Moved, Offer, Out, Place, Played, Raid,
-    Record, RingEnd, Trouble, Wrong, place,
+    Record, RingEnd, Trouble, Waits, Wrong, place,
 };
+use super::kit;
 use super::roster::{Habit, Seat};
+use super::source::{Bouts, Wait};
+use super::trials::{Cap, Tally, Trials};
 use super::ways::Ear;
 use crate::app::atlas::base::{dock, outpost, stowage};
+use crate::app::atlas::content::foes::FoeId;
 use crate::app::atlas::content::locks::LockId;
 use crate::app::atlas::content::model::Tier;
 use crate::app::atlas::content::signal::VoiceId;
@@ -65,9 +70,13 @@ pub(super) struct Player {
     pub burnt: [Option<Loss>; BELTS.len()],
     pub shaken: [Option<Loss>; BELTS.len()],
     pub turned: [Option<Loss>; BELTS.len()],
-    /// Their last loss to each voice of the Old Signal, by `VoiceId`, until
-    /// they win against it or have its answer.
-    pub outsung: [Option<Loss>; VoiceId::ALL.len()],
+    /// How often in a row they lost to each voice of the Old Signal, by
+    /// `VoiceId`, until they win against it or have its answer.
+    pub outsung: [u32; VoiceId::ALL.len()],
+    /// Whether they stay away from a voice until they have its answer.
+    pub waits: [Wait; VoiceId::ALL.len()],
+    /// The foes that the ship was last fitted out for.
+    pub fitted_for: Vec<FoeId>,
     /// The hunts of the day they have been to, and the sectors they have
     /// looked into today and thought better of.
     pub tried: Vec<Coord>,
@@ -108,7 +117,8 @@ pub(super) struct House {
     pub ear: Ear,
     /// Where the house thinks the source is.
     pub guess: Coord,
-    pub source_known: bool,
+    /// Where a ship of the house has heard static.
+    pub static_at: Option<Coord>,
     pub source_reached: bool,
     /// By sector, whether it was ever lit.
     lit_once: Vec<bool>,
@@ -123,6 +133,12 @@ pub(super) struct House {
     pub raids: Vec<(SiegeId, Raid)>,
     /// What each captain at the helm was offered today.
     pub offers: Vec<Offer>,
+    /// What they made of the bearing of the day.
+    pub lookout: Lookout,
+    /// How the house has done against each voice of this world, by `VoiceId`.
+    pub bouts: [Bouts; VoiceId::ALL.len()],
+    /// What everybody knows of how ships do at the source.
+    pub trials: Trials,
     pub told: Chronicle,
 }
 
@@ -150,7 +166,7 @@ impl House {
             lost_with: vec![0; Coord::all().count()],
             ear: Ear::deaf(),
             guess: HOME,
-            source_known: false,
+            static_at: None,
             source_reached: false,
             lit_once: vec![false; Coord::all().count()],
             cut: Vec::new(),
@@ -159,12 +175,16 @@ impl House {
             locks: Vec::new(),
             raids: Vec::new(),
             offers: Vec::new(),
+            lookout: Lookout::default(),
+            bouts: Default::default(),
+            trials: Trials::new(Cap::OF_A_RUN),
             told: Chronicle {
                 seats,
                 worlds: vec![Played {
                     seed,
                     opened: Day(1),
                     fell: None,
+                    sung: Default::default(),
                 }],
                 days: Vec::new(),
                 fights: Vec::new(),
@@ -174,9 +194,12 @@ impl House {
                 called: Vec::new(),
                 bought: Vec::new(),
                 heard: Vec::new(),
+                finished: Vec::new(),
                 books: Vec::new(),
                 log: Vec::new(),
                 wrongs: Vec::new(),
+                waits: Waits::default(),
+                trials: Tally::default(),
             },
         }
     }
@@ -195,6 +218,7 @@ impl House {
         if self.is_open() {
             self.list_unfound();
         }
+        self.told.trials = self.trials.tally();
         let captains = self.players.into_iter().map(|player| player.captain);
         Run {
             told: self.told,
@@ -212,6 +236,7 @@ impl House {
             let before = self.now;
             self.now += siege::MOMENT;
             if before < self.day.midnight() && self.day.midnight() <= self.now {
+                self.judge_the_bearing();
                 self.nightfall();
             }
             if let WorldPhase::Closed { next_at, .. } = self.map.phase
@@ -318,7 +343,9 @@ impl House {
                 burnt: [None; BELTS.len()],
                 shaken: [None; BELTS.len()],
                 turned: [None; BELTS.len()],
-                outsung: [None; VoiceId::ALL.len()],
+                outsung: [0; VoiceId::ALL.len()],
+                waits: [Wait::NotYet; VoiceId::ALL.len()],
+                fitted_for: Vec::new(),
                 tried: Vec::new(),
                 avoided: Vec::new(),
                 to_name: Vec::new(),
@@ -335,10 +362,11 @@ impl House {
     /// Everybody who plays today looks in, the first one another one every
     /// day.
     fn noon(&mut self) {
-        if !self.source_known {
+        if !self.knows_source() {
             self.guess = self.ear.guess(&self.map.chart);
         }
         self.offers.clear();
+        self.lookout = Lookout::default();
         let crew = self.players.len();
         for turn in 0..crew {
             let player = (turn + self.day.0 as usize) % crew;
@@ -477,6 +505,10 @@ impl House {
                     Flow::ExpeditionFront
                 }
                 ExpeditionEnd::AlreadyLit => Flow::ExpeditionLit,
+                ExpeditionEnd::Static => {
+                    self.hear_static(player, report.flown.target);
+                    Flow::ExpeditionNew
+                }
             };
             self.book_haul(player, flow, change, &deeds);
             self.told.flights.push(Flown {
@@ -509,11 +541,14 @@ impl House {
             seed,
             opened: self.day,
             fell: None,
+            sung: Default::default(),
         });
         self.lost_with.fill(0);
         self.ear = Ear::deaf();
-        self.source_known = false;
+        self.static_at = None;
         self.source_reached = false;
+        self.bouts = Default::default();
+        self.trials.begin_world();
         self.lit_once.fill(false);
         self.cut.clear();
         self.locks.clear();
@@ -527,7 +562,9 @@ impl House {
             one.burnt = [None; BELTS.len()];
             one.shaken = [None; BELTS.len()];
             one.turned = [None; BELTS.len()];
-            one.outsung = [None; VoiceId::ALL.len()];
+            one.outsung = [0; VoiceId::ALL.len()];
+            one.waits = [Wait::NotYet; VoiceId::ALL.len()];
+            one.fitted_for.clear();
             one.to_name.clear();
             one.built_on = self.day;
             one.is_done = false;
@@ -542,10 +579,9 @@ impl House {
         let (after, mut deeds) = signal::settle(&self.map.signal, self.map.active, self.now);
         // Its last win lights the source; with none, the house does.
         if deeds.contains(&Deed::HeartFell) {
-            let source = Coord::all().find(|at| self.map.world.is_source(*at));
-            deeds.extend(source.map(|at| Deed::Lit { at }));
+            deeds.push(Deed::Lit { at: self.source() });
         }
-        self.map.signal = after;
+        self.move_signal(after);
         self.write(None, deeds);
     }
 
@@ -642,13 +678,7 @@ impl House {
     fn apply(&mut self, by: Option<Place>, deed: Deed) -> Vec<Deed> {
         let whose = || by.expect("a captain's deed is somebody's");
         match deed {
-            Deed::Scouted { at } => {
-                self.map.chart.scout(at);
-                if self.map.world.is_source(at) {
-                    self.source_known = true;
-                    self.guess = at;
-                }
-            }
+            Deed::Scouted { at } => self.map.chart.scout(at),
             Deed::Lit { at } => {
                 self.map.chart.light(at);
                 self.lit_once[at.index()] = true;
@@ -730,6 +760,15 @@ impl House {
                     self.lost_with[at.index()] = 0;
                 }
             }
+            Deed::BearingTaken { nth, .. } => {
+                let took = self.map.bearings.take(self.now.date_naive());
+                assert_eq!(took, Some(nth), "it is the next one of its day");
+            }
+            // Its sector comes onto the chart by the deed after this one.
+            Deed::FixMade => {
+                self.map.bearings.fix();
+                self.guess = self.source();
+            }
             // What these did to the map is done by whoever wrote them.
             Deed::Named { .. }
             | Deed::CrewLost { .. }
@@ -760,7 +799,7 @@ impl House {
         let me = self.players[by].me;
         let (after, follows) =
             signal::beaten(&self.map.signal, me, what, self.map.active, self.now);
-        self.map.signal = after;
+        self.move_signal(after);
         follows
     }
 
@@ -804,7 +843,7 @@ impl House {
             outposts: self.map.outposts.clone(),
             sieges: self.map.sieges.clone(),
             signal: self.map.signal.clone(),
-            source_known: self.source_known,
+            bearings: self.map.bearings,
             source_reached: self.source_reached,
             front: self.front,
             moved: self.moved,
@@ -820,9 +859,24 @@ impl House {
             offers: self.offers.clone(),
         };
         self.told.days.push(dusk);
+        self.list_finished();
         if self.is_open() {
             self.judge_the_house();
             self.judge_the_rings();
+        }
+    }
+
+    /// Whoever has nothing left to build, the first evening of it in a world.
+    pub(super) fn list_finished(&mut self) {
+        let opened = self.told.worlds.last().expect("a world is played").opened;
+        let finished = &mut self.told.finished;
+        for (by, one) in self.players.iter().enumerate() {
+            let is_told = finished
+                .iter()
+                .any(|(day, who)| *who == by && *day >= opened);
+            if !is_told && kit::is_built_up(&one.captain.ship) {
+                finished.push((self.day, by));
+            }
         }
     }
 

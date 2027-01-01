@@ -35,6 +35,28 @@ pub(super) fn lit_path(chart: &Chart, from: Coord, to: Coord) -> Option<Vec<Coor
     None
 }
 
+/// Which of `bases` a road through the light leads to from `at`: what
+/// [`outpost::reaches`] says of each of them, from one look over the map and
+/// not one for every base.
+pub(super) fn joined(chart: &Chart, at: Coord, bases: &[Coord]) -> Vec<Coord> {
+    let mut seen = vec![false; Coord::all().count()];
+    seen[at.index()] = true;
+    let mut open = VecDeque::from([at]);
+    while let Some(here) = open.pop_front() {
+        for near in here.neighbours().filter(|near| chart.is_lit(*near)) {
+            if !seen[near.index()] {
+                seen[near.index()] = true;
+                open.push_back(near);
+            }
+        }
+    }
+    bases
+        .iter()
+        .copied()
+        .filter(|base| *base == at || base.neighbours().any(|near| seen[near.index()]))
+        .collect()
+}
+
 /// Every dark sector `wanted` that a ship can jump to through lit space on
 /// `tank` from the nearest of `starts`, and still come back from to a base.
 pub(super) fn dark_ways(

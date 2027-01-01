@@ -8,28 +8,28 @@
 //! allow it, the gap of a cut road first and then the rings on their chart.
 //! What is left of the day may start the house's next outpost.
 //! Between holding and the trip they may fly to a station (`seek.rs`), and
-//! what they make of the source is `source.rs`. They keep away from where a
-//! ship like theirs lost, but whoever would dare no fight at all for that
-//! puts it behind them and flies. Then the ship goes out on its own overnight,
-//! against the dark if there is anything for it to do there. A captain who
-//! only sends expeditions does the last part alone. Both give half of what
-//! comes home to the outposts and spend the rest on the ship (`outfit.rs`).
-//! With the road home cut, getting over the gap comes before all of it, or a
-//! tow home.
+//! what they make of the source is `source.rs`. Past the wall the trip may be
+//! for the bearing of the day and comes first (`bearings.rs`). They keep away
+//! from where a ship like theirs lost, but whoever would dare no fight at all
+//! for that puts it behind them and flies. Then the ship goes out on its own
+//! overnight, against the dark if there is anything for it to do there. A
+//! captain who only sends expeditions does the last part alone. Both give half
+//! of what comes home to the outposts and spend the rest on the ship
+//! (`outfit.rs`). With the road home cut, getting over the gap comes before
+//! all of it, or a tow home.
 
 use chrono::{DateTime, TimeDelta, Utc};
 
 use super::chronicle::{Chose, Crossing, Flow, Fought, Idle, Offer, Place, Wrong};
 use super::house::{BELTS, House, Loss, out, percent, wealth};
-use super::kit::{self, Job};
+use super::kit::{self, Job, Rig};
 use super::roster::Habit;
-use super::ways::{Way, dark_ways, in_reach, lit_path, trip_ways, way_across};
+use super::ways::{Way, dark_ways, in_reach, joined, lit_path, trip_ways, way_across};
 use crate::app::atlas::base::model::DockOrder;
 use crate::app::atlas::base::{outpost, stowage};
 use crate::app::atlas::content::events::EventId;
 use crate::app::atlas::content::foes::FoeId;
 use crate::app::atlas::content::model::Rank;
-use crate::app::atlas::content::stations;
 use crate::app::atlas::expedition::{Bases, Flight, Fuel, Salvage};
 use crate::app::atlas::fight::model::FightEnd;
 use crate::app::atlas::fight::pilots::{self, Hand};
@@ -113,13 +113,18 @@ impl House {
                 if is_fit && offer.dared == 0 {
                     self.put_behind(player);
                 }
+                self.look_past_the_wall(player);
                 self.defend(player);
                 self.hold(player);
                 self.shop(player);
+                self.count_waits(player);
                 // A fresh hull is there once a day: the trip gets it one day
                 // and the hunts the next, and the trip every day there is
-                // something at the source for them.
-                if self.day.0.is_multiple_of(2) || self.goal(player).is_some() {
+                // something at the source for them, or a bearing to take.
+                if self.day.0.is_multiple_of(2)
+                    || self.goal(player).is_some()
+                    || !self.to_light(player).is_empty()
+                {
                     self.trip(player);
                     self.hunt(player);
                     self.run_errand(player);
@@ -230,6 +235,11 @@ impl House {
         if let Told::Bought { item, .. } = done.told {
             self.note_bought(player, item);
         }
+        if let (HelmOrder::Jump { to: at } | HelmOrder::Scan { at }, Told::Static) =
+            (order, &done.told)
+        {
+            self.hear_static(player, at);
+        }
         self.note_news(player);
         self.write(Some(player), done.deeds.clone());
         Some(done)
@@ -317,7 +327,7 @@ impl House {
     }
 
     /// The same of a loss of theirs, with the ship they have now.
-    pub(super) fn is_shy_of(&self, player: Place, loss: Option<Loss>) -> bool {
+    fn is_shy_of(&self, player: Place, loss: Option<Loss>) -> bool {
         self.shies(loss, strength(&self.players[player].captain.ship))
     }
 
@@ -325,7 +335,7 @@ impl House {
     /// a match for inward, then what is farther out, and for one captain in
     /// three from the outside in. Never one they lost in with a ship like the
     /// one they have.
-    fn dared(&self, player: Place) -> Vec<Belt> {
+    pub(super) fn dared(&self, player: Place) -> Vec<Belt> {
         let one = &self.players[player];
         let strength = strength(&one.captain.ship);
         let match_first = hunt::inward(hunt::fit(&one.captain.ship));
@@ -349,14 +359,15 @@ impl House {
         belts
     }
 
-    /// A dark sector they would go into with the ship as it is.
-    fn dares(&self, player: Place, at: Coord) -> bool {
+    /// A dark sector they would go into with the ship as it is. The source is
+    /// one like any other, until they hear that it is static or have the fix.
+    pub(super) fn dares(&self, player: Place, at: Coord) -> bool {
         let one = &self.players[player];
         let ship = &one.captain.ship;
-        if one.avoided.contains(&at) {
+        if one.avoided.contains(&at) || self.is_known_static(at) {
             return false;
         }
-        if self.source_known && self.map.world.is_source(at) {
+        if self.knows_source() && self.map.world.is_source(at) {
             return self.goal(player).is_some();
         }
         let beat_others = match self.lost_with[at.index()] {
@@ -366,7 +377,7 @@ impl House {
         beat_others && (is_strong(ship) || self.shown(at) != Danger::Storm)
     }
 
-    fn shown(&self, at: Coord) -> Danger {
+    pub(super) fn shown(&self, at: Coord) -> Danger {
         match encounter::known(&self.map, at) {
             Known::Dark { forecast, .. } => forecast,
             Known::Scouted(_) | Known::Taken(_) | Known::Lit { .. } => {
@@ -452,18 +463,13 @@ impl House {
 
     /// Home and the outposts a ship docked at `at` can be moved to.
     pub(super) fn bases_from(&self, at: Coord) -> Bases {
-        let near = outpost::bases(&self.map)
-            .outposts()
-            .iter()
-            .copied()
-            .filter(|base| outpost::reaches(&self.map, at, *base))
-            .collect();
-        Bases::new(near)
+        let standing = outpost::bases(&self.map);
+        Bases::new(joined(&self.map.chart, at, standing.outposts()))
     }
 }
 
 /// Every base a trip can leave from.
-fn starts(bases: &Bases) -> Vec<Coord> {
+pub(super) fn starts(bases: &Bases) -> Vec<Coord> {
     std::iter::once(HOME)
         .chain(bases.outposts().iter().copied())
         .collect()
@@ -584,7 +590,12 @@ impl House {
         let aboard: Vec<Item> = guns
             .chain(ship.parts.iter().copied().map(Item::Part))
             .collect();
-        let before = ship.hull;
+        let rig = Rig {
+            guns: ship.guns.clone(),
+            parts: ship.parts.clone(),
+        };
+        let (design, before) = (ship.design, ship.hull);
+        let expected = self.trials.figure(fight.against, design, &rig);
         let purse = wealth(&one.captain);
         let fight = pilots::fly((**fight).clone(), hand);
         let done = flight::fight_over(&mut one.captain, one.me, &self.map, &fight, clock)
@@ -596,22 +607,21 @@ impl House {
         self.told.fights.push(Fought {
             day: self.day,
             by: player,
+            design,
             out: out(&self.map.world, at),
             foe: fight.against,
             stakes,
             end,
+            expected: expected.map(|figure| figure.won),
+            hull: percent(before.0, whole.0),
             hull_cost,
+            foe_hull: percent(fight.foe.hull.0, fight.foe.hull_max.0),
             crew_lost: fight.captain.lost.len(),
             beats: fight.beat.0,
         });
         let place = self.told.fights.len() - 1;
-        let signature = |item: &Item| stations::price(*item).is_some();
-        self.told.carried.extend(
-            aboard
-                .into_iter()
-                .filter(signature)
-                .map(|item| (place, item)),
-        );
+        let aboard = aboard.into_iter().map(|item| (place, item));
+        self.told.carried.extend(aboard);
         let flow = match end {
             FightEnd::HullLost | FightEnd::CrewLost => Flow::Wrecked,
             FightEnd::Won | FightEnd::Left | FightEnd::FoeLeft => match stakes {
@@ -624,14 +634,22 @@ impl House {
             },
         };
         self.book_haul(player, flow, change, &done.deeds);
+        if flow == Flow::OldSignal {
+            self.trials.note_flown(fight.against, design, &rig);
+        }
         match end {
-            FightEnd::Won => self.gain_heart(player, at, stakes),
+            FightEnd::Won => {
+                if flow == Flow::OldSignal {
+                    self.trials.note_win(fight.against, &rig);
+                }
+                self.gain_heart(player, at, stakes);
+            }
             FightEnd::Left | FightEnd::FoeLeft | FightEnd::HullLost | FightEnd::CrewLost => {
                 self.take_to_heart(player, at, stakes);
             }
         }
         if let Stakes::Voice { voice } = stakes {
-            self.judge_the_voice(voice);
+            self.judge_the_voice(voice, end);
         }
         self.has_played(player);
         self.note_news(player);
@@ -639,8 +657,9 @@ impl House {
         end
     }
 
-    /// A hunt lost keeps them from hunts in that belt, one with a voice from
-    /// that voice, and any other fight from the belt.
+    /// A hunt lost keeps them from hunts in that belt, and any other fight from
+    /// the belt. One with a voice is counted and keeps them from nothing: the
+    /// house needs that win.
     pub(super) fn take_to_heart(&mut self, player: Place, at: Coord, stakes: Stakes) {
         match stakes {
             Stakes::Hunt => {
@@ -650,13 +669,7 @@ impl House {
                 let shaken = &mut one.shaken[encounter::belt(at) as usize];
                 *shaken = Some(one_more(*shaken, strength, on));
             }
-            Stakes::Voice { voice } => {
-                let on = self.now;
-                let one = &mut self.players[player];
-                let strength = strength(&one.captain.ship);
-                let outsung = &mut one.outsung[voice as usize];
-                *outsung = Some(one_more(*outsung, strength, on));
-            }
+            Stakes::Voice { voice } => self.players[player].outsung[voice as usize] += 1,
             Stakes::Nest
             | Stakes::Hold
             | Stakes::TakeBack
@@ -672,7 +685,7 @@ impl House {
         let belt = encounter::belt(at) as usize;
         match stakes {
             Stakes::Hunt => one.shaken[belt] = None,
-            Stakes::Voice { voice } => one.outsung[voice as usize] = None,
+            Stakes::Voice { voice } => one.outsung[voice as usize] = 0,
             Stakes::Nest
             | Stakes::Hold
             | Stakes::TakeBack
@@ -888,15 +901,24 @@ impl House {
         self.fit(player, &job);
     }
 
-    /// The trip of the day.
-    fn trip(&mut self, player: Place) {
+    /// The trip of the day: for the house's bearing if it is theirs to take.
+    pub(super) fn trip(&mut self, player: Place) {
         let Some(docked) = self.base(player) else {
             return;
         };
         if !self.can_go_on(player) {
             return;
         }
-        let Some(way) = self.pick_trip(player, docked) else {
+        let new_ground = self.to_light(player);
+        let is_for_bearing = !new_ground.is_empty();
+        let way = match is_for_bearing {
+            true => {
+                self.lookout.tried_by += 1;
+                self.pick(player, new_ground, |way| way.to)
+            }
+            false => self.pick_trip(player, docked),
+        };
+        let Some(way) = way else {
             return;
         };
         self.arm(player, way.to, self.waits(way.to));
@@ -911,7 +933,13 @@ impl House {
                 return;
             }
             self.open_lock(player);
-            next = self.next_dark(player);
+            next = match is_for_bearing {
+                true => self.next_new_ground(player),
+                false => None,
+            };
+            if next.is_none() {
+                next = self.next_dark(player);
+            }
         }
         self.search(player);
         if let Some(at) = self.free_at(player) {
@@ -975,13 +1003,23 @@ impl House {
             .collect()
     }
 
-    /// The next one from where the ship is, if it is fit to go on.
+    /// Where the ship is, if it is fit to go on from there.
+    fn goes_on_from(&self, player: Place) -> Option<Coord> {
+        let is_fit = is_sound(&self.players[player].captain.ship);
+        self.free_at(player)
+            .filter(|_| self.is_open() && is_fit && !self.is_laden(player))
+    }
+
+    /// More new ground past the wall, if the first gave no bearing.
+    fn next_new_ground(&mut self, player: Place) -> Option<Way> {
+        let at = self.goes_on_from(player)?;
+        let open = self.next_to_light(player, at);
+        self.pick(player, open, |way| way.to)
+    }
+
+    /// The next one from where the ship is.
     fn next_dark(&mut self, player: Place) -> Option<Way> {
-        let at = self.free_at(player)?;
-        let ship = &self.players[player].captain.ship;
-        if !self.is_open() || !is_sound(ship) || self.is_laden(player) {
-            return None;
-        }
+        let at = self.goes_on_from(player)?;
         let bases = outpost::bases(&self.map);
         let mut ways = self.ways(player, &[at], &bases, &self.dared(player));
         let goal = ways.iter().position(|way| self.is_goal(player, way.to));
@@ -1014,7 +1052,7 @@ impl House {
     fn pick<T>(&mut self, player: Place, open: Vec<T>, at: impl Fn(&T) -> Coord) -> Option<T> {
         let belt = |one: &T| encounter::belt(at(one));
         let best = open.iter().map(belt).max()?;
-        let follows = !is_bold(player) || (self.source_known && self.to_face(player).is_some());
+        let follows = !is_bold(player) || (self.knows_source() && self.to_face(player).is_some());
         let mut open: Vec<T> = open.into_iter().filter(|one| belt(one) == best).collect();
         if follows && best == Belt::Deep {
             let nearest = open.iter().map(|one| at(one).distance(self.guess)).min();
@@ -1398,7 +1436,7 @@ impl House {
 
     /// The ship goes out alone to a dark sector they dare, no more than a day
     /// away, or to the lit one that pays best.
-    fn send_out(&mut self, player: Place) {
+    pub(super) fn send_out(&mut self, player: Place) {
         let Some(at) = self.base(player) else {
             return;
         };

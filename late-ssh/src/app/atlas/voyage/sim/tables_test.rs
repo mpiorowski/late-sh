@@ -41,6 +41,7 @@ fn a_last_page_goes_on_until_the_next_world_opens() {
         seed: WorldSeed(1),
         opened: Day(opened),
         fell: Some(Day(fell)),
+        sung: Default::default(),
     };
     told.worlds = vec![world(1, 2), world(5, 6)];
     let named = Deed::Named {

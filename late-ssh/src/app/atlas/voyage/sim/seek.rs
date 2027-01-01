@@ -18,7 +18,7 @@ use super::roster::{Days, Habit};
 use super::ways::{Way, lit_path};
 use crate::app::atlas::base::stowage;
 use crate::app::atlas::content::stations::Kept;
-use crate::app::atlas::expedition::{Fuel, Salvage, Survey};
+use crate::app::atlas::expedition::{Bases, Fuel, Salvage, Survey};
 use crate::app::atlas::fight::pilots::Hand;
 use crate::app::atlas::ship::model::Item;
 use crate::app::atlas::voyage::encounter;
@@ -80,10 +80,11 @@ impl House {
     pub(super) fn counters(&self, player: Place) -> Vec<(Coord, &'static [Kept])> {
         let captain = &self.players[player].captain;
         let tank = stowage::tank_size(&captain.ship);
+        let bases = self.bases_from(HOME);
         station::known(&self.map, &HashMap::new(), Some(captain))
             .into_iter()
             .filter_map(|station| Some((station.at, station.counter?.keeps)))
-            .filter(|(at, _)| self.lit_way(*at, tank).is_some())
+            .filter(|(at, _)| self.lit_way_from(&bases, *at, tank).is_some())
             .collect()
     }
 
@@ -91,7 +92,13 @@ impl House {
     /// `tank` is enough for it. The way back is the autopilot's if it has to
     /// be.
     pub(super) fn lit_way(&self, at: Coord, tank: Fuel) -> Option<(Coord, Vec<Coord>)> {
-        let (from, home) = self.bases_from(HOME).nearest(at);
+        self.lit_way_from(&self.bases_from(HOME), at, tank)
+    }
+
+    /// [`House::lit_way`] from bases found already: finding them is a search
+    /// of the whole lit map for each outpost.
+    fn lit_way_from(&self, bases: &Bases, at: Coord, tank: Fuel) -> Option<(Coord, Vec<Coord>)> {
+        let (from, home) = bases.nearest(at);
         let path = lit_path(&self.map.chart, from, at)?;
         let takes = path.len() + usize::from(home.0.div_ceil(2));
         (!path.is_empty() && takes <= usize::from(tank.0)).then_some((from, path))
@@ -143,7 +150,17 @@ impl House {
         Salvage(PUT_BY.0 + answers.min().unwrap_or(0))
     }
 
-    fn buys(&self, player: Place, keeps: &[Kept]) -> Option<Kept> {
+    /// Whether one lies in a wreck of theirs that nobody has recovered: it is
+    /// theirs still, and no station sells them another.
+    pub(super) fn went_down(&self, player: Place, item: Item) -> bool {
+        let owner = Some(self.players[player].me);
+        let mut theirs = self.map.wrecks.iter().filter(|lost| lost.owner == owner);
+        theirs.any(|lost| lost.wreck.cargo.items.contains(&item))
+    }
+
+    pub(super) fn buys(&self, player: Place, keeps: &[Kept]) -> Option<Kept> {
+        let mut keeps = keeps.to_vec();
+        keeps.retain(|kept| !self.went_down(player, kept.item));
         let hand = self.hand(player);
         let put_by = match hand {
             Hand::Careless | Hand::Autopilot => Salvage(0),
@@ -151,7 +168,7 @@ impl House {
         };
         let job = self.job(player);
         let captain = &self.players[player].captain;
-        kit::to_buy(captain, keeps, &self.after(player), put_by, hand, &job)
+        kit::to_buy(captain, &keeps, &self.after(player), put_by, hand, &job)
     }
 
     /// To a station and back, if there is one worth it today.
@@ -222,8 +239,8 @@ impl House {
         }
     }
 
-    /// Write down what they paid for. With its answer aboard a voice is worth
-    /// another try, however often it has beaten them.
+    /// Write down what they paid for. What a voice did to them before they had
+    /// its answer counts for nothing now.
     pub(super) fn note_bought(&mut self, player: Place, item: Item) {
         self.told.bought.push(Bought {
             day: self.day,
@@ -232,7 +249,7 @@ impl House {
         let one = &mut self.players[player];
         one.built_on = self.day;
         if let Some(voice) = kit::answers(item) {
-            one.outsung[voice as usize] = None;
+            one.outsung[voice as usize] = 0;
         }
     }
 }
