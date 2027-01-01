@@ -108,8 +108,9 @@ when the ship has changed under it.
 An event: up and down pick, `Enter` chooses, and nothing is picked at first,
 so an `Enter` too many settles nothing. The voices and a counter: up and down
 pick, `Enter` fights or buys, `Esc` leaves. House: up and down, `Enter` shows it
-on the chart. Log and the end: up, down, page up and down scroll. How much to
-give: left and right by one, up and down by ten, `a` for all. While a name is
-typed every key is the name's. `j` is a jump here and in a fight; no other
+on the chart, and for the source the nearest new ground past the wall. Log and
+the end: up, down, page up and down scroll. How much to give: left and right by
+one, up and down by ten, `a` for all. While a name is typed every key is the
+name's. `j` is a jump here and in a fight; no other
 letter of the fight's own (`a` `f` `r`) does anything on a page, but `a` for
 all of an amount.

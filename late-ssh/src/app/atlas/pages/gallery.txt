@@ -957,13 +957,13 @@ the keeper, the first time, 80 by 24
 |──────────────────────────────────────────────────────────────────────────────
 |· · ! · ! ! · · · · ~ · · · · ~ ! ! ~ ~ ~ ░ │ Sector 35,15                 lit
 |~ ~ ~ ~╭ Last Lamp ───────────────────────────────────────────────────╮re here
-|~ · ~ ~│ A pawn shop. Somebody looks up from the counter.             │    ida
-|~ ~ · ~│ "Everything in here was somebody else's. That is what makes  │en here
-|· ~ ~ ~│ it cheap."                                                   │salvage
-|· · · ·│ "It takes a coat off their back and hangs it on yours."      │aim at.
-|·  *△  │ "It has never once been returned, so I would not worry about │
-|! · · ·│ that."                                                       │1 level
-|· ~ ~ ·│ On the counter: a borrower for 65 salvage. Press k to look.  │
+|~ · ~ ~│ A wheel house. Somebody looks up from the counter.           │    ida
+|~ ~ · ~│ "They will tell you an engine has to warm up. An engine has  │en here
+|· ~ ~ ~│ to be asked."                                                │salvage
+|· · · ·│ "One breath of power and you are somewhere else."            │s
+|·  *△  │ "Then take the power back. It never needed it for long."     │el at a
+|! · · ·│ On the counter: a loose flywheel for 80 salvage. Press k to  │
+|· ~ ~ ·│ look.                                                        │
 |· · ~ ·│ You heard of a station somewhere south of home. Your chart   │
 |· ~ ! ·│ has a ring round it.                                         │
 |· · ~ ·│                                                              │ng
@@ -981,25 +981,25 @@ at the station, a ring on the chart, 120 by 36
 |░░▒░░       ░░▒▒  ░ ░░  ~ ~ ~ · · ! ·  ░   ░░ ░  ░ ▒▒░ ░░░ ▒ ░▒   ▒░░▒░ ▒▒│ Sector 35,15                           lit
 |░░░ ░▒░ ▒ ░▒░▒ ░ ▒! ! ! ~ ~ · ~ · · ~ ~ · ~  ▒░░░ ▒░ ▒ ░▒▒▒░ ▒░        ░░░│ near space                    you are here
 |   ▒ ▒░ ░    ░~ ! ~ ~ · ! · · ~ · · · ~ ~ ~ ~ ! ░░░░  ▒ ░░░░░░  ▒░░░  ░░░░│ Last Lamp                              ida
-|   ░▒   ▒▒░░~ ! ~ ~ ~ ~ ! · ! ~ · · · ~ ~ ~ ~ ~ ~ ░    ▒░░ ░ ░ ░ ▒ ░░ ░░▒▒│ A pawn shop             you have been here
-|▒ ▒░▒  ░▒ ~ ~ · ~ · ~ ~ · ! ~ ~ · · ~ · ! · ~ ~ · · ▒░ ░░░▒  ░░    ▒░░ ░ ▒│ borrower                        65 salvage
-|▒▒░░   ░! · ~ · ! ~ · ~ · ~ ~ ! · · · ! ~ · ~ ! ~ ~ ~ ▒▒░ ░  ░▒ ░     ▒░  │ One shot at the room you aim at. A shield
-|░░ ░  · · ~ · ~ ~ ~ ~ ~ ~ ! · · ~ ~ ~ · ~ ~ ~ ~ ~ ! · · ▒▒░░ ▒▒▒░░ ░ ░░▒▒ │ layer stops it.
-| ░░░░ · · ~ ~ · · ! · ! ! · · · · ~ · · · · ~ ! ! ~ ~ ~ ░ ▒░░  ▒░░▒░░    ▒│ It takes 2 off the hull, 1 level off the
-|░░▒ ! · · ~ ~ ~ ~ ~ ~ ~ ~ ~ · ! ~ · · ~ · · ~ ~ ~ · ~ ~ · ▒▒ ░░ ░ ░ ░▒░▒░░│ room and 5 off anybody in it.
-|░   ~ ~ ! ~ · ~ · ~ ~ ~ · ~ · ~ ! ~ ! ~ ~ ~ · ~ ~ · · ~ · ▒▒░░░ ░░░▒ ░░░▒ │ A layer it takes down goes up on your
-|░ ░ ~ ~ ! · ~ ~ ~ · ~ ~ ~ ! · · ! · ~ ~ · · ~ ~ ! · ~ ~ ~ ░ ░  ░▒░ ▒░ ▒░  │ shield, two at most.
-|░▒! · ~ ~ ~ ~ · ~ ~ ~ ~ ~ ~  *  #›· ~ ~ ~ ~ ~ · ~ · · · ~ ~ ▒░░░ ▒░░ ░░▒░░│ "Everything in here was somebody else's.
-| ░! ! ~ · ~ ~ · · · · · ·  *   *   *· ~ ~ ~ · · ~ ~ ~ ! · · ░░░░ ░▒ ▒▒ ▒░░│ That is what makes it cheap."
-| ░· · · · ! ~ ·  *△  *   *   *   *   @· · ~ · ~ ! ~ · ~ ! !  ░ ░   ░  ░░░░│ "It takes a coat off their back and hangs
-|  · ~ ~ ! ~ ~ ! · · · ·    *  ⌂    *  ~ · · · ~ ~ ~ · ~ ~ ·  ░    ░     ░░│ it on yours."
-|░▒~ · · · · · · ~ ~ · ·  * % *   *   *◆  *▲!◆o· ~ ! ~ ~ · ~     ░ ▒  ░░   │ "It has never once been returned, so I
-|░░~ · ~ · ~ ~ · · ~ · · ·  *◆  *   *· · ~ · · ~ · ~ · · ! ·  ▒░░░ ░░ ░▒   │ would not worry about that."
-| ░~ ~ ~ ~ ~ · · ~ ! · ~ · ·  *   *~ · ~ ~ · · ~ ~ · ~ · ~ ·  ░ ░  ░▒▒░░░ ░│
-| ▒▒░~ · · ~ ~ · · ~ · · ~ · ~ · · · ! · · · ~ ~ · ~ ! ~ ·  ░░▒░ ░░   ░▒▒▒░│ k see what the keeper has
-| ░▒▒· ! ~ ~ · · ~ · ~ ~ · ~ ~ · ~ · · · ! ~ ~ ~ ~ · ~ ~ ~ ░░░░▒░ ░    ▒  ░│ s search here for something hidden  1 fuel
-|░░░ ~ · · · · · · ~ ~°~°~°~°~°· ~ ~ ! · ~ · ~ · ~ ~ · ~ · ░  ▒░  ▒  ▒ ░ ░ │ c see what was found here
-|░░░  ▒· ~ ~ ~ ~ · ·°· ~ · ~ · ·°~ ~ · ~ · ~ · ! ~ ~ ~ ~ ░░ ░░░ ░░▒░░▒ ░░  │ h let the ship fly home    2 fuel, 6 hours
+|   ░▒   ▒▒░░~ ! ~ ~ ~ ~ ! · ! ~ · · · ~ ~ ~ ~ ~ ~ ░    ▒░░ ░ ░ ░ ▒ ░░ ░░▒▒│ A wheel house           you have been here
+|▒ ▒░▒  ░▒ ~ ~ · ~ · ~ ~ · ! ~ ~ · · ~ · ! · ~ ~ · · ▒░ ░░░▒  ░░    ▒░░ ░ ▒│ loose flywheel                  80 salvage
+|▒▒░░   ░! · ~ · ! ~ · ~ · ~ ~ ! · · · ! ~ · ~ ! ~ ~ ~ ▒▒░ ░  ░▒ ░     ▒░  │ Power you give the engines counts at once,
+|░░ ░  · · ~ · ~ ~ ~ ~ ~ ~ ! · · ~ ~ ~ · ~ ~ ~ ~ ~ ! · · ▒▒░░ ▒▒▒░░ ░ ░░▒▒ │ not a level at a time.
+| ░░░░ · · ~ ~ · · ! · ! ! · · · · ~ · · · · ~ ! ! ~ ~ ~ ░ ▒░░  ▒░░▒░░    ▒│ "They will tell you an engine has to warm
+|░░▒ ! · · ~ ~ ~ ~ ~ ~ ~ ~ ~ · ! ~ · · ~ · · ~ ~ ~ · ~ ~ · ▒▒ ░░ ░ ░ ░▒░▒░░│ up. An engine has to be asked."
+|░   ~ ~ ! ~ · ~ · ~ ~ ~ · ~ · ~ ! ~ ! ~ ~ ~ · ~ ~ · · ~ · ▒▒░░░ ░░░▒ ░░░▒ │ "One breath of power and you are somewhere
+|░ ░ ~ ~ ! · ~ ~ ~ · ~ ~ ~ ! · · ! · ~ ~ · · ~ ~ ! · ~ ~ ~ ░ ░  ░▒░ ▒░ ▒░  │ else."
+|░▒! · ~ ~ ~ ~ · ~ ~ ~ ~ ~ ~  *  #›· ~ ~ ~ ~ ~ · ~ · · · ~ ~ ▒░░░ ▒░░ ░░▒░░│ "Then take the power back. It never needed
+| ░! ! ~ · ~ ~ · · · · · ·  *   *   *· ~ ~ ~ · · ~ ~ ~ ! · · ░░░░ ░▒ ▒▒ ▒░░│ it for long."
+| ░· · · · ! ~ ·  *△  *   *   *   *   @· · ~ · ~ ! ~ · ~ ! !  ░ ░   ░  ░░░░│
+|  · ~ ~ ! ~ ~ ! · · · ·    *  ⌂    *  ~ · · · ~ ~ ~ · ~ ~ ·  ░    ░     ░░│ k see what the keeper has
+|░▒~ · · · · · · ~ ~ · ·  * % *   *   *◆  *▲!◆o· ~ ! ~ ~ · ~     ░ ▒  ░░   │ s search here for something hidden  1 fuel
+|░░~ · ~ · ~ ~ · · ~ · · ·  *◆  *   *· · ~ · · ~ · ~ · · ! ·  ▒░░░ ░░ ░▒   │ c see what was found here
+| ░~ ~ ~ ~ ~ · · ~ ! · ~ · ·  *   *~ · ~ ~ · · ~ ~ · ~ · ~ ·  ░ ░  ░▒▒░░░ ░│ h let the ship fly home    2 fuel, 6 hours
+| ▒▒░~ · · ~ ~ · · ~ · · ~ · ~ · · · ! · · · ~ ~ · ~ ! ~ ·  ░░▒░ ░░   ░▒▒▒░│
+| ░▒▒· ! ~ ~ · · ~ · ~ ~ · ~ ~ · ~ · · · ! ~ ~ ~ ~ · ~ ~ ~ ░░░░▒░ ░    ▒  ░│
+|░░░ ~ · · · · · · ~ ~°~°~°~°~°· ~ ~ ! · ~ · ~ · ~ ~ · ~ · ░  ▒░  ▒  ▒ ░ ░ │
+|░░░  ▒· ~ ~ ~ ~ · ·°· ~ · ~ · ·°~ ~ · ~ · ~ · ! ~ ~ ~ ~ ░░ ░░░ ░░▒░░▒ ░░  │
 |  ░░ ░! ! · ~ ~ ·°· · ~ ~ ~ · ~ ·°· · · ~ · · ~ ~ ~ ! · ▒  ▒ ░   ░░░  ▒▒▒ │
 |▒▒░ ░  ▒· · ~ ~ ·°~ · · ! ~ · ~ ~°· · ! ~ ~ · ~ ~ · ~ ░░▒░ ░▒ ▒ ░ ░   ░░  │
 |░ ░░ ▒    ! ~ ~ ·°· · ~ ~ ! · ~ ~°! · ~ ~ · · ~ ~ ~     ▒░ ▒░ ░░▒░ ░▒░▒░ ░│
@@ -1017,12 +1017,12 @@ the same, 80 by 24
 |· · ! · ! ! · · · · ~ · · · · ~ ! ! ~ ~ ~ ░ │ Sector 35,15                 lit
 |~ ~ ~ ~ ~ ~ ~ · ! ~ · · ~ · · ~ ~ ~ · ~ ~ · │ near space          you are here
 |~ · ~ ~ ~ · ~ · ~ ! ~ ! ~ ~ ~ · ~ ~ · · ~ · │ Last Lamp                    ida
-|~ ~ · ~ ~ ~ ! · · ! · ~ ~ · · ~ ~ ! · ~ ~ ~ │ A pawn shop   you have been here
-|· ~ ~ ~ ~ ~ ~  *  #›· ~ ~ ~ ~ ~ · ~ · · · ~ │ borrower              65 salvage
-|· · · · · ·  *   *   *· ~ ~ ~ · · ~ ~ ~ ! · │ One shot at the room you aim at.
-|·  *△  *   *   *   *   @· · ~ · ~ ! ~ · ~ ! │ A shield layer stops it.
-|! · · · ·    *  ⌂    *  ~ · · · ~ ~ ~ · ~ ~ │ It takes 2 off the hull, 1 level
-|· ~ ~ · ·  * % *   *   *◆  *▲!◆o· ~ ! ~ ~ · │ ↓ 12 more lines, PgDn
+|~ ~ · ~ ~ ~ ! · · ! · ~ ~ · · ~ ~ ! · ~ ~ ~ │ A wheel house you have been here
+|· ~ ~ ~ ~ ~ ~  *  #›· ~ ~ ~ ~ ~ · ~ · · · ~ │ loose flywheel        80 salvage
+|· · · · · ·  *   *   *· ~ ~ ~ · · ~ ~ ~ ! · │ Power you give the engines
+|·  *△  *   *   *   *   @· · ~ · ~ ! ~ · ~ ! │ counts at once, not a level at a
+|! · · · ·    *  ⌂    *  ~ · · · ~ ~ ~ · ~ ~ │ time.
+|· ~ ~ · ·  * % *   *   *◆  *▲!◆o· ~ ! ~ ~ · │ ↓ 7 more lines, PgDn
 |· · ~ · · ·  *◆  *   *· · ~ · · ~ · ~ · · ! │
 |· ~ ! · ~ · ·  *   *~ · ~ ~ · · ~ ~ · ~ · ~ │ k see what the keeper has
 |· · ~ · · ~ · ~ · · · ! · · · ~ ~ · ~ ! ~ · │ s search here for something
@@ -1036,26 +1036,49 @@ the same, 80 by 24
 
 the counter, 80 by 24
 | Chart  Ship  Fitting  Crew  House  Log                 out at 35,15  bank 120
-| hull 3╭ Pawn shop ───────────────────────────────────────────────────╮
-|───────│ ▸ borrower                                      65 salvage   │───────
-|· · ! ·│                                                              │    lit
-|~ ~ ~ ~│ from the bank                                   you have 120 │re here
-|~ · ~ ~│ It goes in the hold. Until you dock or fit it, it is lost    │    ida
-|~ ~ · ~│ with the ship.                                               │en here
+| hull 30/30   fuel 9/10   at risk 0/60   3 jumps to home   crew 2 well
+|──────────────────────────────────────────────────────────────────────────────
+|· · ! · ! ! · · · · ~ · · · · ~ ! ! ~ ~ ~ ░ │ Sector 35,15                 lit
+|~ ~ ~ ~ ~ ~ ~ · ! ~ · · ~ · · ~ ~ ~ · ~ ~ · │ near space          you are here
+|~ · ~ ~╭ Wheel house ─────────────────────────────────────────────────╮    ida
+|~ ~ · ~│ ▸ loose flywheel                                80 salvage   │en here
 |· ~ ~ ~│                                                              │salvage
-|· · · ·│ 1 power, ready in 19s. Good against one thin shell, or a     │aim at.
-|·  *△  │ hull laid bare.                                              │
-|! · · ·│ One shot at the room you aim at. A shield layer stops it.    │1 level
-|· ~ ~ ·│ It takes 2 off the hull, 1 level off the room and 5 off      │
-|· · ~ ·│ anybody in it.                                               │
-|· ~ ! ·│ A layer it takes down goes up on your shield, two at most.   │
-|· · ~ ·│ Every gun slot is taken: one has to come out. Fitted now:    │ng
-|· ~ · ~│ light pulse: 1 power, 14s, a shot, hull 2                    │
-|@ you  │ needle: 1 power, 30s, through shields, hull 4                │
-|! siege│                                                              │
-|% wreck│  ↑↓ pick · Enter buy it · Esc not now                        │
-|° heard╰──────────────────────────────────────────────────────────────╯
+|· · · ·│ from the bank                                   you have 120 │s
+|·  *△  │ It goes in the hold. Until you dock or fit it, it is lost    │el at a
+|! · · ·│ with the ship.                                               │
+|· ~ ~ ·│                                                              │
+|· · ~ ·│ Power you give the engines counts at once, not a level at a  │
+|· ~ ! ·│ time.                                                        │
+|· · ~ ·│                                                              │ng
+|· ~ · ~│  ↑↓ pick · Enter buy it · Esc not now                        │
+|@ you  ╰──────────────────────────────────────────────────────────────╯
+|! siege  # lock  ⌂ home  ▲ base  △ rising   │ c see what was found here
+|% wreck  o adrift  › ship  * named          │ h let the ship fly home
+|° heard of                                  │   2 fuel, 6 hours
 |
+
+a gun and no slot free, 80 by 24
+| Chart  Ship  Fitting  Crew  House  Log                  out at 46,7  bank 120
+| hull 3╭ Counting house ──────────────────────────────────────────────╮
+|───────│ ▸ tally                                        100 salvage   │───────
+|▒ ▒░▒  │                                                              │    lit
+|·  ░   │ from the bank                                   you have 120 │re here
+|~ ~ · ~│ It goes in the hold. Until you dock or fit it, it is lost    │    ida
+|· ~ ~ ~│ with the ship.                                               │
+|· ~ ~ ~│                                                              │
+|~ · ! ·│ 1 power, ready in 17s. Good against one thin shell, or a     │
+|· ! ~ ·│ hull laid bare.                                              │
+|~ · ~ ~│ One shot at the room you aim at. A shield layer stops it.    │
+|· · · ·│ It takes 3 off the hull, 1 level off the room and 15 off     │ng
+|· ~ · ·│ anybody in it.                                               │
+|! ~ ~ ~│ Held, it saves up to three shots and fires them together.    │
+|~ ~ · ·│ Cut its power and they are gone.                             │
+|~ ~ ~ ~│ Every gun slot is taken: one has to come out. Fitted now:    │Nobody
+|@ you  │ light pulse: 1 power, 14s, a shot, hull 2                    │orstep.
+|! siege│ needle: 1 power, 30s, through shields, hull 4                │
+|% wreck│                                                              │
+|$ stati│  ↑↓ pick · Enter buy it · Esc not now                        │
+|       ╰──────────────────────────────────────────────────────────────╯
 
 looking into the ring, 80 by 24
 | Chart  Ship  Fitting  Crew  House  Log                 out at 35,15  bank 120
@@ -1182,12 +1205,13 @@ the Old Signal, found, 120 by 36
 | hull ━━━━━━━━━━ 30/30   fuel ━━━━━━━━ 10/10   crew 2 well
 |──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 |▸ The Old Signal                  1 of 4 silent   │ The Old Signal, at 54,8
-|  Siege of 38,17                 1 of 4, 1d 19h   │ Four voices guard it. Each is silent for a while once enough
-|  Outpost 38,17                            yard   │ captains have won against it. All four silent at once open the
-|  Outpost 26,15               281 salvage to go   │ heart.
-|  tomek's wreck at 30,17 18 salvage and a long…   │
-|  tomek                         adrift at 39,17   │ The hum                                                0 of 1 wins
-|  ida                              out at 33,13   │ You had stopped noticing it, and that was the point.
+|  Siege of 38,17                 1 of 4, 1d 19h   │ The house has its fix.
+|  Outpost 38,17                            yard   │ Four voices guard it. Each keeps the wins against it, and falls
+|  Outpost 26,15               281 salvage to go   │ silent for a week once it has enough. All four silent at once open
+|  tomek's wreck at 30,17 18 salvage and a long…   │ the heart, so leave the easy ones for last.
+|  tomek                         adrift at 39,17   │
+|  ida                              out at 33,13   │ The hum                                                0 of 1 wins
+|                                                  │ You had stopped noticing it, and that was the point.
 |                                                  │
 |                                                  │ The click                                         silent for 1d 6h
 |                                                  │ One of these for every second since the beginning.
@@ -1198,7 +1222,6 @@ the Old Signal, found, 120 by 36
 |                                                  │
 |                                                  │ The carrier                                            0 of 1 wins
 |                                                  │ Everything else you heard out here was riding on it.
-|                                                  │
 |                                                  │
 |                                                  │
 |                                                  │
@@ -1223,17 +1246,17 @@ which voice, 80 by 24
 |░    ▒░│   The whisper                        you have won this one   │
 |· ▒░ ░░│   The carrier                                  0 of 1 wins   │e the
 |~ ~ ▒▒░│                                                              │
-|! · · ▒│ The hum                                              a glyph │arges a
-|~ ~ ~ ░│ hull 73                                  shields 7 engines 0 │
-|· ~ ~ ·│ long note                                   jams 5 power 16s │
+|! · · ▒│ The hum                                              a glyph │
+|~ ~ ~ ░│ hull 93                                  shields 6 engines 0 │
+|· ~ ~ ·│ drift                              5 at once, hull 1, static │
 |· · ~ ·│ drift                              5 at once, hull 1, static │
 |· ~ ~ ~│ drift                              5 at once, hull 1, static │
-|· · · ~│ verse                                        5 shots, hull 1 │
-|~ ~ ! ·│                                                              │
-|@ you  │  ↑↓ pick · Enter fight it · Esc not now                      │
-|! siege╰──────────────────────────────────────────────────────────────╯
-|△ rising  % wreck  o adrift  › ship  * named│
-|$ station                                   │
+|· · · ~│ tick                                          a shot, hull 2 │
+|~ ~ ! ·│ stare                                         a shot, hull 4 │
+|@ you  │                                                              │
+|! siege│  ↑↓ pick · Enter fight it · Esc not now                      │
+|△ risin╰──────────────────────────────────────────────────────────────╯
+|$ station  the house has its fix            │
 |
 
 the last page, 80 by 24

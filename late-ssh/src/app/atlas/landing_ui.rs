@@ -48,6 +48,8 @@ pub enum News {
     WreckRecovered {
         by: String,
     },
+    /// The house has its fix on the source.
+    Fix,
     /// The ship lies at a base with a third of its hull or less: towed in,
     /// or as good as.
     Battered {
@@ -62,7 +64,7 @@ pub enum News {
     },
 }
 
-/// How long a recovered wreck is news.
+/// How long a recovered wreck is news, and the fix.
 const FRESH: Duration = Duration::days(1);
 
 /// One part in this many of the hull is little enough to be news. A ship that
@@ -106,6 +108,7 @@ pub fn news(scene: &Scene<'_>) -> Vec<News> {
                 by: by.map_or_else(|| "Somebody".to_string(), Clone::clone),
             })
         }
+        Deed::FixMade => Some(News::Fix),
         Deed::Scouted { .. }
         | Deed::Lit { .. }
         | Deed::Found { .. }
@@ -123,6 +126,7 @@ pub fn news(scene: &Scene<'_>) -> Vec<News> {
         | Deed::WaveBeaten { .. }
         | Deed::Held { .. }
         | Deed::TakenBack { .. }
+        | Deed::BearingTaken { .. }
         | Deed::VoiceBeaten { .. }
         | Deed::HeartBeaten
         | Deed::WorldOpened
@@ -184,6 +188,10 @@ fn news_line(news: &News, now: DateTime<Utc>) -> Line<'static> {
         News::Front(words) => (words.clone(), theme::AMBER()),
         News::WreckRecovered { by } => (
             format!("{by} recovered your wreck. Half of it is in your bank."),
+            theme::SUCCESS(),
+        ),
+        News::Fix => (
+            "The house has its fix. The source is on the chart.".to_string(),
             theme::SUCCESS(),
         ),
         News::Battered {

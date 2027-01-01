@@ -8,7 +8,7 @@ use super::dock::{self, Thing};
 use super::input::Reply;
 use super::lay;
 use super::scenes_test::{
-    DOWN, ENTER, IDA, LARGE, ME, SMALL, Stage, TOMEK, a_busy_house, ago, at_a_cut_off_dock,
+    DOWN, ENTER, IDA, Keeps, LARGE, ME, SMALL, Stage, TOMEK, a_busy_house, ago, at_a_cut_off_dock,
     at_a_station, at_the_end, by_a_hunt, by_a_nest, by_a_station, by_lost_ground, by_the_signal,
     command, dark_with, dim_ground, fitting_on_a_trip, in_an_event, is_nest, lost_ground, now,
     on_a_dim_sector, picking_a_voice, spot, the_front,
@@ -27,14 +27,15 @@ use crate::app::atlas::content::signal::VoiceId;
 use crate::app::atlas::expedition::{Chart, Fuel, RollSeed, Salvage};
 use crate::app::atlas::fight::engine;
 use crate::app::atlas::fight::model::{FightEnd, FightSetup};
+use crate::app::atlas::house::bearing::Bearing;
 use crate::app::atlas::house::ending;
-use crate::app::atlas::house::model::{AdriftOnMap, Deed, HouseMap, LogLine};
+use crate::app::atlas::house::model::{AdriftOnMap, Deed, HouseMap, LogLine, OldSignal};
 use crate::app::atlas::records::{FindRecord, keepers};
 use crate::app::atlas::service::command::{CaptainAnswer, CaptainCommand, CaptainDone};
 use crate::app::atlas::ship::blueprint::System;
 use crate::app::atlas::ship::captain::Whereabouts;
 use crate::app::atlas::ship::model::Item;
-use crate::app::atlas::unit::{CaptainId, ExpeditionId, HullPoints};
+use crate::app::atlas::unit::{CaptainId, ExpeditionId, HullPoints, Wins};
 use crate::app::atlas::voyage::encounter;
 use crate::app::atlas::voyage::flight;
 use crate::app::atlas::voyage::hunt;
@@ -304,14 +305,14 @@ fn gallery() -> String {
     let mut news = the_front();
     news.turn_to("Log");
     frame("the log with the front in it, 80 by 24", SMALL, &news);
-    let station = by_a_station();
+    let station = by_a_station(Keeps::Part);
     frame(
         "beside a station, never been there, 120 by 36",
         LARGE,
         &station,
     );
     frame("the same, 80 by 24", SMALL, &station);
-    let mut keeper = at_a_station();
+    let mut keeper = at_a_station(Keeps::Part);
     frame("the keeper, the first time, 80 by 24", SMALL, &keeper);
     keeper.press(ENTER);
     frame(
@@ -322,7 +323,11 @@ fn gallery() -> String {
     frame("the same, 80 by 24", SMALL, &keeper);
     keeper.key('k');
     frame("the counter, 80 by 24", SMALL, &keeper);
-    let mut ring = at_a_station();
+    let mut armed = at_a_station(Keeps::Gun);
+    armed.press(ENTER);
+    armed.key('k');
+    frame("a gun and no slot free, 80 by 24", SMALL, &armed);
+    let mut ring = at_a_station(Keeps::Part);
     ring.press(ENTER);
     let middle = ring.scene().rings()[0].middle;
     ring.look_at(middle);
@@ -871,16 +876,18 @@ fn a_station_says_what_it_keeps_only_to_who_has_been_there() {
         let at = stage.pages.cursor(&stage.scene());
         stage.scene().station(at).expect("a station").counter
     };
-    let kept = counter(&at_a_station()).expect("they are there").keeps[0];
+    let kept = counter(&at_a_station(Keeps::Part))
+        .expect("they are there")
+        .keeps[0];
     let (name, price) = (words::item_name(kept.item), kept.price.0);
 
-    let stage = by_a_station();
+    let stage = by_a_station(Keeps::Part);
     let page = stage.read(LARGE);
     assert!(page.contains("$ station"), "{page}");
     assert!(page.contains("Somebody keeps a counter here"), "{page}");
     assert!(!page.contains(name), "{page}");
 
-    let mut stage = at_a_station();
+    let mut stage = at_a_station(Keeps::Part);
     let box_says = boxed(&stage.read(LARGE));
     for words in [
         "Somebody looks up",
@@ -907,7 +914,7 @@ fn a_station_says_what_it_keeps_only_to_who_has_been_there() {
 
 #[test]
 fn a_thing_is_bought_off_the_counter_and_is_at_risk_in_the_hold() {
-    let mut stage = at_a_station();
+    let mut stage = at_a_station(Keeps::Part);
     stage.press(ENTER);
     let item = stage.scene().counter().expect("a counter").keeps[0].item;
     stage.captain.bank = Salvage(1);
@@ -923,6 +930,10 @@ fn a_thing_is_bought_off_the_counter_and_is_at_risk_in_the_hold() {
     let page = boxed(&stage.read(LARGE));
     assert!(page.contains(words::item_name(item)), "{page}");
     assert!(page.contains("lost with the ship"), "{page}");
+    stage.press(ENTER);
+    stage.key('k');
+    let page = boxed(&stage.read(LARGE));
+    assert!(page.contains("You have one already"), "{page}");
 }
 
 /// The dark or the end of the atlas can come while the counter is looked at.
@@ -934,7 +945,7 @@ fn a_counter_that_shuts_says_so_and_is_put_away() {
         |map, _| map.phase = ending::close(now()),
     ];
     for shut in shuts {
-        let mut stage = at_a_station();
+        let mut stage = at_a_station(Keeps::Part);
         stage.press(ENTER);
         stage.key('k');
         let at = stage.scene().at();
@@ -953,7 +964,7 @@ fn a_counter_that_shuts_says_so_and_is_put_away() {
 /// Nobody trades from a ship that came in on its last fuel.
 #[test]
 fn a_first_visit_names_no_key_that_does_nothing() {
-    let mut stage = by_a_station();
+    let mut stage = by_a_station(Keeps::Part);
     stage.captain.ship.tank = Fuel(1);
     let to = stage.pages.cursor(&stage.scene());
     let before = stage.captain.clone();
@@ -979,6 +990,119 @@ fn coming_to_the_source_adrift_names_no_key_that_does_nothing() {
     let page = stage.read(LARGE);
     assert!(page.contains("This is the source"), "{page}");
     assert!(!page.contains("Press w"), "{page}");
+}
+
+/// A counter nobody can explain yet is not shown, and one that is there says
+/// what it counts and where the next one is.
+#[test]
+fn bearings_are_counted_once_there_is_one() {
+    let mut stage = a_busy_house();
+    for size in [SMALL, LARGE] {
+        for tab in ["Chart", "House"] {
+            stage.turn_to(tab);
+            stage.take_bearings(0);
+            assert!(!stage.read(size).contains("bearings"));
+            stage.take_bearings(17);
+            let page = stage.read(size);
+            assert!(page.contains("17 of 50 bearings"), "{page}");
+        }
+    }
+    stage.pick("The source");
+    let page = stage.read(LARGE);
+    assert!(page.contains("The nearest new ground is"), "{page}");
+    stage.press(ENTER);
+    let next = stage.pages.cursor(&stage.scene());
+    assert!(next.is_deep() && !stage.house.map.chart.is_lit(next));
+}
+
+/// With the fix the count is over, however many it took: the chart says so,
+/// and on the House page the Old Signal takes the place of the bearings.
+#[test]
+fn a_fix_ends_the_count_and_shows_the_old_signal() {
+    let after_all: fn(&mut Stage) = |stage| stage.take_bearings(Bearing::FIX.get());
+    let after_fewer: fn(&mut Stage) = |stage| {
+        stage.take_bearings(17);
+        stage.fix();
+    };
+    for fixed in [after_all, after_fewer] {
+        let mut stage = a_busy_house();
+        fixed(&mut stage);
+        for size in [SMALL, LARGE] {
+            stage.turn_to("Chart");
+            let page = stage.read(size);
+            assert!(page.contains("the house has its fix"), "{page}");
+            assert!(!page.contains("of 50"), "{page}");
+            stage.turn_to("House");
+            stage.pick("The Old Signal");
+            let page = stage.read(size);
+            assert!(page.contains("The house has its fix."), "{page}");
+            assert!(!page.contains("The source"), "{page}");
+            assert!(!page.contains("bearings"), "{page}");
+        }
+    }
+}
+
+/// Of a voice or the heart the page offers what the helm would do, from
+/// wherever the ship is.
+#[test]
+fn no_voice_is_offered_that_the_helm_would_refuse() {
+    let docked = by_the_signal();
+    let there = picking_a_voice();
+    let mut early = picking_a_voice();
+    early.take_bearings(17);
+    for (stage, open) in [(docked, 0), (there, 2), (early, 0)] {
+        let scene = stage.scene();
+        let faces = super::chart::faces(&scene);
+        for face in &faces {
+            let helm = scene.try_helm(HelmOrder::Face(face.facing));
+            assert_eq!(face.refused.is_none(), helm.is_ok(), "{face:?}");
+        }
+        let offered = faces.iter().filter(|face| face.refused.is_none());
+        assert_eq!(offered.count(), open);
+    }
+}
+
+/// A second of what only stations sell stays out, and the page says why.
+#[test]
+fn a_second_signature_thing_is_not_fitted() {
+    let mut stage = Stage::new();
+    stage.captain.ship.parts = vec![PartId::SaltLine];
+    stage.captain.locker = vec![Item::Part(PartId::SaltLine)];
+    stage.turn_to("Fitting");
+    stage.pick("one is fitted");
+    assert_eq!(stage.press(ENTER), Reply::Taken);
+    let page = stage.read(LARGE);
+    assert!(page.contains("it takes one of each"), "{page}");
+}
+
+/// Static is not a fault of the game: it says why, and what to do about it.
+/// The chart does not say where the source is for all that.
+#[test]
+fn static_says_what_the_house_has_to_do() {
+    let mut stage = a_busy_house();
+    let world = stage.house.map.world;
+    let source = Coord::all().find(|at| world.is_source(*at));
+    let source = source.expect("a source");
+    stage.take_bearings(17);
+    stage.fly_to(source.neighbours().next().expect("a sector beside it"));
+    let before = stage.captain.clone();
+    let done = stage.order(HelmOrder::Jump { to: source });
+    stage.answer_hearing(done.told, done.heard, &before);
+    let page = boxed(&stage.read(SMALL));
+    assert!(page.contains("Nothing but static"), "{page}");
+    assert!(page.contains("takes 50 bearings, and it has 17"), "{page}");
+    assert!(page.contains("light new ground past the wall"), "{page}");
+    stage.press(ENTER);
+    assert!(!stage.read(LARGE).contains("source"));
+
+    let report = an_expedition(ExpeditionEnd::Static, source, Cargo::EMPTY);
+    let told = |stage: &Stage| {
+        let sheet = super::told::expedition(&report, &stage.scene());
+        format!("{:?}", sheet.rows)
+    };
+    assert!(told(&stage).contains("takes 50 bearings, and it has 17"));
+    stage.take_bearings(Bearing::FIX.get());
+    assert!(told(&stage).contains("The house has its fix since then"));
 }
 
 /// The least size a page is drawn at.
@@ -1028,7 +1152,7 @@ fn no_offer_is_cut_where_there_are_many() {
 /// of them.
 #[test]
 fn a_counter_can_be_read_to_the_last_fitted_gun() {
-    let mut stage = at_a_station();
+    let mut stage = at_a_station(Keeps::Gun);
     stage.press(ENTER);
     stage.captain.ship.design = HullId::Knife;
     stage.captain.ship.hull = HullId::Knife.spec().hull;
@@ -1045,9 +1169,9 @@ fn a_counter_can_be_read_to_the_last_fitted_gun() {
 /// when somebody finds the station.
 #[test]
 fn a_rumour_is_a_ring_on_the_captains_own_chart() {
-    let mut stage = by_a_station();
+    let mut stage = by_a_station(Keeps::Part);
     assert!(!stage.read(SMALL).contains("° heard of"));
-    let visited = at_a_station();
+    let visited = at_a_station(Keeps::Part);
     stage.captain.rumours = visited.captain.rumours.clone();
     let ring = stage.scene().rings()[0];
     assert!(stage.read(SMALL).contains("° heard of"));
@@ -1335,6 +1459,44 @@ fn a_voice_is_picked_and_faced() {
     assert_eq!(command(stage.press(ENTER)), face(VoiceId::ALL[3]));
 }
 
+/// Whoever is picked, all they bring is read at once, with the keys under it
+/// and the box closed below them.
+#[test]
+fn every_voice_and_the_heart_fit_the_picker_on_a_small_terminal() {
+    let mut stage = picking_a_voice();
+    let mut picked = Vec::new();
+    for voice in VoiceId::ALL {
+        picked.push((voice.foe(), stage.read(SMALL)));
+        stage.press(DOWN);
+    }
+    let mut stage = picking_a_voice();
+    stage.map().signal = OldSignal::Open {
+        until: now() + Duration::hours(60),
+        needs: Wins(3),
+        won_by: Vec::new(),
+    };
+    picked.push((FoeId::SignalHeart, stage.read(SMALL)));
+    for (foe, page) in picked {
+        let spec = foe.spec();
+        let inside = boxed(&page);
+        let head = format!("{} a glyph", words::opening(spec.name));
+        assert!(inside.contains(&head), "{page}");
+        for part in spec.parts {
+            let carried = format!("carries {}", words::a(part.spec().name));
+            assert!(inside.contains(&carried), "{page}");
+        }
+        assert!(!inside.contains("PgDn"), "{page}");
+        let mut rows = page.lines();
+        let keys = rows.find(|row| row.contains("Enter fight it"));
+        assert!(
+            keys.is_some_and(|row| row.contains("Esc not now")),
+            "{page}"
+        );
+        let under = rows.next().expect("the bottom of the box");
+        assert!(under.contains('╰') && under.contains('╯'), "{page}");
+    }
+}
+
 /// A voice they have lost to today says so before it is picked.
 #[test]
 fn a_voice_tried_today_says_so() {
@@ -1357,13 +1519,73 @@ fn the_old_signal_is_on_no_page_before_it_is_found() {
     let mut stage = a_busy_house();
     stage.turn_to("House");
     assert!(!stage.read(LARGE).contains("Old Signal"));
-    let source = Coord::all()
-        .find(|at| stage.house.map.world.is_source(*at))
-        .expect("a source");
-    stage.map().chart.scout(source);
+    stage.take_bearings(Bearing::FIX.get());
     let page = stage.read(LARGE);
     assert!(page.contains("The Old Signal"), "{page}");
     assert!(page.contains("0 of 4 silent"), "{page}");
+}
+
+/// Whoever lit the last new ground was never at the source, and the log does
+/// not say so after the end either, when the sector is lit.
+#[test]
+fn the_log_tells_of_the_last_bearing_the_fix_and_the_source() {
+    let mut stage = a_busy_house();
+    stage.take_bearings(Bearing::FIX.get());
+    let source = stage.scene().source().expect("the fix shows it");
+    let bearing = Deed::BearingTaken {
+        at: spot(15, 0),
+        nth: Bearing::FIX,
+    };
+    let deeds = [Deed::Scouted { at: source }, Deed::FixMade, bearing];
+    let line = |deed| LogLine {
+        at: now(),
+        captain: Some(IDA),
+        deed,
+    };
+    stage.house.log = deeds.map(line).to_vec();
+    stage.turn_to("Log");
+    let written = log_lines(&stage);
+    let page = stage.read(SMALL);
+    assert!(page.contains("ida took a bearing, 50 of 50."), "{page}");
+    assert!(
+        page.contains("The house has a fix on the source."),
+        "{page}"
+    );
+    assert!(page.contains("The source is at "), "{page}");
+    assert!(!page.contains("ida scouted"), "{page}");
+
+    let map = stage.map();
+    map.signal = OldSignal::Fallen { at: now() };
+    map.phase = ending::close(now());
+    map.chart.light(source);
+    assert_eq!(log_lines(&stage), written);
+}
+
+/// A line of the log is of the day it was written, whatever became of the
+/// sector since.
+#[test]
+fn a_scouted_sector_reads_the_same_whatever_became_of_it() {
+    let mut stage = a_busy_house();
+    let (nest, _) = dark_with(&stage, is_nest);
+    stage.map().chart.scout(nest);
+    stage.house.log = vec![LogLine {
+        at: now(),
+        captain: Some(IDA),
+        deed: Deed::Scouted { at: nest },
+    }];
+    let written = log_lines(&stage);
+    let line = written[0].as_ref().expect("a line of its own");
+    assert!(line.words.contains(" and found a"), "{line:?}");
+    stage.map().chart.light(nest);
+    assert_eq!(log_lines(&stage), written);
+    stage.map().chart.take(nest);
+    assert_eq!(log_lines(&stage), written);
+}
+
+fn log_lines(stage: &Stage) -> Vec<Option<words::Said>> {
+    let scene = stage.scene();
+    let log = stage.house.log.iter();
+    log.map(|line| words::deed(&scene, line)).collect()
 }
 
 #[test]
@@ -1504,6 +1726,27 @@ fn the_hub_card_says_what_is_new() {
         },
     ];
     assert_eq!(news(&stage.scene()), expected);
+}
+
+/// The fix is news for a day, and the count before it is none.
+#[test]
+fn the_hub_card_says_once_that_the_house_has_its_fix() {
+    use crate::app::atlas::landing_ui::{News, news};
+    let mut stage = Stage::new();
+    stage.take_bearings(Bearing::FIX.get());
+    let line = |at, deed| LogLine {
+        at,
+        captain: Some(IDA),
+        deed,
+    };
+    let bearing = Deed::BearingTaken {
+        at: spot(15, 0),
+        nth: Bearing::FIX,
+    };
+    stage.house.log = vec![line(ago(2), Deed::FixMade), line(ago(2), bearing)];
+    assert_eq!(news(&stage.scene()), [News::Fix]);
+    stage.house.log = vec![line(ago(25), Deed::FixMade)];
+    assert_eq!(news(&stage.scene()), []);
 }
 
 /// The front is news while somebody can still hold it, and none where a base

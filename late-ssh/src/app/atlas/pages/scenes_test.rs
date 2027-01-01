@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use chrono::{DateTime, Duration, TimeZone, Utc};
+use chrono::{DateTime, Days, Duration, TimeZone, Utc};
 use late_core::models::atlas::AtlasPlayer;
 use ratatui::{Terminal, backend::TestBackend, layout::Rect};
 use uuid::Uuid;
@@ -20,6 +20,7 @@ use crate::app::atlas::content::foes::FoeId;
 use crate::app::atlas::content::guns::GunId;
 use crate::app::atlas::content::parts::PartId;
 use crate::app::atlas::expedition::{RollSeed, Salvage};
+use crate::app::atlas::house::bearing::{Bearing, Bearings};
 use crate::app::atlas::house::ending;
 use crate::app::atlas::house::model::{
     AdriftOnMap, Deed, HouseMap, LogLine, OldSignal, OutpostOnMap, OwnedWreck, Siege, Voice,
@@ -118,6 +119,28 @@ impl Stage {
 
     pub(super) fn map(&mut self) -> &mut HouseMap {
         &mut self.house.map
+    }
+
+    /// So many bearings, one a day up to today.
+    pub(super) fn take_bearings(&mut self, taken: u8) {
+        let today = self.now.date_naive();
+        let mut bearings = Bearings::NONE;
+        for ago in (0..taken).rev() {
+            bearings.take(today - Days::new(ago.into()));
+        }
+        self.map().bearings = bearings;
+        if bearings.is_fix() {
+            self.fix();
+        }
+    }
+
+    /// The house has its fix after as many as it has, and the source is on
+    /// the chart with it.
+    pub(super) fn fix(&mut self) {
+        let map = self.map();
+        map.bearings.fix();
+        let source = Coord::all().find(|at| map.world.is_source(*at));
+        map.chart.scout(source.expect("a source"));
     }
 
     /// A lit sector with what is there found and, for every other, named.
@@ -622,11 +645,18 @@ pub(super) fn by_lost_ground() -> Stage {
     stage
 }
 
+/// What the station of a scene has on its counter.
+#[derive(Clone, Copy)]
+pub(super) enum Keeps {
+    Gun,
+    Part,
+}
+
 /// Beside a station ida found, which this captain has never been to, looking
-/// at it.
-pub(super) fn by_a_station() -> Stage {
+/// at it. It is the nearest to home of those that keep such a thing.
+pub(super) fn by_a_station(keeps: Keeps) -> Stage {
     let mut stage = a_busy_house();
-    let at = nearest_station(&stage);
+    let at = station_with(&stage, keeps);
     let from = at
         .neighbours()
         .min_by_key(|near| near.distance(HOME))
@@ -641,15 +671,20 @@ pub(super) fn by_a_station() -> Stage {
     stage
 }
 
-pub(super) fn nearest_station(stage: &Stage) -> Coord {
+fn station_with(stage: &Stage, keeps: Keeps) -> Coord {
     let stations = stage.house.map.world.stations().iter();
-    let nearest = stations.map(|station| station.at);
-    nearest.min_by_key(|at| at.distance(HOME)).expect("seven")
+    let such = stations.filter(|station| match (keeps, station.kind.spec().keeps[0].item) {
+        (Keeps::Gun, Item::Gun(_)) | (Keeps::Part, Item::Part(_)) => true,
+        (Keeps::Gun, Item::Part(_)) | (Keeps::Part, Item::Gun(_)) => false,
+    });
+    such.map(|station| station.at)
+        .min_by_key(|at| at.distance(HOME))
+        .expect("a station that keeps one")
 }
 
 /// There for the first time, with the keeper talking.
-pub(super) fn at_a_station() -> Stage {
-    let mut stage = by_a_station();
+pub(super) fn at_a_station(keeps: Keeps) -> Stage {
+    let mut stage = by_a_station(keeps);
     let to = stage.pages.cursor(&stage.scene());
     let before = stage.captain.clone();
     let done = stage.order(HelmOrder::Jump { to });
@@ -695,12 +730,7 @@ pub(super) fn at_the_end() -> Stage {
 /// The source is known, one voice is silent and another half way there.
 pub(super) fn by_the_signal() -> Stage {
     let mut stage = a_busy_house();
-    let source = Coord::all()
-        .find(|at| stage.house.map.world.is_source(*at))
-        .expect("a source");
-    stage.map().chart.scout(source);
-    // Three wins a voice.
-    stage.map().active = 18;
+    stage.take_bearings(Bearing::FIX.get());
     // Enough of them that a voice takes three.
     stage.map().active = 18;
     let OldSignal::Singing { voices } = &mut stage.map().signal else {

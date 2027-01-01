@@ -504,6 +504,7 @@ pub(super) fn tag(scene: &Scene<'_>, thing: &Thing) -> Said {
                 OnATrip::TakesOut => "hold full",
                 OnATrip::Fits | OnATrip::Never => "no slot free",
             }),
+            DockRefusal::FittedAlready => faint("one is fitted"),
             DockRefusal::NotEnoughSalvage { cost, .. } => said(Tone::Bad, costs(cost)),
             DockRefusal::NoLitWay
             | DockRefusal::NoSuchThing

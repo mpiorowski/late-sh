@@ -10,11 +10,11 @@ use late_core::{
     models::{
         atlas::AtlasWorld,
         atlas_public::{
-            AtlasInk, AtlasPublic, AtlasPublicCell, AtlasPublicFind, AtlasPublicFront,
-            AtlasPublicLine, AtlasPublicMark, AtlasPublicOutpost, AtlasPublicOutpostState,
-            AtlasPublicPhase, AtlasPublicPicture, AtlasPublicPlace, AtlasPublicShips,
-            AtlasPublicSiege, AtlasPublicSignal, AtlasPublicSite, AtlasPublicSnapshot,
-            AtlasPublicStroke, AtlasPublicVoice, AtlasPublicVoiceState,
+            AtlasInk, AtlasPublic, AtlasPublicBearings, AtlasPublicCell, AtlasPublicFind,
+            AtlasPublicFront, AtlasPublicLine, AtlasPublicMark, AtlasPublicOutpost,
+            AtlasPublicOutpostState, AtlasPublicPhase, AtlasPublicPicture, AtlasPublicPlace,
+            AtlasPublicShips, AtlasPublicSiege, AtlasPublicSignal, AtlasPublicSite,
+            AtlasPublicSnapshot, AtlasPublicStroke, AtlasPublicVoice, AtlasPublicVoiceState,
         },
     },
     test_utils::{TestDb, test_db},
@@ -110,6 +110,7 @@ fn snapshot(now: DateTime<Utc>) -> AtlasPublicSnapshot {
             ],
         ],
         front: AtlasPublicFront::default(),
+        bearings: None,
         finds: vec![
             find(place(2, 0), "Rock & <b>Roll</b>", Some("ida")),
             find(place(3, 1), "Cold Harbor", None),
@@ -247,6 +248,39 @@ async fn the_front_is_on_the_map_and_in_words() {
         assert!(text.contains(expected), "no {expected:?} in\n{text}");
     }
     assert!(html.contains(r#"<a class="sector taken" href="/atlas/1/2-0-0""#));
+}
+
+/// A count of nothing is a riddle, and so is one in an atlas that is over.
+#[tokio::test]
+async fn the_bearings_are_counted_from_the_first_to_the_fix() {
+    let now = Utc::now();
+    let finished = AtlasPublicPhase::Finished {
+        at: now,
+        next_at: now + Duration::days(3),
+    };
+    let taking = |taken| AtlasPublicBearings::Taking { taken, of: 50 };
+    let count = "17 of 50 bearings taken.";
+    let fix = "The house has its fix on the source.";
+    for (phase, bearings, said) in [
+        (AtlasPublicPhase::Open, taking(0), None),
+        (AtlasPublicPhase::Open, taking(17), Some(count)),
+        (AtlasPublicPhase::Open, AtlasPublicBearings::Fix, Some(fix)),
+        (finished, AtlasPublicBearings::Fix, None),
+    ] {
+        let test = test_db().await;
+        let mut snapshot = snapshot(now);
+        snapshot.phase = phase;
+        snapshot.bearings = Some(bearings);
+        hang(&test, &snapshot).await;
+
+        let (_, html) = get(&router(&test), "/atlas").await;
+
+        let text = read(&html);
+        for words in [count, fix] {
+            assert_eq!(text.contains(words), said == Some(words), "{words}\n{text}");
+        }
+        assert!(!text.contains("0 of 50"), "{text}");
+    }
 }
 
 /// With nothing dim there is no sentence before it that names the dark.

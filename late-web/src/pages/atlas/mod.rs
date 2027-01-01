@@ -19,9 +19,9 @@ use axum::{
 };
 use chrono::{DateTime, Utc};
 use late_core::models::atlas_public::{
-    AtlasInk, AtlasPublic, AtlasPublicCell, AtlasPublicFind, AtlasPublicFront, AtlasPublicMark,
-    AtlasPublicOutpostState, AtlasPublicPhase, AtlasPublicPicture, AtlasPublicPlace,
-    AtlasPublicShips, AtlasPublicSignal, AtlasPublicSite, AtlasPublicSnapshot,
+    AtlasInk, AtlasPublic, AtlasPublicBearings, AtlasPublicCell, AtlasPublicFind, AtlasPublicFront,
+    AtlasPublicMark, AtlasPublicOutpostState, AtlasPublicPhase, AtlasPublicPicture,
+    AtlasPublicPlace, AtlasPublicShips, AtlasPublicSignal, AtlasPublicSite, AtlasPublicSnapshot,
     AtlasPublicVoiceState,
 };
 
@@ -69,6 +69,8 @@ struct MapPage {
     rows: Vec<Vec<Sector>>,
     legend: Vec<LegendItem>,
     signal: SignalView,
+    /// How near the house is to finding the source, once it is on its way.
+    bearings: Option<String>,
     /// How the front stands, a sentence each; none while there is none.
     front: Vec<String>,
     sieges: Vec<SiegeItem>,
@@ -309,6 +311,7 @@ fn map_page(base: &str, atlas: AtlasPublic, now: DateTime<Utc>) -> MapPage {
         rows: sectors(number, &snapshot),
         legend: legend(),
         signal: signal(&snapshot.signal, now),
+        bearings: bearings(snapshot.bearings, snapshot.phase),
         front: front(&snapshot.front, snapshot.phase),
         sieges: snapshot
             .sieges
@@ -401,7 +404,7 @@ fn signal(signal: &AtlasPublicSignal, now: DateTime<Utc>) -> SignalView {
             Vec::new(),
         ),
         AtlasPublicSignal::Singing { voices } => (
-            "Found, and four voices guard it. All four have to be silent at once.".to_string(),
+            "Found, and four voices guard it. Each keeps the wins against it, and falls silent for a week once it has enough. All four silent at once open its heart.".to_string(),
             voices
                 .iter()
                 .map(|voice| VoiceItem {
@@ -430,6 +433,19 @@ fn signal(signal: &AtlasPublicSignal, now: DateTime<Utc>) -> SignalView {
         ),
     };
     SignalView { words, voices }
+}
+
+fn bearings(bearings: Option<AtlasPublicBearings>, phase: AtlasPublicPhase) -> Option<String> {
+    match (phase, bearings?) {
+        (AtlasPublicPhase::Finished { .. }, _)
+        | (AtlasPublicPhase::Open, AtlasPublicBearings::Taking { taken: 0, .. }) => None,
+        (AtlasPublicPhase::Open, AtlasPublicBearings::Taking { taken, of }) => Some(format!(
+            "{taken} of {of} bearings taken. The first new ground lit past the wall each day gives one, and {of} of them say where it is."
+        )),
+        (AtlasPublicPhase::Open, AtlasPublicBearings::Fix) => {
+            Some("The house has its fix on the source.".to_string())
+        }
+    }
 }
 
 fn front(front: &AtlasPublicFront, phase: AtlasPublicPhase) -> Vec<String> {

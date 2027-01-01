@@ -12,12 +12,12 @@ use ratatui::{
 };
 
 use super::chart::{self, Offer};
-use super::house::trip_at;
+use super::house::{self, trip_at};
 use super::lay;
 use super::scene::{Place, Scene, jumps};
 use super::state::{Pages, Tab, about};
 use super::ui::Drawn;
-use super::words::Tone;
+use super::words::{Said, Tone};
 use crate::app::atlas::base::model::OutpostState;
 use crate::app::atlas::expedition::Survey;
 use crate::app::atlas::map_ui::{self, Cell, Mark, danger_mark, ink_on};
@@ -175,6 +175,8 @@ struct Marks {
     ringed: HashSet<Coord>,
     is_any_dim: bool,
     is_any_taken: bool,
+    /// How far the house is with finding the source.
+    bearings: Option<Said>,
 }
 
 impl Marks {
@@ -261,6 +263,7 @@ impl Marks {
                 Survey::Taken { .. } => true,
                 Survey::Dark | Survey::Scouted | Survey::Lit { .. } => false,
             }),
+            bearings: house::bearings(scene),
         }
     }
 
@@ -358,8 +361,8 @@ impl Marks {
         }
     }
 
-    /// What the marks on the map are, on as many rows as they take. Those
-    /// that are nowhere on it are left out.
+    /// What the marks on the map are, on as many rows as they take, and the
+    /// bearings after them. Marks that are nowhere on it are left out.
     fn legend(&self, width: usize) -> Vec<Line<'static>> {
         let over = |mark: char| self.over.values().any(|(over, _)| *over == mark);
         let built = |mark: char| self.built.contains(&mark);
@@ -396,26 +399,31 @@ impl Marks {
             ),
             ('+', theme::TEXT_MUTED(), "grave", over('+')),
         ];
+        let marks = marks.into_iter().filter(|(.., is_on)| *is_on);
+        let marks = marks.map(|(mark, ink, words, _)| {
+            vec![
+                Span::styled(
+                    mark.to_string(),
+                    Style::default().fg(ink).add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(format!(" {words}"), Style::default().fg(theme::TEXT_DIM())),
+            ]
+        });
+        let bearings = self.bearings.iter();
+        let bearings =
+            bearings.map(|said| vec![Span::styled(said.words.clone(), lay::style(said.tone))]);
         let mut rows: Vec<Vec<Span<'static>>> = vec![Vec::new()];
         let mut used = 0;
-        for (mark, ink, words, _) in marks.into_iter().filter(|(.., is_on)| *is_on) {
-            let wants = words.len() + 2;
+        for item in marks.chain(bearings) {
+            let wants: usize = item.iter().map(Span::width).sum();
             if used + wants > width {
                 rows.push(Vec::new());
                 used = 0;
             }
             used += wants + 2;
-            let mark = Span::styled(
-                mark.to_string(),
-                Style::default().fg(ink).add_modifier(Modifier::BOLD),
-            );
-            let words = Span::styled(
-                format!(" {words}  "),
-                Style::default().fg(theme::TEXT_DIM()),
-            );
-            rows.last_mut()
-                .expect("there is a first row")
-                .extend([mark, words]);
+            let row = rows.last_mut().expect("there is a first row");
+            row.extend(item);
+            row.push(Span::raw("  "));
         }
         rows.into_iter().map(Line::from).collect()
     }

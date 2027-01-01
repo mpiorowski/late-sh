@@ -97,6 +97,8 @@ fn touches(line: &LogLine, me: CaptainId) -> bool {
         | Deed::TakenBack { .. }
         | Deed::WentDim { .. }
         | Deed::Lost { .. }
+        | Deed::BearingTaken { .. }
+        | Deed::FixMade
         | Deed::VoiceBeaten { .. }
         | Deed::HeartBeaten
         | Deed::SiegeOpened { .. }

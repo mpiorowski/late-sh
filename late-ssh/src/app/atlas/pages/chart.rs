@@ -17,7 +17,6 @@ use crate::app::atlas::content::model::{ConditionRule, Nature};
 use crate::app::atlas::content::signal::VoiceId;
 use crate::app::atlas::expedition::{Flight, Survey};
 use crate::app::atlas::house::model::{OldSignal, Voice};
-use crate::app::atlas::house::signal::{self, Stand};
 use crate::app::atlas::records::Kept;
 use crate::app::atlas::ui::{count, sector_name, time_left};
 use crate::app::atlas::unit::{CaptainId, ExpeditionId, Level};
@@ -242,8 +241,8 @@ fn offer(scene: &Scene<'_>, cursor: Coord, act: Act) -> Option<Offer> {
             }
         }
         Act::Face => {
-            let at = docked.or(out.map(|voyage| voyage.at))?;
-            if !is_open || scene.source() != Some(at) {
+            let voyage = out?;
+            if !is_open || scene.source() != Some(voyage.at) {
                 return None;
             }
             Some(Offer {
@@ -471,19 +470,49 @@ pub(super) struct Face {
     pub standing: String,
     /// Those who won, by name.
     pub won_by: Vec<CaptainId>,
+    /// Why the helm would not go at it now.
     pub refused: Option<String>,
 }
 
 pub(super) fn faces(scene: &Scene<'_>) -> Vec<Face> {
     let signal = &scene.map().signal;
     let now = scene.clock.now;
-    let refused = |facing| match signal::stands(signal, scene.me, facing, scene.map().active, now) {
-        Stand::Sings => match scene.try_helm(HelmOrder::Face(facing)) {
-            Err(HelmRefusal::TriedToday) => Some("tried today".to_string()),
-            Ok(()) | Err(_) => None,
-        },
-        Stand::Won => Some("you have won this one".to_string()),
-        Stand::Not => Some("silent".to_string()),
+    let refused = |facing| {
+        let refusal = scene.try_helm(HelmOrder::Face(facing)).err()?;
+        Some(match refusal {
+            HelmRefusal::AlreadyWon => "you have won this one".to_string(),
+            HelmRefusal::NotSinging => "silent".to_string(),
+            HelmRefusal::TriedToday => "tried today".to_string(),
+            HelmRefusal::NoFix => "no fix yet".to_string(),
+            // The ship is not there, or not free to: no picker is up then.
+            HelmRefusal::WorldClosed
+            | HelmRefusal::NotDocked
+            | HelmRefusal::NotOut
+            | HelmRefusal::NotAdrift
+            | HelmRefusal::Busy
+            | HelmRefusal::NotABase { .. }
+            | HelmRefusal::NoLitWay { .. }
+            | HelmRefusal::NeedsRepair
+            | HelmRefusal::NoCrew
+            | HelmRefusal::NoFuel
+            | HelmRefusal::NotBeside { .. }
+            | HelmRefusal::WeakScanner { .. }
+            | HelmRefusal::NothingToScan
+            | HelmRefusal::NoSuchChoice
+            | HelmRefusal::NoLock
+            | HelmRefusal::LockWants(_)
+            | HelmRefusal::OutOfRange { .. }
+            | HelmRefusal::NothingThere
+            | HelmRefusal::NoSiege
+            | HelmRefusal::NotDim
+            | HelmRefusal::NobodyAdrift
+            | HelmRefusal::NoStation
+            | HelmRefusal::NotKept
+            | HelmRefusal::HaveOne
+            | HelmRefusal::NotEnoughSalvage { .. }
+            | HelmRefusal::HoldFull
+            | HelmRefusal::RoadHome => words::helm_refused(refusal),
+        })
     };
     match signal {
         OldSignal::Singing { voices } => VoiceId::ALL

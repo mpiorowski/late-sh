@@ -9,6 +9,7 @@ use super::words::{self, Said, Tone, said};
 use crate::app::atlas::base::model::DockOrder;
 use crate::app::atlas::expedition::{Light, Salvage, Survey};
 use crate::app::atlas::fight::model::{Design, FightEnd};
+use crate::app::atlas::house::bearing::Bearing;
 use crate::app::atlas::records::Kept;
 use crate::app::atlas::ship::captain::{Captain, Whereabouts};
 use crate::app::atlas::ship::model::{Item, Ship};
@@ -151,6 +152,21 @@ fn came_of(told: &Told, before: &Captain, scene: &Scene<'_>) -> News {
                 Encounter::OldSignal => "Scouted: it is the source.".to_string(),
             },
         ),
+        Told::Static => {
+            let mut rows = vec![say(Tone::Bad, "Nothing but static, on every band.")];
+            rows.extend(until_the_fix(scene));
+            if let Some(cargo) = picked_up(before, scene) {
+                rows.push(say(
+                    Tone::Good,
+                    format!("From the wreck here you take {cargo}."),
+                ));
+            }
+            News::Sheet(Sheet {
+                title: "Only static".to_string(),
+                rows,
+                to_name: None,
+            })
+        }
         Told::Searched { site: None } => line(Tone::Plain, "Nothing turned up this time."),
         Told::Searched { site: Some(slot) } => {
             let at = scene.at();
@@ -289,6 +305,39 @@ fn picked_up(before: &Captain, scene: &Scene<'_>) -> Option<String> {
 
 fn gains(gained: &Cargo) -> Option<Row> {
     words::cargo(gained).map(|cargo| say(Tone::Good, format!("In the hold: {cargo}.")))
+}
+
+/// Why there is only static in a sector, and what the house can do about it.
+/// An expedition may be read of long after it was there.
+fn until_the_fix(scene: &Scene<'_>) -> Vec<Row> {
+    let bearings = scene.map().bearings;
+    if bearings.is_fix() {
+        return vec![say(
+            Tone::Good,
+            "The house has its fix since then: a ship finds what is there now.",
+        )];
+    }
+    vec![
+        say(
+            Tone::Plain,
+            format!(
+                "Something is there, and the house cannot make it out yet. That takes {} bearings, and it has {}.",
+                Bearing::FIX.get(),
+                match bearings.taken() {
+                    0 => "none".to_string(),
+                    taken => taken.to_string(),
+                }
+            ),
+        ),
+        say(
+            Tone::Plain,
+            "To take one, light new ground past the wall. The first of each day counts.",
+        ),
+        say(
+            Tone::Faint,
+            "The sector stays dark on the chart until then.",
+        ),
+    ]
 }
 
 /// What a sector that was dark before is now.
@@ -736,6 +785,14 @@ pub(super) fn expedition(report: &ExpeditionReport, scene: &Scene<'_>) -> Sheet 
             ),
             turned_back(scene, at),
         ],
+        ExpeditionEnd::Static => {
+            let mut rows = vec![say(
+                Tone::Bad,
+                format!("They heard nothing but static at {place}, and turned round."),
+            )];
+            rows.extend(until_the_fix(scene));
+            rows
+        }
         ExpeditionEnd::AlreadyLit => vec![say(
             Tone::Plain,
             format!("{place} was lit when they came. There was nobody to fight."),

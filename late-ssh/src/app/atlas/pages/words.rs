@@ -13,8 +13,9 @@ use crate::app::atlas::content::model::{
     EventOutcome, GunAction, GunSpec, Hit, Knack, PartEffect, Requirement,
 };
 use crate::app::atlas::content::parts::PartId;
-use crate::app::atlas::expedition::{BadGround, Fuel, OUTPOST_SPACING, Salvage, Survey};
+use crate::app::atlas::expedition::{BadGround, Fuel, OUTPOST_SPACING, Salvage};
 use crate::app::atlas::fight::model::FightEnd;
+use crate::app::atlas::house::bearing::Bearing;
 use crate::app::atlas::house::model::{Deed, LogLine};
 use crate::app::atlas::service::command::CaptainRefusal;
 use crate::app::atlas::ship::blueprint::System;
@@ -273,9 +274,10 @@ fn action_does(action: GunAction) -> Vec<String> {
 fn knack_does(knack: Knack) -> Option<String> {
     match knack {
         Knack::Plain => None,
-        Knack::WaitsOutside => {
-            Some("Its shots wait outside a shut shell and land when it opens.".to_string())
-        }
+        Knack::WaitsOutside => Some(
+            "Its shots wait outside a shut shell and land when it opens, past the shields."
+                .to_string(),
+        ),
         Knack::TurnsBack => {
             Some("Fired while a shot is coming at you, it turns the heaviest one back.".to_string())
         }
@@ -611,6 +613,9 @@ pub(super) fn helm_refused(refusal: HelmRefusal) -> String {
         HelmRefusal::AlreadyWon => "You have won yours. The rest is for the others.".to_string(),
         HelmRefusal::TriedToday => "You have tried this one today. Tomorrow again.".to_string(),
         HelmRefusal::NotSinging => "That one is silent.".to_string(),
+        HelmRefusal::NoFix => {
+            "Only static here. Nobody can face it before the house has its fix.".to_string()
+        }
         HelmRefusal::NobodyAdrift => "Nobody is adrift here.".to_string(),
         HelmRefusal::NoStation => "No counter is open here.".to_string(),
         HelmRefusal::NotKept => "They do not keep that here.".to_string(),
@@ -618,6 +623,10 @@ pub(super) fn helm_refused(refusal: HelmRefusal) -> String {
             format!("It costs {} salvage and the bank has {}.", cost.0, have.0)
         }
         HelmRefusal::HoldFull => "The hold has no room for one more thing.".to_string(),
+        HelmRefusal::HaveOne => {
+            "You have one already: aboard, in the locker, or in your wreck. If it is in the wreck, recover it."
+                .to_string()
+        }
         HelmRefusal::RoadHome => {
             "The way home is open: take the ship there, it is free.".to_string()
         }
@@ -645,6 +654,9 @@ pub(super) fn dock_refused(refusal: DockRefusal) -> String {
         }
         DockRefusal::NoSuchThing => "It is not there any more.".to_string(),
         DockRefusal::NoFreeSlot => "Every slot is taken. Take something out first.".to_string(),
+        DockRefusal::FittedAlready => {
+            "The ship has one fitted already, and it takes one of each.".to_string()
+        }
         DockRefusal::NoStore => "This base has no store.".to_string(),
         DockRefusal::BoughtAlready => "You bought it today.".to_string(),
         DockRefusal::CrewFull => "There is no berth free.".to_string(),
@@ -782,19 +794,23 @@ pub(super) fn deed(scene: &Scene<'_>, line: &LogLine) -> Option<Said> {
     };
     Some(match &line.deed {
         Deed::Scouted { at } => {
-            // What is there is told while it is still there.
-            let what = match scene.map().chart.survey(*at) {
-                Survey::Dark | Survey::Lit { .. } | Survey::Taken { .. } => ".".to_string(),
-                Survey::Scouted => match encounter::holds(&scene.map().world, *at).encounter {
-                    Encounter::Nest(foe) => format!(": {} nests there.", a(foe.spec().name)),
-                    Encounter::Event(_) => ": something waits there.".to_string(),
-                    Encounter::Still => ": nothing but the site.".to_string(),
-                    Encounter::OldSignal => ". It is the source.".to_string(),
-                },
+            // By what was there, which the world knows, and not by how the
+            // sector stands now: the line stays as it was written.
+            let found = match encounter::holds(&scene.map().world, *at).encounter {
+                Encounter::Nest(foe) => a(foe.spec().name),
+                Encounter::Event(_) => "something waiting".to_string(),
+                Encounter::Still => "nobody".to_string(),
+                // Nobody was there: the fix put it on the chart.
+                Encounter::OldSignal => {
+                    return Some(said(
+                        Tone::Good,
+                        format!("The source is at {}.", sector_name(*at)),
+                    ));
+                }
             };
             said(
                 own(Tone::Faint),
-                format!("{who} scouted {}{what}", sector_name(*at)),
+                format!("{who} scouted {} and found {found}.", sector_name(*at)),
             )
         }
         Deed::Lit { at } => said(
@@ -938,6 +954,15 @@ pub(super) fn deed(scene: &Scene<'_>, line: &LogLine) -> Option<Said> {
             own(Tone::Plain),
             format!("{who} beat a wave at {}.", base_name(*at)),
         ),
+        Deed::BearingTaken { nth, .. } => said(
+            own(Tone::Plain),
+            format!(
+                "{who} took a bearing, {} of {}.",
+                nth.get(),
+                Bearing::FIX.get()
+            ),
+        ),
+        Deed::FixMade => said(Tone::Good, "The house has a fix on the source."),
         Deed::VoiceBeaten { voice } => said(
             own(Tone::Plain),
             format!("{who} won against {}.", voice.name()),
