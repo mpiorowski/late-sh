@@ -1714,12 +1714,13 @@ fn ensure_chat_rows_cache(
         };
         // First contact, stage 2 (`app/deadchannel/haunt`): while a hit is
         // live, this one message's author label renders with glyph-alphabet
-        // characters, then heals. The label, never the body.
-        let author = match ctx.name_flicker {
+        // characters, then heals. The label, never the body, and never a
+        // `/me` action's bare name (which passes `author` unwrapped below).
+        let decorated_author = match ctx.name_flicker {
             Some((flicker_id, burst_seed)) if flicker_id == msg.id => {
                 crate::app::deadchannel::haunt::ui::glitched_name(&author, burst_seed)
             }
-            _ => author,
+            _ => author.clone(),
         };
         let is_bot = is_bot_author(raw_author);
         let is_friend = ctx.friend_user_ids.contains(&msg.user_id);
@@ -1738,7 +1739,7 @@ fn ensure_chat_rows_cache(
         };
         let body_style = Style::default().fg(theme::CHAT_BODY());
 
-        let special_list = super::special_badges::special_badges(&author);
+        let special_list = super::special_badges::special_badges(&decorated_author);
         let raw_chat_badge_opt = ctx
             .chat_badges
             .get(&msg.user_id)
@@ -1785,7 +1786,7 @@ fn ensure_chat_rows_cache(
             runner_range,
         } = build_author_prefix_and_segments_with_chat_badges(AuthorPrefixInput {
             is_friend,
-            author: &author,
+            author: &decorated_author,
             title: flair.and_then(|flair| flair.title.as_deref()),
             milestone: flair.and_then(|flair| flair.milestone.as_deref()),
             ladder_marks: ctx.ladder_marks.get(&msg.user_id).map(String::as_str),
@@ -1981,6 +1982,7 @@ fn ensure_chat_rows_cache(
             &body,
             &stamp,
             &prefix,
+            &author,
             text_width,
             author_style,
             author_tint,

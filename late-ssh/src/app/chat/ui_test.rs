@@ -407,6 +407,13 @@ fn the_ladder_marks_glue_to_the_name_ahead_of_the_title() {
         user_id: author_id,
         body: "rain again".to_string(),
     };
+    let action = ChatMessage {
+        id: Uuid::from_u128(11),
+        created: created + chrono::Duration::seconds(120),
+        updated: created + chrono::Duration::seconds(120),
+        body: crate::app::chat::action::encode_action_body("waves").expect("action"),
+        ..message.clone()
+    };
 
     let usernames = HashMap::from([
         (current_user_id, "alice".to_string()),
@@ -468,7 +475,7 @@ fn the_ladder_marks_glue_to_the_name_ahead_of_the_title() {
     };
 
     let mut cache = ChatRowsCache::default();
-    ensure_chat_rows_cache(&mut cache, vec![&message], 60, ctx);
+    ensure_chat_rows_cache(&mut cache, vec![&action, &message], 60, ctx);
 
     let rendered: Vec<String> = cache
         .all_rows
@@ -488,6 +495,11 @@ fn the_ladder_marks_glue_to_the_name_ahead_of_the_title() {
             .iter()
             .any(|row| row.contains("bob ☽ ✦, the night clerk 🐱")),
         "no marked author header in {rendered:#?}"
+    );
+    // A `/me` action from the same author shows the bare name only.
+    assert!(
+        rendered.iter().any(|row| row == " * bob waves"),
+        "no bare action row in {rendered:#?}"
     );
 }
 
