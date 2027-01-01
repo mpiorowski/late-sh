@@ -141,6 +141,22 @@ deadchannel-crystals:
 deadchannel-run:
 	$(MAKE) test ARGS="-p late-ssh --lib --run-ignored all --no-capture -E 'test(arena_run)'"
 
+# The atlas's world simulation (late-ssh/src/app/atlas/voyage/sim): one house
+# of simulated captains on one world for so many days, the report printed and
+# written to late-ssh/target/atlas-world-<house>-<seed>-<days>.txt. HOUSE is
+# mixed, thirty, keen, careless, alone, or a list as in roster.rs:
+#   make atlas-world HOUSE="4x daily:timing, few:aim, sends" SEED=7 DAYS=90
+# DARK=off plays it with no nights and DARK=both plays it with and without, to
+# hold one report against the other.
+HOUSE ?= mixed
+SEED ?= 1
+DAYS ?= 60
+DARK ?= on
+.PHONY: atlas-world
+atlas-world:
+	ATLAS_WORLD_HOUSE="$(HOUSE)" ATLAS_WORLD_SEED="$(SEED)" ATLAS_WORLD_DAYS="$(DAYS)" ATLAS_WORLD_DARK="$(DARK)" \
+		$(MAKE) test ARGS="-p late-ssh --lib --run-ignored all --no-capture -E 'test(voyage::sim::sim_test::world_report)'"
+
 # Full pre-merge sweep, and the only place the otel feature is compiled:
 # clippy lints the whole workspace WITH --features otel, so the real
 # telemetry/metrics code (the config prod ships) is compiled and linted here.
