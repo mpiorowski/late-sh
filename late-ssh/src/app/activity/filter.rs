@@ -187,15 +187,15 @@ pub fn lounge_includes(event: &ActivityEvent) -> bool {
 /// rare, public, everyone-cares moments. It is posted unmarked
 /// (`Wording::Headline`, never `Wording::Activity`), which is exactly what
 /// keeps it out of the ticker diversion and in the message list, history and
-/// search, and it is pinned to the room's title for a couple of hours
+/// search, and the bulletin lists it when it is news that keeps
 /// (`chat/headline.rs`, where every headline the house posts is one
 /// variant). Every name in a headline is written as
 /// an `@mention` so the people it is about get a notification: the winner is
 /// exactly the one most likely to have been offline for it. The ticker line
 /// keeps its bare names. Same shape as `lounge_includes`: every kind is
 /// matched, so a new event has to decide here whether it headlines. The
-/// body's first line is what the pin shows, so it has to say what happened
-/// on its own.
+/// body's first line says what happened on its own: it is what a glance
+/// at the room or the bulletin catches.
 pub fn lounge_headline(event: &ActivityEvent) -> Option<(Headline, String)> {
     use crate::app::common::primitives::thousands;
     match &event.kind {
@@ -276,12 +276,53 @@ pub fn lounge_headline(event: &ActivityEvent) -> Option<(Headline, String)> {
                 n => format!("\u{1F4C5} {title} is on now, {n} in. Press 7 for the board."),
             },
         )),
+        ActivityKind::GameWon { game, .. } => match game {
+            // The rarest thing anyone does in the house: weeks of tries for
+            // one win, and the ticker line is gone in minutes. The row names
+            // the winner, so they are told, and the bulletin lists it.
+            // `action` is the win as the event words it ("conquered
+            // NetHack", "conquered Brogue (mastery)").
+            ActivityGame::Dcss | ActivityGame::Nethack | ActivityGame::Brogue => Some((
+                Headline::RoguelikeWin,
+                format!("\u{1F3C6} @{} {}.", event.username, event.action),
+            )),
+            // Every other win is the ticker's: the other doors' endings, a
+            // match, a daily puzzle, a hand.
+            ActivityGame::Asterion
+            | ActivityGame::Blackjack
+            | ActivityGame::Chess
+            | ActivityGame::ChessPuzzle
+            | ActivityGame::Darkroom
+            | ActivityGame::GreenDragon
+            | ActivityGame::LeWord
+            | ActivityGame::Minesweeper
+            | ActivityGame::Mud
+            | ActivityGame::Netwalk
+            | ActivityGame::Nonogram
+            | ActivityGame::Poker
+            | ActivityGame::Realm
+            | ActivityGame::RubiksCube
+            | ActivityGame::SlidingPuzzle
+            | ActivityGame::Sshattrick
+            | ActivityGame::Ssnake
+            | ActivityGame::Solitaire
+            | ActivityGame::Sudoku
+            | ActivityGame::TicTacToe
+            | ActivityGame::Lateris
+            | ActivityGame::TwentyFortyEight
+            | ActivityGame::Tron
+            | ActivityGame::Snake
+            | ActivityGame::Traffic
+            | ActivityGame::WordWheel
+            | ActivityGame::Quartets => None,
+        },
         // A post is the ticker's: a headline for every post would be five
         // a day from one account, and the start will headline anyway.
         ActivityKind::EventPosted { .. } => None,
-        // A new world is a day-long invitation to the whole house, and the
-        // people it is for are exactly the ones not looking at the ticker
-        // when it rises. No `@`: nobody is being told anything personally.
+        // A new world is a day-long invitation, and the people it is for
+        // are exactly the ones not looking at the ticker when it rises: the
+        // row waits for them in #lounge. No `@`: nobody is being told
+        // anything personally.
         ActivityKind::RealmSeasonOpened {
             season, opens_in, ..
         } => Some((
@@ -329,8 +370,8 @@ pub fn lounge_headline(event: &ActivityEvent) -> Option<(Headline, String)> {
                     "opened the last cell",
                     "opens",
                 ),
-                // The first line is the one #lounge's title keeps, so it
-                // is the one that says what the picture was.
+                // The first line is the one a glance catches, so it is the
+                // one that says what the picture was.
                 ClearedField::Mural { title } => (
                     format!(
                         "\u{1F9E9} The mural is done, and it's: {title}! {players} filled \
@@ -421,7 +462,6 @@ pub fn lounge_headline(event: &ActivityEvent) -> Option<(Headline, String)> {
         ActivityKind::RoundBought { .. }
         | ActivityKind::UserJoined
         | ActivityKind::GameStarted { .. }
-        | ActivityKind::GameWon { .. }
         | ActivityKind::GameScored { .. }
         | ActivityKind::GameEvent { .. }
         | ActivityKind::GameLost { .. }

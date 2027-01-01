@@ -366,8 +366,8 @@ board's own `opens_at`). It is nobody's backtick stop and no `now` card until it
 **#lounge** hears of each board twice: when it opens and when it falls.
 Each is the ticker's line and a headline, which is a message from `system`
 that stays in history and search, notifies the people it names, and is
-pinned to #lounge's title for two hours by its first line
-(`activity::filter::lounge_headline`, `../chat/CONTEXT.md` §9f).
+listed on the bulletin for a week (`activity::filter::lounge_headline`,
+`../chat/CONTEXT.md` §9f, `../bulletin/CONTEXT.md`).
 
 The opening is the invitation (`ActivityKind::FieldOpened`, a
 `FieldOpenedStory`, `Headline::FieldOpened`), the house's, with no author.
@@ -403,8 +403,8 @@ Most opens: @kira 61, @mo 48, @eggy 30. @mira opened the last cell.
 The top hands are counted in good moves, in the game's word: `Most opens`
 on a minefield, `Most cells` on a mural, `Most digits` on a quilt.
 
-It is the call to vote as well. A mural's first line, the one the title
-keeps, is where everybody learns what it was: `🧩 The mural is done, and
+It is the call to vote as well. A mural's first line is where everybody
+learns what it was: `🧩 The mural is done, and
 it's: a small key!`
 
 How long a board took is counted from its `opens_at`, not from when it

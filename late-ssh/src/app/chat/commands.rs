@@ -105,6 +105,7 @@ const COMMANDS: &[Command] = &[
     global("binds", "open the chat guide (same as ?)"),
     global("brb", "go away, reason posted here (/brb [reason])"),
     global("bug", "report a bug to #bugs (/bug <what broke>)"),
+    global("bulletin", "the house's news this week"),
     global("buy", "@bartender: /buy round, or /buy @user a drink"),
     global("chips", "chip ledger (/chips @user; bare = you)"),
     global("coffee", "post coffee cup"),

@@ -26,15 +26,14 @@ use chrono::{DateTime, NaiveDate, Utc};
 use late_core::db::Db;
 use late_core::models::article::Article;
 use late_core::models::chat_message::ChatMessage;
-use late_core::models::chat_room::ChatRoom;
 use late_core::models::job_posting::JobPosting;
 use late_core::models::leaderboard::{
     DayGame, DayTally, LobbyGame, LobbyStarts, Shelf, day_lobby_starts, day_tallies,
 };
 use late_core::models::media_queue_item::MediaQueueItem;
 use late_core::models::paper::{
-    ANNOUNCEMENTS_SLUG, EditionStep, PaperCandidate, PaperEdition, PaperRoomEdition, PaperRoomPage,
-    PaperSection, PaperSectionKind, PaperSectionRow, PaperStatus,
+    EditionStep, PaperCandidate, PaperEdition, PaperRoomEdition, PaperRoomPage, PaperSection,
+    PaperSectionKind, PaperSectionRow, PaperStatus,
 };
 use late_core::models::radio_listen::{RadioListen, StationListeners};
 use late_core::models::user::{User, extract_langs};
@@ -47,8 +46,7 @@ use tracing::Instrument;
 use uuid::Uuid;
 
 use super::state::{
-    PAPER_ANNOUNCEMENTS_LIMIT, PaperAnnouncement, PaperCommand, PaperLayout, PaperModal,
-    PaperNeighbors, PaperState, PaperWork,
+    Awaited, PaperCommand, PaperLayout, PaperModal, PaperNeighbors, PaperState, PaperWork,
 };
 use crate::app::ai::ghost::GRAYBEARD_PERSONA;
 use crate::app::ai::svc::AiService;
@@ -126,9 +124,11 @@ pub enum PaperTrigger {
 /// user's sessions only (consumers filter on `user_id`).
 #[derive(Clone, Debug)]
 pub enum PaperEvent {
-    /// The newsstand's answer to a login pop or `/paper`.
+    /// The newsstand's answer to a login pop or `/paper`, `ask` being the
+    /// id the request returned.
     Open {
         user_id: Uuid,
+        ask: Uuid,
         trigger: PaperTrigger,
         outcome: PaperOutcome,
     },
@@ -158,10 +158,9 @@ pub enum PressOutcome {
         tally: PrintTally,
     },
     /// The preview edition, for the admin's own modal: the columns over
-    /// today so far, plus today's announcements so far.
+    /// today so far.
     Previewed {
         edition: PaperEdition,
-        announcements: Vec<PaperAnnouncement>,
         tally: PrintTally,
     },
     /// Today's rows are gone and the caller's login stamp is off.
@@ -201,13 +200,11 @@ impl PrintTally {
     }
 }
 
-/// Today's paper as the newsstand hands it over: the edition's rows plus
-/// yesterday's announcements, read at open time with no claim since they
-/// are rows already, verbatim.
+/// Today's paper as the newsstand hands it over: the edition's rows and
+/// what is read for this reader at open time.
 #[derive(Clone, Debug)]
 pub struct PaperIssue {
     pub edition: PaperEdition,
-    pub announcements: Vec<PaperAnnouncement>,
     /// NEW WORK for this reader; `None` on a preview and on a back issue.
     pub work: Option<PaperWork>,
     /// The nearest printed editions on either side, where `←`/`→` lead.
@@ -218,12 +215,15 @@ pub struct PaperIssue {
 #[derive(Clone, Debug)]
 pub enum PaperOutcome {
     Ready(PaperIssue),
-    /// Nothing printed for today's edition yet, and no announcement
-    /// either.
+    /// Nothing printed for today's edition yet.
     Empty,
     /// `/paper YYYY-MM-DD` named an edition the press never printed
     /// (a future day, a day before the paper, or one never swept).
     NotPrinted(NaiveDate),
+    /// The login pop found the account's stamp for today already spent
+    /// (another device, another replica). Shows nothing; the session is
+    /// told so it stops waiting.
+    AlreadyShown,
     Failed,
 }
 
@@ -717,41 +717,48 @@ impl PaperService {
 
     /// The newsstand: load today's edition for `user_id` and, for the
     /// login pop, claim the account's one showing of it. Fire-and-forget;
-    /// the result arrives as a [`PaperEvent`]. A lost login claim (another
-    /// device got there first) sends nothing, since there is nothing to
-    /// say.
-    pub fn request(&self, user_id: Uuid, trigger: PaperTrigger) {
-        self.spawn_open(user_id, trigger, None);
+    /// the result arrives as a [`PaperEvent`] carrying the id returned
+    /// here. A lost login claim (another device got there first) answers
+    /// `AlreadyShown`, so the session stops waiting.
+    pub fn request(&self, user_id: Uuid, trigger: PaperTrigger) -> Uuid {
+        self.spawn_open(user_id, trigger, None)
     }
 
     /// `/paper YYYY-MM-DD`: that day's edition, read like `/paper` but only
     /// if the press already printed it. Nothing is ever printed on demand.
-    pub fn request_edition(&self, user_id: Uuid, edition: NaiveDate) {
-        self.spawn_open(user_id, PaperTrigger::Command, Some(edition));
+    pub fn request_edition(&self, user_id: Uuid, edition: NaiveDate) -> Uuid {
+        self.spawn_open(user_id, PaperTrigger::Command, Some(edition))
     }
 
     /// `←`/`→` in the open paper: a neighbour the issue on screen named,
     /// read exactly like `/paper YYYY-MM-DD`.
-    pub fn request_browse(&self, user_id: Uuid, edition: NaiveDate) {
-        self.spawn_open(user_id, PaperTrigger::Browse, Some(edition));
+    pub fn request_browse(&self, user_id: Uuid, edition: NaiveDate) -> Uuid {
+        self.spawn_open(user_id, PaperTrigger::Browse, Some(edition))
     }
 
-    fn spawn_open(&self, user_id: Uuid, trigger: PaperTrigger, requested: Option<NaiveDate>) {
+    fn spawn_open(
+        &self,
+        user_id: Uuid,
+        trigger: PaperTrigger,
+        requested: Option<NaiveDate>,
+    ) -> Uuid {
+        let ask = Uuid::now_v7();
         let service = self.clone();
         tokio::spawn(
             async move {
-                if let Some(outcome) = service.resolve_open(user_id, trigger, requested).await {
-                    let _ = service.event_tx.send(PaperEvent::Open {
-                        user_id,
-                        trigger,
-                        outcome,
-                    });
-                }
+                let outcome = service.resolve_open(user_id, trigger, requested).await;
+                let _ = service.event_tx.send(PaperEvent::Open {
+                    user_id,
+                    ask,
+                    trigger,
+                    outcome,
+                });
             }
             .instrument(
                 tracing::info_span!("paper.open", user_id = %user_id, ?trigger, ?requested),
             ),
         );
+        ask
     }
 
     /// The press on demand (`/paper print|preview`). Same AI gate as the
@@ -781,21 +788,7 @@ impl PaperService {
                                     now,
                                 )
                                 .await;
-                            match service.preview_announcements(today_start, now).await {
-                                Ok(announcements) => PressOutcome::Previewed {
-                                    edition,
-                                    announcements,
-                                    tally,
-                                },
-                                Err(error) => {
-                                    tracing::error!(
-                                        error = ?error,
-                                        %user_id,
-                                        "failed to read today's announcements for the preview"
-                                    );
-                                    PressOutcome::Failed
-                                }
-                            }
+                            PressOutcome::Previewed { edition, tally }
                         }
                     }
                 };
@@ -829,16 +822,6 @@ impl PaperService {
         );
     }
 
-    /// Today's announcements so far, for `/paper preview`.
-    async fn preview_announcements(
-        &self,
-        floor: DateTime<Utc>,
-        ceiling: DateTime<Utc>,
-    ) -> anyhow::Result<Vec<PaperAnnouncement>> {
-        let client = self.db.get().await?;
-        read_announcements(&client, floor, ceiling).await
-    }
-
     async fn reset(&self, user_id: Uuid) -> anyhow::Result<()> {
         let today = edition_for(Utc::now());
         let client = self.db.get().await?;
@@ -856,7 +839,7 @@ impl PaperService {
         user_id: Uuid,
         trigger: PaperTrigger,
         requested: Option<NaiveDate>,
-    ) -> Option<PaperOutcome> {
+    ) -> PaperOutcome {
         match self.open(user_id, trigger, requested).await {
             Ok(Opened::Ready(issue)) => {
                 metrics::record_paper_open(match trigger {
@@ -864,31 +847,31 @@ impl PaperService {
                     PaperTrigger::Command => PaperOpenResult::Command,
                     PaperTrigger::Browse => PaperOpenResult::Browse,
                 });
-                Some(PaperOutcome::Ready(issue))
+                PaperOutcome::Ready(issue)
             }
             Ok(Opened::Empty) => {
                 metrics::record_paper_open(PaperOpenResult::Empty);
-                Some(PaperOutcome::Empty)
+                PaperOutcome::Empty
             }
             Ok(Opened::NotPrinted(edition)) => {
                 metrics::record_paper_open(PaperOpenResult::NotPrinted);
-                Some(PaperOutcome::NotPrinted(edition))
+                PaperOutcome::NotPrinted(edition)
             }
             Ok(Opened::AlreadyShown) => {
                 metrics::record_paper_open(PaperOpenResult::AlreadyShown);
-                None
+                PaperOutcome::AlreadyShown
             }
             Err(error) => {
                 metrics::record_paper_open(PaperOpenResult::Failed);
                 tracing::error!(error = ?error, %user_id, "failed to open the paper");
-                Some(PaperOutcome::Failed)
+                PaperOutcome::Failed
             }
         }
     }
 
     /// Today's edition, for the login pop (which spends the account's
     /// stamp) or `/paper` (which does not); or the `requested` edition for
-    /// `/paper YYYY-MM-DD`, only if the sweeper already reached it. A
+    /// `/paper YYYY-MM-DD`, only if the press printed something for it. A
     /// preview is never a row, so nothing here can hand a reader an
     /// unfinished draft.
     async fn open(
@@ -904,17 +887,8 @@ impl PaperService {
         }
         let client = self.db.get().await?;
         let edition = PaperEdition::load(&client, day).await?;
-        // A dated request reads only what the press already printed: no
-        // rows means no paper, even if the operator posted that day.
-        if requested.is_some() && !edition.is_swept() {
-            return Ok(Opened::NotPrinted(day));
-        }
-        // The announcements are a plain read, no claim and no press: the
-        // operator's posts in the window, word for word. A day with an
-        // announcement and no column is still a paper.
-        let (floor, ceiling) = edition_window(day);
-        let announcements = read_announcements(&client, floor, ceiling).await?;
-        if !edition.has_print() && announcements.is_empty() {
+        // A dated request reads only what the press already printed.
+        if !edition.has_print() {
             return Ok(match requested {
                 Some(day) => Opened::NotPrinted(day),
                 None => Opened::Empty,
@@ -935,21 +909,12 @@ impl PaperService {
         let later = PaperEdition::nearest_printed(&client, day, EditionStep::Later).await?;
         let issue = PaperIssue {
             edition,
-            announcements,
             work,
             earlier,
             later,
         };
         match trigger {
             PaperTrigger::Login => {
-                // An announcement alone pops only once the sweeper has been
-                // by. Before that the columns are still coming, and a reader
-                // in just after midnight would spend the day's one stamp on
-                // a paper with nothing under the announcement and no footer
-                // to say so. `/paper` answers regardless.
-                if !issue.edition.has_print() && !issue.edition.is_swept() {
-                    return Ok(Opened::Empty);
-                }
                 if User::claim_paper_shown(&client, user_id, day).await? {
                     Ok(Opened::Ready(issue))
                 } else {
@@ -980,35 +945,6 @@ async fn read_work(client: &Client, user_id: Uuid, day: NaiveDate) -> anyhow::Re
         card: card.map(|card| card.status),
         matches: picked,
     })
-}
-
-/// Every `#announcements` post inside `[floor, ceiling)`, oldest first,
-/// as the paper prints them. No room, no announcements: an install that
-/// dropped the room still gets its paper.
-async fn read_announcements(
-    client: &Client,
-    floor: DateTime<Utc>,
-    ceiling: DateTime<Utc>,
-) -> anyhow::Result<Vec<PaperAnnouncement>> {
-    let Some(room) = ChatRoom::find_public_non_dm_by_slug(client, ANNOUNCEMENTS_SLUG).await? else {
-        return Ok(Vec::new());
-    };
-    let posts = ChatMessage::list_public_room_between_with_author(
-        client,
-        room.id,
-        floor,
-        ceiling,
-        PAPER_ANNOUNCEMENTS_LIMIT,
-    )
-    .await?;
-    Ok(posts
-        .into_iter()
-        .map(|post| PaperAnnouncement {
-            author: post.author,
-            posted_at: post.created,
-            body: post.body,
-        })
-        .collect())
 }
 
 /// The sections an edition prints, in page order.
@@ -1488,8 +1424,10 @@ pub(crate) fn tick(app: &mut App) -> bool {
     let opening_done = !app.show_splash && app.clubhouse.tutorial_settled();
     if app.paper.login_pop_pending && opening_done {
         app.paper.login_pop_pending = false;
-        app.paper.awaiting = Some(PaperTrigger::Login);
-        app.paper.service.request(app.user_id, PaperTrigger::Login);
+        app.paper.awaiting = Some(Awaited {
+            trigger: PaperTrigger::Login,
+            ask: app.paper.service.request(app.user_id, PaperTrigger::Login),
+        });
     }
 
     // A ready paper that landed mid-sequence waits its turn the same way.
@@ -1509,25 +1447,33 @@ pub(crate) fn tick(app: &mut App) -> bool {
 fn drain_events(app: &mut App) -> bool {
     use tokio::sync::broadcast::error::TryRecvError;
     let mut changed = false;
+    let mut lagged = false;
     loop {
         let event = match app.paper.rx.try_recv() {
             Ok(event) => event,
-            Err(TryRecvError::Lagged(_)) => continue,
+            Err(TryRecvError::Lagged(_)) => {
+                // The oldest events were dropped; the newest are still
+                // here, and this session's answer may be one of them.
+                // Settled once they are read, below.
+                lagged = true;
+                continue;
+            }
             Err(TryRecvError::Empty | TryRecvError::Closed) => break,
         };
         match event {
             PaperEvent::Open {
                 user_id,
+                ask,
                 trigger,
                 outcome,
             } => {
                 if user_id != app.user_id {
                     continue;
                 }
-                // Only the result this session is still waiting for counts:
-                // Esc on the "at the press" modal drops the answer, and a
-                // login pop the reader never asked for cannot arrive twice.
-                if app.paper.awaiting != Some(trigger) {
+                // Only the answer to this session's own ask counts: Esc on
+                // the "at the press" modal drops it, and a sibling's login
+                // is answered to the sibling.
+                if app.paper.awaiting != Some(Awaited { trigger, ask }) {
                     continue;
                 }
                 app.paper.awaiting = None;
@@ -1543,17 +1489,12 @@ fn drain_events(app: &mut App) -> bool {
                     PressOutcome::Printed { edition, tally } => {
                         Banner::success(&tally.banner_line(edition))
                     }
-                    PressOutcome::Previewed {
-                        edition,
-                        announcements,
-                        tally,
-                    } => {
+                    PressOutcome::Previewed { edition, tally } => {
                         let line = tally.banner_line(edition.edition);
                         app.paper.modal = Some(edition_modal(
                             app,
                             &PaperIssue {
                                 edition,
-                                announcements,
                                 work: None,
                                 earlier: None,
                                 later: None,
@@ -1568,6 +1509,20 @@ fn drain_events(app: &mut App) -> bool {
                     PressOutcome::Failed => Banner::error("The press jammed; see the logs"),
                 });
             }
+        }
+    }
+    // A login pop's answer this session still waits on after a lag was
+    // among what was dropped. A pop nobody asked for is not owed a second
+    // try, and a session that waited on forever would hold back every pop
+    // behind it (`PaperState::is_opening`).
+    let unanswered = match lagged {
+        true => app.paper.awaiting,
+        false => None,
+    };
+    if let Some(Awaited { trigger, .. }) = unanswered {
+        match trigger {
+            PaperTrigger::Login => app.paper.awaiting = None,
+            PaperTrigger::Command | PaperTrigger::Browse => {}
         }
     }
     changed
@@ -1589,6 +1544,10 @@ fn open_paper(app: &mut App, trigger: PaperTrigger, outcome: PaperOutcome) {
         (PaperTrigger::Login, PaperOutcome::Empty) => {
             // Nothing to pop; the account's claim was not spent
             // (`resolve_open` claims only when there is a print).
+        }
+        (_, PaperOutcome::AlreadyShown) => {
+            // Today's pop was another session's. Only a login asks for
+            // one, and it has its answer: nothing to show.
         }
         (PaperTrigger::Command | PaperTrigger::Browse, PaperOutcome::Empty) => {
             app.paper.modal = None;
@@ -1627,7 +1586,6 @@ fn edition_modal(app: &App, issue: &PaperIssue) -> PaperModal {
     PaperModal::edition(
         PaperLayout {
             edition: &issue.edition,
-            announcements: &issue.announcements,
             work: issue.work.as_ref(),
             rail_order: &rail_order,
             member_room_ids: &member_room_ids,
@@ -1654,8 +1612,10 @@ pub(super) fn browse(app: &mut App, step: EditionStep) {
     let Some(edition) = target else {
         return;
     };
-    app.paper.awaiting = Some(PaperTrigger::Browse);
-    app.paper.service.request_browse(app.user_id, edition);
+    app.paper.awaiting = Some(Awaited {
+        trigger: PaperTrigger::Browse,
+        ask: app.paper.service.request_browse(app.user_id, edition),
+    });
 }
 
 /// Drain `/paper` from the composer. The open is for everyone; the
@@ -1667,15 +1627,18 @@ fn tick_commands(app: &mut App) -> bool {
     };
     match command {
         PaperCommand::Open(requested) => {
-            app.paper.awaiting = Some(PaperTrigger::Command);
             app.paper.modal = Some(PaperModal::at_the_press());
-            match requested {
+            let ask = match requested {
                 Some(edition) => app.paper.service.request_edition(app.user_id, edition),
                 None => app
                     .paper
                     .service
                     .request(app.user_id, PaperTrigger::Command),
-            }
+            };
+            app.paper.awaiting = Some(Awaited {
+                trigger: PaperTrigger::Command,
+                ask,
+            });
         }
         PaperCommand::Print => {
             app.banner = Some(Banner::info("Printing today's edition…"));

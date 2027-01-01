@@ -98,6 +98,15 @@ late-core/
   `period_kind = 'lifetime'` rows are invisible to the repeatable gates.
 - **`chat_*`.** Room kinds, DM canonical ordering and visibility rules:
   `late-ssh/src/app/chat/CONTEXT.md`.
+- **`bulletin_items`.** `models/bulletin.rs`: one row per chat message the
+  bulletin lists (`message_id` UNIQUE, cascading with the message, and a
+  `kind`), no copy of the text. No `model!` row type: every read joins the
+  message and keeps to public rooms and to the kinds this build knows. A
+  statement trigger fires `bulletin_changed`. What an account has read is
+  `users.settings.bulletin_seen`, moved only forward by
+  `User::advance_bulletin_seen`; whether it opens by itself is the tweak
+  `users.settings.bulletin_pop` (`Profile::bulletin_pop`, default on). The domain is
+  `late-ssh/src/app/bulletin/CONTEXT.md`.
 
 ## 4. Tests
 

@@ -105,6 +105,7 @@ async fn profile_edits_save_the_latest_draft_while_an_earlier_write_is_blocked()
         landing_page: LandingPage::Clubhouse,
         paper_at_login: true,
         auto_restart: true,
+        bulletin_pop: true,
         screensaver: late_core::models::user::Screensaver::DEFAULT,
         artboard_disclaimer: true,
         terminal_images: TerminalImagesMode::Auto,

@@ -132,7 +132,7 @@ fn fresh_bubbles_take_the_newest_message_per_author_from_a_newest_first_tail() {
         reply_to_message_id: None,
         reply_to_user_id: None,
         is_activity: false,
-        pinned_until: None,
+        is_headline: false,
         room_id: Uuid::from_u128(99),
         user_id: Uuid::from_u128(author),
         body: body.to_string(),

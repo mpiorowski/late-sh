@@ -18,6 +18,7 @@ use late_core::{
     MutexRecover,
     db::Db,
     models::{
+        bulletin::{BulletinItem, BulletinKind},
         character_sheet::{CharacterSheet, CharacterSheetParams},
         chat_message::{ChatMessage, ChatMessageParams, HistoryDirection},
         chat_message_gild::{
@@ -37,6 +38,7 @@ use late_core::{
         drinks::UserDrinks,
         message_translation::{TranslateLang, needs_translation},
         moderation_audit_log::ModerationAuditLog,
+        paper::ANNOUNCEMENTS_SLUG,
         room_ban::RoomBan,
         user::User,
         voice_channel::{TARGET_CHAT_ROOM, VoiceChannel},
@@ -47,7 +49,7 @@ use tokio::sync::{Semaphore, broadcast, mpsc, watch};
 use tracing::{Instrument, info_span};
 
 use crate::app::activity::lounge::SYSTEM_FINGERPRINT;
-use crate::app::chat::headline::{self, Headline};
+use crate::app::chat::headline::Headline;
 use crate::app::chat::slur;
 use crate::app::games::chips::svc::ChipService;
 use crate::authz::{Caps, Permissions, Tier};
@@ -79,9 +81,6 @@ type HistoryPage = (Vec<ChatMessage>, HashMap<Uuid, String>);
 const MODERATORS_SLUG: &str = "moderators";
 
 const HISTORY_LIMIT: i64 = 500;
-/// The most live pins a room load reads. Only the newest shows; the rest
-/// are the ones that come back as it runs out.
-const PINNED_LIMIT: i64 = 8;
 /// Concurrent chat reads (room tails, discover) allowed at once; the rest
 /// queue on `read_permits`.
 const READ_PERMITS: usize = 8;
@@ -421,8 +420,8 @@ pub enum Wording {
     /// left out of history, search, unread counts, `/summary` and the paper.
     Activity,
     /// A headline the house posts in its own name (`headline.rs`): an
-    /// ordinary message whose `@name`s notify, pinned to the room's title
-    /// for `headline::PIN_HOURS`.
+    /// ordinary message whose `@name`s notify, marked as a headline on its
+    /// row, and listed on the bulletin when `Headline::bulletin` says so.
     Headline(Headline),
 }
 
@@ -683,6 +682,22 @@ enum DeleteError {
 impl From<anyhow::Error> for DeleteError {
     fn from(error: anyhow::Error) -> Self {
         Self::Failed(error)
+    }
+}
+
+/// Whether `room` is where the operator speaks to everyone: the public
+/// `#announcements`. A private room may carry the same slug (topic slugs
+/// are unique per visibility), and its lines are nobody's news.
+fn is_announcements_room(room: &ChatRoom) -> bool {
+    match room.kind {
+        RoomKind::Topic(RoomVisibility::Public) => room.slug.as_deref() == Some(ANNOUNCEMENTS_SLUG),
+        RoomKind::Topic(RoomVisibility::Private)
+        | RoomKind::Lounge
+        | RoomKind::Language
+        | RoomKind::Dm
+        | RoomKind::Game(_)
+        | RoomKind::Deadchannel
+        | RoomKind::Nightcap => false,
     }
 }
 
@@ -1047,9 +1062,6 @@ pub enum ChatEvent {
         user_id: Uuid,
         room_id: Uuid,
         messages: Vec<ChatMessage>,
-        /// The room's live pins (`headline.rs`), newest first. Not a slice
-        /// of `messages`: a pin can be older than the whole tail.
-        pinned: Vec<ChatMessage>,
         message_reactions: HashMap<Uuid, Vec<ChatMessageReactionSummary>>,
         /// Gild markers for this page. Absent means ungilded, which is
         /// almost every message.
@@ -2176,10 +2188,6 @@ impl ChatService {
         // divider is now this session's AFK line and nothing over the wire
         // can move it.
         let messages = ChatMessage::list_recent(&client, room_id, HISTORY_LIMIT).await?;
-        // Read apart from the tail: on a busy night a headline that is
-        // still pinned can be further back than the newest `HISTORY_LIMIT`
-        // messages.
-        let pinned = ChatMessage::list_pinned(&client, room_id, Utc::now(), PINNED_LIMIT).await?;
         let message_ids: Vec<Uuid> = messages.iter().map(|message| message.id).collect();
         let author_ids: Vec<Uuid> = messages.iter().map(|message| message.user_id).collect();
         let message_reactions =
@@ -2194,7 +2202,6 @@ impl ChatService {
                 user_id,
                 room_id,
                 messages,
-                pinned,
                 message_reactions,
                 message_gilds,
                 usernames: author_metadata.usernames,
@@ -3707,11 +3714,7 @@ impl ChatService {
             return Err(SendError::Refused(SendRefusal::TooLong { chars }));
         }
 
-        if room_slug.as_deref() == Some("announcements") && !is_admin {
-            return Err(SendError::Refused(SendRefusal::AnnouncementsAdminOnly));
-        }
-
-        let client = self.db.get().await?;
+        let mut client = self.db.get().await?;
         let is_member = ChatRoomMember::is_member(&client, room_id, user_id).await?;
         if !is_member {
             return Err(SendError::Refused(SendRefusal::NotAMember));
@@ -3722,6 +3725,13 @@ impl ChatService {
         let room = ChatRoom::get(&client, room_id)
             .await?
             .ok_or_else(|| anyhow::anyhow!("room not found"))?;
+        // Only the operator speaks in #announcements: what is typed there
+        // goes on the bulletin, the web and the herald. Judged on the room
+        // the message lands in, never on the slug a caller passed, so a
+        // bot's reply and the IRC path are held to it too.
+        if is_announcements_room(&room) && !is_admin {
+            return Err(SendError::Refused(SendRefusal::AnnouncementsAdminOnly));
+        }
         // Report-only rooms: regular users may only post report cards (bodies
         // built by /bug and /suggest); staff keep free text so they can reply
         // under a report. Checked against the DB slug so the IRC path is
@@ -3801,25 +3811,45 @@ impl ChatService {
             user_id,
             body: body.clone(),
         };
+        // What the bulletin lists this message as, when it lists it: the
+        // operator's word in the announcements room, and the headlines
+        // `Headline::bulletin` names.
+        let listed = match wording {
+            Wording::Typed => match is_announcements_room(&room) {
+                true => Some(BulletinKind::Announcement),
+                false => None,
+            },
+            Wording::Headline(headline) => headline.bulletin(),
+            Wording::HouseCard | Wording::Activity => None,
+        };
+        // One transaction, so a message the bulletin lists lands with its
+        // item or not at all.
+        let tx = client
+            .transaction()
+            .await
+            .context("opening the message's transaction")?;
         let chat = match wording {
             Wording::Typed => {
                 ChatMessage::create_with_reply_targets(
-                    &client,
+                    &tx,
                     message,
                     reply_to_message_id,
                     reply_to_user_id,
                 )
                 .await?
             }
-            Wording::HouseCard => ChatMessage::create_house_card(&client, message).await?,
-            Wording::Activity => ChatMessage::create_activity_line(&client, message).await?,
-            Wording::Headline(headline) => {
-                let pinned_until = headline::pinned_until(Utc::now());
-                let chat = ChatMessage::create_headline(&client, message, pinned_until).await?;
-                metrics::record_chat_headline(headline);
-                chat
-            }
+            Wording::HouseCard => ChatMessage::create_house_card(&tx, message).await?,
+            Wording::Activity => ChatMessage::create_activity_line(&tx, message).await?,
+            Wording::Headline(_) => ChatMessage::create_headline(&tx, message).await?,
         };
+        if let Some(kind) = listed {
+            BulletinItem::record(&tx, chat.id, kind).await?;
+        }
+        tx.commit().await.context("storing the message")?;
+        match wording {
+            Wording::Headline(headline) => metrics::record_chat_headline(headline),
+            Wording::Typed | Wording::HouseCard | Wording::Activity => {}
+        }
         ChatRoom::touch_updated(&client, room_id).await?;
         ChatRoomMember::mark_read_now(&client, room_id, user_id).await?;
         let target_user_ids = ChatRoom::get_target_user_ids(&client, room_id).await?;

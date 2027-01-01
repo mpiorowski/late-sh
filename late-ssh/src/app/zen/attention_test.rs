@@ -5,6 +5,7 @@ use crate::app::zen::state::HouseKey;
 
 fn quiet() -> Inputs {
     Inputs {
+        bulletin_unread: 0,
         results: Vec::new(),
         unread: Vec::new(),
         tank_due: false,
@@ -19,7 +20,7 @@ fn nothing_waiting_is_an_empty_list() {
 }
 
 #[test]
-fn the_list_puts_results_first_then_people_then_tree_pet_and_tank() {
+fn the_list_puts_the_bulletin_first_then_results_people_tree_pet_and_tank() {
     let dm = Item::Dm {
         room_id: Uuid::nil(),
         peer: "ana".to_string(),
@@ -32,6 +33,7 @@ fn the_list_puts_results_first_then_people_then_tree_pet_and_tank() {
         room: Some("lounge".to_string()),
     };
     let listed = items(Inputs {
+        bulletin_unread: 2,
         results: vec![Match {
             game: "battleship",
             opponent: "lee".to_string(),
@@ -44,6 +46,7 @@ fn the_list_puts_results_first_then_people_then_tree_pet_and_tank() {
     assert_eq!(
         listed,
         vec![
+            Item::Bulletin { unread: 2 },
             Item::Result {
                 game: "battleship",
                 opponent: "lee".to_string(),
@@ -59,6 +62,7 @@ fn the_list_puts_results_first_then_people_then_tree_pet_and_tank() {
     assert_eq!(
         words,
         vec![
+            "bulletin · 2 new",
             "result: battleship vs lee",
             "@ana · 3 new",
             "@bo in #lounge",
@@ -71,6 +75,7 @@ fn the_list_puts_results_first_then_people_then_tree_pet_and_tank() {
     assert_eq!(
         keys,
         vec![
+            None,
             None,
             None,
             None,

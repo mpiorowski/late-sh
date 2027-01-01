@@ -101,6 +101,7 @@ User commands:
 - `/roll [NdM ...]` rolls dice into the current room; bare `/roll` defaults to `d20`, caps are 100 dice per group and 1000 sides.
 - `/search [query]` opens the Ctrl+/ modal in message-search mode, pre-filled with `?query`. Parsed in `submit_composer`, drained via `take_requested_message_search` in `handle_post_submit_requests` (the modal is App-owned).
 - `/summary` asks the AI for a catch-up of the visible public room, from when you last left the app on this device (24h when the device has no mark), or exactly the window you type (`/summary 6h`, `/summary 90m`, up to 48h); see `../ai/CONTEXT.md`, Summary. `/history` opens the scroll-back modal, at the first message you missed when this session has an AFK line for the room; see `CONTEXT.md` §14 History Modal.
+- `/bulletin` opens the bulletin, the house's news for the week: the operator's announcements, then the headlines the house lists (`app/bulletin`, App-owned modal). Parsed in `submit_composer` into `requested_bulletin`, taken on the same key by `handle_post_submit_requests` (`bulletin::svc::open_from_command`).
 - `/paper` opens The Late Edition, @graybeard's daily paper (`app/paper`, App-owned modal); `/paper YYYY-MM-DD` opens an older edition if one was printed (`←`/`→` inside the paper leaf between editions, all in `app/paper`); `/paper print|preview|reset` are admin-only and banner for anyone else. Parsed in `submit_composer` into `requested_paper`, drained by `paper::svc::tick`.
 - `/voice` joins the enabled voice channel for the active room; `/mute` toggles paired-CLI mic mute.
 - `/ultimate` opens owned Ultimate Spells.
@@ -252,7 +253,6 @@ and `permanent` is also accepted for `perma` slow-mode duration.
 | `c` | Copy selected message body |
 | `t` | Translate selected message; press again to collapse, again to reopen. A message already in your target language banners instead of spending a call. |
 | `g` | Open the gild tier picker on the selected message (your own message, a DM, a private room, or a game/stream chat banners the refusal instead of opening). In the picker: `j`/`k` or `1`-`3` pick a tier, `Enter` buys, `Esc` cancels. |
-| `o` | Go to the headline pinned to the room, the one its title shows: the cursor lands on the message, or the history modal opens on it when it is further back than the loaded tail (`CONTEXT.md` §9f). Nothing pinned, nothing happens |
 | `f` | Favorite/unfavorite the selected real room or live stream row (`/fav` does the same from inside a game's chat) |
 | `[` / `]` | Move the selected favorite up/down in the room rail |
 | `f` then `1..9` | Quick-react to selected message |
@@ -298,7 +298,6 @@ modals and the icon picker). Username profile-opens are debounced via
 | `i` | Compose in `#lounge` |
 | `j` / `k` / arrows | Move message selection |
 | `r` / `e` / `d` / `p` / `c` / `f` | Same selected-message actions as Home chat center |
-| `o` | Go to the headline pinned to `#lounge` (`CONTEXT.md` §9f) |
 | `Enter` | Reveal the selected message's `||spoilers||`; jump selected reply target when loaded |
 
 ### Synthetic Entries

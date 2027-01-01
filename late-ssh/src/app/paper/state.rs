@@ -5,7 +5,7 @@
 
 use std::collections::HashSet;
 
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::NaiveDate;
 use late_core::models::chat_room::{RoomKind, RoomVisibility};
 use late_core::models::job_posting::JobPosting;
 use late_core::models::paper::{PaperEdition, PaperRoomPage, PaperSectionKind, PaperStatus};
@@ -21,9 +21,17 @@ use crate::app::jobs::state::{PAPER_MATCHES, match_tail, posting_count_label};
 /// activity, bumped rooms first. A cap, so the paper stays a paper and
 /// not the whole site.
 pub(crate) const PAPER_ELSEWHERE_LIMIT: usize = 3;
-/// How many of yesterday's `#announcements` posts the paper prints, the
-/// newest ones. A day with more than this is not a day anyone has had.
-pub(crate) const PAPER_ANNOUNCEMENTS_LIMIT: i64 = late_core::models::paper::ANNOUNCEMENTS_LIMIT;
+
+/// One ask a session waits on: what asked, and the id its answer carries.
+/// Every answer rides one channel to every session, so the id is how a
+/// session takes its own: two sessions of one account logging in together
+/// each get the answer to their own claim, the winner its paper and the
+/// other the word that today's pop is spent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Awaited {
+    pub trigger: PaperTrigger,
+    pub ask: Uuid,
+}
 
 /// The paper's per-session state, owned by `App`.
 pub(crate) struct PaperState {
@@ -33,9 +41,9 @@ pub(crate) struct PaperState {
     /// Armed at boot for returning readers with the tweak on; fires once
     /// the splash is down.
     pub(super) login_pop_pending: bool,
-    /// The trigger whose result this session still wants. Closing the
-    /// "at the press" modal clears it, so a late answer is dropped.
-    pub(super) awaiting: Option<PaperTrigger>,
+    /// The ask whose result this session still wants. Closing the "at the
+    /// press" modal clears it, so a late answer is dropped.
+    pub(super) awaiting: Option<Awaited>,
     /// A ready paper that arrived while a newcomer's tour held the keys.
     pub(super) pending_modal: Option<PaperModal>,
 }
@@ -43,6 +51,13 @@ pub(crate) struct PaperState {
 impl PaperState {
     pub(crate) fn modal_visible(&self) -> bool {
         self.modal.is_some()
+    }
+
+    /// The paper is on its way to the screen: the login pop armed, asked
+    /// for, or waiting its turn behind the opening sequence. Another pop
+    /// (`app/bulletin`) waits for it.
+    pub(crate) fn is_opening(&self) -> bool {
+        self.login_pop_pending || self.awaiting.is_some() || self.pending_modal.is_some()
     }
 
     /// Another box took the paper's place after the opening: a comeback
@@ -59,7 +74,11 @@ impl PaperState {
         let Some(modal) = self.modal.take() else {
             return;
         };
-        if modal.at_the_press || self.awaiting == Some(PaperTrigger::Browse) {
+        let leafing = match self.awaiting {
+            Some(Awaited { trigger, .. }) => trigger == PaperTrigger::Browse,
+            None => false,
+        };
+        if modal.at_the_press || leafing {
             self.awaiting = None;
         }
     }
@@ -159,15 +178,6 @@ impl PaperModal {
     }
 }
 
-/// One of yesterday's `#announcements` posts, printed word for word: the
-/// operator's own text, never rewritten by the press.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PaperAnnouncement {
-    pub author: String,
-    pub posted_at: DateTime<Utc>,
-    pub body: String,
-}
-
 /// NEW WORK as read for one reader: what went active on the covered day,
 /// and this reader's card and matches. The one per-reader selection in
 /// the paper; the rows it selects from were released once for everyone.
@@ -185,14 +195,11 @@ pub struct PaperWork {
 }
 
 /// Everything the layout needs from the session: the edition's rows, the
-/// pages read at open time (announcements, new work), and how this
+/// page read at open time (new work), and how this
 /// reader's rail is ordered (favorites first, as the rail draws them),
 /// which rooms they are in, and which rooms carry a shop bump.
 pub(crate) struct PaperLayout<'a> {
     pub edition: &'a PaperEdition,
-    /// Yesterday's announcements, oldest first; empty on a day the
-    /// operator said nothing.
-    pub announcements: &'a [PaperAnnouncement],
     /// Yesterday's job releases as they concern this reader; `None`
     /// prints no NEW WORK section (the job feed off, a preview).
     pub work: Option<&'a PaperWork>,
@@ -371,14 +378,12 @@ fn work_lines(work: &PaperWork) -> Vec<PaperLine> {
     }
 }
 
-/// The whole paper, top to bottom: byline, yesterday's announcements
-/// verbatim, yesterday in numbers, new work, your rooms in rail order,
+/// The whole paper, top to bottom: byline, yesterday in numbers, new work, your rooms in rail order,
 /// elsewhere, what we were reading, outside, and a footer naming the
 /// rooms that were quiet or still at the press.
 pub(crate) fn lay_out(layout: PaperLayout<'_>) -> Vec<PaperLine> {
     let PaperLayout {
         edition,
-        announcements,
         work,
         rail_order,
         member_room_ids,
@@ -392,24 +397,6 @@ pub(crate) fn lay_out(layout: PaperLayout<'_>) -> Vec<PaperLine> {
         ),
         PaperInk::Faint,
     )]];
-
-    // The operator's word comes first and comes whole: every post from
-    // #announcements in the window, as written, no column and no jab.
-    if !announcements.is_empty() {
-        lines.push(PaperLine::new());
-        lines.push(heading("ANNOUNCEMENTS"));
-        for announcement in announcements {
-            lines.push(PaperLine::new());
-            lines.push(vec![
-                PaperSpan::new(format!("@{}", announcement.author), PaperInk::Title),
-                PaperSpan::new(
-                    format!(" · {}", announcement.posted_at.format("%H:%M")),
-                    PaperInk::Meta,
-                ),
-            ]);
-            lines.extend(column_lines(&announcement.body));
-        }
-    }
 
     // YESTERDAY ON LATE.SH: the covered day in numbers, late.sh's own
     // rows and nobody's prose, so it goes above the columns and is the

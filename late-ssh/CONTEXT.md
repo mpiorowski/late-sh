@@ -48,6 +48,7 @@ late-ssh/src/
     terminal_backend.rs                   GlyphIsolatingBackend
     activity/ notify/ presence/ help_modal/ ai/ common/ pet/ profile/ pot/ ...
     comeback/                             the box a newcomer's return day owes, three in all (own CONTEXT.md)
+    bulletin/                             the house's news in one modal, popped once a day on open sessions (own CONTEXT.md)
 ```
 
 Root glue rule: a root file holds a domain's state and delegates to it. The
@@ -377,10 +378,10 @@ removes a required secret follows the deploy skew rule in `infra/RUNBOOK.md`.
   per user and event shape for 30 minutes, and posts survivors as `system` user
   messages marked `chat_messages.is_activity` (bodies start `· ` for IRC).
   Its twin `lounge_headline` builds the headlines, unmarked `system`
-  messages that read, page, search and count like any message, and are
-  pinned to the room's title for two hours; every headline the house
-  posts, the feed's and the others, is a variant of `Headline`
-  (`app/chat/CONTEXT.md`, Headlines And Their Pins). The TUI
+  messages that read, page, search and count like any message; every
+  headline the house posts, the feed's and the others, is a variant of
+  `Headline`, which also says whether the bulletin lists it
+  (`app/chat/CONTEXT.md`, Headlines; `app/bulletin/CONTEXT.md`). The TUI
   diverts activity lines into the composer-gap ticker
   (`app/chat/CONTEXT.md`); history, search, unread counts, `/summary` and
   the paper skip them by the mark; IRC sees plain PRIVMSGs. `ActivityKind::GameScored` events (scores, settled hands) feed
@@ -533,7 +534,10 @@ a no-op twin when built without `otel`.
   `look_around`; the `done` stop is how many saw it),
   `late_ssh_comeback_moments_total{moment,beat}` (a return day's box,
   `app/comeback/CONTEXT.md`: shown, taken or skipped; `/comeback` reruns
-  are not counted) and
+  are not counted),
+  `late_ssh_bulletin_opens_total{result}` (reads of the bulletin: `pop`,
+  `command` and `row` had one to show, `already_seen`, `nothing`,
+  `turned_off` and `failed` did not, `app/bulletin/CONTEXT.md`) and
   `late_ssh_session_ends_total{tenure,screen}` (the screen that was up when
   a session ended: the last thing a newcomer saw). The Grafana "Newcomers"
   row (`monitoring/dashboards/observability.json`) reads these plus the

@@ -83,7 +83,7 @@ async fn gild_key_refuses_before_opening_the_picker_outside_public_rooms() {
             reply_to_message_id: None,
             reply_to_user_id: None,
             is_activity: false,
-            pinned_until: None,
+            is_headline: false,
             room_id,
             user_id: Uuid::now_v7(),
             body: "worth paying for".to_string(),
