@@ -44,7 +44,7 @@ Minecraft is not a door. Nothing runs inside `late-ssh` and there is no proxy, P
 - `ONLINE_MODE=TRUE`: Mojang/Microsoft account verification. Offline or cracked clients are refused.
 - `ENABLE_WHITELIST` + `ENFORCE_WHITELIST`: whitelist always on, even with an empty seed list, and removing a player kicks them at once.
 - Seeds: GitHub variables `MINECRAFT_WHITELIST` and `MINECRAFT_OPS` on the `production` environment (comma-separated Java usernames), passed as `TF_VAR_*` by `terraform.yml`. They are MERGEd into the on-disk lists at boot, so they only take effect on an infra apply plus restart, and removing a name there does not remove the player.
-- Day-to-day: `scripts/minecraft_whitelist_add.sh name...` checks each name against the Mojang API, runs `whitelist add` over RCON (instant, no restart, persisted to `whitelist.json`), prints the list, and prints the `gh variable set` command for any name the seed variable is missing. Removal and ops go through RCON directly (below).
+- Day-to-day: `scripts/minecraft_whitelist_add.sh name...` checks each name against the Mojang API, runs `whitelist add` over RCON on the `late-sh-r` kubectl context whatever the current one is (`KUBE_CONTEXT` overrides; instant, no restart, persisted to `whitelist.json`), prints the list, and prints the `gh variable set` command for any name the seed variable is missing. Removal and ops go through RCON directly (below).
 - Players request access by DMing a moderator (`/dm`) with their exact Java Edition username, as the card says.
 
 ## Protection and world rules

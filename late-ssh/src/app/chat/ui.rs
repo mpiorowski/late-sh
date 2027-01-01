@@ -1983,15 +1983,15 @@ fn ensure_chat_rows_cache(
             Some(_) => width.saturating_sub(PORTRAIT_GUTTER).max(1),
             None => width,
         };
-        // The rows sit behind the message's pad cell and one more. The
-        // cache is keyed on the minute, so a fold needs nothing to call it.
+        // The rows sit behind the message's pad cell. The cache is keyed on
+        // the minute, so a fold needs nothing to call it.
         let video_lines;
         let image_lines = match ctx.inline_images.get(&msg.id) {
             Some(InlinePreview::Video(video)) => {
                 video_lines = video_preview_lines(
                     video,
                     card_form(msg.created, Utc::now()),
-                    text_width.saturating_sub(2),
+                    text_width.saturating_sub(1),
                 );
                 Some(video_lines.as_slice())
             }
