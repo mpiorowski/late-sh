@@ -7,7 +7,7 @@ use super::model::Cargo;
 use crate::app::atlas::base::{store, stowage};
 use crate::app::atlas::content::foes::FoeId;
 use crate::app::atlas::content::model::Hold;
-use crate::app::atlas::expedition::{Salvage, Survey};
+use crate::app::atlas::expedition::{Light, Salvage, Survey};
 use crate::app::atlas::house::model::{Deed, HouseMap, OwnedWreck, WorldPhase};
 use crate::app::atlas::ship::model::{Item, Ship};
 use crate::app::atlas::site::Rarity;
@@ -42,7 +42,8 @@ impl Came {
 }
 
 /// What beating `foe` at `at` leaves: its loot by how rich the sector is,
-/// and by luck something of the sector's tier.
+/// and by luck something of the sector's tier. Rounded up, so it is always
+/// more than the [`bounty`] on the same foe.
 pub(super) fn loot(
     map: &HouseMap,
     at: Coord,
@@ -62,18 +63,18 @@ pub(super) fn loot(
         true => vec![any_item(map, at, dice)],
         false => Vec::new(),
     };
-    let salvage = arm(ship, loot.salvage.0 * share / 100);
+    let salvage = arm(ship, (loot.salvage.0 * share).div_ceil(100));
     cargo.stow(Cargo { salvage, items }, hold(ship))
 }
 
-/// What beating `foe` on a hunt pays: less than the same one leaves in the
-/// dark, where there is a sector to light as well.
+/// What beating `foe` on a hunt or a dim sector pays: less than the same one
+/// leaves in the dark, where there is a sector to light as well.
 pub(super) fn bounty(foe: FoeId, ship: &Ship) -> Salvage {
-    arm(ship, foe.spec().loot.salvage.0 * 100 / 100)
+    arm(ship, foe.spec().loot.salvage.0)
 }
 
-/// What is brought away from a hunt at `at`: the bounty, and half as often as
-/// from a nest something of the sector's tier.
+/// What is brought away from a hunt or a dim sector at `at`: the bounty, and
+/// half as often as from a nest something of the sector's tier.
 pub(super) fn trophy(
     map: &HouseMap,
     at: Coord,
@@ -96,8 +97,9 @@ pub(super) fn any_item(map: &HouseMap, at: Coord, dice: &mut Dice) -> Item {
 }
 
 /// What lies at `at` is dealt with: light it if it is dark, find its main
-/// site, and take in every wreck. Somebody else may have lit it since the
-/// ship came, and in a finished world nothing is lit any more.
+/// site, and take in every wreck. One the dark had taken has nothing left to
+/// find. Somebody else may have lit it since the ship came, and in a finished
+/// world nothing is lit any more.
 pub(super) fn clear(
     map: &HouseMap,
     me: CaptainId,
@@ -110,11 +112,42 @@ pub(super) fn clear(
         WorldPhase::Closed { .. } => return Came::nothing(),
     }
     let mut came = Came::nothing();
-    if !map.chart.is_lit(at) {
-        came.deeds.push(Deed::Lit { at });
-        if map.world.sector(at).site(SiteSlot::Main).is_some() {
-            came.add(find(map, at, SiteSlot::Main, ship, cargo));
+    match map.chart.survey(at) {
+        Survey::Dark | Survey::Scouted => {
+            came.deeds.push(Deed::Lit { at });
+            if map.world.sector(at).site(SiteSlot::Main).is_some() {
+                came.add(find(map, at, SiteSlot::Main, ship, cargo));
+            }
         }
+        Survey::Taken { .. } => came.deeds.push(Deed::TakenBack { at }),
+        Survey::Lit { .. } => {}
+    }
+    came.add(recover(map, me, at, ship, cargo));
+    came
+}
+
+/// The shade on a sector that was dim when the fight for it began is beaten:
+/// it is held, or taken back if the night fell since, unless somebody else
+/// was first.
+pub(super) fn keep(
+    map: &HouseMap,
+    me: CaptainId,
+    at: Coord,
+    ship: &Ship,
+    cargo: &mut Cargo,
+) -> Came {
+    let mut came = Came::nothing();
+    match map.chart.survey(at) {
+        Survey::Lit {
+            light: Light::Dim, ..
+        } => came.deeds.push(Deed::Held { at }),
+        Survey::Taken { .. } => came.deeds.push(Deed::TakenBack { at }),
+        Survey::Lit {
+            light: Light::Steady,
+            ..
+        }
+        | Survey::Dark
+        | Survey::Scouted => {}
     }
     came.add(recover(map, me, at, ship, cargo));
     came
@@ -192,17 +225,19 @@ pub(super) fn glean(map: &HouseMap, at: Coord, ship: &Ship, cargo: &mut Cargo) -
 /// are found or the sector is dark.
 pub(super) fn next_hidden(map: &HouseMap, at: Coord) -> Option<SiteSlot> {
     match map.chart.survey(at) {
-        Survey::Dark | Survey::Scouted => None,
+        Survey::Dark | Survey::Scouted | Survey::Taken { .. } => None,
         Survey::Lit {
             one_found: false, ..
         } => Some(SiteSlot::Hidden(HiddenSlot::One)),
         Survey::Lit {
             one_found: true,
             two_found: false,
+            ..
         } => Some(SiteSlot::Hidden(HiddenSlot::Two)),
         Survey::Lit {
             one_found: true,
             two_found: true,
+            ..
         } => None,
     }
 }

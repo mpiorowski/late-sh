@@ -24,6 +24,7 @@ use crate::app::atlas::fight::model::{Fight, FightEnd};
 use crate::app::atlas::house::model::Deed;
 use crate::app::atlas::ship::model::Item;
 use crate::app::atlas::unit::{ExpeditionId, Level, SiegeId, WreckId};
+use crate::app::atlas::voyage::rumour::Ring;
 use crate::app::atlas::world::{Coord, Danger, Dice, Distance, SiteSlot};
 
 /// A trip with the captain at the helm.
@@ -37,7 +38,8 @@ pub struct Voyage {
     pub came_from: Coord,
     pub cargo: Cargo,
     pub now: Situation,
-    /// The sectors this trip lit, in order.
+    /// The dark sectors this trip lit, in order. One that was lit when the
+    /// ship came is none, whatever the night did to it in the meantime.
     pub lit: Vec<Coord>,
     pub launched_at: DateTime<Utc>,
     pub(in crate::app::atlas) dice: Dice,
@@ -83,6 +85,13 @@ pub enum Stakes {
     /// One of the captain's hunts of the day (`voyage::hunt`), in a lit
     /// sector. Winning lights nothing.
     Hunt,
+    /// The shade on a dim sector, for the pay of a hunt. The first to win
+    /// holds it, or takes it back if the night fell in the middle of the
+    /// fight. It took no jump to begin, so none is given back.
+    Hold,
+    /// The shade in a sector the dark took. It pays as a nest does, also when
+    /// somebody else takes the sector back first.
+    TakeBack,
     /// One of the Old Signal's voices.
     Voice {
         voice: VoiceId,
@@ -122,8 +131,8 @@ pub struct Adrift {
     pub tow_at: DateTime<Utc>,
 }
 
-/// A trip handed to the autopilot. It flies through lit space, meets
-/// nothing, and keeps the cargo.
+/// A trip handed to the autopilot, which meets nothing and keeps the cargo,
+/// or a ship on its tow from a base with no road home.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Homeward {
     pub to: Coord,
@@ -154,6 +163,9 @@ pub struct ExpeditionReport {
     pub brought: Cargo,
     /// The sites it is the finder of.
     pub finds: Vec<SiteSlot>,
+    /// The rumours it came back with, as they were told.
+    #[serde(default)]
+    pub heard: Vec<Ring>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -161,12 +173,17 @@ pub struct ExpeditionReport {
 pub enum ExpeditionEnd {
     /// It beat what was there, and the sector is lit.
     Won { foe: FoeId },
+    /// It beat the shade on a dim sector, which is lit as before.
+    Held { foe: FoeId },
+    /// It beat the shade in one the dark had taken, which is lit again.
+    TookBack { foe: FoeId },
     /// An event, by its safe choice the first time a ship comes to it. The
     /// sector is scouted: it takes a captain to settle it.
     Event { event: EventId },
     /// Nothing was there. The sector is lit.
     Still,
-    /// It lost or fled, and came home hurt. The sector is scouted.
+    /// It lost or fled, and came home hurt. A dark sector is scouted; one the
+    /// dark is on, or took, is as it was.
     TurnedBack { foe: FoeId },
     /// Somebody else had lit the sector by the time it came.
     AlreadyLit,
@@ -194,6 +211,14 @@ pub enum Encounter {
     OldSignal,
 }
 
+/// What came with the dark to a sector it is on or took, the same for
+/// whoever comes (`encounter::shade`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Shade {
+    pub foe: FoeId,
+    pub condition: Option<ConditionId>,
+}
+
 /// What a captain may be shown of a sector (`encounter::known`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Known {
@@ -203,10 +228,14 @@ pub enum Known {
         exact: bool,
     },
     Scouted(Holds),
-    /// `lock` is one nobody has opened yet.
+    /// `lock` is one nobody has opened yet, and `shade` what is on a dim
+    /// one.
     Lit {
         lock: Option<LockId>,
+        shade: Option<Shade>,
     },
+    /// The dark took it back. What was found there is still on the map.
+    Taken(Shade),
 }
 
 /// The cargo of a lost ship, where it fell.
@@ -254,7 +283,17 @@ pub enum HelmOrder {
     Defend {
         siege: SiegeId,
     },
+    /// Fight the shade on the dim sector the ship is in.
+    Hold,
     Face(Facing),
+    /// From the counter of the station the ship is at, for its price in the
+    /// bank. It goes in the hold.
+    Buy {
+        item: Item,
+    },
+    /// Have the docked ship towed home from a base with no road to it. It
+    /// costs nothing but the time.
+    TowHome,
 }
 
 /// Which part of the Old Signal to fight.
@@ -278,6 +317,8 @@ pub struct HelmDone {
     /// For the service to write and log, in order.
     pub deeds: Vec<Deed>,
     pub told: Told,
+    /// The rumours that came with it, for the captain alone.
+    pub heard: Vec<Ring>,
 }
 
 /// What the captain is told of it.
@@ -321,8 +362,8 @@ pub enum Told {
     FuelPassed {
         fuel: Fuel,
     },
-    /// A wave of a siege, a part of the Old Signal or a hunt the ship has
-    /// come to: the fight is on.
+    /// A wave of a siege, a part of the Old Signal, or a hunt or a shade the
+    /// ship has come to: the fight is on.
     Faced {
         foe: FoeId,
     },
@@ -330,6 +371,14 @@ pub enum Told {
         lands_at: DateTime<Utc>,
     },
     SentOut {
+        lands_at: DateTime<Utc>,
+    },
+    Bought {
+        item: Item,
+        price: Salvage,
+    },
+    /// On the way home from a base with no road.
+    Towed {
         lands_at: DateTime<Utc>,
     },
 }
@@ -378,6 +427,8 @@ pub enum HelmRefusal {
     /// Home, or a base.
     NothingThere,
     NoSiege,
+    /// The dark is not on this sector, or not any more.
+    NotDim,
     /// They have won their fight in this one.
     AlreadyWon,
     /// They have fought this one today and did not win it.
@@ -386,6 +437,18 @@ pub enum HelmRefusal {
     NotSinging,
     /// Nobody is adrift there.
     NobodyAdrift,
+    /// No counter is open where the ship is: no station, or none that is lit.
+    NoStation,
+    /// This station does not keep it.
+    NotKept,
+    NotEnoughSalvage {
+        cost: Salvage,
+        have: Salvage,
+    },
+    /// No room for a gun or a part.
+    HoldFull,
+    /// The ship is home, or can be moved there at once.
+    RoadHome,
 }
 
 /// The clock a rule goes by.

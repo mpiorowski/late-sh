@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use super::content::stations::{Ground, StationId};
 use super::site::{Rarity, SiteKind};
 use super::world::{
     Coord, Danger, Distance, FORECAST_EXACT_AT, HEIGHT, HOME, HiddenSlot, Richness,
@@ -34,6 +35,7 @@ fn letter(kind: SiteKind) -> char {
         SiteKind::Wreck => '&',
         SiteKind::Ruin => '#',
         SiteKind::Anomaly => '@',
+        SiteKind::Station(_) => '$',
     }
 }
 
@@ -132,6 +134,8 @@ fn sites_are_as_rare_as_promised() {
             let sector = world.sector(at);
             let sites = SLOTS.map(|slot| sector.site(slot).map(|site| site.kind.rarity()));
             match sites[0] {
+                // Put where it is, and no luck of anybody's.
+                Some(_) if world.station(at).is_some() => {}
                 Some(rarity) => main.push((at.is_deep(), rarity)),
                 None => {
                     empty += 1;
@@ -174,6 +178,56 @@ fn sites_are_as_rare_as_promised() {
     );
     let empty = 100 * empty / (empty + main.len());
     assert!(empty <= 15, "{empty}% of sectors are empty");
+}
+
+/// Seven, spread from the shallows to the source, each the main site of its
+/// sector, and one of them the answer to a voice of the Old Signal.
+#[test]
+fn every_world_hides_seven_stations() {
+    let mut kinds: HashSet<StationId> = HashSet::new();
+    for seed in 0..300 {
+        let world = World::new(WorldSeed(seed));
+        let source = Coord::all().find(|at| world.is_source(*at));
+        let source = source.expect("a world has a source");
+        let mut stood = [0; 4];
+        for (i, station) in world.stations().iter().enumerate() {
+            let (kind, at) = (station.kind, station.at);
+            let (out, from_source) = (at.distance(HOME), at.distance(source));
+            let ground = if (Distance(2)..=Distance(4)).contains(&from_source) {
+                stood[3] += 1;
+                Ground::NearSource
+            } else if at.is_deep() {
+                stood[2] += 1;
+                assert!(out < source.distance(HOME), "seed {seed}: too far out");
+                Ground::Deep
+            } else if out > Distance(4) {
+                stood[1] += 1;
+                Ground::BeforeWall
+            } else {
+                stood[0] += 1;
+                assert!(out > Distance(2), "seed {seed}: on the doorstep");
+                Ground::Shallows
+            };
+            assert!(
+                kind.spec().stands.contains(&ground),
+                "{kind:?} in {ground:?}"
+            );
+            let site = world.sector(at).site(SiteSlot::Main).expect("its site");
+            assert_eq!(site.kind, SiteKind::Station(kind));
+            for other in &world.stations()[i + 1..] {
+                assert_ne!(kind, other.kind, "seed {seed}");
+                assert!(at.distance(other.at) >= Distance(6), "seed {seed}");
+            }
+            kinds.insert(kind);
+        }
+        assert_eq!(stood, [1, 2, 3, 1], "seed {seed}");
+        let mut all = world.stations().iter();
+        assert!(
+            all.any(|station| station.kind.spec().answers.is_some()),
+            "seed {seed} has no answer"
+        );
+    }
+    assert_eq!(kinds.len(), StationId::ALL.len(), "some are never met");
 }
 
 /// The heat map leads to one place: a single site reads 100, it is an
@@ -385,27 +439,27 @@ riiSiggirrObb.rribTbOrbgb.i.O..g.gOHrb#SrH..biSg...bb.SiOggSrrTb
 rH%brOirTHigiggrr.brOb%iiri#.rr#ibgi#.rbb&Tr.#TrgHTr@gbHHbig&.Tb
 bbb.Hbr.H#ig..giTir#rbiT#bbb.gbirbrggrgr.T..Tb.b#.%g&TbTTrSigibr
 gri.gb.gSbri#brrHbr.T.gHg.ibbi.rrgbrriggi.rggiSibSiig@gbOb.bTTii
-&grbrgT.bb@Hg.gbrggiirSibbbSii..%irSgirTTrb..rbbr@gOb#.Si&&&#gHr
-r&#iTgiiiHSbr.brrrgbr%bbi.ibr#OOSH.r.irgggbSiib.birigi.bSbSbi%@&
+&grbrgT.bb@Hg.$brggiirSibbbSii..%irSgirTTrb..rbbr@gOb#.Si&&&#gHr
+r&#iTgiiiHSbr.brrrgbr%bb$.ibr#OOSH.r.irgggbSiib.birigi.bSbSbi%@&
 iHHH.bigbi.gbi.#i#b%b.HOgrSi%irbrHbbr..bgriSHgg#Tggri@iiibr#OS@.
-HggS.giTr%bgbb.#&g#biOgigHTg.bb%OS..rbiOrgbSigi.iTbObTrTirgS#S.b
+HggS.giTr%bgbb.#&g#biOgigHTg.bb%OS..rbiOrgbSig$.iTbObTrTirgS#S.b
 bHir%bbS%i.rTrbrribTHggSgrHb#r#rriOH.grTiiirOgH.STgHOr@%r.grgSO.
 ig.@Sb%T&Sb&ibbiTrgH.SggSbbrggb%igiirribSri.i.gSHgi.HgbS.HS%b.#.
-&gb@%.igSTbg.rHgTb.OTrbHirigrigTggg.i.grOiiObT.b@rb.i&.g.rbg%Sbi
+&gb@%.igSTbg.rHgTb.OTrbHirigrigTggg.i.grOiiObT.b@rb.i&$g.rbg%Sbi
 SbirTbgH#ii.rH&i#griT.gbbibOrH@%gbOirbbbgg.rggrr.Tbbrbg%b@b.bbg%
 bib&r.TigHbi%riTrgiggOb.rHbibbiHiggrgiOiSTbrgrriibO#T#grrrSgrrgr
 .r.b.HibrHrrT%rii#rgSbgiHbiOiTggbgb.b.r.%SgSgTr#S#SbOg#igHgir&i.
 gigHr.rg..iOO.TigSrHgiirirH.iribO%#bSbb.bigigbb.i%Tib.%SriOribST
-gir.&ggbigrSii.TgrgirOgb%igb.ibgibbHbbObigirbirrOg@.i%bi.bbrib#r
+gir.&ggbigrSii.TgrgirOgb%igb.ibgibb$bbObigirbirrOg@.i%bi.bbrib#r
 rrggHbiT.gOgi&Sbbrrbg.rbi%..rbgi.&gbiOrgbirr#rH#bS.bgOiibggrrgiT
 ibSr.gOi.SrggiObgOig%biig.#rgrgigTri#ibrii.g.T.grrg@iOrr.bbbii.O
 TH.i%Si%HSrbgbbOb&b.rriigggirgrOggib.bHOrrO.rbgSrH#bbigbr%...Oib
 iriggigrHgO.ibOS&i%HbbgHTrO&r%bbiri.g.rr.rbbiirg.bi.SHgigrg&igrO
 brr.HTTigr#HObTi.rgiOig%bgig&Trbgii&OSiOgibgbirbbHHrbHigbrggggOi
-.br&iSH&OOggi.Ob@rgbiTS.Tirgi.ggbHHgg.bgbbir%%brriTb#irTrO.gTbrT
+.br&iSH&OOggi.$b@rgbiTS.Tirgi.ggbHHgg.bgbbir%%brriTb#irTrO.gTbrT
 big%g..Tbirgrrib..iSbiiTgTrgribbiOSbSgrrbTgbirrHii#bTi&.bbi.gHOO
 ..SrgH.iO.i.ggHbr..ir.r..bigbgbSggHiggrbTbHrbigiigObirTbgrg%ggbO
-bHOgigggTgSi.Hgggriigig#ObTbrrgSb.ggriOi#g&..Trr@ii&Hg..biHO.rg@
+bHOgigggTgSi.Hgggriigig#O$TbrrgSb.ggriOi#g&..Trr@ii&Hg..biHO.rg@
 @.gSg&ggSrrrgbbbibibigSrbbrrOiSHT.gi.brrgirgg.SObgH.@grbg%..b.iH
 .ri.ii&O%Tbr@giHrgiirgrSggir.gHirigiggrgbbrSr.gr&.Hb#igb%brT.SiT
 #TiHiSii.rSibb@i#giiHrr&gbSSbSTib.rggTOTiHgOgiib%iOgbTbibSig.@iT
@@ -424,7 +478,7 @@ b#.T.g.....S..O.b.....S.........g.bgHTO..gT.....r.bgr..i.S...r..
 Tri.....i.Srr&...OO...bb..b..TTg&.........br.iT.g.%........#gg..
 H...Tg...H.....r.g.S...i.T.rO...g........g..O...riOi.O.H..T.S.O.
 ...i...i...r..g..........O.i........g.H@b.i.....rg....i..rg&i.b.
-@.b...&i.b@...b.H..birS.b..r.&...S.....bb......&.g...H.g.i%b&..O
+@.b...&i.b@...b.H..birS.b..r.&...S.....bb......&.g...Hig.i%b&..O
 ....S.Or......bO.igr....r.H.......r.i.g.i.....T..b....r...r..iib
 .O#T...HH...i..gHbr.g......i.grgTg.HOH.............HS..#.bb.igO.
 ......T..Orb.T.Tii.O..bT...S....b........O.g..&SH......gT..O....
@@ -556,7 +610,7 @@ heat
 1423.310212312.4213121120243.33324..55456656678.88899999998888.6
 3142201403.3120043131401031243343434.5555667777.788899*99.88777.
 50.53225141400002034.0223232233333344666667.7.88888.9999.8888.7.
-23544.423442.02020.2321113322224554.4.56667778.7888.99.9.9888777
+23544.423442.02020.2321113322224554.4.56667778.7888.9999.9888777
 52255314543.141014041.31323323443335556566.67777.8898899888.8776
 23313.52613242114422214.2122344534556556667667778888888898888767
 .5.1.651261351133153223443333444446.6.5.66677777888888888887877.
@@ -578,5 +632,5 @@ heat
 3732.6653745522344755665556745465557755577767477..666465565..463
 050322165363634345467767.6567746565666556566545.6565.565653.5554
 3.32..65376222575.3754.5757467566675556745757555554.6663644533.3
-digest 1861b99ac44e7be5
+digest 796d4a52368d30d0
 ";

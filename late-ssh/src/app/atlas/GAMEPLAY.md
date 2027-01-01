@@ -39,7 +39,8 @@ trip. The difference is that our map stays, and everyone shares it.
    it is worth less than a thing they can.
 5. **Nothing is lost for good while you are away.** Crew die and cargo is
    lost only with the captain at the helm. A ship on autopilot can fail,
-   never be ruined.
+   never be ruined. Ground the dark takes can be taken back, and a name is
+   never lost.
 6. **Co-op only.** No player takes anything from another player.
 7. **Plain words on screen.** Every noun reads without a manual: ship, hull,
    power, crew, fuel, salvage, static, glyph, outpost, the wall, the source.
@@ -67,8 +68,9 @@ spends two minutes a day and still lights the map.
 
 - The map is 64 by 32 sectors with home near the middle, a function of the
   world's seed. A sector is **dark** (nobody cleared it), **scouted**
-  (someone met what is there and left: it is known, not cleared) or **lit**
-  (cleared, safe, its main site found).
+  (someone met what is there and left: it is known, not cleared), **lit**
+  (cleared, safe, its main site found) or **dim** (lit, with the dark on
+  it: one more night and it is lost).
 - Every sector has a danger (quiet, rough, storm), a richness, a main site
   and up to two hidden sites. The forecast for a dark sector gets better
   with lit neighbours.
@@ -77,6 +79,10 @@ spends two minutes a day and still lights the map.
   sector is real news: "a ghost frame at 41,12, bring spikes" is true for
   the next captain, and they can go home and refit for it.
 - **Lit sectors are safe.** Crossing one costs fuel and nothing else.
+- **Lit is not for ever.** At the edge, away from every base, the dark
+  takes ground back a little every night ("The dark takes ground back").
+- **Stations** are hidden in the dark, seven a world, each with something
+  sold nowhere else ("Stations").
 - **The wall** stands 14 sectors from home. Past it is **the deep**: glyphs
   are stronger, storms are common, finds are richer. For now nobody is
   stopped at the wall. The gate (who may cross) is a later layer.
@@ -294,6 +300,13 @@ Arriving in a dark or scouted sector starts what it holds:
   aboard. The outcome can be salvage, fuel, a hurt crew member, a new one,
   a part, a fight, or a look at the sectors around. An event belongs to whoever
   settles it first, and a captain who comes to it later finds it gone.
+  A bold choice is a bet. It can cost hull, fuel, a hurt hand or a fight
+  that starts badly, and over the events of a belt it pays about what it
+  costs and what the safe choice would have given, together. So it is
+  right for a sound ship and wrong for a battered one. A choice that asks
+  for a part, a system or a skill is the reward for having it, and pays
+  more than it costs. Nobody dies in an event, and the safe choice is
+  small and costs nothing. A choice with a sure price shows the price.
 - **Still.** Nothing but the site.
 
 Some sites stay and are **locked**: a sealed hold, a buried door, a dead
@@ -318,7 +331,9 @@ Flying there is a fight like any other; a win pays salvage and sometimes a
 part, and lights nothing. A hunt belongs to the captain it was offered to,
 so nobody takes another's, and they are different every day. Hunts are why
 a captain always has a real trip to fly, also on the days when the dark
-left in reach is more than their ship can take.
+left in reach is more than their ship can take. Hunts fit the whole ship,
+its systems, guns and parts together, never the reactor alone: a captain
+who buys power first is not sent what the rest of the ship cannot face.
 
 **Hidden sites.** A ship standing in a lit sector can spend a jump of fuel
 to search it: a chance, better with the scanner, of turning up the next
@@ -363,8 +378,10 @@ hidden site there. An expedition to a lit sector searches it the same way.
 - Outposts are how the border moves. A trip can only go as far as its tank
   from a base, so the house reaches the deep one outpost at a time.
 - **What an outpost costs follows the size of the house**: the number of
-  captains who played in the last week: ended a fight, lit a sector, had an
-  expedition land or gave to an outpost. A house of eight and a house of
+  captains who played in the last week: gave their ship an order, passed
+  on fuel, ended a fight or gave to an outpost. A ship that lands by itself
+  is not playing. The house pays the same for each
+  of them, and never for fewer than three. A house of eight and a house of
   forty should both reach the source in about the same number of weeks.
 
 ## Expeditions: the game while you are away
@@ -379,11 +396,17 @@ hidden site there. An expedition to a lit sector searches it the same way.
   the sector is scouted and the ship comes home hurt. An event sector is
   not lit by an expedition: the autopilot takes the safe choice once,
   scouts the sector and leaves the event for a captain at the helm.
+- An expedition can be sent to a dim sector to hold it, or to one the dark
+  took to take it back: the autopilot fights the shade there.
+- An expedition that lands far out sometimes brings a rumour of a station.
+  One that was turned back brings none.
+  It can find a station and cannot shop at one.
 - On autopilot no crew die and no wreck is left (pillar 5).
 - The ship is in one place: docked, on a hand flown trip, or on an
   expedition.
 - A captain in the middle of a hand flown trip can hand the helm to the
-  autopilot to bring the ship back to a base over real time.
+  autopilot to bring the ship back to a base over real time: six hours
+  from near, half a day from farther, a day from far out.
 
 ## Shared fights: sieges and the Old Signal
 
@@ -406,6 +429,103 @@ one the next day; winning is not limited.
   own wins. Every fight there is the hardest in the game and losing one is
   a wreck like any other. When the heart falls, the atlas is done.
 
+## The dark takes ground back
+
+The border moves both ways. What the house lights it has to hold, and the
+dark answers the house: the harder the house pushed yesterday, the more
+the dark takes tonight.
+
+- **Every night the dark marks sectors**: one for every two captains who
+  played the day before, rounded up, and never more than one in six of the
+  lit ground no base shelters, though one at least while any lies open.
+  Playing is giving the ship an order: a ship
+  that lands by itself is not playing. With nobody playing the dark marks
+  nothing, so a house on holiday comes back to the map it left.
+- **A marked sector is dim.** It is still lit in every rule: safe to
+  cross, good for a forecast, a road between bases. Everyone sees it on
+  the chart and in the log. Still dim at the next night, it goes dark.
+- **Which sectors.** Only the edge: lit sectors with dark beside them,
+  outside every base's shelter, the farthest from a standing base first.
+  Home shelters everything within four jumps (the doorstep and the
+  shallows), an outpost two, a yard three, a beacon four. So where the
+  house builds is where the map stays, and an outpost lost to a siege
+  takes its shelter with it.
+- **Holding a dim sector** is a fight like a hunt, open to everyone: a
+  shade of the kind that lives that far out. The first captain to win it
+  lights the sector again, is paid as for a hunt, and is on its card as
+  the one who held it. Whoever is still fighting for a dim sector when
+  the night takes it wins it back all the same, for the pay of a hunt.
+- **A sector the dark took** is dark again and holds a shade, never the
+  event or the find it had. The names on it stay, with their finders.
+  Whoever clears it lights it again and is on its card as the one who
+  took it back. It pays as a nest does, without a find. Whoever comes
+  second is paid the same, without the jump back.
+- **A road can be cut.** With dark between two bases, moving between them
+  is no longer free: somebody has to fly the gap and light it. Nobody is
+  stranded: from a base that is cut off, a captain can always have the
+  ship towed home for nothing, whether it is fit to fly or not. It takes
+  as long as an expedition that far out, and the ship is away for it.
+  Only a ship at an outpost that fell is home at once.
+- **What the dark never takes**: home, the sector an outpost stands on (a
+  siege is how the dark comes for those), anything in a base's shelter, a
+  name, a find, and anything in a finished world. A sector that was dim
+  when a base's shelter reached it stays dim until somebody holds it, and
+  is not lost while the shelter stands.
+- **The front is news.** The log and the card on the hub say what went
+  dim, what was held and what was lost: "The dark is on three sectors
+  past Cold Lantern."
+
+## Stations
+
+An outpost is built and gives reach. A station is found and gives
+something nobody else sells.
+
+- **A world hides seven stations**, placed by the seed: one in the
+  shallows, so every captain can reach one in the first week, two more
+  before the wall, three in the deep and one near the source. A station
+  is the main site of its sector: clear the sector and it is found, named
+  by its finder and drawn like any find.
+- **A station is not a base.** No repairs, no fuel, no banking, no
+  launching. It is a stop on a trip flown by hand: with the ship in its
+  sector the captain can go to its counter. No outpost can stand on a
+  station's sector: the trip there stays a trip.
+- **Each station keeps one or two signature things**: a gun or a part,
+  sold nowhere else and found nowhere else. A signature thing bends a rule nothing else bends, so it opens a
+  way through some fights that no other kit has. It is never simply
+  stronger: the rule under "Guns and parts" holds for it too.
+- **Paid from the bank**, at a fixed price, as often as the captain
+  comes. What is bought is cargo like any other until the ship docks or
+  the thing is fitted, and is lost with the ship.
+- **What a station keeps is known only to those who have been there.**
+  Everyone sees that a station was found, where, its name and its finder.
+  Its counter is shown only to a captain whose ship has stood in its
+  sector on a trip by hand. Telling the house is done in words, in chat:
+  knowing costs nothing, and the trip is still each captain's own to fly.
+- **Every world's stations are different.** The seed draws the seven
+  from a larger set of signature things, and where each stands, so what
+  was true in the last atlas is not true in this one.
+- **One of them matters at the end.** Among a world's stations is the
+  answer to at least one voice of the Old Signal: with it that voice is a
+  fair fight, without it a brutal one. The house has a reason to look.
+
+## Rumours
+
+A rumour says roughly where a station is that nobody has found yet.
+
+- A rumour is a ring on the captain's own chart, and the station is
+  somewhere inside it. A vague one is nine sectors across, a close one
+  five, and an exact one is the sector. The middle of a ring is not the
+  station.
+- **Where they come from**: the keeper of a station gives every captain
+  who comes one rumour of the nearest station nobody has found, so each
+  station leads to the next; an expedition that lands far out sometimes
+  brings one; some events have a choice that gives one; a recovered
+  wreck's log can hold one.
+- A second rumour of the same station makes the ring smaller.
+- A rumour is the captain's own: it is not in the log and not on the web.
+  The house hears of it when the captain says so. When the station is
+  found, every ring for it goes.
+
 ## The end, and the next atlas
 
 - The world closes: no launches, the map frozen, a last page listing every
@@ -422,7 +542,8 @@ one the next day; winning is not limited.
 - **Names** on sites, shown with the finder, on the map and on the card.
 - **The log**: the house's news in the atlas page, newest first. Sectors
   lit and named, outposts started and standing, sieges, wrecks and
-  recoveries, crew lost, locks opened, the Signal's voices falling.
+  recoveries, crew lost, locks opened, the Signal's voices falling,
+  stations found, sectors gone dim, held, lost and taken back.
 - **Cards**: a site's picture, name, finder, reading and place.
 - **The web atlas**: the whole map as a public page at `/atlas`, with
   every name and its finder, the outposts and who built and held them, the
@@ -431,6 +552,9 @@ one the next day; winning is not limited.
   chat, and its card in the game shows that address. The page keeps the
   dark dark: a dark or scouted sector says nothing of what it holds, ships
   are only counted, and log lines about wrecks, cargo and crew stay inside.
+  It shows the front, dim sectors and ground the dark took back, and a
+  found station as a find like any other: never what a station keeps, and
+  never a rumour.
 - **Notices**: a ship back from an expedition, a siege on, a wreck of
   yours recovered. On the atlas page and on its card in the Games hub.
 
@@ -464,9 +588,12 @@ one the next day; winning is not limited.
   because the house follows a bent signal reading the wrong way for
   months.
 - A captain at the helm has at least three fights worth flying to on every
-  day of the atlas, the first and the last. Measured: true for houses of
-  two and more; a captain alone in a world has two on a few of the first
-  days.
+  day of the atlas, the first and the last. Counted: the hunts of the day
+  the tank reaches, one of them harder on purpose, and plain fights the
+  ship is a match for within a trip of three dark sectors. Measured on a
+  house of four over six worlds: true on every one of 1,008 looks. The
+  first captain into a new world has them only behind the dark beside
+  home.
 - Nobody is ever locked out. A beaten captain can launch again the same
   day: a towed ship is patched to a third of its hull, a ship in at a base
   has a third of a tank, and home crews a ship up to two for nothing.
@@ -476,15 +603,81 @@ one the next day; winning is not limited.
 - Aim beats the autopilot, and timing beats aim. Measured in fights won in
   100 with a tier's own kit, autopilot, then aim, then aim with timing:
   55, 67 and 74 near home, 48, 55 and 69 in the mid belt, 47, 59 and 68
-  far out, 47, 54 and 69 in the deep, 36, 48 and 55 at the source.
+  far out, 47, 54 and 69 in the deep, 36, 48 and 55 at the source. The
+  source figures are not measured against the voices as they are now.
 - The starting ship has two different guns, so the first fight already
   asks which to use, and wins its first near fights played with care.
 - A player who only sends expeditions lights about a tenth of what a
   player at the helm does, and can afford the same ship a few weeks later.
-  Measured: 8 to 12 percent, and the ship of a helm's day 14 by about
-  day 65.
+  Measured: 8 to 12 percent. Missed for the ship: after twelve weeks it
+  is worth about nine tenths of the ship of a helm's day 14.
 - No gun, part or hull design wins more than two fights in three across
   the enemies of its tier on the autopilot.
+
+### The dark, stations and the world simulation
+
+Targets. The dark was measured by the world simulation on houses of
+eight, three worlds each, with no limit of one in six on a night, so the
+limit itself is not measured yet. Nothing here is measured for thirty,
+and the simulated captains have changed since, so every number is due a
+new run.
+
+- A house that plays every day keeps between two thirds and four fifths
+  of the ground it lights outside a base's shelter. Missed: a mean of 37
+  to 62 percent over a whole world, 62 to 95 in the first four weeks and
+  23 to 64 after. Late in a world only 10 to 18 sectors lie open and a night
+  still marked about four, which is what the limit is for.
+- The wall and the source come no more than a quarter later than they
+  would with no dark taking ground. Missed for the wall: day 21 without
+  the dark and day 29 with it, and later by more than a quarter in three
+  worlds of six. The source is not settled.
+- On two days in three there is a dim sector some captain can reach and
+  dares to hold. Measured: 82 to 98 days in 100.
+- With half of a house of eight still playing, no week ends with less lit
+  ground than it began with. Measured: no such week in 30. A full house
+  of eight had one in 48, and houses of four had one each.
+- A road between two bases is cut in fewer than one week in four.
+  Measured: one week in five, and nearly half the weeks of the worst
+  world.
+- A house that stops playing loses no more than what was dim on its last
+  night. Measured while a ship that landed still counted as playing: 5
+  to 8 sectors lost with 4 dim. Not measured since that count was put
+  right.
+- A house of eight finds its first station in the first week, and most
+  worlds have all seven found before the heart falls. Not measured.
+- A voice of the Old Signal is won about one time in five by a captain
+  who keeps time and has no answer to it, and about one in two with it.
+  Measured in fights won in 100: the hum 21 and 57 with a salt line, the
+  click 21 and 54 with a patient knock, the carrier 21 and 58 with fire
+  doors, the whisper 24 and 54 with a lead curtain.
+- No signature thing breaks the two in three rule above, and each is the
+  best answer to at least one enemy and of no use against another.
+  Measured: none goes over 62. The skeleton key's best answer is the lost
+  ferry, 69 to 83 in 100. The bilge valve is meant for the hive (20 to 41
+  on the autopilot in a small look, nothing for a hand that keeps time)
+  and the static stove for the snow (not measured as it is now).
+- Bold choices are balanced by judged prices, not by measured ones: what
+  they do to a house's salvage and hull is not measured yet.
+
+**The world simulation** is the tool all of "Pace" is measured with, and
+it has to be good enough to trust: a whole house played through the real
+rules, day by day, with nothing of the service or the database in it.
+
+- It plays any number of captains, each with a habit (at the helm every
+  day, a few days a week, weekends only, expeditions only, gone after a
+  week) and a hand (careless, aiming, timing: the routines the arena
+  holds).
+- It plays all of the game: trips, events and their choices, fights,
+  expeditions, hunts, outposts, sieges, the dark taking ground, stations
+  and rumours, the Old Signal, the end of a world.
+- One command runs a house, a seed and a number of days and prints a
+  report: the map day by day (lit, dim, lost, taken back, bases, roads
+  cut), what each captain did and has, where salvage came from and where
+  it went, which foes and events were met and how each went, and what was
+  found when.
+- It says what went wrong in plain lines: a captain with nothing to do, a
+  captain who cannot get going again, a day with no front, a station
+  nobody could reach, a house going backwards.
 
 ## Switched off until it is ready
 
@@ -493,12 +686,17 @@ atlas shows, no world opens and no loop runs.
 
 Left for later, on purpose: the deadchannel city as the home port, the gate
 at the wall for players with a bio and an invitation, the haunting,
-captains signing on as crew of each other's ships, and boarding the enemy.
+captains signing on as crew of each other's ships, boarding the enemy, and
+trades a station teaches one of the crew.
 
 ## Build state
 
 - Built and played from the Games hub: everything in this file but what is
-  under "Left for later".
+  under "Left for later". The dark taking ground back, stations and
+  rumours are built and have been played by the tests and the simulation
+  only, not yet by a house.
+- The world simulation (`voyage/sim/`, `make atlas-world`) plays
+  everything in this file.
 - The numbers under "Pace" marked as measured come from the arena
   (`fight/arena_test.rs`, `fight/play_test.rs`) and the house simulation
-  (`voyage/sim_test.rs`). Where one misses its target, the line says so.
+  (`voyage/sim/sim_test.rs`). Where one misses its target, the line says so.

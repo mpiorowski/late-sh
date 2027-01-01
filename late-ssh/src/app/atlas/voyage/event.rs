@@ -5,6 +5,7 @@
 
 use super::encounter;
 use super::model::{Cargo, ChoiceId};
+use super::rumour::{self, Rumour};
 use super::spoils::{self, Came};
 use crate::app::atlas::base::stowage;
 use crate::app::atlas::content::events::EventId;
@@ -31,39 +32,82 @@ pub enum Lack {
     Fuel(Fuel),
 }
 
+/// One thing a choice takes, whatever comes of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Price {
+    Fuel(Fuel),
+    Salvage(Salvage),
+    Hull(HullPoints),
+    /// Somebody of the crew, picked by luck.
+    HurtHand,
+}
+
 /// Why this ship cannot take a bold choice, if it cannot.
 pub fn lack(choice: &Choice, ship: &Ship, cargo: &Cargo) -> Option<Lack> {
     if let Some(needs) = choice.needs.filter(|needs| !meets(ship, *needs)) {
         return Some(Lack::Needs(needs));
     }
-    let salvage = costs(choice, |effect| {
-        if let Effect::LoseSalvage(salvage) = effect {
-            Some(*salvage)
-        } else {
-            None
-        }
-    });
-    let fuel = costs(choice, |effect| {
-        if let Effect::LoseFuel(fuel) = effect {
-            Some(*fuel)
-        } else {
-            None
-        }
-    });
+    let salvage = costs(choice.outcomes, lost_salvage).max();
+    let fuel = costs(choice.outcomes, lost_fuel).max();
     let salvage = salvage.filter(|cost| cargo.salvage < *cost);
     let fuel = fuel.filter(|cost| ship.tank < *cost);
     salvage.map(Lack::Salvage).or(fuel.map(Lack::Fuel))
 }
 
-/// What a choice costs of one thing: the most any outcome takes, if every one
-/// of them takes some. What only some take is bad luck, and no price.
-fn costs<T: Ord>(choice: &Choice, takes: impl Fn(&Effect) -> Option<T>) -> Option<T> {
-    let each: Option<Vec<T>> = choice
-        .outcomes
+/// What a choice takes however it turns out: of each thing the least that is
+/// sure. A ship is asked to have the most (`lack`), so the two differ where
+/// one outcome takes more than another.
+pub(in crate::app::atlas) fn sure_prices(outcomes: &[EventOutcome]) -> Vec<Price> {
+    let fuel = costs(outcomes, lost_fuel).min().map(Price::Fuel);
+    let salvage = costs(outcomes, lost_salvage).min().map(Price::Salvage);
+    let hull = costs(outcomes, lost_hull).min().map(Price::Hull);
+    let hurt = costs(outcomes, lost_health).min().map(|_| Price::HurtHand);
+    [fuel, salvage, hull, hurt].into_iter().flatten().collect()
+}
+
+/// What each outcome takes of one thing, if every one of them takes some.
+/// What only some take is bad luck, and no price: then there is nothing here.
+fn costs<T: Ord>(
+    outcomes: &[EventOutcome],
+    takes: fn(&Effect) -> Option<T>,
+) -> impl Iterator<Item = T> {
+    let each: Option<Vec<T>> = outcomes
         .iter()
-        .map(|outcome| outcome.effects.iter().filter_map(&takes).max())
+        .map(|outcome| outcome.effects.iter().filter_map(takes).max())
         .collect();
-    each?.into_iter().max()
+    each.into_iter().flatten()
+}
+
+fn lost_salvage(effect: &Effect) -> Option<Salvage> {
+    if let Effect::LoseSalvage(salvage) = effect {
+        Some(*salvage)
+    } else {
+        None
+    }
+}
+
+fn lost_fuel(effect: &Effect) -> Option<Fuel> {
+    if let Effect::LoseFuel(fuel) = effect {
+        Some(*fuel)
+    } else {
+        None
+    }
+}
+
+fn lost_hull(effect: &Effect) -> Option<HullPoints> {
+    if let Effect::Damage(hull) = effect {
+        Some(*hull)
+    } else {
+        None
+    }
+}
+
+fn lost_health(effect: &Effect) -> Option<Health> {
+    if let Effect::HurtCrew(health) = effect {
+        Some(*health)
+    } else {
+        None
+    }
 }
 
 /// The choices open to this ship with `cargo` aboard, in order, the safe one
@@ -133,6 +177,7 @@ pub(super) struct Scene<'a> {
     pub at: Coord,
     pub ship: &'a mut Ship,
     pub designs: &'a mut Vec<HullId>,
+    pub rumours: &'a mut Vec<Rumour>,
     pub cargo: &'a mut Cargo,
     pub dice: &'a mut Dice,
 }
@@ -216,6 +261,7 @@ fn one(effect: Effect, scene: &mut Scene<'_>) -> Did {
             let near = Coord::all().filter(|at| *at != scene.at && at.distance(scene.at) <= reach);
             return Did::Told(near.filter_map(|at| scouted(scene.map, at)).collect());
         }
+        Effect::Rumour => rumour::hear(scene.rumours, scene.map, scene.at, scene.dice),
         Effect::Fight(EventFoe::Kind(foe)) => return Did::Fight(foe),
         Effect::Fight(EventFoe::Local) => {
             let foes = encounter::locals(&scene.map.world, scene.at);
@@ -229,7 +275,7 @@ fn one(effect: Effect, scene: &mut Scene<'_>) -> Did {
 pub(super) fn scouted(map: &HouseMap, at: Coord) -> Option<Deed> {
     match map.chart.survey(at) {
         Survey::Dark => Some(Deed::Scouted { at }),
-        Survey::Scouted | Survey::Lit { .. } => None,
+        Survey::Scouted | Survey::Lit { .. } | Survey::Taken { .. } => None,
     }
 }
 

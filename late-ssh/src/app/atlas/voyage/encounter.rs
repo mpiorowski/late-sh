@@ -5,14 +5,14 @@
 //! Like the generator, the tables are under an open world: a new foe, event,
 //! condition or lock changes what dark sectors hold.
 
-use super::model::{Encounter, Holds, Known};
+use super::model::{Encounter, Holds, Known, Shade};
 use crate::app::atlas::base::outpost;
 use crate::app::atlas::content::conditions::ConditionId;
 use crate::app::atlas::content::events::EventId;
 use crate::app::atlas::content::foes::FoeId;
 use crate::app::atlas::content::locks::LockId;
 use crate::app::atlas::content::model::{Effect, EventFoe, Habit, Rank, Tier};
-use crate::app::atlas::expedition::{Sky, Survey};
+use crate::app::atlas::expedition::{Falls, Light, Sky, Survey};
 use crate::app::atlas::house::model::HouseMap;
 use crate::app::atlas::unit::{Level, Percent};
 use crate::app::atlas::world::{
@@ -83,6 +83,31 @@ pub fn holds(world: &World, at: Coord) -> Holds {
             }
         },
     }
+}
+
+/// What came with the dark to `at`: a plain one of those that live there.
+/// Another each time the dark takes the sector. While it is only dim no storm
+/// bends the fight, as nowhere in the light. `None` where the light is
+/// steady, and where nobody ever lit it.
+pub fn shade(map: &HouseMap, at: Coord) -> Option<Shade> {
+    let (fell, condition) = match map.chart.survey(at) {
+        Survey::Dark | Survey::Scouted => return None,
+        Survey::Lit {
+            light: Light::Steady,
+            ..
+        } => return None,
+        Survey::Lit {
+            light: Light::Dim,
+            fell,
+            ..
+        } => (fell.map_or(0, Falls::get), sheltered(at)),
+        Survey::Taken { fell, .. } => (fell.get(), holds(&map.world, at).condition),
+    };
+    let mut dice = map.world.dice(Stream::Shade { at, fell });
+    Some(Shade {
+        foe: *dice.pick(&locals(&map.world, at)),
+        condition,
+    })
 }
 
 /// What bends every fight this near to home that no storm bends: a slope from
@@ -156,10 +181,13 @@ pub fn scan_needs(tier: Tier) -> Level {
 /// All of a sector that may be shown: a forecast for a dark one, exact
 /// around a beacon and wherever `Sky::over` says so.
 pub fn known(map: &HouseMap, at: Coord) -> Known {
+    let shade = shade(map, at);
     match (map.chart.survey(at), Sky::over(&map.world, &map.chart, at)) {
         (Survey::Scouted, _) => Known::Scouted(holds(&map.world, at)),
+        (Survey::Taken { .. }, _) => Known::Taken(shade.expect("a shade is in what the dark took")),
         (Survey::Lit { .. }, _) | (Survey::Dark, Sky::Lit) => Known::Lit {
             lock: shut(map, at),
+            shade,
         },
         (Survey::Dark, Sky::Dark { forecast, exact }) => match outpost::under_beacon(map, at) {
             true => Known::Dark {

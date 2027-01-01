@@ -4,7 +4,7 @@ use chrono::{DateTime, Days, NaiveDate, Utc};
 
 use super::model::{Good, OutpostLevel, OutpostState};
 use super::store::stock;
-use crate::app::atlas::content::model::{HullFrom, Market, Tier};
+use crate::app::atlas::content::model::{HullFrom, Market, PartFrom, Tier};
 use crate::app::atlas::expedition::Salvage;
 use crate::app::atlas::house::ending;
 use crate::app::atlas::house::model::{HouseMap, OutpostOnMap};
@@ -34,9 +34,13 @@ fn best(map: &HouseMap, base: Coord) -> Option<Tier> {
         .filter_map(|ware| match ware.good {
             Good::Item(Item::Gun(gun)) => match gun.spec().market {
                 Market::Ships { tier, .. } => Some(tier),
+                Market::Stations => panic!("{gun:?} is a station's"),
                 Market::Bodies => panic!("{gun:?} is part of a body"),
             },
-            Good::Item(Item::Part(part)) => Some(part.spec().tier),
+            Good::Item(Item::Part(part)) => match part.spec().from {
+                PartFrom::Stores { tier, .. } => Some(tier),
+                PartFrom::Stations => panic!("{part:?} is a station's"),
+            },
             Good::Design(design) => match design.spec().from {
                 HullFrom::Sold { tier, .. } => Some(tier),
                 HullFrom::Start | HullFrom::Found => panic!("{design:?} is never sold"),

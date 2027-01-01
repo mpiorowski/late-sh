@@ -8,8 +8,10 @@ use serde::{Deserialize, Serialize};
 use super::model::{Item, Ship};
 use crate::app::atlas::base::model::WareSlot;
 use crate::app::atlas::content::hulls::HullId;
+use crate::app::atlas::content::stations::StationId;
 use crate::app::atlas::expedition::Salvage;
 use crate::app::atlas::voyage::model::{Adrift, Expedition, Homeward, SharedFight, Voyage};
+use crate::app::atlas::voyage::rumour::Rumour;
 use crate::app::atlas::world::Coord;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,6 +28,14 @@ pub struct Captain {
     pub today: Today,
     /// Atlases they were part of that were finished.
     pub marks: u16,
+    /// The stations of this world their ship has stood at on a trip by hand,
+    /// in that order: whose counters they know (`voyage::station::known`).
+    #[serde(default)]
+    pub been: Vec<StationId>,
+    /// What they heard of stations nobody had found. Read by
+    /// `voyage::rumour::rings`, which leaves out what was found since.
+    #[serde(default)]
+    pub rumours: Vec<Rumour>,
 }
 
 /// Where the ship is. The one answer to it, so a ship is never in two
@@ -41,7 +51,8 @@ pub enum Whereabouts {
     Voyage(Box<Voyage>),
     /// Out on its own, to one sector and back.
     Expedition(Expedition),
-    /// On its way back to a base on autopilot, from a trip handed over.
+    /// On its way back to a base on autopilot, from a trip handed over, or
+    /// towed home from a base with no road.
     Homeward(Homeward),
     /// Out of fuel away from a base.
     Adrift(Adrift),

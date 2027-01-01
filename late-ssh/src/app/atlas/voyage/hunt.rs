@@ -26,7 +26,7 @@ use crate::app::atlas::house::model::{HouseMap, WorldPhase};
 use crate::app::atlas::ship::captain::{Captain, Whereabouts};
 use crate::app::atlas::ship::model::Ship;
 use crate::app::atlas::unit::CaptainId;
-use crate::app::atlas::world::{Coord, Dice, Distance, HOME, Stream};
+use crate::app::atlas::world::{Coord, Dice, Distance, Stream};
 
 /// How many there are in a day, the ones won included.
 pub const A_DAY: usize = 3;
@@ -56,12 +56,15 @@ pub fn today(map: &HouseMap, me: CaptainId, today: NaiveDate, captain: &Captain)
         WorldPhase::Open => {}
         WorldPhase::Closed { .. } => return Vec::new(),
     }
-    let (day, just_lit): (NaiveDate, &[Coord]) = match &captain.whereabouts {
-        Whereabouts::Voyage(voyage) => (captain.today.day, &voyage.lit),
-        Whereabouts::Adrift(adrift) => (captain.today.day, &adrift.voyage.lit),
-        Whereabouts::Docked { .. } | Whereabouts::Expedition(_) | Whereabouts::Homeward(_) => {
-            (today, &[])
+    let (day, base, just_lit): (NaiveDate, Coord, &[Coord]) = match &captain.whereabouts {
+        Whereabouts::Voyage(voyage) => (captain.today.day, voyage.from, &voyage.lit),
+        Whereabouts::Adrift(adrift) => {
+            let voyage = &adrift.voyage;
+            (captain.today.day, voyage.from, &voyage.lit)
         }
+        Whereabouts::Docked { at } => (today, *at, &[]),
+        Whereabouts::Expedition(flown) => (today, flown.from, &[]),
+        Whereabouts::Homeward(homeward) => (today, homeward.to, &[]),
     };
     let is_first = dock::is_first_ship(&captain.ship);
     let seen = |at: Coord, done: bool| {
@@ -78,7 +81,7 @@ pub fn today(map: &HouseMap, me: CaptainId, today: NaiveDate, captain: &Captain)
             at,
             foe,
             condition,
-            pays: spoils::bounty(foe, &captain.ship),
+            pays: pays(foe, &captain.ship),
             done,
         }
     };
@@ -87,12 +90,9 @@ pub fn today(map: &HouseMap, me: CaptainId, today: NaiveDate, captain: &Captain)
         .into_iter()
         .map(|at| seen(at, true))
         .collect();
-    // Their order is luck too, and a sector keeps its place in it. What this
-    // trip has lit is left out, so a hunt does not move on under a captain
-    // who is on the way to it.
-    let mut grounds: Vec<(u64, Coord)> = grounds(map)
+    // Their order is luck too, and a sector keeps its place in it.
+    let mut grounds: Vec<(u64, Coord)> = grounds(map, outpost::shelter(map, base), just_lit)
         .into_iter()
-        .filter(|at| !just_lit.contains(at))
         .map(|at| (tracks(map, me, day, at).next(), at))
         .collect();
     grounds.sort_unstable();
@@ -127,6 +127,13 @@ pub fn today(map: &HouseMap, me: CaptainId, today: NaiveDate, captain: &Captain)
     hunts
 }
 
+/// The salvage that beating `foe` pays on a hunt, and the same on a sector
+/// that is dim, to a ship built like this one. The hold may have no room for
+/// all of it.
+pub fn pays(foe: FoeId, ship: &Ship) -> Salvage {
+    spoils::bounty(foe, ship)
+}
+
 /// The hunt that waits at `at`.
 pub(super) fn waiting(map: &HouseMap, me: CaptainId, captain: &Captain, at: Coord) -> Option<Hunt> {
     if !map.chart.is_lit(at) {
@@ -147,16 +154,20 @@ fn tracks(map: &HouseMap, me: CaptainId, day: NaiveDate, at: Coord) -> Dice {
     Dice::new(map.world.dice(stream).next() ^ high ^ low, stream)
 }
 
-/// Where one can be: lit, joined to home through lit space and not far from
-/// a base.
-fn grounds(map: &HouseMap) -> Vec<Coord> {
+/// Where one can be: lit, joined through lit space to the captain's base at
+/// `from`, so a cut road leaves them on this side of it, and not far from a
+/// base. What this trip has lit is as dark as it was, for itself and for what
+/// lies behind it, so a hunt does not move on under a captain who is on the
+/// way to it.
+fn grounds(map: &HouseMap, from: Coord, just_lit: &[Coord]) -> Vec<Coord> {
     let bases = outpost::bases(map);
+    let was_lit = |at: &Coord| map.chart.is_lit(*at) && !just_lit.contains(at);
     let mut seen = vec![false; Coord::all().count()];
-    seen[HOME.index()] = true;
-    let mut open = VecDeque::from([HOME]);
+    seen[from.index()] = true;
+    let mut open = VecDeque::from([from]);
     let mut grounds = Vec::new();
     while let Some(from) = open.pop_front() {
-        for at in from.neighbours().filter(|at| map.chart.is_lit(*at)) {
+        for at in from.neighbours().filter(was_lit) {
             if std::mem::replace(&mut seen[at.index()], true) {
                 continue;
             }
@@ -170,14 +181,17 @@ fn grounds(map: &HouseMap) -> Vec<Coord> {
     grounds
 }
 
-/// The belt whose plain glyphs a ship is a match for, by how far its reactor
-/// is built: what it is spent on is the captain's affair.
+/// The belt whose plain glyphs a ship is a match for, by what all of it is
+/// worth: power alone wins no fight, and neither does a gun with no power to
+/// it. The steps are the ships of 260 simulated captains, who build evenly,
+/// with eight, twelve and sixteen points of power: worth about 210, 540 and
+/// from 965 up.
 pub(super) fn fit(ship: &Ship) -> Belt {
-    match ship.reactor.get() {
-        ..8 => Belt::Near,
-        8..12 => Belt::Mid,
-        12..16 => Belt::Far,
-        16.. => Belt::Deep,
+    match dock::worth(ship).0 {
+        ..200 => Belt::Near,
+        200..500 => Belt::Mid,
+        500..950 => Belt::Far,
+        950.. => Belt::Deep,
     }
 }
 

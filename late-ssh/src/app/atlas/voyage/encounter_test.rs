@@ -1,4 +1,4 @@
-use super::encounter::{foes, holds, known, locals, shelter_ahead, tier};
+use super::encounter::{foes, holds, known, locals, shade, shelter_ahead, sheltered, tier};
 use super::model::{Encounter, Known};
 use crate::app::atlas::base::model::{OutpostLevel, OutpostState};
 use crate::app::atlas::content::conditions::ConditionId;
@@ -131,9 +131,48 @@ fn a_captain_is_shown_what_the_house_knows() {
     map.chart.scout(at);
     assert_eq!(known(&map, at), Known::Scouted(there));
     map.chart.light(at);
-    assert_eq!(known(&map, at), Known::Lit { lock: there.lock });
+    let lit = |lock, shade| Known::Lit { lock, shade };
+    assert_eq!(known(&map, at), lit(there.lock, None));
     map.opened.push(at);
-    assert_eq!(known(&map, at), Known::Lit { lock: None });
+    assert_eq!(known(&map, at), lit(None, None));
+
+    map.chart.dim(at);
+    let on_it = shade(&map, at).expect("the dark is on it");
+    assert_eq!(known(&map, at), lit(None, Some(on_it)));
+    map.chart.take(at);
+    let in_it = shade(&map, at).expect("the dark has it");
+    assert_eq!(known(&map, at), Known::Taken(in_it));
+}
+
+/// One that lives that far out, the same for whoever asks, and another now
+/// and then when the dark comes back to a sector it took before.
+#[test]
+fn a_shade_is_a_local_of_its_sector() {
+    let mut kinds = 0;
+    for (world, at) in sectors().filter(|(world, at)| *at != HOME && !world.is_source(*at)) {
+        let mut map = ending::open(world, 1);
+        assert_eq!(shade(&map, at), None, "nobody has lit it");
+        map.chart.light(at);
+        assert_eq!(shade(&map, at), None, "the light is steady");
+        let mut seen = Vec::new();
+        for _ in 0..4 {
+            map.chart.dim(at);
+            let dim = shade(&map, at).expect("the dark is on it");
+            assert_eq!(dim.condition, sheltered(at), "no storm is in the light");
+            map.chart.take(at);
+            let taken = shade(&map, at).expect("the dark has it");
+            assert_eq!(taken.condition, holds(&world, at).condition);
+            for one in [dim, taken] {
+                assert!(locals(&world, at).contains(&one.foe), "{one:?} at {at:?}");
+            }
+            seen.push(taken.foe);
+            map.chart.light(at);
+        }
+        seen.sort_unstable_by_key(|foe| format!("{foe:?}"));
+        seen.dedup();
+        kinds = kinds.max(seen.len());
+    }
+    assert!(kinds > 1);
 }
 
 /// What a captain with the first ship and no idea yet flies into: one of the

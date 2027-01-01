@@ -71,7 +71,11 @@ pub fn tallies(log: &[LogLine]) -> Vec<Tally> {
             Deed::OutpostGiven { salvage, .. } => {
                 tally.given = Salvage(tally.given.0.saturating_add(salvage.0));
             }
-            Deed::WaveBeaten { .. } => tally.defended += 1,
+            // Whoever lit a sector first is who lit it: what the dark was on or
+            // had is defended ground.
+            Deed::WaveBeaten { .. } | Deed::Held { .. } | Deed::TakenBack { .. } => {
+                tally.defended += 1;
+            }
             Deed::Scouted { .. }
             | Deed::Found { .. }
             | Deed::LockOpened { .. }
@@ -86,6 +90,8 @@ pub fn tallies(log: &[LogLine]) -> Vec<Tally> {
             | Deed::VoiceBeaten { .. }
             | Deed::HeartBeaten
             | Deed::WorldOpened
+            | Deed::WentDim { .. }
+            | Deed::Lost { .. }
             | Deed::SiegeOpened { .. }
             | Deed::SiegeHeld { .. }
             | Deed::SiegeLost { .. }

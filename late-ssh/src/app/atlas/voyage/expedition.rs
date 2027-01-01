@@ -11,8 +11,10 @@
 
 use chrono::{DateTime, Utc};
 
+use super::encounter::Belt;
 use super::event::{self, Scene};
-use super::model::{Cargo, ChoiceId, Encounter, ExpeditionEnd, ExpeditionReport};
+use super::model::{Cargo, ChoiceId, Encounter, ExpeditionEnd, ExpeditionReport, Shade};
+use super::rumour;
 use super::spoils::{self, Came};
 use super::{encounter, flight};
 use crate::app::atlas::base::outpost;
@@ -50,6 +52,7 @@ pub fn land(
         | Whereabouts::Homeward(_)
         | Whereabouts::Adrift(_) => return None,
     };
+    let knew = captain.rumours.clone();
     let mut trip = Trip {
         me,
         map,
@@ -59,6 +62,7 @@ pub fn land(
         captain,
     };
     let (end, came) = trip.meet();
+    trip.listen(&end, &came.deeds);
     let brought = trip.hold;
     let finds = came
         .deeds
@@ -77,6 +81,7 @@ pub fn land(
         end,
         brought,
         finds,
+        heard: rumour::news(&knew, &captain.rumours),
     };
     Some((report, came.deeds))
 }
@@ -97,6 +102,9 @@ impl Trip<'_> {
             // Nothing on a finished map moves: the ship turns round.
             WorldPhase::Closed { .. } => return (ExpeditionEnd::AlreadyLit, Came::nothing()),
         }
+        if let Some(shade) = encounter::shade(self.map, self.at) {
+            return self.face(shade);
+        }
         if self.map.chart.is_lit(self.at) {
             let ship = &self.captain.ship;
             let (_, mut came) =
@@ -115,19 +123,7 @@ impl Trip<'_> {
         let holds = encounter::holds(&self.map.world, self.at);
         match holds.encounter {
             Encounter::Nest(foe) => match self.fight(foe, holds.condition) {
-                FightEnd::Won => {
-                    let mut came = Came::nothing();
-                    came.gained = spoils::loot(
-                        self.map,
-                        self.at,
-                        foe,
-                        &self.captain.ship,
-                        &mut self.hold,
-                        &mut self.dice,
-                    );
-                    came.add(self.light());
-                    (ExpeditionEnd::Won { foe }, came)
-                }
+                FightEnd::Won => (ExpeditionEnd::Won { foe }, self.clear_of(foe)),
                 FightEnd::Left | FightEnd::FoeLeft | FightEnd::HullLost | FightEnd::CrewLost => {
                     self.turn_back(foe)
                 }
@@ -151,6 +147,67 @@ impl Trip<'_> {
                 self.turn_back(HEART_FOE)
             }
         }
+    }
+
+    /// What the ship heard out there: in the log of a wreck it took in, and
+    /// by luck where few have been. One that was turned back heard nothing:
+    /// it never got to where there is something to hear.
+    fn listen(&mut self, end: &ExpeditionEnd, deeds: &[Deed]) {
+        match self.map.phase {
+            WorldPhase::Open => {}
+            WorldPhase::Closed { .. } => return,
+        }
+        let rumours = &mut self.captain.rumours;
+        rumour::read_logs(rumours, self.map, self.me, deeds, self.at, &mut self.dice);
+        let was_there = match end {
+            ExpeditionEnd::Won { .. }
+            | ExpeditionEnd::Held { .. }
+            | ExpeditionEnd::TookBack { .. }
+            | ExpeditionEnd::Event { .. }
+            | ExpeditionEnd::Still
+            | ExpeditionEnd::AlreadyLit => true,
+            ExpeditionEnd::TurnedBack { .. } => false,
+        };
+        let is_far = match encounter::belt(self.at) {
+            Belt::Near | Belt::Mid => false,
+            Belt::Far | Belt::Deep => true,
+        };
+        if was_there && is_far && self.dice.chance(rumour::HEARD_FAR_OUT) {
+            rumour::hear(rumours, self.map, self.at, &mut self.dice);
+        }
+    }
+
+    /// What came with the dark, on a sector that is dim or one it took.
+    fn face(&mut self, shade: Shade) -> (ExpeditionEnd, Came) {
+        let foe = shade.foe;
+        match self.fight(foe, shade.condition) {
+            FightEnd::Won if self.map.chart.is_dim(self.at) => {
+                let (map, at, ship) = (self.map, self.at, &self.captain.ship);
+                let mut came = Came::nothing();
+                came.gained = spoils::trophy(map, at, foe, ship, &mut self.hold, &mut self.dice);
+                came.add(spoils::keep(map, self.me, at, ship, &mut self.hold));
+                (ExpeditionEnd::Held { foe }, came)
+            }
+            FightEnd::Won => (ExpeditionEnd::TookBack { foe }, self.clear_of(foe)),
+            FightEnd::Left | FightEnd::FoeLeft | FightEnd::HullLost | FightEnd::CrewLost => {
+                self.turn_back(foe)
+            }
+        }
+    }
+
+    /// `foe` was in a dark sector and is beaten.
+    fn clear_of(&mut self, foe: FoeId) -> Came {
+        let mut came = Came::nothing();
+        came.gained = spoils::loot(
+            self.map,
+            self.at,
+            foe,
+            &self.captain.ship,
+            &mut self.hold,
+            &mut self.dice,
+        );
+        came.add(self.light());
+        came
     }
 
     fn light(&mut self) -> Came {
@@ -183,6 +240,7 @@ impl Trip<'_> {
                 at: self.at,
                 ship,
                 designs: &mut self.captain.designs,
+                rumours: &mut self.captain.rumours,
                 cargo: &mut self.hold,
                 dice: &mut self.dice,
             },

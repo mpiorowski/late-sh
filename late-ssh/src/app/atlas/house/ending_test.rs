@@ -43,6 +43,8 @@ fn the_last_page_counts_what_each_captain_did() {
     let at = Coord::new(33, 16).expect("on the map");
     let log = [
         line(Some(ada), Deed::Lit { at }),
+        line(Some(ada), Deed::Held { at }),
+        line(Some(ada), Deed::TakenBack { at }),
         line(
             Some(bo),
             Deed::OutpostGiven {
@@ -88,7 +90,7 @@ fn the_last_page_counts_what_each_captain_did() {
         tallies(&log),
         [
             tally(bo, 2, 0, 42, 0),
-            tally(ada, 1, 1, 0, 1),
+            tally(ada, 1, 1, 0, 3),
             tally(cy, 0, 0, 0, 0)
         ]
     );

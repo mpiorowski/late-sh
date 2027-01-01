@@ -1,17 +1,20 @@
+use std::time::Duration;
+
 use chrono::{DateTime, Days, NaiveDate, Utc};
 use uuid::Uuid;
 
 use super::encounter::{self, Belt};
 use super::hunt::{A_DAY, Hunt, today};
-use super::spoils;
+use super::model::{Clock, HelmOrder};
+use super::{flight, spoils};
 use crate::app::atlas::base::model::{OutpostLevel, OutpostState};
 use crate::app::atlas::base::{dock, outpost};
 use crate::app::atlas::content::conditions::ConditionId;
 use crate::app::atlas::content::model::{Habit, Rank, Tier};
-use crate::app::atlas::expedition::{Salvage, ShipPoints};
+use crate::app::atlas::expedition::{RollSeed, Salvage, ShipPoints};
 use crate::app::atlas::house::ending;
 use crate::app::atlas::house::model::{HouseMap, OutpostOnMap};
-use crate::app::atlas::ship::captain::Captain;
+use crate::app::atlas::ship::captain::{Captain, Whereabouts};
 use crate::app::atlas::unit::{CaptainId, Level};
 use crate::app::atlas::voyage::model::Cargo;
 use crate::app::atlas::world::{Coord, Distance, HOME, Stream, World, WorldSeed};
@@ -35,6 +38,16 @@ fn lit(seed: u64, away: u8) -> HouseMap {
 
 fn captain(map: &HouseMap) -> Captain {
     dock::new_captain(&map.world, me(1), day(0))
+}
+
+/// Build the ship up to so much power, and the three systems a fight is won
+/// with to `each`.
+fn build(captain: &mut Captain, power: u8, each: u8) {
+    let ship = &mut captain.ship;
+    ship.reactor = ShipPoints::new(power).expect("a reactor");
+    ship.systems.guns = Level(each);
+    ship.systems.shields = Level(each);
+    ship.systems.engines = Level(each);
 }
 
 /// Three a day for everybody, in lit sectors near a base that is none
@@ -86,18 +99,21 @@ fn they_are_as_far_out_as_the_ship_can_take() {
         });
     }
     let mut captain = captain(&map);
-    let mut belts = |power: u8| {
-        captain.ship.reactor = ShipPoints::new(power).expect("a reactor");
+    let mut belts = |power: u8, each: u8| {
+        build(&mut captain, power, each);
         let hunts = today(&map, me(1), day(3), &captain);
         hunts
             .iter()
             .map(|hunt| encounter::belt(hunt.at))
             .collect::<Vec<Belt>>()
     };
-    assert_eq!(belts(6), [Belt::Near, Belt::Near, Belt::Mid]);
-    assert_eq!(belts(9), [Belt::Mid, Belt::Mid, Belt::Far]);
-    assert_eq!(belts(13), [Belt::Far, Belt::Far, Belt::Deep]);
-    assert_eq!(belts(16), [Belt::Deep; 3]);
+    let mid = [Belt::Mid, Belt::Mid, Belt::Far];
+    assert_eq!(belts(6, 2), [Belt::Near, Belt::Near, Belt::Mid]);
+    assert_eq!(belts(9, 2), belts(6, 2), "power alone is no match for them");
+    assert_eq!(belts(16, 2), mid, "nor all the power there is");
+    assert_eq!(belts(9, 3), mid);
+    assert_eq!(belts(13, 5), [Belt::Far, Belt::Far, Belt::Deep]);
+    assert_eq!(belts(16, 6), [Belt::Deep; 3]);
     map = lit(1, 5);
     let hunts = today(&map, me(1), day(3), &captain);
     assert_eq!(hunts.len(), A_DAY, "all of it is near home: {hunts:?}");
@@ -117,7 +133,7 @@ fn a_hunt_pays_between_an_expedition_and_the_dark() {
             let mut hold = Cargo::EMPTY.clone();
             let dark = spoils::loot(&map, at, foe, &ship, &mut hold, &mut dice).salvage;
             assert!(
-                glean < hunt && hunt <= dark,
+                glean < hunt && hunt < dark,
                 "{at:?} {foe:?}: {glean:?} {hunt:?} {dark:?}"
             );
         }
@@ -200,4 +216,68 @@ fn the_hunts_of_a_first_ship_are_gentle() {
     captain.ship.systems.shields = Level(3);
     assert!(smothers(&captain) > 0);
     assert!(!sheltered(&captain));
+}
+
+/// A captain is offered what they can fly to: with the road cut, a base out
+/// there has its own.
+#[test]
+fn hunts_are_on_the_captains_side_of_a_cut_road() {
+    let mut map = lit(1, 0);
+    let post = Coord::new(i32::from(HOME.x()) + 12, HOME.y().into()).expect("on the map");
+    let near = |at: Coord, base: Coord| at.distance(base) <= Distance(3);
+    for at in Coord::all().filter(|at| near(*at, HOME) || near(*at, post)) {
+        map.chart.light(at);
+    }
+    map.outposts.push(OutpostOnMap {
+        at: post,
+        state: OutpostState::Standing {
+            level: OutpostLevel::Post,
+            toward_next: Salvage(0),
+        },
+    });
+    let mut captain = captain(&map);
+    build(&mut captain, 13, 5);
+    for base in [HOME, post] {
+        captain.whereabouts = Whereabouts::Docked { at: base };
+        let hunts = today(&map, me(1), day(0), &captain);
+        assert_eq!(hunts.len(), A_DAY);
+        assert!(hunts.iter().all(|hunt| near(hunt.at, base)), "{hunts:?}");
+    }
+}
+
+/// Lighting a gap opens the ground behind it, for the next trip.
+#[test]
+fn hunts_stay_where_they_are_when_the_trip_lights_the_way_to_more() {
+    let mut map = lit(1, 4);
+    let gap = Coord::new(i32::from(HOME.x()) + 2, HOME.y().into()).expect("on the map");
+    for at in Coord::all().filter(|at| at.x() == gap.x()) {
+        map.chart.take(at);
+    }
+    let mut captain = captain(&map);
+    let clock = Clock {
+        now: DateTime::<Utc>::UNIX_EPOCH,
+        hour: Duration::from_secs(3600),
+    };
+    let launch = HelmOrder::Launch { from: HOME };
+    flight::act(&mut captain, me(1), &map, launch, clock, RollSeed(1)).expect("it flies");
+    let offered = |map: &HouseMap, captain: &Captain| -> Vec<Vec<Hunt>> {
+        let days = (0..30).map(|n| {
+            let mut captain = captain.clone();
+            captain.today.day = day(n);
+            today(map, me(1), day(n), &captain)
+        });
+        days.collect()
+    };
+    let before = offered(&map, &captain);
+    map.chart.light(gap);
+    let Whereabouts::Voyage(voyage) = &mut captain.whereabouts else {
+        panic!("not out: {:?}", captain.whereabouts);
+    };
+    voyage.lit.push(gap);
+    assert_eq!(offered(&map, &captain), before);
+
+    captain.whereabouts = Whereabouts::Docked { at: HOME };
+    let next = offered(&map, &captain);
+    let behind = |hunt: &Hunt| hunt.at.x() > gap.x();
+    assert!(next.iter().flatten().any(behind));
 }

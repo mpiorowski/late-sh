@@ -5,6 +5,8 @@
 //! writes each to its rows in the same transaction as the captain, and each
 //! is a line in the log.
 
+use std::ops::Deref;
+
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -191,6 +193,14 @@ pub enum Deed {
         siege: SiegeId,
         at: Coord,
     },
+    /// They beat the shade on a dim sector: it is lit as before.
+    Held {
+        at: Coord,
+    },
+    /// They beat the shade in a sector the dark had taken: it is lit again.
+    TakenBack {
+        at: Coord,
+    },
     VoiceBeaten {
         voice: VoiceId,
     },
@@ -198,6 +208,17 @@ pub enum Deed {
 
     // The house's, by the clock or by the last win that was needed.
     WorldOpened,
+    /// The dark is on these for a night, all of them nearer to the base at
+    /// `past` than to any other. The farthest out first.
+    WentDim {
+        past: Coord,
+        sectors: Sectors,
+    },
+    /// Nobody held these: they are dark again. As in `WentDim`.
+    Lost {
+        past: Coord,
+        sectors: Sectors,
+    },
     SiegeOpened {
         siege: SiegeId,
         at: Coord,
@@ -223,6 +244,55 @@ pub enum Deed {
     },
     HeartShut,
     HeartFell,
+}
+
+/// Some sectors, in order, and never none. Stored as a plain list.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "Vec<Coord>", into = "Vec<Coord>")]
+pub struct Sectors(Vec<Coord>);
+
+impl Sectors {
+    pub(super) fn one(at: Coord) -> Sectors {
+        Sectors(vec![at])
+    }
+
+    pub(super) fn push(&mut self, at: Coord) {
+        self.0.push(at);
+    }
+}
+
+impl TryFrom<Vec<Coord>> for Sectors {
+    type Error = &'static str;
+
+    fn try_from(sectors: Vec<Coord>) -> Result<Sectors, &'static str> {
+        match sectors.is_empty() {
+            true => Err("the dark was at no atlas sector"),
+            false => Ok(Sectors(sectors)),
+        }
+    }
+}
+
+impl From<Sectors> for Vec<Coord> {
+    fn from(sectors: Sectors) -> Vec<Coord> {
+        sectors.0
+    }
+}
+
+impl Deref for Sectors {
+    type Target = [Coord];
+
+    fn deref(&self) -> &[Coord] {
+        &self.0
+    }
+}
+
+impl<'a> IntoIterator for &'a Sectors {
+    type Item = &'a Coord;
+    type IntoIter = std::slice::Iter<'a, Coord>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter()
+    }
 }
 
 /// A line of the house's news.
