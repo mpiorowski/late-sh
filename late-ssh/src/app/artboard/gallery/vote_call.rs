@@ -73,8 +73,7 @@ pub(super) fn vote_call_body(call: DueCall, standings: MonthStandings) -> String
     [
         closes,
         standing,
-        "Enter on this message shows them one by one: v applauds, \u{2192} is the next piece."
-            .to_string(),
+        "Enter on this message opens the vote: v applauds the piece you are on.".to_string(),
         format!("1st takes ART1 and {first} chips, 2nd {second}, 3rd {third}."),
     ]
     .join("\n")

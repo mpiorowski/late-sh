@@ -48,9 +48,9 @@ async fn the_tour_ends_on_the_box_and_enter_opens_the_house_board() {
     assert_eq!(app.clubhouse.tutorial, Tutorial::Done);
     assert_eq!(app.screen, Screen::Dashboard);
     let frame = render_plain(&mut app);
-    assert!(frame.contains("what next?"), "{frame}");
+    assert!(frame.contains("What next?"), "{frame}");
     assert!(
-        frame.contains("one minefield we all work on, 10 moves today"),
+        frame.contains("a minefield we solve together, 10 moves left"),
         "{frame}"
     );
     assert!(frame.contains("[Esc] just look around"), "{frame}");
@@ -65,7 +65,7 @@ async fn the_tour_ends_on_the_box_and_enter_opens_the_house_board() {
     assert!(app.arcade.is_playing_game);
     assert_eq!(app.field.screen().game(), Some(FieldGame::Minefield));
     let frame = render_plain(&mut app);
-    assert!(!frame.contains("what next?"), "{frame}");
+    assert!(!frame.contains("What next?"), "{frame}");
 }
 
 /// With no shared board up the puzzle leads, and every other row goes where

@@ -27,6 +27,7 @@ fn article_params(user_id: Uuid, url: &str, title: &str) -> ArticleParams {
         title: title.to_string(),
         summary: "Summary".to_string(),
         ascii_art: "...".to_string(),
+        blurb: None,
     }
 }
 
@@ -60,6 +61,7 @@ async fn list_articles_publishes_snapshot_with_seeded_articles() {
             title: "First Post".to_string(),
             summary: "Summary one".to_string(),
             ascii_art: ".:-\n+*#".to_string(),
+            blurb: None,
         },
     )
     .await
@@ -114,6 +116,7 @@ async fn list_articles_resolves_multiple_authors() {
             title: "Alice Article".to_string(),
             summary: "By alice".to_string(),
             ascii_art: "...".to_string(),
+            blurb: None,
         },
     )
     .await
@@ -128,6 +131,7 @@ async fn list_articles_resolves_multiple_authors() {
             title: "Bob Article".to_string(),
             summary: "By bob".to_string(),
             ascii_art: "###".to_string(),
+            blurb: None,
         },
     )
     .await
@@ -169,6 +173,7 @@ async fn process_url_emits_failed_event_for_duplicate_url() {
             title: "Already Exists".to_string(),
             summary: "Old summary".to_string(),
             ascii_art: "...".to_string(),
+            blurb: None,
         },
     )
     .await
@@ -189,52 +194,6 @@ async fn process_url_emits_failed_event_for_duplicate_url() {
             assert!(
                 matches!(error, ArticleFailure::Refused(ShareRefusal::Exists)),
                 "the refusal should name the duplicate: {error}"
-            );
-        }
-        other => panic!("expected Failed event, got {other:?}"),
-    }
-}
-
-/// A sharer inside their cooldown is refused by name before any AI work:
-/// this service's AI is off, so a share that got that far would come back
-/// as an error, not a refusal.
-#[tokio::test]
-async fn process_url_refuses_a_share_inside_the_sharers_cooldown() {
-    let test_db = new_test_db().await;
-    let client = test_db.db.get().await.expect("db client");
-    let user = create_test_user(&test_db.db, "cooldown-article-user").await;
-
-    Article::create_by_user_id(
-        &client,
-        user.id,
-        article_params(user.id, "https://example.com/just-shared", "Just Shared"),
-    )
-    .await
-    .expect("seed article");
-
-    let service = make_article_service(test_db.db.clone());
-    let mut events = service.subscribe_events();
-
-    service.process_url(user.id, "https://example.com/too-soon");
-
-    match recv_article_event(&mut events).await {
-        ArticleEvent::Failed {
-            user_id,
-            error,
-            url,
-        } => {
-            assert_eq!(user_id, user.id);
-            assert_eq!(url.as_deref(), Some("https://example.com/too-soon"));
-            assert!(
-                matches!(
-                    error,
-                    ArticleFailure::Refused(ShareRefusal::Cooldown { .. })
-                ),
-                "the refusal should name the cooldown: {error}"
-            );
-            assert_eq!(
-                error.to_string(),
-                "One share every 10 minutes, next in 10 min"
             );
         }
         other => panic!("expected Failed event, got {other:?}"),

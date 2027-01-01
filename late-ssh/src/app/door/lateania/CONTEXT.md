@@ -45,7 +45,7 @@ Core shape:
 
 Current game scale:
 - `seed_world()` starts at Embergate room `1`.
-- The world holds ~11110 rooms across the capitals, the overworld, the Frontier, the three living-world regions, and the continents (the Sundered Reaches, Kaelmyr, the Sunderlakes, Broceliande, Aelunor and its city Silvael, the Shattered Archipelago, Thornveil Falls, the Wildbound Waste). `WORLD.md` describes each land: its room and mob id ranges, how it is carved, and what it is for.
+- The world holds ~12270 rooms across the capitals, the overworld, the Frontier, the three living-world regions, and the continents (the Sundered Reaches, Kaelmyr, the Sunderlakes, Broceliande, Aelunor and its city Silvael, the Shattered Archipelago, Thornveil Falls, Kaldervik and its Frostfjords, the Wildbound Waste). `WORLD.md` describes each land: its room and mob id ranges, how it is carved, and what it is for.
 
 ---
 
@@ -74,6 +74,7 @@ Current game scale:
 | `crafting.rs` | **Recipes** (`Recipe`/`recipes()`/`recipe(i)`/`recipe_indices_for(skill)`): inputs -> output, gated by a `CraftSkill` + level. 50 recipes (10 per tier x 5 tiers) that **chain** (ore -> ingot -> weapon). Data only; `svc::craft` resolves and applies them. Built at runtime and cached (inputs are `Vec`, not a leaked slice). |
 | `damage.rs` | Damage schools, mob resistance/weakness profiles, damage multiplier math. Also `ZoneTheme`: the closed 16-variant theme vocabulary of the world resist/weak pass, each an exhaustive const mapping to `(resist, weak)` (see `COMBAT.md`, "The world resist/weak pass"). |
 | `stats.rs` | D&D-style ability scores: 4d6-drop-lowest rolls, modifiers, the six pure hooks (`swing_pct`, `crit_pct` + `crit_outcome`, `hp_bonus`, `spell_power_pct`, `regen_bonus`, `price_pct`/`tame_pct`), the wording that explains them (`Score::rule`, `AbilityScores::effect`), and the point economy (`points_earned`, `raise`, `SCORE_CAP`, `ScoreOfferView`). |
+| `services.rs` | **Gold services**, the late-game reasons to keep a purse: **tempering** (`TEMPER_RANKS`, `temper_bonus`: the master smith on Market Row adds `TEMPER_PCT_PER_RANK` of a gear slot's worn stats per rank, bound to the slot so it survives a gear swap, level-gated and priced from 1k to 6M a rank) and **patronage** (`PATRON_TIERS`: lifetime giving at the temple's alms-coffer climbs five title tiers from 10k to 100M, standing only, no power). Data and pure maths; `svc.rs` owns `temper_slot`/`give_alms`/`services_view`, applied in `PlayerState::equipment_mods`. |
 | `persist.rs` | JSON schemas for durable character saves and shared world saves. Versioned (`SCHEMA_VERSION`); new fields use `#[serde(default)]` so old saves load (e.g. `board_progress`/`board_done` for quests). |
 
 
@@ -156,7 +157,7 @@ In `WORLD.md`: every land and how it is carved, the room graph, features, wildli
 
 Character persistence uses `late_core::models::mud_character` / `mud_characters`.
 
-Saved character schema version: `21`.
+Saved character schema version: `22`.
 
 Durable fields:
 - class key, XP, level, carried gold, banked gold, current HP;
@@ -175,7 +176,8 @@ Durable fields:
 - crafting-skill xp as (skill key, total xp) pairs;
 - Animal Taming xp as a single `taming_xp` value (schema v14; `#[serde(default)]`, so pre-v14 saves start the trade untrained);
 - starter-chain progress as `starter_stage` + `starter_kills` (schema v19; `#[serde(default)]`, and hydration marks the chain complete for pre-v19 saves at level ≥ 10);
-- ability-bar order as ability ids (`ability_order`; schema v21, `#[serde(default)]`, empty means the natural unlock order, resolved through `abilities::ordered_for`).
+- ability-bar order as ability ids (`ability_order`; schema v21, `#[serde(default)]`, empty means the natural unlock order, resolved through `abilities::ordered_for`);
+- the master smith's tempers as (slot label, rank) pairs and lifetime alms-coffer giving as `patronage` (schema v22; `#[serde(default)]`; unknown slot labels are dropped and ranks clamped to `services::TEMPER_MAX` on load).
 
 Transient by design:
 - current target;
@@ -243,7 +245,7 @@ Character save schema v5 stores class, XP/level, carried/banked gold, HP, last s
 - The `door` folder holds the door family; what every door shares is `../CONTEXT.md`. Keep Lateania-specific behavior here, not there.
 - Shared door-game host contracts live in sibling `door/game.rs`. Keep that interface minimal; do not push Lateania-specific state into the shared trait.
 - **Every single-letter key (a-z, A-Z) and every sensible standalone symbol (`!;:~'/[]<>,.` and space) is already bound at the top-level `input.rs` match.** Confirmed by grepping every `b'...'` literal in the file - there is no free key left for a new dedicated world-action or panel toggle. A new interactive panel has to piggyback on an existing entry point (`Panel::Board` opens via the Examine list instead of its own key) rather than claim a new binding; check with a grep before assuming one is free.
-- **A panel reachable only via Examine (not its own key) still needs the same three wiring points every other list panel does**: `state.rs`'s `list_len()` match, the `in_list` `matches!` block in `input.rs` (both copies - `handle_key` and `handle_arrow` each have their own), and `activate_selection`'s dispatch. Missing any one of these compiles fine and silently breaks cursor movement or number-key selection for just that panel.
+- **A panel reachable only via Examine (not its own key) still needs the same two wiring points every other list panel does**: `state.rs`'s `list_len()` match, which both input handlers ask and which does not build until a new `Panel` variant has an arm, and `activate_selection`'s dispatch. Missing the second compiles fine and silently breaks Enter and number-key selection for just that panel.
 
 ---
 
@@ -268,7 +270,7 @@ The crown ladder, the damage formula, the pet share, and the ability scores are 
 
 1. **The roster cut.** `abilities.rs` is one roster wearing seventeen skins: slots 55-100 are byte-identical across every class (L100 is always a Finisher, cost 49, cd 8, mag 210, dur 2), the 1-50 half is nearly as templated, every class has every effect (Warrior heals, Mage wards, Rogue wards, Runemaster heals), and names duplicate inside a class (`PROGRESSION.md`, "Known defects"). Damage is `magnitude + spell_power × coef` with the coef per effect, so a later Strike only adds a bigger flat floor while its cost and cooldown climb, and the L1 button wins: Warrior L100 Cleave 314/tick for 10 rage vs Titan Cleave (L80) 218/tick for 13.5 rage; Mage Firebolt 530/tick for 8 mana vs Starfall Lance (L75) 320/tick for 13.5. Twenty of twenty-three slots are dead, against a 10-key hotbar. The bar is player-reorderable (`x` in the Abilities panel; `ability_order` is persisted, and `use_ability` resolves slots through `ordered_for`), and newly unlocked abilities append to the end of the bar. The shape to aim for: ~8 abilities per class, each a distinct role (opener, spender, DoT, defensive, utility, big cooldown, capstone), scaling from spell power rather than from a renamed copy, later levels unlocking modifiers to existing buttons, and identity by omission (the Warrior has no heal, the Mage no ward, the Rogue two stuns and the Cleric none). Draft the per-class table for review before touching the data; `casters_lean_on_abilities_and_martials_on_the_auto`, `classes_kill_at_a_similar_pace_in_the_same_gear`, and the crown contract are the nets.
 2. **Pin the builds against the crowns.** `every_crown_falls_to_a_prepared_character_and_not_to_a_walk_in` runs the `Neutral` build only. Two `#[ignore]` arena lines close it: a `Cursed` prepared character must still take every crown (a bad roll is a handicap, never a wall) and a `Blessed` walk-in must still lose (a good roll is never a skip).
-3. **The authored core cannot level a player through itself, and the side countries have no quests.** The core's 31 spawns hold 6,276 xp in total (about Lv11) while the Archdemon at its end is pitched at a prepared L35 (`CROWNS`), so players level in the ungated side countries and return over-levelled, and the run up to the Obsidian Throne plays as trivial. The fix is raising the core's xp budget (or its late trash), not re-tuning the boss: a crown's row is derived from the prepared median, never authored by feel (`PROGRESSION.md`). No quest content bridges Lv15-30, Lv35-52, or anything past Lv78, and none of the five side countries has a quest, though Aelunor and Broceliande are the de facto route from the core to the Archdemon. Boards exist only in the three capitals and at the Kaelmyr ash-cairn.
+3. **The authored core cannot level a player through itself, and quests are thin across Lv35-52 and past Lv78.** The core's 31 spawns hold 6,276 xp in total (about Lv11) while the Archdemon at its end is pitched at a prepared L35 (`CROWNS`), so players level in the ungated side countries and return over-levelled, and the run up to the Obsidian Throne plays as trivial. The fix is raising the core's xp budget (or its late trash), not re-tuning the boss: a crown's row is derived from the prepared median, never authored by feel (`PROGRESSION.md`). One posting stands in the first gap (Ithrandel's weekly, Lv42) and three in the second. Aelunor and Broceliande are the de facto route from the core to the Archdemon and carry three and two postings, all culls; the Wildbound Waste has none. Boards exist only in the three capitals and at the Kaelmyr ash-cairn; every other posting is a quest-giver's (`WORLD.md`, Quest-givers).
 4. **Gear is the majority of attack from the first town.** At L10 the class curve is 24 of a 122 rating and shop gear 98; at L100 it is 204 of 857. Decide whether that is the intended gear game or whether `stats_at` should carry more; it interacts with (1), since the roster's flat magnitudes are the other class lever.
 5. **Score tuning.** Wisdom out-damages Intelligence for casters (`PROGRESSION.md`, "Ability scores, measured"); retune or keep as the caster's choice.
 6. **Small ones.** CHA reaches the item shop only, not stables, deeds, or furniture. The Druid's two paths have identical bare dps. The character sheet shows the six scores but not their effect lines (only the creation and point screens do).

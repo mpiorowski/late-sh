@@ -4629,40 +4629,51 @@ fn embedded_chat_voice_strip_is_padded_like_its_messages() {
     );
 }
 
-/// A YouTube thumbnail gets the video's title on a row above it, cut to
-/// the picture's width, and the watch hint under it; without a title only
-/// the hint is added.
+/// A YouTube link's preview is its title behind the watch mark, the line on
+/// what it is about, the picture and the hint. Folded it loses the picture
+/// and nothing else. A row runs to the room's width, not the picture's, and
+/// a video without a title keeps its mark on the hint.
 #[test]
-fn video_preview_puts_the_title_above_the_picture() {
-    let picture: InlineImagePreview = vec![Line::from("x".repeat(48)); 2];
-    let texts = |lines: InlineImagePreview| -> Vec<String> {
-        lines.iter().map(|line| line.to_string()).collect()
+fn a_video_preview_folds_to_its_title_and_what_it_is_about() {
+    let video = VideoPreview {
+        video_id: "dQw4w9WgXcQ".to_string(),
+        picture: vec![Line::from("x".repeat(20)); 2],
+        title: Some("Never Gonna Give You Up".to_string()),
+        blurb: Some("A man promises never to let anyone down.".to_string()),
     };
-    let picture_row = "x".repeat(48);
+    let texts = |video: &VideoPreview, form: CardForm, width: usize| -> Vec<String> {
+        video_preview_lines(video, form, width)
+            .iter()
+            .map(|line| line.to_string())
+            .collect()
+    };
 
     assert_eq!(
-        texts(with_watch_hint(&picture, Some("Never Gonna Give You Up"))),
+        texts(&video, CardForm::Fresh, 60),
         vec![
-            "Never Gonna Give You Up".to_string(),
-            picture_row.clone(),
-            picture_row.clone(),
-            "▶ YouTube · Enter to watch".to_string(),
+            "▶ Never Gonna Give You Up".to_string(),
+            "A man promises never to let anyone down.".to_string(),
+            "x".repeat(20),
+            "x".repeat(20),
+            "YouTube · Enter to watch".to_string(),
         ]
     );
-    let cut = texts(with_watch_hint(
-        &picture,
-        Some("Keynote: After the AI Hype - What's Real, and What's Next - Richard Campbell - 2026"),
-    ))
-    .remove(0);
-    assert_eq!(cut, "Keynote: After the AI Hype - What's Real, and W…");
-    assert_eq!(text_layout::width(cut.as_str()), 48);
     assert_eq!(
-        texts(with_watch_hint(&picture, None)),
+        texts(&video, CardForm::Folded, 24),
         vec![
-            picture_row.clone(),
-            picture_row,
-            "▶ YouTube · Enter to watch".to_string(),
+            "▶ Never Gonna Give You …".to_string(),
+            "A man promises never to…".to_string(),
+            "YouTube · Enter to watch".to_string(),
         ]
+    );
+    let bare = VideoPreview {
+        title: None,
+        blurb: None,
+        ..video
+    };
+    assert_eq!(
+        texts(&bare, CardForm::Folded, 60),
+        vec!["▶ YouTube · Enter to watch".to_string()]
     );
 }
 

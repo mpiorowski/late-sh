@@ -54,14 +54,6 @@ fn unreadable_json_refuses_rather_than_allows() {
     assert_eq!(parse_title_screen(r#"{"allowed": "yes"}"#), house);
 }
 
-#[test]
-fn a_fenced_verdict_is_still_read() {
-    assert_eq!(
-        parse_title_screen("```json\n{\"allowed\": true, \"reason\": \"\"}\n```"),
-        TitleScreen::Allowed
-    );
-}
-
 #[tokio::test]
 async fn a_disabled_ai_service_yields_no_verdict_rather_than_an_allow() {
     let ai = AiService::new(false, Some("unused".to_string()));
@@ -89,7 +81,7 @@ fn a_bio_verdict_is_read_and_unreadable_json_is_no_verdict() {
         BioScreen::Passed
     );
     assert_eq!(
-        parse_bio_screen("```json\n{\"passes\": false, \"reason\": \"keyboard mash\"}\n```"),
+        parse_bio_screen(r#"{"passes": false, "reason": "keyboard mash"}"#),
         BioScreen::Failed
     );
     // No verdict is not a pass and not a fail: the claim stays pending.

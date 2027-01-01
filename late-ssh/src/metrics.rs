@@ -97,6 +97,24 @@ pub enum TranslationResult {
     Stale,
 }
 
+/// How a request for a chat video's one-line description resolved.
+/// `Written` and `Nothing` are the variants that spent the calls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VideoBlurbResult {
+    CacheHit,
+    Written,
+    /// The video has no description, or one that says nothing about it;
+    /// kept, renders as nothing.
+    Nothing,
+    CapExhausted,
+    /// AI or the YouTube Data API is unconfigured for this deployment.
+    Unavailable,
+    /// The video's claim is out: another replica is asking, or a call
+    /// failed inside the claim's ten minutes.
+    ClaimedElsewhere,
+    Failed,
+}
+
 /// How a `/summary` catch-up request resolved. `Summarized` is the variant
 /// that spent an API call; the rest are the guardrails and the empty case.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -936,7 +954,7 @@ mod inner {
         RefreshOutcome, RenderReason, RingBeat, RollCallResult, RoundRefusal, RunnerDoor, Screen,
         SendRefusal, SessionStartStage, SessionUser, SnapshotRowError, SongQueueReward,
         SshRejectReason, SummaryResult, TailorBeat, ThumbnailFetch, TranslationResult,
-        VizWireBands, WatchDoor,
+        VideoBlurbResult, VizWireBands, WatchDoor,
     };
     use super::{
         BodyFetchOutcome, BodyStatus, StreamPicture, StreamPlace, StreamSound, WatchOutcome,
@@ -4609,6 +4627,35 @@ mod inner {
         );
     }
 
+    fn video_blurb_result_label(result: VideoBlurbResult) -> &'static str {
+        match result {
+            VideoBlurbResult::CacheHit => "cache_hit",
+            VideoBlurbResult::Written => "written",
+            VideoBlurbResult::Nothing => "nothing",
+            VideoBlurbResult::CapExhausted => "cap_exhausted",
+            VideoBlurbResult::Unavailable => "unavailable",
+            VideoBlurbResult::ClaimedElsewhere => "claimed_elsewhere",
+            VideoBlurbResult::Failed => "failed",
+        }
+    }
+
+    fn chat_video_blurbs_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_chat_video_blurbs_total")
+                .with_description("Requests for a chat video's one-line description by resolution")
+                .build()
+        })
+    }
+
+    pub fn record_video_blurb(result: VideoBlurbResult) {
+        chat_video_blurbs_total().add(
+            1,
+            &[KeyValue::new("result", video_blurb_result_label(result))],
+        );
+    }
+
     fn summary_result_label(result: SummaryResult) -> &'static str {
         match result {
             SummaryResult::Summarized => "summarized",
@@ -5510,7 +5557,7 @@ mod inner {
         RefreshOutcome, RenderReason, RingBeat, RollCallResult, RoundRefusal, RunnerDoor, Screen,
         SendRefusal, SessionStartStage, SessionUser, SnapshotRowError, SongQueueReward,
         SshRejectReason, SummaryResult, TailorBeat, ThumbnailFetch, TranslationResult,
-        VizWireBands, WatchDoor,
+        VideoBlurbResult, VizWireBands, WatchDoor,
     };
     use super::{
         BodyFetchOutcome, BodyStatus, StreamPicture, StreamPlace, StreamSound, WatchOutcome,
@@ -5704,6 +5751,7 @@ mod inner {
     pub fn record_newcomer_minute(_result: NewcomerMinuteResult) {}
     pub fn record_award_announcement(_outcome: AwardAnnouncementOutcome) {}
     pub fn record_chat_translation(_result: TranslationResult) {}
+    pub fn record_video_blurb(_result: VideoBlurbResult) {}
     pub fn record_chat_summary(_result: SummaryResult) {}
     pub fn record_paper_print(_result: PaperPrintResult) {}
     pub fn record_paper_open(_result: PaperOpenResult) {}

@@ -363,7 +363,7 @@ pub(super) fn wrap_chat_entry_to_lines(
         (None, Some(img_lines)) => {
             let start = lines.len();
             for img_line in img_lines {
-                let mut spans = vec![pad.clone(), Span::raw(" ")];
+                let mut spans = vec![pad.clone()];
                 spans.extend(img_line.spans.iter().cloned());
                 lines.push(Line::from(spans));
             }

@@ -26,6 +26,7 @@ use crate::app::arcade::week::Week;
 use crate::app::common::primitives::Screen;
 use crate::app::common::theme;
 use crate::app::common::username_effect::{NameStyle, ResolvedName, char_color};
+use crate::app::help_modal::data::SHELL_INSTALL_COMMAND;
 use late_core::api_types::NowPlaying;
 use late_core::models::chat_message::ChatMessage;
 use late_core::models::daily_rung::rung_for;
@@ -1306,116 +1307,61 @@ fn draw_tutorial(frame: &mut Frame, inner: Rect, view: &ClubhouseView<'_>) -> bo
         .fg(theme::AMBER_GLOW())
         .add_modifier(Modifier::BOLD);
     let text = Style::default().fg(theme::TEXT());
-    let dim = Style::default().fg(theme::TEXT_DIM());
+    let name = Style::default()
+        .fg(theme::TEXT_BRIGHT())
+        .add_modifier(Modifier::BOLD);
+    let say = |line: &'static str| Line::from(Span::styled(line, text));
+    let press = |keys: &'static str, does: &'static str| {
+        Line::from(vec![Span::styled(keys, key), Span::styled(does, text)])
+    };
 
     let (title, lines, next_label): (&str, Vec<Line>, &str) =
         match (view.state.tutorial, view.state.tour_route) {
             (Tutorial::Welcome, TourRoute::Board) => (
-                " ☾ welcome to the late lounge ☽ ",
+                "Welcome to the Late Lounge",
                 vec![
                     Line::from(vec![
-                        Span::styled(
-                            "late.sh",
-                            Style::default()
-                                .fg(theme::TEXT_BRIGHT())
-                                .add_modifier(Modifier::BOLD),
-                        ),
-                        Span::styled(" is a late-night clubhouse in a terminal.", text),
+                        Span::styled("late.sh", name),
+                        Span::styled(" is a place to hang out in your terminal.", text),
                     ]),
-                    Line::from(Span::styled(
-                        "this tavern, a chat, and a new board every day.",
-                        text,
-                    )),
-                    Line::from(Span::styled("everyone here is a real person.", text)),
+                    say("You can chat with real people, play games and solve daily puzzles."),
                     Line::default(),
-                    Line::from(Span::styled(
-                        "this is the welcome mat. the chat, then the board is yours.",
-                        text,
-                    )),
+                    say("This short tour shows you the chat and one puzzle."),
                 ],
-                "first stop: the chat",
+                "start the tour",
             ),
             (Tutorial::Welcome, TourRoute::House) => (
-                " ☾ welcome to the late lounge ☽ ",
+                "Welcome to the Late Lounge",
                 vec![
                     Line::from(vec![
-                        Span::styled(
-                            "late.sh",
-                            Style::default()
-                                .fg(theme::TEXT_BRIGHT())
-                                .add_modifier(Modifier::BOLD),
-                        ),
-                        Span::styled(" is a late-night clubhouse in a terminal.", text),
+                        Span::styled("late.sh", name),
+                        Span::styled(" is a place to hang out in your terminal.", text),
                     ]),
-                    Line::from(Span::styled(
-                        "this tavern, plus seven pages: chat, games, a canvas,",
-                        text,
-                    )),
-                    Line::from(Span::styled(
-                        "people, scores, events. everyone here is a real person.",
-                        text,
-                    )),
+                    say("You can chat with real people, play games, draw and find jobs."),
                     Line::default(),
-                    Line::from(Span::styled(
-                        "this is the welcome mat. let's walk through the house.",
-                        text,
-                    )),
+                    say("This tour shows you every page."),
                 ],
-                "first stop: the chat",
+                "start the tour",
             ),
             (Tutorial::Homecoming, TourRoute::House | TourRoute::Board) => (
-                " ☾ make yourself at home ☽ ",
+                "This is the lounge",
                 vec![
-                    Line::from(Span::styled(
-                        "that was the house. this room is the hub.",
-                        text,
-                    )),
-                    Line::from(Span::styled(
-                        "walk up to anything and press Enter to step through.",
-                        text,
-                    )),
+                    say("You have seen every page. People hang out in this room."),
+                    say("Walk up to something and press Enter to use it."),
                     Line::default(),
-                    Line::from(vec![
-                        Span::styled("[arrows/hjkl] ", key),
-                        Span::styled("walk around", text),
-                    ]),
-                    Line::from(vec![
-                        Span::styled("[i] ", key),
-                        Span::styled("say something, it floats over your head", text),
-                    ]),
-                    Line::from(vec![
-                        Span::styled("[w] ", key),
-                        Span::styled("wave · ", text),
-                        Span::styled("[x] ", key),
-                        Span::styled("dance · ", text),
-                        Span::styled("[Ctrl+G] ", key),
-                        Span::styled("the lobby", text),
-                    ]),
-                    Line::from(vec![
-                        Span::styled("[Ctrl+O] ", key),
-                        Span::styled("settings and your profile · ", text),
-                        Span::styled("[?] ", key),
-                        Span::styled("the full guide", text),
-                    ]),
-                    Line::from(vec![
-                        Span::styled("[5] ", key),
-                        Span::styled("the people: the map, the profiles, the jobs", text),
-                    ]),
-                    Line::from(vec![
-                        Span::styled("[n] ", key),
-                        Span::styled("Nightcap, the small bar out back", text),
-                    ]),
+                    press("[arrows/hjkl] ", "walk"),
+                    press("[i]           ", "say something, it shows above your head"),
+                    press("[w]           ", "wave"),
+                    press("[x]           ", "dance"),
+                    press("[Ctrl+G]      ", "play games with other people"),
+                    press("[Ctrl+O]      ", "settings and your profile"),
+                    press("[5]           ", "people: map, profiles and jobs"),
+                    press("[n]           ", "Nightcap, a small bar out back"),
+                    press("[?]           ", "help"),
                     Line::default(),
-                    Line::from(Span::styled(
-                        "the bar is glowing, up and to the left. walk over.",
-                        dim,
-                    )),
-                    Line::from(Span::styled(
-                        "the bartender pours new faces their first drink.",
-                        dim,
-                    )),
+                    say("The bar is up and to the left. New people get a free drink there."),
                 ],
-                "settle in",
+                "finish the tour",
             ),
             // Mid-loop stages never render in the tavern: the forced gate only
             // lets the route's keys through, and the last stop's Enter lands
@@ -1445,7 +1391,7 @@ fn draw_tutorial(frame: &mut Frame, inner: Rect, view: &ClubhouseView<'_>) -> bo
         };
 
     TourHeader {
-        title: title.trim(),
+        title,
         lines,
         keys: vec![
             Span::styled("[Enter] ", key),
@@ -1483,326 +1429,219 @@ pub(crate) fn draw_tour_overlay(
         .fg(theme::TEXT_BRIGHT())
         .add_modifier(Modifier::BOLD);
 
-    let (home, title, pitch, next_label): (Screen, &str, Vec<Line>, &str) = match stage {
+    let say = |line: &'static str| Line::from(Span::styled(line, text));
+    let press = |keys: &'static str, does: &'static str| {
+        Line::from(vec![Span::styled(keys, key), Span::styled(does, text)])
+    };
+
+    let (home, title, pitch, next_label): (Screen, &'static str, Vec<Line>, &str) = match stage {
         Tutorial::VisitChat => (
             Screen::Dashboard,
-            " ✦ the tour · [1] home ",
+            "Tour: chat (page 1)",
             vec![
-                Line::from(vec![Span::styled(
-                    "all the chat is here. rooms, threads and DMs.",
-                    text,
-                )]),
+                say("All rooms, threads and private messages are here."),
+                Line::default(),
+                press("[i]              ", "write a message"),
+                press(
+                    "[Ctrl+/]         ",
+                    "find a room, or type ?word to search messages",
+                ),
+                press("[Ctrl+]]         ", "add an emoji or icon"),
+                press("[/dm @user]      ", "send a private message"),
+                press("[/public #room]  ", "open a room anyone can join"),
+                press("[/private #room] ", "open a room by invite only"),
                 Line::default(),
                 Line::from(vec![
-                    Span::styled("[i] ", key),
-                    Span::styled("write · ", text),
-                    Span::styled("[Ctrl+/] ", key),
-                    Span::styled("jump anywhere, type ?query to search", text),
-                ]),
-                Line::from(vec![
-                    Span::styled("[Ctrl+]] ", key),
-                    Span::styled("pick an icon to sign your messages", text),
-                ]),
-                Line::from(vec![
-                    Span::styled("[/dm @user] ", key),
-                    Span::styled("direct message · ", text),
-                    Span::styled("[/public #room] ", key),
-                    Span::styled("open a room", text),
-                ]),
-                Line::from(vec![
-                    Span::styled("[/private #room] ", key),
-                    Span::styled("invite only · ", text),
                     Span::styled("Mentions", name),
-                    Span::styled(" is in the rail on the left", text),
+                    Span::styled(" in the list on the left shows who wrote to you.", text),
                 ]),
             ],
             match route {
-                TourRoute::House => "the music",
-                TourRoute::Board => "today's board",
+                TourRoute::House => "radio",
+                TourRoute::Board => "try a puzzle",
             },
         ),
         Tutorial::VisitArcade => (
             Screen::Arcade,
-            " ✦ the tour · [2] the arcade ",
+            "Tour: arcade (page 2)",
             vec![
                 Line::from(vec![
-                    Span::styled("single-player games. ", text),
-                    Span::styled("Lateris, Snake, 2048, Sudoku, Solitaire", name),
+                    Span::styled("Games for one player: ", text),
+                    Span::styled("Lateris, Snake, 2048, Sudoku", name),
                     Span::styled(" and more.", text),
                 ]),
                 Line::from(vec![
-                    Span::styled("daily puzzles pay ", text),
+                    Span::styled("Solve daily puzzles to earn ", text),
                     Span::styled("Late Chips", name),
-                    Span::styled(". quests and streaks sit at the top.", text),
+                    Span::styled(", the money used here.", text),
                 ]),
+                say("Your quests and your streak are at the top of the page."),
                 Line::default(),
-                Line::from(vec![
-                    Span::styled("chips buy things in ", text),
-                    Span::styled("[/shop]", key),
-                    Span::styled(": badges, flags, titles, name effects,", text),
-                ]),
-                Line::from(Span::styled("a pet to look after, a fish tank.", text)),
+                press(
+                    "[/shop] ",
+                    "spend chips on badges, name colors, flags and tank fish",
+                ),
             ],
-            "the lobby",
+            "play with others",
         ),
         Tutorial::VisitGames => (
             Screen::Games,
-            " ✦ the tour · [3] the games ",
+            "Tour: big games (page 3)",
             vec![
-                Line::from(Span::styled("the big games are behind this door.", text)),
+                say("Bigger games that save your progress. Some of them:"),
                 Line::default(),
                 Line::from(vec![
-                    Span::styled("Lateania", name),
-                    Span::styled(", our own MMO. one shared world, bosses, mounts.", text),
+                    Span::styled("Lateania      ", name),
+                    Span::styled("our own online world with quests and bosses", text),
                 ]),
                 Line::from(vec![
-                    Span::styled("DCSS", name),
-                    Span::styled(", the most played roguelike there is.", text),
-                ]),
-                Line::from(Span::styled(
-                    "easy to start, hard to master, no two runs the same.",
-                    text,
-                )),
-                Line::from(vec![
-                    Span::styled("NetHack", name),
-                    Span::styled(", the classic.", text),
+                    Span::styled("DCSS          ", name),
+                    Span::styled("a dungeon game that is different every time", text),
                 ]),
                 Line::from(vec![
-                    Span::styled("Brogue", name),
-                    Span::styled(", the prettiest dungeon drawn in ASCII.", text),
+                    Span::styled("NetHack       ", name),
+                    Span::styled("the classic dungeon game", text),
                 ]),
                 Line::from(vec![
-                    Span::styled("Green Dragon", name),
-                    Span::styled(", the old BBS door game, rebuilt here.", text),
+                    Span::styled("Brogue        ", name),
+                    Span::styled("a dungeon game with great looking levels", text),
                 ]),
-                Line::default(),
-                Line::from(Span::styled("and more. your wins stay on your name.", text)),
+                Line::from(vec![
+                    Span::styled("Green Dragon  ", name),
+                    Span::styled("an old text adventure, remade here", text),
+                ]),
             ],
-            "a taste of the dungeon",
+            "try a fight",
         ),
         Tutorial::VisitArtboard if artboard_hidden => (
             Screen::Artboard,
-            " ✦ the tour · [4] the artboard ",
+            "Tour: artboard (page 4)",
             vec![
-                Line::from(Span::styled(
-                    "one canvas, and everyone draws on it at the same time.",
-                    text,
-                )),
+                say("One big canvas. Everyone draws on it together."),
                 Line::from(vec![
-                    Span::styled("it may have ", text),
+                    Span::styled("It may have ", text),
                     Span::styled("NSFW", name),
-                    Span::styled(" content on it, so it stays hidden until you say so.", text),
+                    Span::styled(" content, so it is hidden for now.", text),
                 ]),
                 Line::default(),
-                Line::from(Span::styled(
-                    "show it for this visit, or skip ahead. nothing is saved",
-                    text,
-                )),
-                Line::from(Span::styled(
-                    "either way. the artboard asks again next time you open it.",
-                    text,
-                )),
+                say("Show it now or skip it. We ask again the next time you open it."),
             ],
-            "the people",
+            "people",
         ),
         Tutorial::VisitArtboard => (
             Screen::Artboard,
-            " ✦ the tour · [4] the artboard ",
+            "Tour: artboard (page 4)",
             vec![
-                Line::from(Span::styled(
-                    "one canvas, and everyone draws on it at the same time.",
-                    text,
-                )),
-                Line::from(Span::styled(
-                    "nothing is erased, and every glyph remembers who drew it.",
-                    text,
-                )),
+                say("One big canvas. Everyone draws on it together."),
+                say("You can see who drew each character."),
                 Line::from(vec![
-                    Span::styled("the whole board is public at ", text),
+                    Span::styled("It is also on the web at ", text),
                     Span::styled("late.sh/gallery", name),
                     Span::styled(".", text),
                 ]),
                 Line::default(),
-                Line::from(vec![
-                    Span::styled("[i] ", key),
-                    Span::styled("or a click starts drawing · ", text),
-                    Span::styled("[Ctrl+]] ", key),
-                    Span::styled("the glyph picker", text),
-                ]),
-                Line::from(vec![
-                    Span::styled("[Esc] ", key),
-                    Span::styled("gallery and archives · ", text),
-                    Span::styled("[?] ", key),
-                    Span::styled("the guide for this page, on every page", text),
-                ]),
+                press("[i]      ", "start drawing, or click the canvas"),
+                press("[Ctrl+]] ", "pick a character to draw with"),
+                press("[Esc]    ", "gallery and archives"),
+                press("[?]      ", "help for this page, works on every page"),
             ],
-            "the people",
+            "people",
         ),
         // The People page is three short stops on one page: the box stays
         // small and Enter steps `]` through the sections itself.
         Tutorial::VisitMap => (
             Screen::Profiles,
-            " ✦ the tour · [5] the people · map ",
+            "Tour: people, the map (page 5)",
             vec![
-                Line::from(Span::styled(
-                    "where everyone is. the Earth, shaded by who is online where.",
-                    text,
-                )),
+                say("This map shows which countries people are online from."),
                 Line::default(),
-                Line::from(vec![
-                    Span::styled("[Ctrl+O] ", key),
-                    Span::styled("set your country and you show up on it.", text),
-                ]),
+                press("[Ctrl+O] ", "set your country to show up on the map"),
             ],
-            "the profiles",
+            "profiles",
         ),
         Tutorial::VisitProfiles => (
             Screen::Profiles,
-            " ✦ the tour · [5] the people · profiles ",
+            "Tour: people, the profiles (page 5)",
             vec![
-                Line::from(Span::styled(
-                    "everyone who shared a project or posted a work card.",
-                    text,
-                )),
+                say("People show their work and their projects here."),
                 Line::from(vec![
-                    Span::styled("yours gets a public page at ", text),
+                    Span::styled("Your profile is also on the web at ", text),
                     Span::styled("late.sh/profiles", name),
                     Span::styled(".", text),
                 ]),
                 Line::default(),
-                Line::from(vec![
-                    Span::styled("[w] ", key),
-                    Span::styled("fill yours in · ", text),
-                    Span::styled("[s] ", key),
-                    Span::styled("search people", text),
-                ]),
+                press("[w] ", "fill in your profile"),
+                press("[s] ", "search people"),
             ],
-            "the jobs",
+            "jobs",
         ),
         Tutorial::VisitJobs => (
             Screen::Profiles,
-            " ✦ the tour · [5] the people · jobs ",
+            "Tour: people, the jobs (page 5)",
             vec![
-                Line::from(Span::styled(
-                    "remote job postings, pulled every night from the big feeds.",
-                    text,
-                )),
-                Line::from(Span::styled(
-                    "put tags on your card and the shelf shows what fits you.",
-                    text,
-                )),
+                say("Remote jobs, updated every night."),
+                say("Add tags to your profile to see the jobs that fit you."),
                 Line::default(),
-                Line::from(vec![
-                    Span::styled("[s] ", key),
-                    Span::styled("search · ", text),
-                    Span::styled("[/] ", key),
-                    Span::styled("for me · ", text),
-                    Span::styled("[/jobs] ", key),
-                    Span::styled("from any composer", text),
-                ]),
+                press("[s]     ", "search jobs"),
+                press("[/]     ", "show only jobs that fit me"),
+                press("[/jobs] ", "type this in any chat to come back here"),
             ],
-            "the leaderboards",
+            "leaderboards",
         ),
         Tutorial::VisitLeaderboard => (
             Screen::Leaderboard,
-            " ✦ the tour · [6] the leaderboards ",
+            "Tour: leaderboards (page 6)",
             vec![
-                Line::from(Span::styled(
-                    "every game keeps score. chips, wins, streaks, high scores,",
-                    text,
-                )),
-                Line::from(Span::styled(
-                    "monthly and all time. the top three each month get a badge",
-                    text,
-                )),
-                Line::from(Span::styled("next to their name in chat.", text)),
+                say("The best players of every game, this month and all time."),
+                say("The top three each month get a badge next to their name in chat."),
             ],
-            "the events",
+            "events",
         ),
         Tutorial::VisitCalendar => (
             Screen::Calendars,
-            " ✦ the tour · [7] the events ",
+            "Tour: events (page 7)",
             vec![
-                Line::from(Span::styled(
-                    "the events board. anyone can post an event, everyone sees it,",
-                    text,
-                )),
-                Line::from(vec![
-                    Span::styled("[i] ", key),
-                    Span::styled("says I'm in. your own private events sit beside it,", text),
-                ]),
-                Line::from(Span::styled("in green, and only you see them.", text)),
+                say("Anyone can post an event here and everyone sees it."),
+                say("You can also add private events. They are green and only you see them."),
+                Line::default(),
+                press("[i] ", "say that you are coming"),
             ],
-            "the layouts",
+            "home layouts",
         ),
         Tutorial::VisitLayouts => (
             Screen::Dashboard,
-            " ✦ the tour · [Ctrl+E] layouts ",
+            "Tour: home layouts",
             vec![
-                Line::from(Span::styled(
-                    "home is tiles you arrange yourself. this is its second",
-                    text,
-                )),
+                say("Your home page is made of tiles. You can move and change them."),
                 Line::from(vec![
-                    Span::styled("layout, ", text),
+                    Span::styled("This is the second layout, called ", text),
                     Span::styled("street", name),
-                    Span::styled(": an ascii stage, the tank, the news and the", text),
-                ]),
-                Line::from(Span::styled(
-                    "announcements, the clock and the pulse. up to nine layouts",
-                    text,
-                )),
-                Line::from(Span::styled("are saved on this key.", text)),
-                Line::default(),
-                Line::from(vec![
-                    Span::styled("[Ctrl+E] ", key),
-                    Span::styled("arranges the page. ", text),
-                    Span::styled("[Ctrl+E] [1-9] ", key),
-                    Span::styled("switches layouts,", text),
-                ]),
-                Line::from(vec![
-                    Span::styled("[Alt+1-9] ", key),
-                    Span::styled("does that in one chord, from anywhere on home", text),
-                ]),
-                Line::from(vec![
-                    Span::styled("[Ctrl+E] [L] ", key),
-                    Span::styled("lists them · ", text),
-                    Span::styled("[n] ", key),
-                    Span::styled("there saves the page as a new one", text),
+                    Span::styled(". You can save up to nine.", text),
                 ]),
                 Line::default(),
-                Line::from(vec![
-                    Span::styled("[Tab] ", key),
-                    Span::styled("focus a tile · ", text),
-                    Span::styled("[space] ", key),
-                    Span::styled("pick what it shows", text),
-                ]),
-                Line::from(vec![
-                    Span::styled("[S] ", key),
-                    Span::styled("split · ", text),
-                    Span::styled("[X] ", key),
-                    Span::styled("close · ", text),
-                    Span::styled("[F] ", key),
-                    Span::styled("flip · ", text),
-                    Span::styled("[R] ", key),
-                    Span::styled("reset home", text),
-                ]),
-                Line::from(vec![
-                    Span::styled("[i] ", key),
-                    Span::styled("write in the focused chat · ", text),
-                    Span::styled("[?] ", key),
-                    Span::styled("the full guide", text),
-                ]),
+                press("[Alt+1-9]    ", "switch layout"),
+                press("[Ctrl+E]     ", "change the layout, then use these keys:"),
+                press("  [1-9]      ", "switch layout"),
+                press(
+                    "  [L]        ",
+                    "list your layouts, [n] there saves a new one",
+                ),
+                press("  [Tab]      ", "go to the next tile"),
+                press("  [space]    ", "choose what the tile shows"),
+                press("  [S]        ", "split the tile"),
+                press("  [X]        ", "close the tile"),
+                press("  [F]        ", "flip the split"),
+                press("  [R]        ", "reset the page"),
             ],
-            "home to the lounge",
+            "back to the lounge",
         ),
-        // The week, over the Arcade lobby: today starred once its rung is
-        // won, tomorrow large, the five after as names. Look only.
+        // The puzzle of the day, over the Arcade lobby: today's and
+        // tomorrow's badges and what the star is. Look only.
         Tutorial::VisitWeek => (
             Screen::Arcade,
-            " ✦ the tour · the week ",
+            "Tour: the puzzle of the day",
             week().tour_lines(),
-            "then pick what's next",
+            "finish the tour",
         ),
         // The music, lobby, practice-table, dungeon and board stops write
         // their pitch into the real surface they hold open: see
@@ -1827,17 +1666,17 @@ pub(crate) fn draw_tour_overlay(
     let mut keys = Vec::new();
     let enter = if stage == Tutorial::VisitArtboard && artboard_hidden {
         keys.push(Span::styled("[S] ", key));
-        keys.push(Span::styled("show · ", text));
-        format!("skip: {next_label}")
+        keys.push(Span::styled("show   ", text));
+        "skip".to_string()
     } else if stage == Tutorial::VisitWeek {
-        format!("finish the tour · {next_label}")
+        next_label.to_string()
     } else {
         format!("next: {next_label}")
     };
     keys.push(Span::styled("[Enter] ", key));
     keys.push(Span::styled(enter, text));
     TourHeader {
-        title: title.trim(),
+        title,
         lines: pitch,
         keys,
     }
@@ -1978,20 +1817,23 @@ fn table_header(table: TableStop) -> TourHeader {
         .add_modifier(Modifier::BOLD);
     let text = Style::default().fg(theme::TEXT());
     let next = |label: &'static str| vec![Span::styled("[Enter] ", key), Span::styled(label, text)];
-    let onward = "next: the games";
+    let onward = "next: big games";
     let (line, keys) = match table {
         TableStop::TooSmall => (
-            "this table needs a bigger window. the lobby has one waiting.",
+            "This table needs a bigger window. You can play pool later.",
             next(onward),
         ),
-        TableStop::Racked => ("a table just for you. take the break.", next("break")),
+        TableStop::Racked => (
+            "This pool table is just for you. Take one shot.",
+            next("shoot"),
+        ),
         TableStop::Played => (
-            "that was real physics. the lobby has real tables waiting.",
+            "Nice shot. After the tour, press Ctrl+G to play pool with others.",
             next(onward),
         ),
     };
     TourHeader {
-        title: "✦ the tour · one shot of pool",
+        title: "Tour: one pool shot",
         lines: vec![Line::from(Span::styled(line, text))],
         keys,
     }
@@ -2039,13 +1881,13 @@ fn board_header(board: BoardStop) -> TourHeader {
     let to_week = || {
         vec![
             Span::styled("[Enter] ", key),
-            Span::styled("next: the week", text),
+            Span::styled("next: the puzzle of the day", text),
         ]
     };
     let (lines, keys) = match board {
         BoardStop::TooSmall => (
             vec![Line::from(Span::styled(
-                "this board needs a bigger window. it waits for you in the Arcade, under [2].",
+                "This puzzle needs a bigger window. Find it later in the Arcade (page 2).",
                 text,
             ))],
             to_week(),
@@ -2053,32 +1895,35 @@ fn board_header(board: BoardStop) -> TourHeader {
         BoardStop::Open => (
             vec![
                 Line::from(Span::styled(
-                    "everyone here gets this same board today. turn the tiles until one network lights every one.",
+                    "Turn the tiles until all of them are connected.",
                     text,
                 )),
-                Line::from(Span::styled("solve it, then we go.", text)),
+                Line::from(Span::styled(
+                    "Solve it to go on. Everyone gets the same puzzle today.",
+                    text,
+                )),
             ],
             vec![
-                Span::styled("[hjkl/arrows] ", key),
-                Span::styled("move · ", text),
+                Span::styled("[arrows/hjkl] ", key),
+                Span::styled("move   ", text),
                 Span::styled("[Space] ", key),
-                Span::styled("turn · ", text),
+                Span::styled("turn   ", text),
                 Span::styled("[f] ", key),
-                Span::styled("lock · ", text),
+                Span::styled("lock   ", text),
                 Span::styled("[s] ", key),
                 Span::styled("skip", text),
             ],
         ),
         BoardStop::SkipAsked => (
             vec![Line::from(Span::styled(
-                "leave the board unsolved? it waits in the Arcade, under [2], and a win there today still counts as day one.",
+                "Skip this puzzle? You can still play it today in the Arcade (page 2).",
                 text,
             ))],
             vec![
                 Span::styled("[Enter] ", key),
-                Span::styled("skip to the week · ", text),
+                Span::styled("skip it   ", text),
                 Span::styled("[Esc] ", key),
-                Span::styled("back to the board", text),
+                Span::styled("back to the puzzle", text),
             ],
         ),
         BoardStop::Solved {
@@ -2086,28 +1931,33 @@ fn board_header(board: BoardStop) -> TourHeader {
             tomorrow,
         } => (
             vec![
-                Line::from(Span::styled("connected. that was day one.", text)),
+                Line::from(Span::styled(
+                    "Solved! You can see who else solved it in the Arcade (page 2).",
+                    text,
+                )),
                 Line::from(Span::styled(
                     format!(
-                        "tomorrow is your first star: {}, up at 00:00 UTC, in {hours_left} h.",
-                        tomorrow.label()
+                        "Tomorrow we all play {}. It starts in {}.",
+                        tomorrow.label(),
+                        match hours_left {
+                            1 => "1 hour".to_string(),
+                            hours => format!("{hours} hours"),
+                        }
                     ),
                     text,
                 )),
                 Line::default(),
                 Line::from(vec![
-                    Span::styled("it stays in the Arcade, under ", text),
-                    Span::styled("[2]", key),
-                    Span::styled(", with who else solved it. ", text),
+                    Span::styled("Press ", text),
                     Span::styled("[?]", key),
-                    Span::styled(" is the guide, anywhere.", text),
+                    Span::styled(" on any page for help.", text),
                 ]),
             ],
             to_week(),
         ),
     };
     TourHeader {
-        title: "✦ the tour · today's board",
+        title: "Tour: try a puzzle",
         lines,
         keys,
     }
@@ -2133,69 +1983,63 @@ pub(crate) fn tour_header(
 
     match stage {
         Tutorial::VisitMusic => Some(TourHeader {
-            title: "✦ the tour · the radio",
+            title: "Tour: radio",
             lines: vec![
                 Line::from(vec![
                     Span::styled(
                         format!("{} stations", RadioStation::enabled().count()),
                         name,
                     ),
-                    Span::styled(", always on, plus a ", text),
+                    Span::styled(" that always play, and a ", text),
                     Span::styled("YouTube", name),
                     Span::styled(" jukebox.", text),
                 ]),
                 Line::from(vec![
-                    Span::styled("SSH has no sound. install the ", text),
+                    Span::styled("ssh has no sound. Install the ", text),
                     Span::styled("late", name),
-                    Span::styled(" CLI and run it instead of ssh:", text),
+                    Span::styled(" app and run it instead of ssh:", text),
                 ]),
-                Line::from(Span::styled(
-                    "curl -fsSL https://cli.late.sh/install.sh | bash",
-                    name,
-                )),
+                Line::from(Span::styled(SHELL_INSTALL_COMMAND, name)),
                 Line::from(vec![
                     Span::styled("[v r] ", key),
-                    Span::styled("opens this list · ", text),
+                    Span::styled("open this list   ", text),
                     Span::styled(format!("[v 1-{RADIO_SLOTS}] "), key),
-                    Span::styled("your pinned ones", text),
+                    Span::styled("play a pinned station", text),
                 ]),
             ],
-            keys: next("next: the arcade"),
+            keys: next("next: arcade"),
         }),
         Tutorial::VisitLobby => Some(TourHeader {
-            title: "✦ the tour · the lobby",
+            title: "Tour: play with others",
             lines: vec![
                 Line::from(vec![
                     Span::styled("[Ctrl+G] ", key),
-                    Span::styled(
-                        "opens this from anywhere. all the multiplayer is here.",
-                        text,
-                    ),
+                    Span::styled("opens this list from any page.", text),
                 ]),
                 Line::from(vec![
-                    Span::styled("chess, pool, backgammon, cards", name),
-                    Span::styled(". challenge anyone, move when you like.", text),
+                    Span::styled("Chess, pool, backgammon, cards", name),
+                    Span::styled(": take your turn when you have time.", text),
                 ]),
                 Line::from(vec![
                     Span::styled("Poker, Blackjack", name),
                     Span::styled(" and other live tables are always open.", text),
                 ]),
             ],
-            keys: next("next: one shot of pool"),
+            keys: next("next: one pool shot"),
         }),
         Tutorial::VisitTable => Some(table_header(table)),
         Tutorial::VisitBoard => Some(board_header(board)),
         Tutorial::VisitDungeon => Some(TourHeader {
-            title: "✦ the tour · a taste of the dungeon",
+            title: "Tour: try a fight",
             lines: vec![Line::from(vec![
-                Span::styled("a quick fight to try it. ", text),
+                Span::styled("This is a short demo. ", text),
                 Span::styled("Dungeon Crawl", name),
                 Span::styled(" and ", text),
                 Span::styled("NetHack", name),
-                Span::styled(" are the real thing.", text),
+                Span::styled(" are the full games.", text),
             ])],
             keys: if fight_won {
-                next("next: the artboard")
+                next("next: artboard")
             } else {
                 next("fight")
             },

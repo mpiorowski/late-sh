@@ -7,15 +7,6 @@ use uuid::Uuid;
 
 use crate::metrics;
 
-/// Who took a realm, and how the headline says they took it.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct RealmWinner {
-    pub username: String,
-    /// The realm's own words for how it was won ("conquered the realm"), so
-    /// this domain never has to know its rules.
-    pub took_it: &'static str,
-}
-
 /// What a cleared shared board was.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ClearedField {
@@ -296,15 +287,6 @@ pub enum ActivityKind {
         game_id: Uuid,
         season: i32,
         opens_in: String,
-    },
-    /// The world ended: taken by `winner`, or dissolved when nobody held
-    /// it. `pot` is what the conquest paid in all, 0 when it paid nothing.
-    RealmSeasonEnded {
-        game_id: Uuid,
-        season: i32,
-        winner: Option<RealmWinner>,
-        pot: i64,
-        players: u8,
     },
     /// A realm's day turned over and everyone in it has points again. The
     /// one activity line that belongs to a game rather than a person: it is
@@ -713,33 +695,6 @@ impl ActivityEvent {
                 opens_in: opens_in.to_string(),
             },
             format!("rises: season {season} on {world}, the gates open in {opens_in}"),
-        )
-    }
-
-    /// A world ended. Attributed to nobody: the conqueror has their own
-    /// `GameWon` line, and this one is about the world.
-    pub fn realm_season_ended(
-        game_id: Uuid,
-        season: i32,
-        winner: Option<RealmWinner>,
-        pot: i64,
-        players: u8,
-    ) -> Self {
-        let action = match winner.as_ref() {
-            Some(winner) => format!("has fallen: season {season} is {}'s", winner.username),
-            None => format!("fell silent: season {season} ended with nobody holding it"),
-        };
-        Self::new(
-            None,
-            "realm",
-            ActivityKind::RealmSeasonEnded {
-                game_id,
-                season,
-                winner,
-                pot,
-                players,
-            },
-            action,
         )
     }
 

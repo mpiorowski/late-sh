@@ -138,9 +138,11 @@
   (`ui::challenger_stake_note`), and the start's banner says it to the
   challenger.
 - **The card is the fight**, and the only place one is drawn. Seven rows
-  in chat: what
-  it is for, both pets full size where they meet, the rug with a name at
-  each end (a pet pushed off stands over its own name), the beat on
+  in chat, each from the card's left edge like the chat around it: what
+  it is for (behind `🥊`, an emoji two cells wide in every font, where a
+  sword drawn wide ran into the words after it), both pets full size
+  where they meet, the rug with a name at each end and a crown after the
+  holder's (a pet pushed off stands over its own name), the beat on
   screen, the card's keys and who backs whom. The rug is drawn
   `[  ·  ·  ◆  ·  ·  ]`: a spot for each of the five places the pets can
   meet on it, and over one of them (or a step past the last) a marker of
@@ -149,6 +151,16 @@
   click, plays it again where it hangs, for that session only: the
   session draws that card with its clock started over
   (`SparCardState::replay`).
+- **A settled card folds once it is old news.** Ten minutes after it
+  was posted (`chat::news::state::card_form`, the clock a News card and
+  a chat YouTube link fold on) a card that has shown its ending is two
+  rows: the first as it was, then the row of each pet's drawing that
+  holds its eyes (`pet::ui::portrait_eyes`), as the bout left them, and
+  how it ended. The keys row goes, and Enter still plays it again: a
+  replay runs on a clock of its own, so the card is whole until it ends
+  and folds again. A card whose bell never rang has no ending and stays
+  whole. Chat's rows cache is keyed on the minute, so nothing announces
+  the fold.
 - **What a spar gives.** It counts as play for its starter's pet: it
   settles restlessness and bonds once a day. It costs its owners no
   chips, but for a challenger's shot at the holder's rug.
@@ -169,7 +181,7 @@ card.rs    the session's mirror of the cards, the pick of a side, the
            cards it is playing again, the banners a `/spar` answers
            with
 input.rs   the keys of a selected card
-ui.rs      the card's seven rows
+ui.rs      the card's seven rows, and the two it folds to
 ```
 
 Spars: `pet_spars` (one per bout: both owners by corner, `started_by`

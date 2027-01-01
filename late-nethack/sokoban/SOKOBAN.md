@@ -79,7 +79,7 @@ The binary is `late-nethack/sokoban/target/release/sokoban` (`$SOKO` below).
 ## How it works
 
 - `src/level.rs`: the map legend, parsing, and the 5.0 push rules, checked
-  against the 5.0.0 source: a boulder dropped on a hole or pit fills it.
+  against the 5.0.1 source: a boulder dropped on a hole or pit fills it.
   A boulder pushed onto the Sokoban rolling boulder trap rolls on the same
   way into the first open hole, or stops at a wall. A boulder in its path
   takes over the roll. The trap has no launch spot and no confirmation

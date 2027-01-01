@@ -29,7 +29,7 @@ use late_core::{
             ChatMessageReaction, ChatMessageReactionAction, ChatMessageReactionOwners,
             ChatMessageReactionSummary,
         },
-        chat_poll::{self, ActiveChatPoll, CreateChatPoll},
+        chat_poll::{self, ActiveChatPoll, CreateChatPoll, PollRefusal},
         chat_room::{ChatRoom, RoomKind, RoomVisibility, UserRoomState},
         chat_room_member::ChatRoomMember,
         chat_slow_mode::ChatSlowMode,
@@ -845,21 +845,16 @@ fn contains_link(body: &str) -> bool {
     })
 }
 
+/// The banner for a poll action that did not land. A refusal
+/// (`PollRefusal`) is the asker's to read; anything else is ours, logged
+/// here since nobody upstream will.
 fn poll_error_message(error: &anyhow::Error) -> String {
-    let text = error.to_string();
-    if text.contains("already has an active poll")
-        || text.contains("at least two options")
-        || text.contains("at most four options")
-        || text.contains("too long")
-        || text.contains("duration must")
-        || text.contains("question is required")
-        || text.contains("join the room")
-        || text.contains("no longer available")
-        || text.contains("invalid poll option")
-    {
-        service_sentence_case(&text)
-    } else {
-        "Could not update poll".to_string()
+    match error.downcast_ref::<PollRefusal>() {
+        Some(refusal) => service_sentence_case(&refusal.to_string()),
+        None => {
+            tracing::error!(error = ?error, "poll action failed");
+            "Could not update poll".to_string()
+        }
     }
 }
 

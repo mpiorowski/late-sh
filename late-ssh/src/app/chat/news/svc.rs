@@ -1,5 +1,6 @@
 use super::body::{self, BodyFetchError, BodyFetchFailure, ReadableBody};
 use crate::app::ai::svc::AiService;
+use crate::app::ai::video_blurb::one_line;
 use crate::app::audio::thumbnail::Thumbnail;
 use crate::app::audio::youtube::YoutubeClient;
 use crate::app::chat::svc::{ChatService, SendError, Wording};
@@ -765,18 +766,12 @@ impl ArticleService {
             return Err(ShareRefusal::AiBlocklisted.into());
         }
 
-        // 1. Quick checks, acquired and released before the slow AI work:
-        //    the link is not in News already (first, so an RSS entry whose
-        //    link is there is still marked shared), and the sharer is not
-        //    inside their cooldown, so a share refused here never pays for the AI.
+        // 1. Quick existence check: acquire and release before the slow AI work
         tracing::info!(%url, "checking article url");
         {
             let client = self.db.get().await?;
             if Article::find_by_url(&client, url).await?.is_some() {
                 return Err(ShareRefusal::Exists.into());
-            }
-            if let Some(remaining) = Article::share_cooldown_remaining(&**client, user_id).await? {
-                return Err(ShareRefusal::Cooldown { remaining }.into());
             }
         }
 
@@ -812,6 +807,7 @@ impl ArticleService {
                     title: extraction.title.trim().to_string(),
                     summary: extraction.summary.trim().to_string(),
                     ascii_art,
+                    blurb: extraction.blurb.as_deref().and_then(one_line),
                 },
             )
             .await?;
@@ -1177,7 +1173,7 @@ impl ArticleService {
     #[tracing::instrument(skip(self), fields(url = %url))]
     async fn extract_via_ai(&self, url: &str) -> Result<ArticleExtraction> {
         tracing::info!(%url, "researching article via AI search");
-        let system_prompt = "You are a helpful assistant. Research the provided URL using Google Search. First, check if this is a valid article, news site, blog, or youtube video. If the link is explicitly NSFW (like PornHub), malicious, spam, or otherwise invalid, you MUST return strictly: {\"title\": \"INVALID_OR_NSFW\", \"image_url\": null, \"summary\": \"Rejected\"}. Otherwise, extract its actual title, the main image/thumbnail URL (often from og:image), and a 3 short bullet point summary of its content. Return the result strictly as a JSON object with keys: 'title', 'image_url' (null if none found), and 'summary'.";
+        let system_prompt = "You are a helpful assistant. Research the provided URL using Google Search. First, check if this is a valid article, news site, blog, or youtube video. If the link is explicitly NSFW (like PornHub), malicious, spam, or otherwise invalid, you MUST return strictly: {\"title\": \"INVALID_OR_NSFW\", \"image_url\": null, \"summary\": \"Rejected\"}. Otherwise, extract its actual title, the main image/thumbnail URL (often from og:image), a 3 short bullet point summary of its content, and a blurb: one plain sentence of at most 100 characters saying what the whole page is about, without repeating its title. Return the result strictly as a JSON object with keys: 'title', 'image_url' (null if none found), 'summary', and 'blurb'.";
 
         let json_str = self
             .ai_service
@@ -1196,8 +1192,8 @@ impl ArticleService {
     }
 
     /// YouTube fast path. oEmbed gives us authoritative title/author/thumbnail
-    /// pinned to the exact URL; the AI is then asked only for a summary with
-    /// that identity injected as context. Worst case on AI failure is the
+    /// pinned to the exact URL; the AI is then asked only for the words, a
+    /// summary and a blurb, with that identity injected as context. Worst case on AI failure is the
     /// generic `youtube_fallback_summary`.
     #[tracing::instrument(skip(self), fields(url = %url))]
     async fn extract_youtube(&self, url: &str) -> Result<ArticleExtraction> {
@@ -1206,11 +1202,11 @@ impl ArticleService {
             .await?
             .ok_or(ShareRefusal::YoutubeUnresolved)?;
 
-        let ai_summary = match self
+        let written = match self
             .fetch_youtube_ai_summary(&identity.title, &identity.author, url)
             .await
         {
-            Ok(Some(summary)) if !summary.trim().is_empty() => Some(summary),
+            Ok(Some(written)) if !written.summary.trim().is_empty() => Some(written),
             Ok(_) => None,
             Err(e) => {
                 tracing::warn!(error = ?e, "YouTube AI summary failed, using fallback");
@@ -1218,12 +1214,16 @@ impl ArticleService {
             }
         };
 
-        let summary = ai_summary.unwrap_or_else(|| youtube_fallback_summary(&identity.author));
+        let (summary, blurb) = match written {
+            Some(written) => (written.summary, written.blurb),
+            None => (youtube_fallback_summary(&identity.author), None),
+        };
 
         Ok(ArticleExtraction {
             title: identity.title,
             image_url: identity.thumbnail_url,
             summary,
+            blurb,
         })
     }
 
@@ -1274,9 +1274,9 @@ impl ArticleService {
         title: &str,
         author: &str,
         url: &str,
-    ) -> Result<Option<String>> {
+    ) -> Result<Option<YoutubeSummary>> {
         let system_prompt = format!(
-            "You are a helpful assistant. Research the provided YouTube URL using Google Search and describe the video's content. For context, the video's verified title is \"{title}\" and the channel is \"{author}\" — use this to make sure Search results refer to the correct video. Write a concise 3 bullet point summary of what the video is about. If Search results are thin, use the title and channel to infer what the video covers. Return the result strictly as a JSON object with a single key 'summary' containing either an array of 3 short bullet point strings or a single string with the bullets separated by newlines. Do not wrap the JSON in markdown."
+            "You are a helpful assistant. Research the provided YouTube URL using Google Search and describe the video's content. For context, the video's verified title is \"{title}\" and the channel is \"{author}\" — use this to make sure Search results refer to the correct video. Write a concise 3 bullet point summary of what the video is about. If Search results are thin, use the title and channel to infer what the video covers. Also write a blurb: one plain sentence of at most 100 characters saying what the whole video is about, without repeating its title. Return the result strictly as a JSON object with two keys: 'summary', containing either an array of 3 short bullet point strings or a single string with the bullets separated by newlines, and 'blurb', a string. Do not wrap the JSON in markdown."
         );
 
         let Some(json_str) = self
@@ -1289,8 +1289,8 @@ impl ArticleService {
 
         tracing::debug!(%url, raw_response = %json_str, "YouTube AI summary response");
 
-        match serde_json::from_str::<AiSummaryOnly>(&json_str) {
-            Ok(parsed) => Ok(Some(parsed.summary)),
+        match serde_json::from_str::<YoutubeSummary>(&json_str) {
+            Ok(parsed) => Ok(Some(parsed)),
             Err(e) => {
                 tracing::warn!(error = ?e, json = %json_str, "failed to parse YouTube AI summary JSON");
                 Ok(None)
@@ -1336,6 +1336,7 @@ impl ArticleService {
             title: tweet_title(&identity.author_name, &identity.lines[0]),
             image_url: media.thumbnail_url,
             summary: tweet_summary(&identity),
+            blurb: None,
         })
     }
 
@@ -1443,6 +1444,11 @@ struct ArticleExtraction {
     image_url: Option<String>,
     #[serde(with = "summary_parser")]
     summary: String,
+    /// The page in one sentence. The shape is held by the prompt alone, so
+    /// an answer without it, or with something else in its place, still
+    /// makes a story.
+    #[serde(default, with = "blurb_parser")]
+    blurb: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -1647,11 +1653,15 @@ struct YoutubeIdentity {
     thumbnail_url: Option<String>,
 }
 
-/// Slim JSON shape for the summary-only AI call in the YouTube path.
+/// What the AI writes in the YouTube path: the words, never the identity.
 #[derive(Deserialize)]
-struct AiSummaryOnly {
+struct YoutubeSummary {
     #[serde(with = "summary_parser")]
     summary: String,
+    /// The video in one sentence, optional for the same reason as
+    /// `ArticleExtraction::blurb`.
+    #[serde(default, with = "blurb_parser")]
+    blurb: Option<String>,
 }
 
 mod summary_parser {
@@ -1677,6 +1687,27 @@ mod summary_parser {
                 Ok(bulleted)
             }
         }
+    }
+}
+
+/// A blurb is a garnish on the reply: a string is taken, and anything else
+/// the model put in its place is no blurb, never a reply that fails to
+/// parse.
+mod blurb_parser {
+    use serde::{Deserialize, Deserializer};
+    use serde_json::Value;
+    pub(super) fn deserialize<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        Ok(match Value::deserialize(deserializer)? {
+            Value::String(text) => Some(text),
+            Value::Null
+            | Value::Bool(_)
+            | Value::Number(_)
+            | Value::Array(_)
+            | Value::Object(_) => None,
+        })
     }
 }
 

@@ -42,15 +42,16 @@ The grind to 100 is long by design (75% of the xp curve is 50→100), so **the l
 
 **Every row is derived, not authored by feel**: `max_hp` = the median prepared dps at that kit × `CROWN_KILL_TICKS` (14); `damage` = the median prepared health pool / `CROWN_SURVIVE_TICKS` (11) + what the kit's armor blunts (half for a Physical striker, a quarter otherwise). The inputs come from `arena_crown_yardstick`; the outcome is the contract `every_crown_falls_to_a_prepared_character_and_not_to_a_walk_in` (every calling wins prepared, the median kill is 8-40 ticks, a walk-in six levels lower in the previous tier with no prep loses). Re-derive a row when the player curve moves; the contract says when.
 
-**Lands agree with their crowns through `tune_spawn_balance`'s band rows** (`Band`: Overworld / LivingDark / Frontier / Reaches / Kaelmyr / Archipelago / Thornveil × boss-or-regular, one row each, matched exhaustively; `Thornveil` rides the same row as `Kaelmyr`). The three crowned endgame lands are calibrated at their deepest zone against the crown that stands there: a regular dies in ~3 prepared ticks and needs 15+ to kill you (casters included, armor blunts a school by a quarter), a zone boss ~8 and ~14. The Frontier's generator was re-sloped for that (`extend_frontier`: entry = a prepared L40 out of the living dark, deep = the King's L55) and its row is 1:1; the Reaches and Kaelmyr keep their generator slopes and scale by row. The Archipelago's row is 1:1 too, for the same reason the Frontier's is: it is ungated, portal-reachable and deadly by design, and the one land that runs past the end of the crown ladder is the one that can least afford a multiplier between what its generator says and what a player meets. Its bosses read Lv82-100, one level per island. Contract: `the_trash_on_a_crowns_doorstep_is_in_band`; yardstick: `arena_doorstep_yardstick`. An out-of-band land is fixed in its row, never mob by mob.
+**Lands agree with their crowns through `tune_spawn_balance`'s band rows** (`Band`: Overworld / LivingDark / Frontier / Reaches / Kaelmyr / Archipelago / Thornveil / Frostfjord × boss-or-regular, one row each, matched exhaustively; `Thornveil` and `Frostfjord` ride the same row as `Kaelmyr`). The three crowned endgame lands are calibrated at their deepest zone against the crown that stands there: a regular dies in ~3 prepared ticks and needs 15+ to kill you (casters included, armor blunts a school by a quarter), a zone boss ~8 and ~14. The Frontier's generator was re-sloped for that (`extend_frontier`: entry = a prepared L40 out of the living dark, deep = the King's L55) and its row is 1:1; the Reaches and Kaelmyr keep their generator slopes and scale by row. The Archipelago's row is 1:1 too, for the same reason the Frontier's is: it is ungated, portal-reachable and deadly by design, and the one land that runs past the end of the crown ladder is the one that can least afford a multiplier between what its generator says and what a player meets. Its bosses read Lv82-100, one level per island. Contract: `the_trash_on_a_crowns_doorstep_is_in_band`; yardstick: `arena_doorstep_yardstick`. An out-of-band land is fixed in its row, never mob by mob.
 
 ### The lands
 
 Every `REGIONS` entry: what it scales to, what it pays, and how you get in.
 Three tables, because the first question about any land is which of the three
 it is. **The road** is the crowned critical path, fourteen crowns from Lv12 to
-Lv80, each step opened by a title. **Side country** is ungated: it holds no
-crown and nothing is gated behind it. **Safe ground** has no combat at all.
+Lv80, each step opened by a title. **Side country** holds no crown and nothing
+is gated behind it; all of it is ungated except Kaldervik, which Yssgar's Bane
+opens. **Safe ground** has no combat at all.
 
 Columns: *rooms* is the count, with the id base in brackets. *trash* and
 *bosses* are displayed levels (`MobSpawn::level`, a reading of damage alone).
@@ -76,7 +77,7 @@ The road ends at Kaethyr Ascendant. Nothing is gated behind him, and the gear
 ladder ends with him at t=60: that is the deepest set a shop will ever stock
 (`MARKET_TIER_MAX`).
 
-**Side country** (no crowns, nothing gated behind them; difficulty is the only gate)
+**Side country** (no crowns, nothing gated behind them; difficulty is the only gate, except at Kaldervik)
 
 | Land | Rooms | Trash | Bosses | hp | xp/hp | Gear | Reached by |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -86,15 +87,20 @@ ladder ends with him at t=60: that is the deepest set a shop will ever stock
 | Aelunor, the Faewood · 12 zones | 306 `[25000]` | Lv14-43 | 12, Lv29-48 | 507 | 0.22 | t=1-15, high end a rarity roll | walk, the Amber Savanna |
 | Broceliande, the Greenwood · 20 zones | 1788 `[22000]` | Lv18-51 | 20, Lv26-56 | 660 | 0.27 | t=1-10; finds t=1-20 | walk, the Verdant Highlands |
 | Thornveil Falls · 12 zones | 1152 `[34000]` | Lv58-69 | 12, Lv64-68 | 3167 | 0.86 | t=29-40; finds t=41-52 | walk, the World-Oak Crown |
+| Kaldervik, the Frostfjords · 12 zones | 1157 `[36000]` | unmeasured | 12 + 12 rare elites, unmeasured | unmeasured | unmeasured | t=45-56; ice finds t=57-68 | the seawall stair out of Yssgar's chamber, Bane of Yssgar |
 | The Shattered Archipelago · 20 islands | 1000 `[20000]` | Lv80-100 | 20, Lv82-100 | 6124 | **1.40** | **t=61-80**, its own catalog | portal only, no title |
+
+**Kaldervik's numbers are not measured yet**: it shares Thornveil's generator coefficients and Kaelmyr's band row at `tier = z + 38` (Thornveil is `z + 30`), so it should read several levels above Thornveil; `the_frostfjords_read_later_than_thornveil` pins only that ordering. Regenerate the row with the yardstick and replace the `unmeasured` cells.
 
 Two side lands are worth knowing by heart. **Thornveil Falls** reads late
 (Lv58-69) but charges Reaches-grade health, which is why it pays Reaches gear;
 its twenty-four signature finds at t=41-52 are the reason to go. **The
-Shattered Archipelago** is the only land past t=60 and the only one that pays
-better than Kaelmyr per point of health, so it is both the best gear in the
-game and the fastest climb to the cap. It runs past the end of the road rather
-than on it: islands 0-9 hit softer than Kaethyr Ascendant, 10-19 harder.
+Shattered Archipelago** is the only land whose whole catalog sits past t=60
+(Kaldervik goes past it with its ice finds alone, t=57-68), and of the measured
+lands the only one that pays better than Kaelmyr per point of health, so it is
+both the best gear in the game and the fastest climb to the cap. It runs past
+the end of the road rather than on it: islands 0-9 hit softer than Kaethyr
+Ascendant, 10-19 harder.
 
 **Safe ground** (no mobs)
 
@@ -141,7 +147,7 @@ The road is the right-hand half: the seven crowns to L35, the seals at L40, the 
 
 ### The gate spine [VOLATILE]
 
-**Five hard gates, all of them in one function**: `Service::can_cross_progression_gate`. Nothing else in the world checks a title to let you walk somewhere. The seven `*_GATE_TITLE` consts feed those five checks, since the Frontier stair needs four titles at once.
+**Six hard gates, all of them in one function**: `gate_refusal` in `svc.rs`. Walking and following ask it through `can_cross_progression_gate`, which logs the refusal; the haven retreat and flight ask it directly. Nothing else in the world checks a title to let you walk somewhere. The seven `*_GATE_TITLE` consts feed those six checks: the Frontier stair needs four titles at once, and Yssgar's Bane opens two gates.
 
 ```
   Elder Treant ──────────────▶ the first dungeon ladder
@@ -168,14 +174,18 @@ The road is the right-hand half: the seven crowns to L35, the seals at L40, the 
                                  zone 19 Kaethyr the Unquenched
                                  zone 20 Kaethyr Ascendant  <- the last crown,
                                          and nothing is gated behind him
+
+  Yssgar's Bane, again ──────▶ the seawall stair, out of the same chamber
+                               KALDERVIK, the hold and 12 fjords, nothing gated inside
+                                 no crown, and nothing is gated behind it
 ```
 
-Nine named bosses sit on the critical path; five of them hold a key.
+Nine named bosses sit on the critical path; seven of them hold a key.
 
 - **A hard gate is a title check; the 20-zone realms are not gated at all.** The Frontier, the Reaches, and Kaelmyr are each a chain of 20 zones where **each zone's boss room holds the `Down` exit into the next zone** (`extend_frontier`, `extend_reaches`, `extend_kaelmyr`). Reaching Yssgar means walking through 19 prior boss chambers, but no title is checked on any of them, so nothing forces a player to actually kill them. Depth and a boss standing in the doorway are the whole obstacle.
-- **The last two gates each hand over a continent.** One title opens 20 zones. King's Bane -> all of the Reaches, Yssgar's Bane -> all of Kaelmyr. This is deliberate; the gauntlet, not the gate, is what paces the back half.
-- **Kaelmyr has exactly one door and it is inside Yssgar's room.** `kaelmyr_seagate_room` finds the room where `Yssgar, the Sundering Deep` spawns and hangs `Dir::Down` there. There is no second entrance, so Kaethyr is unreachable without the Yssgar title by either walking or the Ways.
-- **The Ways carry no gate rules of their own.** A waystone destination is offered on `world::waystone_is_known` (have you stood there) and nothing else, so **every title check in the game lives in `can_cross_progression_gate`**. Fast travel still cannot skip a gate, because it only ever returns you somewhere you already walked.
+- **The last two titles hand over whole continents.** King's Bane -> all 20 zones of the Reaches, Yssgar's Bane -> all 20 of Kaelmyr and all 12 of Kaldervik. This is deliberate; the gauntlet, not the gate, is what paces the back half.
+- **Kaelmyr has exactly one door and it is inside Yssgar's room.** `kaelmyr_seagate_room` finds the room where `Yssgar, the Sundering Deep` spawns and hangs `Dir::Down` there. There is no second entrance, so Kaethyr is unreachable without the Yssgar title by either walking or the Ways. Kaldervik's one door is in the same room: `hang_frostfjords` gives the seawall stair the chamber's first free exit.
+- **The Ways carry no gate rules of their own.** A waystone destination is offered on `world::waystone_is_known` (have you stood there) and nothing else, so **every title check in the game lives in `gate_refusal`**. Fast travel still cannot skip a gate, because it only ever returns you somewhere you already walked.
 
 ### The connections
 
@@ -209,28 +219,31 @@ Three link kinds and no others: a **plain walk**, a **title gate** (see the gate
        deepest chamber: Yssgar, the Sundering Deep Lv65
   == [Yssgar's Bane] ==> KAELMYR ............ the ash-gate below Yssgar's chamber
        KAETHYR ASCENDANT Lv80  <-- the last crown. Nothing is gated behind him.
+  == [Yssgar's Bane] ==> KALDERVIK .......... the seawall stair, same chamber
+       the hold, then twelve fjords. No crown.
 ```
 
 The Ways (`portal_destinations()`) run in parallel to all of the above and are the **only** way into the Archipelago:
 
 ```
-  CONTINENT_WAYSTONES (6 mainland gates)          opens when
+  CONTINENT_WAYSTONES (7 mainland gates)          opens when
     Embergate, the Town Square ................... you have stood there
     the Sunderlakes landing ...................... you have stood there
     Broceliande, the forest gate ................. you have stood there
     Last Watch, the Wildbound Waste .............. you have stood there
     the Sundered Reaches sea-gate ................ you have stood there
     Cinderfall Shore, Kaelmyr .................... you have stood there
+    Kaldervik Hold, the Frostfjords .............. you have stood there
   + 4 Portal Villages (8000+) and 20 island landings (20000+) .... always
 ```
 
-**The Ways carry no progression rules of their own.** `waystone_is_known` (`world.rs`) is the whole rule: a mainland gate answers once `player.visited` holds it, and the archipelago always answers because its rooms have no directional exits and a visited rule would orphan them. `svc::travel` and the panel both filter through it, and the panel reports `known/total` far gates rather than listing what is missing. There is deliberately **no** title check here: the two sealed continents need none, since a visited set cannot hold a Reaches or Kaelmyr room unless `can_cross_progression_gate` already let the player walk in. That keeps every progression rule in one function.
+**The Ways carry no progression rules of their own.** `waystone_is_known` (`world.rs`) is the whole rule: a mainland gate answers once `player.visited` holds it, and the archipelago always answers because its rooms have no directional exits and a visited rule would orphan them. `svc::travel` and the panel both filter through it, and the panel reports `known/total` far gates rather than listing what is missing. There is deliberately **no** title check here: the three sealed continents need none, since a visited set cannot hold a Reaches, Kaelmyr or Kaldervik room unless `gate_refusal` already let the player in. That keeps every progression rule in one function.
 
 Embergate's square needs no special case despite the visited seed being `tutorial_start_room()`, not room 1: a waystone can only be used by standing on it, and standing in room 1 is what marks it visited, so the home anchor is always known by the time it could matter. Pinned by `the_ways_only_carry_you_where_you_have_already_stood`, `a_gate_title_alone_does_not_open_the_ways`, and `the_archipelago_answers_without_a_title_or_a_prior_visit` in `svc_test.rs`.
 
 Two things fall out of that table and are easy to miss:
 
-- **Aelunor is not on the network, and it sits behind Silvael.** Every other far country has a waystone; Aelunor and Silvael are reachable only by walking from the Amber Savanna. `extend_silvael` splices the city into that road rather than hanging it off the end, so the walk is savanna -> **Silvael** -> Aelunor and nothing steps from the overworld straight into the Faewood. Pinned by `silvael_stands_between_the_overworld_and_aelunor`.
+- **Aelunor is not on the network, and it sits behind Silvael.** Thornveil Falls is the only other far country without a waystone; Aelunor and Silvael are reachable only by walking from the Amber Savanna. `extend_silvael` splices the city into that road rather than hanging it off the end, so the walk is savanna -> **Silvael** -> Aelunor and nothing steps from the overworld straight into the Faewood. Pinned by `silvael_stands_between_the_overworld_and_aelunor`.
 - **The Archipelago is ungated endgame, and that is intended.** Its islands hold Lv80-100 mobs and Lv82-100 bosses on a ramp of one boss level per island (`extend_archipelago`, band row 1:1), so the shallow isles are somewhere to grow if the last crown is walling you and the deep ones are the pinnacle past him. It is the farm past the end of the road, not a rung on it. Every landing is portal-reachable with no title at all, so a low-level character can step directly into content above the Frontier; difficulty is the only gate, and `the_archipelago_answers_without_a_title_or_a_prior_visit` pins that on purpose (the islands have no directional exits, so a visited rule would orphan the region). Nothing in progression routes through it (no island grants a gate title or a Long Road crown), so it stays open on purpose while every mainland gate is visited-gated. The Wildbound Waste has the same property in milder form, running to Lv57 in its third biome behind nothing but a walk.
 
 **How the level scale reads, and where it stops resolving.** Everything comes from `MobSpawn::level` and bites the UI, not the engine:
@@ -244,7 +257,7 @@ Two things fall out of that table and are easy to miss:
 **Known gaps in the shape** (see also `CONTEXT.md` §11):
 
 - The authored core holds 6,276 xp in total, which is about Lv11 of progress, while its own last boss falls at L35 with the tier's kit (L32 bare kit, L20 with a maxed tame; the arena's Long Road table). Players are therefore pushed out into the ungated side countries to level and come back over-levelled, which is why the approach to the Throne plays as trivial even though its trash reads a few levels under its crown by construction.
-- Quest content clusters hard: 5 starter steps at Lv1-10, then **2 bounties across Lv10-30**, then 32 quests unlocking at once at Lv30-35, then **nothing authored across Lv35-52**, 8 bounties to Lv78, and **nothing past Lv78** but the last two crowns. The five side countries carry no quests at all despite being the de facto bridge from the core to the Archdemon.
+- Quest content clusters (by `BoardQuest::suggested_level`): 5 starter steps and 2 of Hauk's bounties at Lv1-10, 8 bounties across Lv10-30, then 34 quests at Lv30-35, 32 of them unlocking at once, then **one weekly across Lv35-52** (Ithrandel's, Lv42), 17 bounties to Lv78, and **3 past Lv78**. The side countries that bridge the core to the Archdemon carry 7 of them (Aelunor 3, the Sunderlakes 2, Broceliande 2), all culls, and the Wildbound Waste has none.
 
 ---
 
@@ -252,7 +265,7 @@ Two things fall out of that table and are easy to miss:
 
 - `items::FRONTIER_TIERS = 20`, one tier per Frontier zone; `items::REACHES_TIERS = 20`, one per Sundered Reaches zone; `items::KAELMYR_TIERS = 20`, one per Kaelmyr zone; `items::ARCHIPELAGO_TIERS = 20`, one per Archipelago island.
 - Generated Frontier item IDs are `3000..3200`; generated Reaches IDs are `3200..3400`; generated Kaelmyr IDs are `3400..3600`; generated Archipelago IDs are `5000..5200` (all four realms are 20 tiers times 10 slots, built by the shared `build_generated_items`).
-- `item(id)` searches authored `ITEMS`, the generated Frontier/Reaches/Kaelmyr/Archipelago catalogs, `regional_finds()` (Sunderlakes/Broceliande/Archipelago/Thornveil finds), materials, crafted, and fish.
+- `item(id)` searches authored `ITEMS`, the generated Frontier/Reaches/Kaelmyr/Archipelago catalogs, `regional_finds()` (Sunderlakes/Broceliande/Thornveil/Archipelago/Frostfjord finds), materials, crafted, and fish.
 - Reaches spawns drop `reaches_loot(zone)`; the Reaches power curve continues the Frontier's (tier 0 lands just above Frontier tier 19). Kaelmyr spawns drop `kaelmyr_loot(zone)` with `power_offset = FRONTIER_TIERS + REACHES_TIERS`, so Kaelmyr tier 0 lands just above Reaches tier 19 — a real gear step past Yssgar. Archipelago spawns drop `archipelago_loot(isle)` with `power_offset = FRONTIER_TIERS + REACHES_TIERS + KAELMYR_TIERS` (60), landing just above Kaelmyr tier 19; this replaced a bug where Archipelago mobs dropped `reaches_loot` outright, a gear step *behind* what players had already farmed by the time they reached it, not ahead. Archipelago boss loot additionally weights in the island's two `archipelago_find_ids` at increasing odds through the back half/quarter of the 20-island chain (islands `0..10` ×1, `10..15` ×2, `15..20` ×4) - the "more high-power drops toward the end" fix, layered on the base `archipelago_loot` table rather than replacing it.
 - Frontier mob and boss loot tables use `frontier_loot(zone)`, which includes representative weapon, head, chest, hands, ring, draught, and relic entries for the zone tier.
 - Frontier item generation now starts at post-living-dark power and climbs hard across all 20 tiers; regional boss loot is authored, meaningful post-Archdemon gear, while Frontier remains the best long-term gear path.
@@ -293,8 +306,8 @@ somewhere to grow when he walls you: the arena has every class beating him
 in Kaelmyr-top gear, so the same character clears island 0.
 
 **What the arena does and does not cover.** It fights `CROWN_TARGETS`, and
-neither the Archipelago nor Thornveil holds a crown, so no simulated fight
-is ever run against either; the boss table above is printed stats, not a
+none of the Archipelago, Thornveil and Kaldervik holds a crown, so no simulated
+fight is ever run against them; the boss table above is printed stats, not a
 fought result. It also measures no xp, so the xp-per-health figures in this
 section come from the spawn table rather than from play, and no kit column
 exercises Archipelago gear (the arena's deepest is `L100 kael20`, t=60).

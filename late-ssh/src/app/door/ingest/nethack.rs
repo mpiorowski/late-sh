@@ -1,11 +1,11 @@
 // Pure parsers for NetHack's log files, verified against the pinned NetHack
-// 5.0.0 source (src/topten.c `writexlentry`, src/files.c `livelog_add`):
+// 5.0.1 source (src/topten.c `writexlentry`, src/files.c `livelog_add`):
 //
 // - Both files are `key=value` fields joined by TAB (`XLOG_SEP`/`LLOG_SEP`).
 //   Values never contain tabs (naming/killer text is sanitized upstream), so
 //   a plain split is exact.
 // - `xlogfile` gets one line per finished game, written unconditionally
-//   (XLOGFILE is defined in 5.0.0's config.h; asserted fail-closed in
+//   (XLOGFILE is defined in 5.0.1's config.h; asserted fail-closed in
 //   docker/doors/nethack.Dockerfile). Fields this module reads: `name`,
 //   `endtime` (unix epoch, `timet_to_seconds`), `death` (how it ended:
 //   `ascended`/`escaped`/`quit` or the killer text), `points`, `maxlvl`

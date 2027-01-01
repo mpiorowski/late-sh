@@ -163,6 +163,17 @@ fn extract_json_object(text: &str) -> &str {
     }
 }
 
+/// Strip a markdown code fence wrapped round a schema reply. Schema mode
+/// should never produce one, and Gemini sometimes does anyway.
+fn strip_code_fence(raw: &str) -> &str {
+    let trimmed = raw.trim();
+    let Some(rest) = trimmed.strip_prefix("```") else {
+        return trimmed;
+    };
+    let rest = rest.strip_prefix("json").unwrap_or(rest);
+    rest.trim().strip_suffix("```").unwrap_or(rest).trim()
+}
+
 impl AiService {
     /// The service against Gemini's public API.
     pub fn new(enabled: bool, api_key: Option<String>) -> Self {
@@ -327,8 +338,9 @@ impl AiService {
 
     /// A JSON reply Gemini must conform to `schema`, ungrounded (no Google
     /// Search). Because no tool is attached, the schema is hard-enforced, so
-    /// the output is always well-formed JSON matching the shape — no fences, no
-    /// stray quotes, nothing to repair. Use for structured bot decisions that
+    /// the output is well-formed JSON matching the shape, nothing to repair.
+    /// The one thing Gemini still adds now and then is a code fence round it,
+    /// stripped here once for every caller. Use for structured bot decisions that
     /// answer from their own prompt rather than the live web. The cap is
     /// generous so a thinking model's reasoning tokens don't crowd out the
     /// (small) JSON payload.
@@ -367,7 +379,10 @@ impl AiService {
 
         let body_text = self.post_generate(model, &req).await?;
         tracing::debug!(raw_response = %body_text, "Full Gemini API response");
-        first_text("generate_json", &body_text)
+        match first_text("generate_json", &body_text)? {
+            Some(text) => Ok(Some(strip_code_fence(&text).to_string())),
+            None => Ok(None),
+        }
     }
 
     /// `generate_json` with pictures: the PNGs go first, as inline images,

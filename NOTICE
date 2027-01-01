@@ -39,7 +39,7 @@ stage) and ships in the "runtime-nethack" image, where the late-nethack host
 runs it as a child process; players reach it remotely over the late.sh SSH
 server.
 
-  Program:    NetHack 5.0.0
+  Program:    NetHack 5.0.1
   License:    NetHack General Public License (NGPL)
               https://www.nethack.org/common/license.html
   Copyright:  NetHack, Copyright 1985-2026
@@ -229,7 +229,7 @@ console game binary is compiled from official upstream source in the Dockerfile
 host runs it as a child process; players reach it remotely over the late.sh SSH
 server.
 
-  Program:    Dungeon Crawl Stone Soup 0.34.1 (console build)
+  Program:    Dungeon Crawl Stone Soup 0.35.0 (console build)
   License:    GNU General Public License, version 2 or later (GPL-2.0-or-later)
               https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
               (see the release's LICENSE file; some bundled components carry
@@ -238,15 +238,19 @@ server.
               Copyright (C) 1997-2005 Linley Henzell and contributors
   Upstream:   https://crawl.develz.org/
               https://github.com/crawl/crawl
-  Installed:  Built from the official upstream 0.34.1 source release in the
+  Installed:  Built from the official upstream 0.35.0 source release in the
               Dockerfile ("dcss-build" stage). The source tarball's SHA-256 is
               verified (sha256sum -c, fail-closed) before building.
   Source:     The complete, corresponding machine-readable source is the pinned
               upstream release tarball recorded in the Dockerfile
               (DCSS_URL / DCSS_VERSION / DCSS_SHA256), also available from the
               upstream sites above. Our build recipe is the Dockerfile.
-  Modified:   No. No source is patched; the build is configuration only (the
-              default console target, installed with
+  Modified:   Yes, one line. Before compiling, the "dcss-build" stage edits
+              crawl_should_restart() in source/end.cc via the sed command in the
+              Dockerfile (part of our corresponding build recipe), so the game
+              exits instead of returning to its startup menu, which would let
+              one player open another's save. Otherwise the build is
+              configuration only (the default console target, installed with
               `make install prefix=/opt/dcss NOWIZARD=y` -- the Makefile's own
               knob that compiles out wizard/debug mode for hosts with untrusted
               players).

@@ -464,6 +464,16 @@ async fn a_pet_nobody_plays_with_is_restless_on_its_profile_until_a_play() {
         (PetMood::Restless, Some("no play in 3 days".to_string()))
     );
 
+    // A pat cheers up the stored mood, and is not play.
+    svc.set_mood(user_id, PetMood::Purring).await.expect("mood");
+    let petted = profile(&test_db, user_id).await;
+    assert_eq!(
+        (petted.mood, petted.restless_why()),
+        (PetMood::Restless, Some("no play in 3 days".to_string())),
+        "a pat does not settle it"
+    );
+    svc.set_mood(user_id, PetMood::Asleep).await.expect("mood");
+
     let played = svc
         .act(user_id, PetCommand::Play, day(30))
         .await

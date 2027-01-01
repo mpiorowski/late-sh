@@ -46,9 +46,13 @@ use crate::app::files::{
 use crate::app::hub::shop::svc::ActiveChatRoomEffect;
 use crate::usernames::UsernameLookup;
 
+use super::news::{
+    state::{CardForm, card_form},
+    ui::WATCH_MARK,
+};
 use super::state::{
     InlinePreview, MatchPresence, MentionMatch, ROOM_JUMP_KEYS, RoomSection, RoomSlot,
-    RoomVisualOrderInput, SelectedRoomSlotState, SelectionScroll, TranslationDisplay,
+    RoomVisualOrderInput, SelectedRoomSlotState, SelectionScroll, TranslationDisplay, VideoPreview,
     compare_dm_rooms_for_nav, dm_is_promoted_unread, dm_peer_is_ignored, is_chat_list_room,
     is_deadchannel_room, is_rail_room, is_selected_slot, room_activity_at, synthetic_favorite_id,
     synthetic_slot_for_favorite_id, visual_order_for_rooms,
@@ -1647,24 +1651,40 @@ fn replies_to_user(
         == Some(user_id)
 }
 
-/// A YouTube thumbnail's rows in the chat: the video's title when YouTube
-/// named it (cut to the picture's width), the picture, then the hint row. Built
-/// with the rows cache, so their colours follow the theme. All are `Image`
-/// rows, so a click on any is the image click, which watches.
-fn with_watch_hint(picture: &InlineImagePreview, title: Option<&str>) -> InlineImagePreview {
-    let mut lines = Vec::with_capacity(picture.len() + 2);
-    if let Some(title) = title {
-        let picture_width = picture.iter().map(Line::width).max().unwrap_or(0);
+/// A YouTube link's preview rows in the chat, in `width` columns: the
+/// video's title behind the watch mark when YouTube named it, one line on
+/// what it is about once there is one, the picture, then the hint row.
+/// Folded (`news::state::card_form`, the News card's own clock) it goes
+/// without the picture. Built with the rows cache, so their colours follow
+/// the theme. All are `Image` rows, so a click on any is the image click,
+/// which watches.
+fn video_preview_lines(video: &VideoPreview, form: CardForm, width: usize) -> InlineImagePreview {
+    let mut lines = Vec::with_capacity(video.picture.len() + 3);
+    if let Some(title) = &video.title {
         lines.push(Line::from(Span::styled(
-            text_layout::ellipsize(title, picture_width),
+            text_layout::ellipsize(&format!("{WATCH_MARK}{title}"), width),
             Style::default()
                 .fg(theme::AMBER())
                 .add_modifier(Modifier::BOLD),
         )));
     }
-    lines.extend(picture.iter().cloned());
+    if let Some(blurb) = &video.blurb {
+        lines.push(Line::from(Span::styled(
+            text_layout::ellipsize(blurb, width),
+            Style::default().fg(theme::CHAT_BODY()),
+        )));
+    }
+    match form {
+        CardForm::Fresh => lines.extend(video.picture.iter().cloned()),
+        CardForm::Folded => {}
+    }
+    // The mark leads the preview: the title's row, or this one without it.
+    let hint = match &video.title {
+        Some(_) => "YouTube · Enter to watch".to_string(),
+        None => format!("{WATCH_MARK}YouTube · Enter to watch"),
+    };
     lines.push(Line::from(Span::styled(
-        "▶ YouTube · Enter to watch",
+        text_layout::ellipsize(&hint, width),
         Style::default().fg(theme::AMBER_DIM()),
     )));
     lines
@@ -1963,17 +1983,24 @@ fn ensure_chat_rows_cache(
             .filter(|_| is_continuation && left_app_here.is_none() && !afk_here);
 
         let row_start = all_rows.len();
-        // A YouTube thumbnail gets the watch hint row under its picture.
-        let video_preview = match ctx.inline_images.get(&msg.id) {
-            Some(InlinePreview::Video { picture, title }) => {
-                Some(with_watch_hint(picture, title.as_deref()))
-            }
-            Some(InlinePreview::Image(_)) | None => None,
+        let text_width = match ctx.runner_looks {
+            Some(_) => width.saturating_sub(PORTRAIT_GUTTER).max(1),
+            None => width,
         };
-        let image_lines = match (&video_preview, ctx.inline_images.get(&msg.id)) {
-            (Some(lines), _) => Some(lines.as_slice()),
-            (None, Some(preview)) => Some(preview.picture().as_slice()),
-            (None, None) => None,
+        // The rows sit behind the message's pad cell. The cache is keyed on
+        // the minute, so a fold needs nothing to call it.
+        let video_lines;
+        let image_lines = match ctx.inline_images.get(&msg.id) {
+            Some(InlinePreview::Video(video)) => {
+                video_lines = video_preview_lines(
+                    video,
+                    card_form(msg.created, Utc::now()),
+                    text_width.saturating_sub(1),
+                );
+                Some(video_lines.as_slice())
+            }
+            Some(InlinePreview::Image(picture)) => Some(picture.as_slice()),
+            None => None,
         }
         // A preview fetched before an edit wrapped its link in a spoiler
         // would show the secret as a picture.
@@ -1997,10 +2024,6 @@ fn ensure_chat_rows_cache(
                 .flatten()
                 .map(|entry| crate::app::deadchannel::runner::ui::portrait_spans(&entry.look))
         });
-        let text_width = match ctx.runner_looks {
-            Some(_) => width.saturating_sub(PORTRAIT_GUTTER).max(1),
-            None => width,
-        };
         let mut wrapped = wrap_chat_entry_to_lines(
             &body,
             &stamp,

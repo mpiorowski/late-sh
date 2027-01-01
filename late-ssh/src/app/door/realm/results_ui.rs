@@ -4,7 +4,8 @@
 //! changing and the action keys quietly doing nothing. This says what
 //! happened, in order: who took it, how, what everyone finished with, and
 //! what the pot paid. It shows itself once when you open a finished game and
-//! can be called back with `r`.
+//! can be called back with `r`, which on the standing world's board opens
+//! the last season's with this card up.
 
 use crate::app::common::text_layout;
 
@@ -16,7 +17,7 @@ use ratatui::{
     widgets::{Block, Borders, Clear, Paragraph},
 };
 
-use late_core::models::realm_game::RealmGame;
+use late_core::models::realm_game::RealmSettlement;
 
 use crate::app::common::theme;
 
@@ -142,14 +143,16 @@ pub fn results_lines(realm: &RealmState, text_width: usize) -> Option<Vec<Line<'
     // The pot line reads the row, not the table: the table is what the pot
     // *would* pay, and it stays honest about whether it has.
     let paid: i64 = table.iter().map(|p| p.chips).sum();
-    let pot_line = match (paid > 0, detail.payout.as_deref()) {
-        (false, _) | (_, Some(RealmGame::PAYOUT_DISSOLVED)) => {
+    let pot_line = match (paid > 0, detail.payout) {
+        (false, _) | (_, Some(RealmSettlement::Dissolved)) => {
             "  no pot: a realm has to be played to pay".to_string()
         }
-        (true, Some(RealmGame::PAYOUT_UNEARNED)) => {
+        (true, Some(RealmSettlement::Unearned)) => {
             "  no pot: the realm was over before it was really played".to_string()
         }
-        (true, Some(_)) => format!("  pot paid: {} chips", compact(paid as u64)),
+        (true, Some(RealmSettlement::Paid)) => {
+            format!("  pot paid: {} chips", compact(paid as u64))
+        }
         (true, None) => format!("  pot: {} chips, on their way", compact(paid as u64)),
     };
     lines.push(Line::from(Span::styled(
@@ -158,7 +161,7 @@ pub fn results_lines(realm: &RealmState, text_width: usize) -> Option<Vec<Line<'
     )));
     lines.push(Line::raw(""));
     lines.push(Line::from(Span::styled(
-        "  esc close · r reopens it · the board stays open",
+        "  t the season as a timelapse · esc close · r reopens",
         faint,
     )));
 
