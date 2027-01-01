@@ -16,6 +16,7 @@ mod numbers;
 mod rhythm;
 #[cfg(test)]
 mod rhythm_test;
+pub mod screen;
 pub mod sight;
 #[cfg(test)]
 mod sight_test;
