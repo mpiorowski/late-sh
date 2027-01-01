@@ -12,6 +12,7 @@ mod map_ui;
 pub mod name;
 #[cfg(test)]
 mod name_test;
+pub mod pages;
 pub mod picture;
 #[cfg(test)]
 mod picture_test;
