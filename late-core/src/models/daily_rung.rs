@@ -38,7 +38,7 @@ impl Rung {
     }
 }
 
-/// The rotation: one game a day in this order, eleven games, so no game
+/// The rotation: one game a day in this order, twelve games, so no game
 /// comes round twice inside a week. A game with a choice of boards gives
 /// at least its medium one: a star is for a real board, never a game's
 /// easy one, and within that the pick is by the clock (hard Netwalk is
@@ -46,7 +46,7 @@ impl Rung {
 /// Quartets, the cube) gives that one. Easy Netwalk, the board the
 /// first-visit tour lends, is never a rung, so day one's win is never a
 /// star and tomorrow can be the first.
-const ROTATION: [(DailyPuzzle, &str); 11] = [
+const ROTATION: [(DailyPuzzle, &str); 12] = [
     (DailyPuzzle::Sudoku, "medium"),
     (DailyPuzzle::Netwalk, "hard"),
     (DailyPuzzle::LeWord, SINGLE_TIER_KEY),
@@ -58,6 +58,7 @@ const ROTATION: [(DailyPuzzle, &str); 11] = [
     (DailyPuzzle::SlidingPuzzle, "medium"),
     (DailyPuzzle::Quartets, SINGLE_TIER_KEY),
     (DailyPuzzle::RubiksCube, SINGLE_TIER_KEY),
+    (DailyPuzzle::Spider, "2-suit"),
 ];
 
 /// How many boards the rotation holds: the days before a game comes round

@@ -558,6 +558,7 @@ impl App {
                         | DailyPuzzle::Nonogram
                         | DailyPuzzle::Minesweeper
                         | DailyPuzzle::Netwalk
+                        | DailyPuzzle::Spider
                         | DailyPuzzle::WordWheel
                         | DailyPuzzle::Quartets,
                     ),

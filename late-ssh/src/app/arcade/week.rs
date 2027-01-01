@@ -315,7 +315,7 @@ impl Week {
     }
 }
 
-/// `11 boards, one a day, all new at 00:00 UTC.`
+/// `12 boards, one a day, all new at 00:00 UTC.`
 fn rotation_sentence() -> String {
     format!("{ROTATION_LEN} boards, one a day, all new at 00:00 UTC.")
 }
@@ -409,6 +409,7 @@ fn short_name(puzzle: DailyPuzzle) -> &'static str {
         DailyPuzzle::Nonogram => "nonogram",
         DailyPuzzle::Minesweeper => "mines",
         DailyPuzzle::Solitaire => "solitaire",
+        DailyPuzzle::Spider => "spider",
         DailyPuzzle::Netwalk => "netwalk",
         DailyPuzzle::ChessPuzzle => "chess",
         DailyPuzzle::WordWheel => "wheel",
@@ -436,6 +437,7 @@ fn small_art(puzzle: DailyPuzzle) -> [&'static str; BADGE_ART_ROWS] {
         DailyPuzzle::Nonogram => ["  │1 2 ", " 2│█ █ ", " 1│ █  "],
         DailyPuzzle::ChessPuzzle => [" ▓k▓ ▓ ", "  ▓ ▓N ", " ▓ ▓ ▓ "],
         DailyPuzzle::Solitaire => ["┌─┐ ┌─┐", "│A│ │K│", "└─┘ └─┘"],
+        DailyPuzzle::Spider => ["  \\|/  ", " -(o)- ", "  /|\\  "],
         DailyPuzzle::WordWheel => ["  A R  ", " T(E)L ", "  S N  "],
         DailyPuzzle::SlidingPuzzle => [" 1 2 3 ", " 4   6 ", " 7 5 8 "],
         DailyPuzzle::Quartets => ["▪ ▪ ▪ ▪", "▫ ▫ ▫ ▫", "▪ ▪ ▪ ▪"],

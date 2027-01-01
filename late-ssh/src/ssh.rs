@@ -831,6 +831,7 @@ impl russh::server::Handler for ClientHandler {
         let sudoku_service = self.state.sudoku_service.clone();
         let nonogram_service = self.state.nonogram_service.clone();
         let solitaire_service = self.state.solitaire_service.clone();
+        let spider_service = self.state.spider_service.clone();
         let nonogram_library = self.state.nonogram_library.clone();
 
         let user = match self.user.as_ref() {
@@ -887,6 +888,7 @@ impl russh::server::Handler for ClientHandler {
             initial_sudoku_games,
             initial_nonogram_games,
             initial_solitaire_games,
+            initial_spider_games,
             initial_minesweeper_games,
             initial_netwalk_games,
             initial_chess_puzzle_today,
@@ -1045,6 +1047,8 @@ impl russh::server::Handler for ClientHandler {
             initial_nonogram_games,
             solitaire_service,
             initial_solitaire_games,
+            spider_service,
+            initial_spider_games,
             minesweeper_service: self.state.minesweeper_service.clone(),
             initial_minesweeper_games,
             lateania_service: self.state.lateania_service.clone(),

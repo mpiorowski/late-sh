@@ -5,7 +5,7 @@ use super::*;
 #[test]
 fn lobby_navigation_walks_the_roster_order_and_wraps() {
     let mut forward = vec![LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::LeWord))];
-    for _ in 0..15 {
+    for _ in 0..16 {
         forward.push(next_lobby_selection(*forward.last().expect("a game")));
     }
     assert_eq!(
@@ -20,6 +20,7 @@ fn lobby_navigation_walks_the_roster_order_and_wraps() {
             LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::Netwalk)),
             LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::ChessPuzzle)),
             LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::Solitaire)),
+            LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::Spider)),
             LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::SlidingPuzzle)),
             LobbyCard::Game(ArcadeGame::Puzzle(DailyPuzzle::RubiksCube)),
             LobbyCard::Game(ArcadeGame::Score(ScoreGame::TwentyFortyEight)),

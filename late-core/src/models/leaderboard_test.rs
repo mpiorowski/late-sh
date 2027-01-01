@@ -17,8 +17,8 @@ use crate::{
         },
         minesweeper,
         mud_character::MudCharacter,
-        netwalk, nonogram, quartets, rubiks_cube, sliding_puzzle, snake, solitaire, sudoku, tetris,
-        twenty_forty_eight, word_wheel,
+        netwalk, nonogram, quartets, rubiks_cube, sliding_puzzle, snake, solitaire, spider, sudoku,
+        tetris, twenty_forty_eight, word_wheel,
     },
     test_utils::{
         create_test_user, roll_high_scores_back_a_month, roll_score_events_back_a_month, test_db,
@@ -651,6 +651,11 @@ fn points_sql_follows_each_puzzles_tiers() {
                 "CASE difficulty_key WHEN 'draw-1' THEN 3 WHEN 'draw-3' THEN 5 ELSE 0 END"
                     .to_string()
             ),
+            (
+                DailyPuzzle::Spider,
+                "CASE difficulty_key WHEN '2-suit' THEN 3 WHEN '4-suit' THEN 5 ELSE 0 END"
+                    .to_string()
+            ),
             (DailyPuzzle::SlidingPuzzle, three.to_string()),
             (DailyPuzzle::RubiksCube, "3".to_string()),
         ]
@@ -703,6 +708,11 @@ async fn record_daily_win(
             solitaire::DailyWin::record_win(client, user_id, key, day, 100)
                 .await
                 .expect("solitaire win");
+        }
+        DailyPuzzle::Spider => {
+            spider::DailyWin::record_win(client, user_id, key, day, 104)
+                .await
+                .expect("spider win");
         }
         DailyPuzzle::Netwalk => {
             netwalk::DailyWin::record_win(client, user_id, tier, day, 30)

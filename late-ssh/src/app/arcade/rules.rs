@@ -72,6 +72,11 @@ fn daily_rules(puzzle: DailyPuzzle) -> Rules {
             "",
             "Draw one and draw three are separate boards and separate wins.",
         ]),
+        DailyPuzzle::Spider => lines(&[
+            "Two packs over ten columns. Build down by rank in any suit, and a whole king-to-ace run of one suit leaves the table. Eight runs wins, and any card fills an empty column.",
+            "",
+            "A run only lifts when it is already one suit in order, so the suits are the difficulty: 2-suit pays 250 chips, 4-suit 500. The stock lays a card on every column at once, and refuses while any column is empty.",
+        ]),
         DailyPuzzle::RubiksCube => lines(&[
             "Turn the faces until every side is one colour. Everyone gets the same scramble for the day, and there is no personal cube.",
             "",

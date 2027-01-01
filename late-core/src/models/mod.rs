@@ -217,6 +217,7 @@ pub mod sliding_puzzle;
 mod sliding_puzzle_test;
 pub mod snake;
 pub mod solitaire;
+pub mod spider;
 pub mod statusline;
 #[cfg(test)]
 mod statusline_test;

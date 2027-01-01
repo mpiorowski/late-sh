@@ -171,6 +171,7 @@ pub const fn icon(puzzle: DailyPuzzle) -> &'static str {
         DailyPuzzle::Nonogram => "🎨",
         DailyPuzzle::Minesweeper => "💣",
         DailyPuzzle::Solitaire => "🃏",
+        DailyPuzzle::Spider => "🕷️",
         DailyPuzzle::Netwalk => "🔌",
         DailyPuzzle::ChessPuzzle => "♟️",
         DailyPuzzle::WordWheel => "🎡",

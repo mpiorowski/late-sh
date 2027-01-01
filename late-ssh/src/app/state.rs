@@ -243,6 +243,8 @@ pub struct SessionConfig {
     pub initial_nonogram_games: Vec<late_core::models::nonogram::Game>,
     pub solitaire_service: crate::app::arcade::solitaire::svc::SolitaireService,
     pub initial_solitaire_games: Vec<late_core::models::solitaire::Game>,
+    pub spider_service: crate::app::arcade::spider::svc::SpiderService,
+    pub initial_spider_games: Vec<late_core::models::spider::Game>,
     pub minesweeper_service: crate::app::arcade::minesweeper::svc::MinesweeperService,
     pub initial_minesweeper_games: Vec<late_core::models::minesweeper::Game>,
     pub lateania_service: crate::app::door::lateania::svc::LateaniaService,
@@ -1026,6 +1028,7 @@ pub struct App {
     pub(crate) sudoku_state: crate::app::arcade::sudoku::state::State,
     pub(crate) nonogram_state: crate::app::arcade::nonogram::state::State,
     pub(crate) solitaire_state: crate::app::arcade::solitaire::state::State,
+    pub(crate) spider_state: crate::app::arcade::spider::state::State,
     pub(crate) minesweeper_state: crate::app::arcade::minesweeper::state::State,
     pub(crate) traffic_state: crate::app::arcade::traffic::state::State,
     /// `Some` while the user is inside the dartboard game, `None` otherwise.
@@ -1462,6 +1465,11 @@ impl App {
             config.user_id,
             config.solitaire_service.clone(),
             config.initial_solitaire_games,
+        );
+        let spider_state = crate::app::arcade::spider::state::State::new(
+            config.user_id,
+            config.spider_service.clone(),
+            config.initial_spider_games,
         );
         let minesweeper_state = crate::app::arcade::minesweeper::state::State::new(
             config.user_id,
@@ -2036,6 +2044,7 @@ impl App {
             sudoku_state,
             nonogram_state,
             solitaire_state,
+            spider_state,
             minesweeper_state,
             traffic_state,
             dartboard_state: None,
