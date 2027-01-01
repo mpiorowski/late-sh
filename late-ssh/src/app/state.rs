@@ -196,6 +196,8 @@ pub struct SessionConfig {
     pub video_blurb_service: crate::app::ai::video_blurb::VideoBlurbService,
     /// The Late Edition (`app/paper`): the newsstand this session reads from.
     pub paper_service: crate::app::paper::svc::PaperService,
+    /// The bulletin (`app/bulletin`): the house's news this session reads.
+    pub bulletin_service: crate::app::bulletin::svc::BulletinService,
     /// The herald (`app/herald`): the social accounts' switch and press,
     /// for an admin's `/herald`.
     pub herald_service: crate::app::herald::svc::HeraldService,
@@ -457,11 +459,17 @@ pub struct SessionConfig {
     /// The last comeback moment this account was shown and when
     /// (`app/comeback`), `None` until one has been.
     pub comeback_mark: Option<late_core::models::user::ComebackMark>,
+    /// Up to when the account has read the bulletin (`app/bulletin`),
+    /// `None` until it has closed one.
+    pub bulletin_seen: Option<chrono::DateTime<chrono::Utc>>,
     /// Tweak: the page the session starts on. Ignored for brand-new users so
     /// they still get the clubhouse first-visit tutorial.
     pub landing_page: LandingPage,
     /// Tweak: pop The Late Edition once a day after the splash.
     pub paper_at_login: bool,
+    /// Tweak: let the bulletin open by itself, as the login read it. The
+    /// session's profile starts from it until its own read lands.
+    pub bulletin_pop: bool,
 
     /// Display config
     pub initial_theme_id: String,
@@ -561,6 +569,9 @@ pub struct App {
     pub(crate) paper: crate::app::paper::state::PaperState,
     /// The comeback moments (`app/comeback`): the box a return day owes.
     pub(crate) comeback: crate::app::comeback::state::State,
+    /// The bulletin (`app/bulletin`): its modal, the day's pop, and the
+    /// `/bulletin` drain.
+    pub(crate) bulletin: crate::app::bulletin::state::BulletinState,
     /// The herald: the `/herald` drain and its answers.
     pub(crate) herald: crate::app::herald::state::HeraldState,
     /// The watch player and setup box, and the session's one play on the
@@ -1709,6 +1720,11 @@ impl App {
                 config.paper_at_login && resume.is_none(),
             ),
             comeback: crate::app::comeback::state::State::new(comeback_arrival),
+            bulletin: crate::app::bulletin::state::BulletinState::new(
+                config.bulletin_service,
+                config.bulletin_seen,
+                config.account_created,
+            ),
             video: crate::app::video::state::State::default(),
             gallery_cards: crate::app::artboard::gallery::card::state::LoungeCardState::new(
                 config.gallery_service.clone(),
@@ -1892,6 +1908,7 @@ impl App {
                 config.profile_service.clone(),
                 config.user_id,
                 config.initial_theme_id,
+                config.bulletin_pop,
             ),
             device_artboard_disclaimer,
             key_fingerprint: config.key_fingerprint,
@@ -3107,6 +3124,9 @@ impl App {
         if let Some(modal) = &self.paper.modal {
             modal.view.invalidate();
         }
+        if let Some(modal) = &self.bulletin.modal {
+            modal.view.invalidate();
+        }
         if let Some(reader) = self.chat.reader() {
             reader.view().invalidate();
         }
@@ -3148,6 +3168,7 @@ impl App {
             || self.show_lobby_modal
             || self.paper.modal.is_some()
             || self.comeback.is_open()
+            || self.bulletin.modal_visible()
             || self.clubhouse.whats_next.is_some()
             || self.stream_modal.is_some()
             || self.show_help
@@ -3745,7 +3766,7 @@ impl App {
     }
 
     /// What waits on you, for the `now` tile (`zen/attention.rs`): the
-    /// results you have not looked at, the unread DMs and mentions (chat's
+    /// bulletin's unread count, the results you have not looked at, the unread DMs and mentions (chat's
     /// `unread_dms` and `unread_mentions`), and today's care still due.
     /// Read each frame while the page shows the tile. A match on your move
     /// is a backtick stop instead (`workspace::cycle::stop_rows`).
@@ -3781,6 +3802,7 @@ impl App {
         let unread = unread_dms.chain(unread_mentions).collect();
         let care = self.care_today();
         items(Inputs {
+            bulletin_unread: self.bulletin.unread(),
             results,
             unread,
             tank_due: care.tank == Chore::Due,

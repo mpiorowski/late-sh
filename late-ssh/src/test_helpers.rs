@@ -296,6 +296,7 @@ pub fn test_app_state(db: Db, config: Config) -> State {
         crate::app::audio::youtube::YoutubeClient::new(None),
     );
     let paper_service = crate::app::paper::svc::PaperService::new(db.clone(), ai_service.clone());
+    let bulletin_service = crate::app::bulletin::svc::BulletinService::new(db.clone());
     let herald_service = crate::app::herald::svc::HeraldService::new(
         db.clone(),
         ai_service.clone(),
@@ -401,6 +402,7 @@ pub fn test_app_state(db: Db, config: Config) -> State {
         summary_service,
         video_blurb_service,
         paper_service,
+        bulletin_service,
         herald_service,
         jobs_service,
         article_service,
@@ -571,6 +573,13 @@ pub struct SessionWorld {
     /// into the snapshot the session draws from; no listener runs here to
     /// do it. Unset gives the session its own, with no board standing.
     pub field_service: Option<crate::app::field::svc::FieldService>,
+    /// One replica's bulletin service, so a test can read the week's stamps
+    /// into the cache its sessions share (no listener runs here to do it)
+    /// and two sessions hear each other close. Unset gives the session its
+    /// own, with nothing on it.
+    pub bulletin_service: Option<crate::app::bulletin::svc::BulletinService>,
+    /// The bulletin's pop tweak as the login read it. Unset is on.
+    pub bulletin_pop: Option<bool>,
 }
 
 pub fn make_app_in_world(db: Db, user_id: Uuid, session_token: &str, world: SessionWorld) -> App {
@@ -636,6 +645,10 @@ fn make_app_with_chat_service_and_permissions(
             db.clone(),
             AiService::new(false, None),
         ),
+        bulletin_service: match world.bulletin_service.clone() {
+            Some(service) => service,
+            None => crate::app::bulletin::svc::BulletinService::new(db.clone()),
+        },
         herald_service: crate::app::herald::svc::HeraldService::new(
             db.clone(),
             AiService::new(false, None),
@@ -883,11 +896,13 @@ fn make_app_with_chat_service_and_permissions(
         activity_feed_rx: None,
         is_new_user: world.is_new_user,
         comeback_mark: None,
+        bulletin_seen: None,
         landing_page: match world.landing_page {
             Some(page) => page,
             None => late_core::models::user::LandingPage::Clubhouse,
         },
         paper_at_login: false,
+        bulletin_pop: world.bulletin_pop.unwrap_or(true),
         is_draining: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         handoff_idle: Duration::from_secs(5 * 60),
         resume: world.resume,
@@ -970,6 +985,7 @@ pub fn make_app_with_paired_client(
             db.clone(),
             AiService::new(false, None),
         ),
+        bulletin_service: crate::app::bulletin::svc::BulletinService::new(db.clone()),
         herald_service: crate::app::herald::svc::HeraldService::new(
             db.clone(),
             AiService::new(false, None),
@@ -1217,8 +1233,10 @@ pub fn make_app_with_paired_client(
         activity_feed_rx: None,
         is_new_user: false,
         comeback_mark: None,
+        bulletin_seen: None,
         landing_page: late_core::models::user::LandingPage::Clubhouse,
         paper_at_login: false,
+        bulletin_pop: true,
         is_draining: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         handoff_idle: Duration::from_secs(5 * 60),
         resume: None,

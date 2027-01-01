@@ -109,6 +109,9 @@ impl App {
         // The Late Edition: the login pop once the splash is down, `/paper`,
         // and the results of both.
         changed |= crate::app::paper::svc::tick(self);
+        // The bulletin: the day's pop once the screen is quiet, the answers
+        // to its asks, and the `now` row's count.
+        changed |= crate::app::bulletin::svc::tick(self);
         // The drain handoff: move a quiet CLI session to the new pod.
         crate::app::handoff::svc::tick(self);
         // The herald: an admin's `/herald` and its answer.

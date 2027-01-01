@@ -117,6 +117,7 @@ async fn send_pre_translates_to_english_for_opted_in_authors() {
             landing_page: late_core::models::user::LandingPage::Clubhouse,
             paper_at_login: true,
             auto_restart: true,
+            bulletin_pop: true,
             screensaver: late_core::models::user::Screensaver::DEFAULT,
             artboard_disclaimer: true,
             terminal_images: late_core::models::user::TerminalImagesMode::Auto,
@@ -705,6 +706,7 @@ async fn room_tail_task_loads_favorite_room_history() {
             landing_page: late_core::models::user::LandingPage::Clubhouse,
             paper_at_login: true,
             auto_restart: true,
+            bulletin_pop: true,
             screensaver: late_core::models::user::Screensaver::DEFAULT,
             artboard_disclaimer: true,
             terminal_images: late_core::models::user::TerminalImagesMode::Auto,
@@ -5772,12 +5774,15 @@ mod grant {
     }
 }
 
-/// A headline is a message with a pin on it: stored unmarked with two hours
-/// to run, announced live with its pin, notifying the people it names, and
-/// handed back by a room load as the room's pin, apart from the messages.
+/// A headline is a message marked as the house's: announced live with its
+/// mark, notifying the people it names. The bulletin lists the ones
+/// `Headline::bulletin` names and the operator's word in `#announcements`,
+/// each written with its message; the pot's headline and an ordinary line
+/// are nobody's bulletin.
 #[tokio::test]
-async fn a_headline_is_pinned_notifies_who_it_names_and_rides_the_room_load() {
+async fn a_headline_is_marked_notifies_who_it_names_and_the_bulletin_lists_what_it_should() {
     use crate::app::chat::headline::Headline;
+    use late_core::models::bulletin::{BulletinItem, BulletinKind};
     use late_core::models::notification::Notification;
 
     let test_db = new_test_db().await;
@@ -5787,43 +5792,20 @@ async fn a_headline_is_pinned_notifies_who_it_names_and_rides_the_room_load() {
     );
     let mut live = service.subscribe_events();
     let client = test_db.db.get().await.expect("db client");
-    let house = create_test_user(&test_db.db, "pin_house").await;
-    let winner = create_test_user(&test_db.db, "pin_winner").await;
+    let house = create_test_user(&test_db.db, "news_house").await;
+    let winner = create_test_user(&test_db.db, "news_winner").await;
     let lounge = ChatRoom::ensure_lounge(&client).await.expect("lounge");
-    ChatRoomMember::join(&client, lounge.id, winner.id)
+    let announcements = ChatRoom::find_public_non_dm_by_slug(&client, "announcements")
         .await
-        .expect("join lounge");
-    ChatMessage::create(
-        &client,
-        ChatMessageParams {
-            room_id: lounge.id,
-            user_id: winner.id,
-            body: "an ordinary line".to_string(),
-        },
-    )
-    .await
-    .expect("plain message");
-
-    let before = chrono::Utc::now();
-    let posted = service
-        .send_lounge_headline(
-            house.id,
-            Headline::AwardRoll,
-            "The November awards are in!\nChips: @pin_winner".to_string(),
-        )
-        .await
-        .expect("send headline")
-        .expect("a row for a body that is not empty");
-    let after = chrono::Utc::now();
-
-    let until = posted.pinned_until.expect("a headline is pinned");
-    assert!(
-        until >= before + chrono::Duration::hours(2) && until <= after + chrono::Duration::hours(2),
-        "pinned for two hours from the post: {until}"
-    );
-    assert!(!posted.is_activity, "a headline is a message");
-
-    let announced = loop {
+        .expect("find announcements room")
+        .expect("announcements room");
+    for room in [lounge.id, announcements.id] {
+        ChatRoomMember::join(&client, room, winner.id)
+            .await
+            .expect("join");
+    }
+    let since = chrono::Utc::now() - chrono::Duration::minutes(1);
+    let mut next_created = async || loop {
         let event = timeout(Duration::from_secs(2), live.recv())
             .await
             .expect("live event timeout")
@@ -5832,8 +5814,23 @@ async fn a_headline_is_pinned_notifies_who_it_names_and_rides_the_room_load() {
             break message;
         }
     };
-    assert_eq!(announced.id, posted.id);
-    assert_eq!(announced.pinned_until, Some(until));
+
+    let posted = service
+        .send_lounge_headline(
+            house.id,
+            Headline::AwardRoll,
+            "The November awards are in!\nChips: @news_winner".to_string(),
+        )
+        .await
+        .expect("send headline")
+        .expect("a row for a body that is not empty");
+    assert_eq!(
+        (posted.is_headline, posted.is_activity),
+        (true, false),
+        "a headline is a message, marked"
+    );
+    let announced = next_created().await;
+    assert_eq!((announced.id, announced.is_headline), (posted.id, true));
 
     crate::test_helpers::wait_until(
         || async {
@@ -5852,27 +5849,64 @@ async fn a_headline_is_pinned_notifies_who_it_names_and_rides_the_room_load() {
         1
     );
 
-    let (_room_tx, room_rx) = tokio::sync::watch::channel(None);
-    let (_snapshot_rx, mut events, _refresh_tx, refresh_task) =
-        service.start_user_refresh_task(winner.id, room_rx);
-    service.load_room_tail_task(winner.id, lounge.id);
-    let pinned = loop {
-        let event = timeout(Duration::from_secs(2), events.recv())
-            .await
-            .expect("tail event timeout")
-            .expect("tail event");
-        if let ChatEvent::RoomTailLoaded {
-            messages, pinned, ..
-        } = event
-        {
-            assert_eq!(messages.len(), 2, "the load still carries every message");
-            break pinned;
-        }
-    };
-    assert_eq!(
-        pinned.iter().map(|m| m.id).collect::<Vec<_>>(),
-        [posted.id],
-        "the room's pins are its headlines, not its messages"
+    // The pot's headline is a headline the bulletin leaves out.
+    let pot = service
+        .send_lounge_headline(
+            house.id,
+            Headline::PotDrawn,
+            "someone won the pot".to_string(),
+        )
+        .await
+        .expect("send pot headline")
+        .expect("a row");
+    assert!(pot.is_headline);
+    next_created().await;
+    // A person's line in #lounge, and the operator's in #announcements.
+    service.send_message_task(
+        winner.id,
+        lounge.id,
+        lounge.slug.clone(),
+        "an ordinary line".to_string(),
+        Uuid::now_v7(),
+        false,
     );
-    refresh_task.abort();
+    next_created().await;
+    service.send_message_task(
+        winner.id,
+        announcements.id,
+        announcements.slug.clone(),
+        "maintenance tonight".to_string(),
+        Uuid::now_v7(),
+        true,
+    );
+    let note = next_created().await;
+    // A bot answering a mention there is not the operator. Its send names
+    // no room, so it is judged on the room it lands in.
+    let reply = service
+        .send_bot_reply(
+            winner.id,
+            announcements.id,
+            "happy to help".to_string(),
+            None,
+        )
+        .await;
+    assert!(
+        reply.is_none(),
+        "only the operator speaks in #announcements"
+    );
+
+    let listed: Vec<(BulletinKind, String)> = BulletinItem::list_entries_since(&client, since)
+        .await
+        .expect("bulletin entries")
+        .into_iter()
+        .map(|entry| (entry.kind, entry.body))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            (BulletinKind::Announcement, note.body.clone()),
+            (BulletinKind::AwardRoll, posted.body.clone()),
+        ],
+        "newest first: the note, then the awards, and nothing else"
+    );
 }

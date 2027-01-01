@@ -15,7 +15,7 @@ use super::svc::{
 use crate::app::ai::svc::AiService;
 use crate::test_helpers::{
     assert_render_not_contains_for, chat_compose_app, make_app, new_test_db, render_plain,
-    wait_for_render_contains, wait_for_render_not_contains,
+    wait_for_app, wait_for_render_contains, wait_for_render_not_contains,
 };
 use late_core::models::paper::PaperEdition;
 use late_core::models::user::User;
@@ -268,6 +268,7 @@ async fn wait_open(
             user_id,
             trigger,
             outcome,
+            ..
         } => (user_id, trigger, outcome),
         PaperEvent::Press { .. } => panic!("expected a newsstand answer"),
     }
@@ -313,16 +314,6 @@ async fn seed_lounge_page_for(
 /// One `#announcements` post by `author`, stamped inside today's edition
 /// window (yesterday, UTC), as the operator would have written it.
 async fn post_announcement(db: &late_core::db::Db, author: uuid::Uuid, body: &str) {
-    post_announcement_for(db, author, edition_for(Utc::now()), body).await
-}
-
-/// The same post, stamped inside `edition`'s window instead.
-async fn post_announcement_for(
-    db: &late_core::db::Db,
-    author: uuid::Uuid,
-    edition: chrono::NaiveDate,
-    body: &str,
-) {
     let client = db.get().await.expect("db client");
     let room = ChatRoom::find_non_dm_by_slug(&client, "announcements")
         .await
@@ -338,7 +329,7 @@ async fn post_announcement_for(
     )
     .await
     .expect("announcement");
-    let (floor, _) = edition_window(edition);
+    let (floor, _) = edition_window(edition_for(Utc::now()));
     client
         .execute(
             "UPDATE chat_messages SET created = $2 WHERE id = $1",
@@ -367,67 +358,15 @@ async fn the_newsstand_answers_empty_and_ready_and_claims_the_login_pop_once() {
     assert_eq!(trigger, PaperTrigger::Login);
     assert!(matches!(outcome, PaperOutcome::Empty));
 
-    // One announcement and no column is still a paper: the post prints
-    // whole, with no threshold and no press behind it. `/paper` answers
-    // at once. The login pop waits until the sweeper has left rows, so a
-    // reader in just after midnight does not spend the day's stamp on a
-    // paper whose columns are still coming.
+    // The operator's word is the bulletin's (`app/bulletin`), not the
+    // paper's: a day with an announcement and no column is no paper.
     let operator = create_test_user(&test_db.db, "paper-operator").await;
     post_announcement(&test_db.db, operator.id, "maintenance tonight at 22:00 UTC").await;
-    let early = create_test_user(&test_db.db, "paper-early-bird").await;
-    service.request(early.id, PaperTrigger::Login);
+    service.request(user.id, PaperTrigger::Command);
     let (_, _, outcome) = wait_open(&mut rx).await;
     assert!(
         matches!(outcome, PaperOutcome::Empty),
-        "an unswept edition must not pop on an announcement alone, got {outcome:?}"
-    );
-    service.request(user.id, PaperTrigger::Command);
-    let (_, _, outcome) = wait_open(&mut rx).await;
-    let PaperOutcome::Ready(issue) = outcome else {
-        panic!("expected a paper with the announcement, got {outcome:?}");
-    };
-    assert!(issue.edition.rooms.is_empty());
-    assert_eq!(
-        issue
-            .announcements
-            .iter()
-            .map(|post| (post.author.as_str(), post.body.as_str()))
-            .collect::<Vec<_>>(),
-        vec![("paper-operator", "maintenance tonight at 22:00 UTC")]
-    );
-    // The sweeper settles a section as quiet: rows exist, nothing is
-    // ready, and the announcement alone now pops at login, once.
-    {
-        let client = test_db.db.get().await.expect("db client");
-        let today = edition_for(Utc::now());
-        assert!(
-            PaperSectionRow::claim_printing(
-                &client,
-                today,
-                PaperSectionKind::Reading,
-                Utc::now(),
-                PAPER_MAX_ATTEMPTS
-            )
-            .await
-            .expect("claim reading")
-        );
-        PaperSectionRow::finish(&client, today, PaperSectionKind::Reading, None)
-            .await
-            .expect("settle reading quiet");
-    }
-    service.request(early.id, PaperTrigger::Login);
-    let (_, _, outcome) = wait_open(&mut rx).await;
-    let PaperOutcome::Ready(issue) = outcome else {
-        panic!("expected the announcement to pop over a swept edition, got {outcome:?}");
-    };
-    assert!(!issue.edition.has_print());
-    assert_eq!(issue.announcements.len(), 1);
-    service.request(early.id, PaperTrigger::Login);
-    assert!(
-        tokio::time::timeout(Duration::from_millis(300), rx.recv())
-            .await
-            .is_err(),
-        "the announcement-only pop spends the stamp like any other"
+        "an announcement alone is not a paper, got {outcome:?}"
     );
 
     // A printed page: the login pop is won once per account per edition,
@@ -444,20 +383,20 @@ async fn the_newsstand_answers_empty_and_ready_and_claims_the_login_pop_once() {
         issue.edition.rooms[0].text.as_deref(),
         Some("- someone said something")
     );
-    assert_eq!(issue.announcements.len(), 1);
 
-    // Second device, same day: nothing arrives for the login trigger.
+    // Second device, same day: the login is told its pop was already
+    // shown, so it stops waiting, and gets no paper.
     service.request(user.id, PaperTrigger::Login);
+    let (_, trigger, outcome) = wait_open(&mut rx).await;
+    assert_eq!(trigger, PaperTrigger::Login);
+    assert!(
+        matches!(outcome, PaperOutcome::AlreadyShown),
+        "a lost login claim shows nothing: {outcome:?}"
+    );
     service.request(user.id, PaperTrigger::Command);
     let (_, trigger, outcome) = wait_open(&mut rx).await;
     assert_eq!(trigger, PaperTrigger::Command);
     assert!(matches!(outcome, PaperOutcome::Ready(..)));
-    assert!(
-        tokio::time::timeout(Duration::from_millis(300), rx.recv())
-            .await
-            .is_err(),
-        "a lost login claim must send nothing"
-    );
 
     // Another account is its own claim.
     let other = create_test_user(&test_db.db, "paper-other").await;
@@ -499,11 +438,10 @@ async fn the_newsstand_answers_empty_and_ready_and_claims_the_login_pop_once() {
         Some("- printed again")
     );
     service.request(other.id, PaperTrigger::Login);
+    let (_, _, outcome) = wait_open(&mut rx).await;
     assert!(
-        tokio::time::timeout(Duration::from_millis(300), rx.recv())
-            .await
-            .is_err(),
-        "today's pop was already spent and tomorrow's rows must not pop"
+        matches!(outcome, PaperOutcome::AlreadyShown),
+        "today's pop was already spent and tomorrow's rows must not pop: {outcome:?}"
     );
 
     // A preview needs the press (a configured AI service), which the test
@@ -520,7 +458,6 @@ async fn the_newsstand_answers_empty_and_ready_and_claims_the_login_pop_once() {
 async fn a_dated_request_reads_only_what_the_press_already_printed() {
     let test_db = new_test_db().await;
     let user = create_test_user(&test_db.db, "paper-archivist").await;
-    let operator = create_test_user(&test_db.db, "paper-operator").await;
     let service = PaperService::new(test_db.db.clone(), AiService::new(false, None));
     let mut rx = service.subscribe();
     let today = edition_for(Utc::now());
@@ -535,18 +472,16 @@ async fn a_dated_request_reads_only_what_the_press_already_printed() {
         "a future edition is not printed, got {outcome:?}"
     );
 
-    // The operator posted that day but the sweeper never reached it: an
-    // announcement alone is not a back issue.
+    // A day the sweeper never reached is not a back issue.
     let unswept = today - chrono::Duration::days(5);
-    post_announcement_for(&test_db.db, operator.id, unswept, "posted, never swept").await;
     service.request_edition(user.id, unswept);
     let (_, _, outcome) = wait_open(&mut rx).await;
     assert!(
         matches!(outcome, PaperOutcome::NotPrinted(day) if day == unswept),
-        "an unswept day must not open on an announcement alone, got {outcome:?}"
+        "an unswept day must not open, got {outcome:?}"
     );
 
-    // Swept, every page quiet, and nothing from the operator: no paper.
+    // Swept, every page quiet: no paper.
     let quiet = today - chrono::Duration::days(7);
     {
         let client = test_db.db.get().await.expect("db client");
@@ -569,15 +504,13 @@ async fn a_dated_request_reads_only_what_the_press_already_printed() {
     let (_, _, outcome) = wait_open(&mut rx).await;
     assert!(
         matches!(outcome, PaperOutcome::NotPrinted(day) if day == quiet),
-        "a swept day with no print and no announcement is not a paper, got {outcome:?}"
+        "a swept day with no print is not a paper, got {outcome:?}"
     );
 
-    // A printed back issue opens with that day's column and announcement.
-    // NEW WORK stays off it (the shelf only knows what is open today), and
+    // A printed back issue opens with that day's column. NEW WORK stays off it (the shelf only knows what is open today), and
     // reading it spends no login stamp.
     let printed = today - chrono::Duration::days(3);
     let lounge = seed_lounge_page_for(&test_db.db, printed, "- three days ago").await;
-    post_announcement_for(&test_db.db, operator.id, printed, "back issue notice").await;
     service.request_edition(user.id, printed);
     let (user_id, _, outcome) = wait_open(&mut rx).await;
     assert_eq!(user_id, user.id);
@@ -593,14 +526,6 @@ async fn a_dated_request_reads_only_what_the_press_already_printed() {
             .map(|room| (room.room_id, room.text.as_deref()))
             .collect::<Vec<_>>(),
         vec![(lounge.id, Some("- three days ago"))]
-    );
-    assert_eq!(
-        issue
-            .announcements
-            .iter()
-            .map(|post| (post.author.as_str(), post.body.as_str()))
-            .collect::<Vec<_>>(),
-        vec![("paper-operator", "back issue notice")]
     );
     assert!(
         issue.work.is_none(),
@@ -696,14 +621,7 @@ async fn arrows_in_the_paper_leaf_through_the_printed_editions() {
 async fn the_login_pop_opens_once_after_the_splash_and_esc_closes_it() {
     let test_db = new_test_db().await;
     let user = create_test_user(&test_db.db, "paper-login").await;
-    let operator = create_test_user(&test_db.db, "paper-login-operator").await;
     seed_lounge_page(&test_db.db, "- alice fixed the build, bob broke it again").await;
-    post_announcement(
-        &test_db.db,
-        operator.id,
-        "the presses move to a new box tonight",
-    )
-    .await;
 
     {
         let client = test_db.db.get().await.expect("db client");
@@ -722,17 +640,7 @@ async fn the_login_pop_opens_once_after_the_splash_and_esc_closes_it() {
 
     wait_for_render_contains(&mut app, "The Late Edition").await;
     let frame = render_plain(&mut app);
-    // The operator's post comes first and as written, above the columns.
-    let announcements = frame.find("ANNOUNCEMENTS").expect("announcements heading");
-    let announced = frame
-        .find("the presses move to a new box tonight")
-        .expect("the announcement");
-    let your_rooms = frame.find("YOUR ROOMS").expect("your rooms heading");
-    assert!(
-        announcements < announced && announced < your_rooms,
-        "{frame}"
-    );
-    assert!(frame.contains("@paper-login-operator · 09:00"), "{frame}");
+    assert!(frame.contains("YOUR ROOMS"), "{frame}");
     assert!(frame.contains("#lounge · 12 messages"), "{frame}");
     assert!(
         frame.contains("- alice fixed the build, bob broke it again"),
@@ -746,6 +654,51 @@ async fn the_login_pop_opens_once_after_the_splash_and_esc_closes_it() {
     // second device pops nothing.
     app.paper.login_pop_pending = true;
     assert_render_not_contains_for(&mut app, "The Late Edition", Duration::from_millis(400)).await;
+    // And the session is told so: the paper is no longer on its way, which
+    // is what the bulletin's pop waits for.
+    wait_for_app(&mut app, "a spent login pop is over", |app| {
+        !app.paper.is_opening()
+    })
+    .await;
+    assert!(!render_plain(&mut app).contains("The Late Edition"));
+}
+
+/// Two sessions of one account logging in together are each answered under
+/// their own ask: one wins the day's pop and gets its paper, the other is
+/// told the pop is spent. Each session takes only the answer to its own
+/// ask, so the one told "spent" cannot be the one that won.
+#[tokio::test]
+async fn two_logins_at_once_are_each_answered_under_their_own_ask() {
+    let test_db = new_test_db().await;
+    let user = create_test_user(&test_db.db, "paper-twins").await;
+    seed_lounge_page(&test_db.db, "- someone said something").await;
+    let service = PaperService::new(test_db.db.clone(), AiService::new(false, None));
+    let mut rx = service.subscribe();
+
+    let asks = [
+        service.request(user.id, PaperTrigger::Login),
+        service.request(user.id, PaperTrigger::Login),
+    ];
+    let mut won = Vec::new();
+    let mut spent = Vec::new();
+    for _ in 0..2 {
+        match wait_event(&mut rx).await {
+            PaperEvent::Open {
+                ask,
+                outcome: PaperOutcome::Ready(..),
+                ..
+            } => won.push(ask),
+            PaperEvent::Open {
+                ask,
+                outcome: PaperOutcome::AlreadyShown,
+                ..
+            } => spent.push(ask),
+            other => panic!("expected a paper and a spent pop, got {other:?}"),
+        }
+    }
+    assert_eq!((won.len(), spent.len()), (1, 1), "one pop a day");
+    assert_ne!(won[0], spent[0]);
+    assert!(asks.contains(&won[0]) && asks.contains(&spent[0]));
 }
 
 #[tokio::test]

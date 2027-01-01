@@ -162,6 +162,7 @@ pub(crate) enum TweakRow {
     ChatBadges,
     LandingPage,
     PaperAtLogin,
+    BulletinPop,
     AutoRestart,
     ArtboardDisclaimer,
     // Away group.
@@ -169,7 +170,7 @@ pub(crate) enum TweakRow {
 }
 
 impl TweakRow {
-    pub(crate) const ALL: [TweakRow; 12] = [
+    pub(crate) const ALL: [TweakRow; 13] = [
         TweakRow::BackgroundColor,
         TweakRow::TextBrightness,
         TweakRow::ComposerKeepFocused,
@@ -179,6 +180,7 @@ impl TweakRow {
         TweakRow::ChatBadges,
         TweakRow::LandingPage,
         TweakRow::PaperAtLogin,
+        TweakRow::BulletinPop,
         TweakRow::AutoRestart,
         TweakRow::ArtboardDisclaimer,
         TweakRow::Screensaver,
@@ -1196,6 +1198,9 @@ impl SettingsModalState {
             }
             TweakRow::PaperAtLogin => {
                 self.draft.paper_at_login ^= true;
+            }
+            TweakRow::BulletinPop => {
+                self.draft.bulletin_pop ^= true;
             }
             TweakRow::AutoRestart => {
                 self.draft.auto_restart ^= true;
@@ -2784,6 +2789,7 @@ impl SettingsModalState {
             landing_page: draft.landing_page,
             paper_at_login: draft.paper_at_login,
             auto_restart: draft.auto_restart,
+            bulletin_pop: draft.bulletin_pop,
             screensaver: draft.screensaver,
             artboard_disclaimer: draft.artboard_disclaimer,
             terminal_images: draft.terminal_images,

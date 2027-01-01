@@ -166,7 +166,10 @@ async fn paper_mouse_routing_honors_mode_modal_priority_and_loading_cancellation
         "closing the paper leaves the underlying modal open"
     );
     app.paper.modal = Some(PaperModal::at_the_press());
-    app.paper.awaiting = Some(PaperTrigger::Command);
+    app.paper.awaiting = Some(crate::app::paper::state::Awaited {
+        trigger: PaperTrigger::Command,
+        ask: uuid::Uuid::now_v7(),
+    });
     app.render().unwrap();
     app.handle_input(close.as_bytes());
     assert!(app.paper.modal.is_none());

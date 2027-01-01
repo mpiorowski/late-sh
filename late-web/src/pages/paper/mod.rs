@@ -1,8 +1,9 @@
 //! The Late Edition on the public web: the columns every login reads, on
 //! a page a link can point at, plus an RSS feed of them. Only what names
-//! no room's conversation goes out: the operator's `#announcements` as
-//! written, YESTERDAY ON LATE.SH, WHAT WE WERE READING, and OUTSIDE. The
-//! room columns stay inside the clubhouse. The press is
+//! no room's conversation goes out: YESTERDAY ON LATE.SH, WHAT WE WERE
+//! READING, and OUTSIDE. The room columns stay inside the clubhouse, and
+//! the operator's announcements are the bulletin's (`pages/bulletin`): an
+//! edition whose covered day had any links there. The press is
 //! `late-ssh/src/app/paper`; this module only reads the rows it prints,
 //! and for the front-page card the day's tallies, to lead with the
 //! arcade's most played game and its picture (`arcade_art`).
@@ -22,13 +23,9 @@ use chrono::{Days, NaiveDate, Utc};
 use late_core::{
     db::PooledClient,
     models::{
-        chat_message::ChatMessage,
-        chat_room::ChatRoom,
+        bulletin::BulletinItem,
         leaderboard::{ArcadeGame, DayTally, day_tallies},
-        paper::{
-            ANNOUNCEMENTS_LIMIT, ANNOUNCEMENTS_SLUG, EditionStep, PaperEdition, PaperSectionKind,
-            PaperSectionRow,
-        },
+        paper::{EditionStep, PaperEdition, PaperSectionKind, PaperSectionRow},
     },
 };
 
@@ -66,10 +63,12 @@ struct Page {
     edition: String,
     /// `Thursday, 22 October 2026`.
     dateline: String,
-    /// False when the day has nothing to show: no printed column and no
-    /// announcement over a swept edition.
+    /// False when no column printed for the day.
     printed: bool,
-    announcements: Vec<Announcement>,
+    /// The bulletin page for the day this edition covers, when the
+    /// operator posted that day: where the notes this page once printed
+    /// are now.
+    notes: Option<String>,
     yesterday: Vec<String>,
     reading: Vec<String>,
     outside: Vec<String>,
@@ -82,13 +81,6 @@ struct Page {
     og_description: String,
     og_image: String,
     og_image_alt: String,
-}
-
-struct Announcement {
-    author: String,
-    /// `HH:MM` UTC.
-    time: String,
-    lines: Vec<String>,
 }
 
 #[derive(Template)]
@@ -133,7 +125,8 @@ async fn latest_handler(State(state): State<AppState>) -> Result<Response, AppEr
 }
 
 /// One dated edition; a date that is not one, or one with nothing to
-/// show, is 404.
+/// show, is 404. A day with no column but with notes on the bulletin
+/// still answers, so a link to it leads to them.
 #[tracing::instrument(skip(state))]
 async fn dated_handler(
     State(state): State<AppState>,
@@ -150,7 +143,7 @@ async fn dated_handler(
         .await
         .context("failed to get db client for the paper")?;
     let page = read_page(&client, &state.config.public_base_url, edition).await?;
-    let status = match page.printed {
+    let status = match page.printed || page.notes.is_some() {
         true => StatusCode::OK,
         false => StatusCode::NOT_FOUND,
     };
@@ -329,17 +322,16 @@ async fn read_page(client: &PooledClient, base: &str, edition: NaiveDate) -> any
     let issue = PaperEdition::load(client, edition)
         .await
         .context("failed to load the edition")?;
-    let announcements = match issue.is_swept() {
-        true => read_announcements(client, edition).await?,
-        false => Vec::new(),
-    };
+    let covered = PaperEdition::window(edition);
+    let notes = BulletinItem::list_announcements(client, Some(covered), 1)
+        .await
+        .context("failed to look for the covered day's announcements")?
+        .first()
+        .map(|_| format!("/bulletin/{}", covered.0.date_naive()));
     let yesterday = ready_column(&issue, PaperSectionKind::Yesterday);
     let reading = ready_column(&issue, PaperSectionKind::Reading);
     let outside = ready_column(&issue, PaperSectionKind::Outside);
-    let printed = !yesterday.is_empty()
-        || !reading.is_empty()
-        || !outside.is_empty()
-        || !announcements.is_empty();
+    let printed = !yesterday.is_empty() || !reading.is_empty() || !outside.is_empty();
     let earlier = PaperSectionRow::nearest_ready(client, edition, EditionStep::Earlier)
         .await
         .context("failed to find the earlier edition")?
@@ -358,7 +350,7 @@ async fn read_page(client: &PooledClient, base: &str, edition: NaiveDate) -> any
         edition: edition.to_string(),
         dateline: edition.format("%A, %-d %B %Y").to_string(),
         printed,
-        announcements,
+        notes,
         yesterday,
         reading,
         outside,
@@ -370,38 +362,6 @@ async fn read_page(client: &PooledClient, base: &str, edition: NaiveDate) -> any
         og_image,
         og_image_alt,
     })
-}
-
-/// The operator's `#announcements` posts over the edition's window,
-/// oldest first, as written. No room means no announcements.
-async fn read_announcements(
-    client: &PooledClient,
-    edition: NaiveDate,
-) -> anyhow::Result<Vec<Announcement>> {
-    let Some(room) = ChatRoom::find_public_non_dm_by_slug(client, ANNOUNCEMENTS_SLUG)
-        .await
-        .context("failed to find the announcements room")?
-    else {
-        return Ok(Vec::new());
-    };
-    let (floor, ceiling) = PaperEdition::window(edition);
-    let posts = ChatMessage::list_public_room_between_with_author(
-        client,
-        room.id,
-        floor,
-        ceiling,
-        ANNOUNCEMENTS_LIMIT,
-    )
-    .await
-    .context("failed to list the announcements")?;
-    Ok(posts
-        .into_iter()
-        .map(|post| Announcement {
-            author: post.author,
-            time: post.created.format("%H:%M").to_string(),
-            lines: split_paragraphs(&post.body),
-        })
-        .collect())
 }
 
 /// An edition's public columns as the feed found them.

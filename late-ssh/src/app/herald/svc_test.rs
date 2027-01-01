@@ -1166,10 +1166,11 @@ async fn a_page_where_the_picture_should_be_fails_the_post() {
 /// The note of the day, as the operator posts it in `#announcements`.
 const NOTE: &str = "# Server updates no longer kick you out\n\n- A new `late` CLI is out: `curl -fsSL https://cli.late.sh/install.sh | bash`\n- Idle 5 minutes when we ship, and your session moves to the new server by itself.";
 
-/// `NOTE` posted in `#announcements` on the day `edition` covers, and the
-/// edition swept (one public column printed), the way the paper's tests
-/// set a day up.
+/// `NOTE` posted in `#announcements` on the day `edition` covers and listed
+/// on the bulletin, as chat's send path lists it; and the edition printed
+/// (one public column), so the paper's own post is there to lose to it.
 async fn announce(db: &late_core::db::Db, client: &Client, edition: NaiveDate, author: &str) {
+    use late_core::models::bulletin::{BulletinItem, BulletinKind};
     use late_core::models::chat_message::{ChatMessage, ChatMessageParams};
     use late_core::models::chat_room::ChatRoom;
     use late_core::models::paper::PaperEdition;
@@ -1197,15 +1198,20 @@ async fn announce(db: &late_core::db::Db, client: &Client, edition: NaiveDate, a
         )
         .await
         .expect("backdate the note");
+    let pooled = db.get().await.expect("db client");
+    BulletinItem::record(&pooled, message.id, BulletinKind::Announcement)
+        .await
+        .expect("list the note on the bulletin");
     print_edition(client, edition).await;
 }
 
-/// The operator's word goes out in the words slot the day its edition prints,
-/// ahead of the schedule, as words alone: the model's brief on both networks (no
-/// media on Mastodon, a link card on Bluesky, the edition's page linked); and
-/// when the model's answer is unusable, the note as written, cut.
+/// The operator's word goes out in the words slot the day after it was
+/// written, ahead of the schedule, as words alone: the model's brief on both
+/// networks (no media on Mastodon, a link card on Bluesky, the bulletin's page
+/// for the notes' day linked and quoted); and when the model's answer is
+/// unusable, the note as written, cut.
 #[tokio::test]
-async fn an_announcement_goes_out_as_words_the_day_its_edition_prints() {
+async fn an_announcement_goes_out_as_words_the_day_after_it_is_written() {
     let test_db = new_test_db().await;
     let db = test_db.db.clone();
     let client = db.get().await.expect("db client");
@@ -1231,7 +1237,7 @@ async fn an_announcement_goes_out_as_words_the_day_its_edition_prints() {
         (posted.kind, posted.subject.as_str()),
         (HeraldKind::Announcement, "announcement:2026-10-23")
     );
-    let words = "A new late CLI is out, and server updates no longer kick you out.\n\nIdle five minutes when we ship and your session moves to the new server by itself.\n\nFull notes: https://late.sh/paper/2026-10-23\n\n#tildeverse #terminal #TUI";
+    let words = "A new late CLI is out, and server updates no longer kick you out.\n\nIdle five minutes when we ship and your session moves to the new server by itself.\n\nFull notes: https://late.sh/bulletin/2026-10-22\n\n#tildeverse #terminal #TUI";
     {
         let log = log.lock().expect("log");
         assert_eq!(
@@ -1249,15 +1255,18 @@ async fn an_announcement_goes_out_as_words_the_day_its_edition_prints() {
         assert_eq!(record["text"], words);
         assert_eq!(record["embed"]["$type"], "app.bsky.embed.external");
         let external = &record["embed"]["external"];
-        assert_eq!(external["uri"], "https://late.sh/paper/2026-10-23");
-        assert_eq!(external["title"], "The Late Edition, 23 October 2026");
-        assert_eq!(external["description"], "The world turned.");
+        assert_eq!(external["uri"], "https://late.sh/bulletin/2026-10-22");
+        assert_eq!(external["title"], "The late.sh bulletin, 22 October 2026");
+        assert_eq!(
+            external["description"],
+            "Server updates no longer kick you out"
+        );
         assert!(external.get("thumb").is_some(), "{record}");
         let facets = record["facets"].as_array().expect("facets");
         assert!(
-            facets
-                .iter()
-                .any(|facet| { facet["features"][0]["uri"] == "https://late.sh/paper/2026-10-23" }),
+            facets.iter().any(|facet| {
+                facet["features"][0]["uri"] == "https://late.sh/bulletin/2026-10-22"
+            }),
             "{facets:?}"
         );
     }
@@ -1291,7 +1300,7 @@ async fn an_announcement_goes_out_as_words_the_day_its_edition_prints() {
     );
     assert!(
         status.ends_with(
-            "\n\nFull notes: https://late.sh/paper/2026-10-24\n\n#tildeverse #terminal #TUI"
+            "\n\nFull notes: https://late.sh/bulletin/2026-10-23\n\n#tildeverse #terminal #TUI"
         ),
         "{status}"
     );

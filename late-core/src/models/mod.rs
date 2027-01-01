@@ -38,6 +38,9 @@ pub mod bonsai;
 pub mod bonsai_decay_protection;
 #[cfg(test)]
 mod bonsai_test;
+pub mod bulletin;
+#[cfg(test)]
+mod bulletin_test;
 pub mod calendar;
 pub mod calendar_ban;
 #[cfg(test)]

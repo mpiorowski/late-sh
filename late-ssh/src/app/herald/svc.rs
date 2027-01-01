@@ -5,7 +5,7 @@
 //! `herald_posts` row for the day is the claim (root CONTEXT.md, multi-replica
 //! rule), so one replica posts it. A claimed slot is: find what it could post
 //! and walk it (`state::Found::choices`). Words: the operator's announcements
-//! the edition carries, briefed (`brief.rs`), else the day's schedule
+//! of the day before, off the bulletin's rows, briefed (`brief.rs`), else the day's schedule
 //! (`state::words_schedule`): a member's project, written up (`writeup.rs`), the
 //! paper, the week's scoreboard. Art: the one candidate of the day
 //! (`state::art_day`), yesterday's board with `state::BOARD_MIN_INK` drawn cells
@@ -37,16 +37,13 @@ use chrono::{DateTime, NaiveDate, Utc};
 use late_core::db::Db;
 use late_core::models::artboard::Snapshot;
 use late_core::models::artboard_piece::ArtboardPiece;
-use late_core::models::chat_message::ChatMessage;
-use late_core::models::chat_room::ChatRoom;
+use late_core::models::bulletin::{ANNOUNCEMENTS_LIMIT, BulletinItem};
 use late_core::models::herald::{
     HeraldDay, HeraldDayStatus, HeraldKind, HeraldNetwork, HeraldPick, HeraldPost, HeraldPosted,
     HeraldSlot, HeraldSwitch,
 };
 use late_core::models::leaderboard::{DayTally, day_tallies, week_tallies};
-use late_core::models::paper::{
-    ANNOUNCEMENTS_LIMIT, ANNOUNCEMENTS_SLUG, PaperEdition, PaperSectionKind,
-};
+use late_core::models::paper::{PaperEdition, PaperSectionKind};
 use late_core::models::showcase::Showcase;
 use late_core::models::user::User;
 use tokio::sync::broadcast;
@@ -698,7 +695,7 @@ impl HeraldService {
 
     /// Post a project's line (`state::lounge_text`) to #lounge as the `system`
     /// user, the author the lounge feed ensures at startup: a headline, so
-    /// the room's title pins it (`chat/headline.rs`). Logs nothing: the one
+    /// the bulletin lists it (`chat/headline.rs`). Logs nothing: the one
     /// caller, `work_day`, does.
     async fn tell_lounge(&self, project: &ProjectCandidate) -> anyhow::Result<()> {
         let system_user_id = {
@@ -871,7 +868,7 @@ impl HeraldService {
             }
         };
         metrics::record_herald_brief(result);
-        AnnouncementCandidate::of(found.edition, &words, brief, found.summary.clone())
+        AnnouncementCandidate::of(found.edition, &words, brief, found.summary())
     }
 
     /// The week's project, for a fresh pick or an admin's preview: the first
@@ -990,11 +987,8 @@ impl HeraldService {
         };
         let issue = PaperEdition::load(client, day).await?;
         let paper = Self::find_paper(client, &issue).await?;
-        let summary = paper
-            .as_ref()
-            .and_then(|paper| paper.outside.clone().or_else(|| paper.reading.clone()));
         Ok(WordsFound {
-            announcement: Self::find_announcement(client, &issue, summary).await?,
+            announcement: Self::find_announcement(client, day).await?,
             projects: Self::find_projects(client, day).await?,
             scoreboard,
             paper,
@@ -1032,41 +1026,29 @@ impl HeraldService {
             .collect())
     }
 
-    /// The operator's `#announcements` over the edition's window, as
-    /// written, oldest first, once the press has swept the edition (the
-    /// same line the paper draws, `app/paper`): the post goes out the day
-    /// the note is on the edition's page. No room, or nothing said, is
-    /// `None`. `summary` is the edition's first line for the link card.
+    /// The operator's announcements of the day before `day`, the window an
+    /// edition of `day` covers, as written, oldest first. They are read off
+    /// the bulletin's rows (`BulletinItem::list_announcements`), the same
+    /// read the page the post links makes, so the page holds what went
+    /// out. Nothing said is `None`.
     async fn find_announcement(
         client: &tokio_postgres::Client,
-        issue: &PaperEdition,
-        summary: Option<String>,
+        day: NaiveDate,
     ) -> anyhow::Result<Option<AnnouncementFound>> {
-        if !issue.is_swept() {
-            return Ok(None);
-        }
-        let Some(room) = ChatRoom::find_public_non_dm_by_slug(client, ANNOUNCEMENTS_SLUG).await?
-        else {
-            return Ok(None);
-        };
-        let (floor, ceiling) = PaperEdition::window(issue.edition);
-        let posts = ChatMessage::list_public_room_between_with_author(
+        let notes = BulletinItem::list_announcements(
             client,
-            room.id,
-            floor,
-            ceiling,
+            Some(PaperEdition::window(day)),
             ANNOUNCEMENTS_LIMIT,
         )
         .await?;
-        if posts.is_empty() {
+        if notes.is_empty() {
             return Ok(None);
         }
         Ok(Some(AnnouncementFound {
-            edition: issue.edition,
-            summary,
-            text: posts
+            edition: day,
+            text: notes
                 .iter()
-                .map(|post| post.body.as_str())
+                .map(|note| note.body.as_str())
                 .collect::<Vec<_>>()
                 .join("\n\n"),
         }))

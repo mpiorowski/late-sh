@@ -17,7 +17,7 @@ late-ssh/src/app/chat/
 |-- mod.rs                       # Module declarations only
 |-- action.rs                    # Shared CTCP-style `/me` action encoding/parsing
 |-- commands.rs                  # Slash-command registry (`COMMANDS`), scope rules, and popup ranking
-|-- headline.rs                  # `Headline`, the list of every headline the house posts, the one pin time, and `Pins`, the pins a session holds (§9f)
+|-- headline.rs                  # `Headline`, the list of every headline the house posts, and which of them the bulletin lists (§9f)
 |-- svc.rs                       # ChatService: DB boundary, snapshots, events, room/message tasks
 |-- state.rs                     # ChatState: local UI state, receivers, composer, room/message selection
 |-- input.rs                     # Home chat input plus shared message actions used by Dashboard and embedded game chat
@@ -142,7 +142,7 @@ Room favorites:
 
 Home presence:
 - The empty composer's placeholder is the row's hint (`ComposerIdleHint`), replaced by the reaction picker's keys or the selected message's actions while either holds.
-- There is no top activity strip; presence (online count + connected friends) lives in Home's presence tile, and the public activity feed ships into #lounge as marked activity lines (`app/activity/lounge.rs`, `chat_messages.is_activity`) surfaced in the TUI as the one-row activity ticker above the composer, never as chat rows; the `system` user's headlines are ordinary messages, pinned to the room's title for a while (§9f). The `b1`-`b4` recent-room jump keys died with the Rooms demolition.
+- There is no top activity strip; presence (online count + connected friends) lives in Home's presence tile, and the public activity feed ships into #lounge as marked activity lines (`app/activity/lounge.rs`, `chat_messages.is_activity`) surfaced in the TUI as the one-row activity ticker above the composer, never as chat rows; the `system` user's headlines are ordinary messages, and the bulletin lists the ones that are news (§9f). The `b1`-`b4` recent-room jump keys died with the Rooms demolition.
 
 `App::sync_visible_chat_room()` is the read/tail-load bridge. It computes the visible chat room from the current screen (Home/Dashboard, house table, daily board, Clubhouse, the Games hub while it has a door-game watch open, a player's own running DCSS, NetHack or Brogue game), stores it in `ChatState`, marks it read, and requests a tail on change. Call it after screen, selected room/synthetic entry, room favorite, or open-surface changes.
 
@@ -181,7 +181,6 @@ Keys:
 - Digits `1..9` and `w` (👋, wave hi) while reaction leader is active toggle quick reactions, exit reaction leader mode, and keep the message selected.
 - Reaction leader shortcuts take priority over global page and Bonsai keys.
 - Digit `0` while reaction leader is active opens the icon picker for a custom reaction.
-- `o` goes to the headline pinned to the room (§9f); a room with nothing pinned leaves the key alone.
 
 Selection deltas are message-based, not row-based. Positive means older, negative means newer.
 
@@ -196,16 +195,14 @@ Selection deltas are message-based, not row-based. Positive means older, negativ
 
 - What @bartender remembers about a patron (his kept exchanges, "@bartender remember ...", "forget me"): `../ai/MEMORY.md`, beside the bartender that runs it. Chat lends two things: `ChatService::send_bot_reply`, the awaited bot send that hands back the row he remembers off, and the drunk-text protection of both triggers in `slur.rs` (§14 Drunk Text).
 
-## 9f. Headlines And Their Pins
+## 9f. Headlines
 
-A headline is a message the house posts in #lounge in its own name that everyone should get to read: the pot's winner, the monthly award roll, the week's project. `headline.rs::Headline` lists every one, a variant each, and names where each is worded; that enum is the place to look to know them all. A new headline is a new variant, and the build stops where the house decides something per headline (its metric label).
+A headline is a message the house posts in #lounge in its own name that everyone should get to read: the pot's winner, the monthly award roll, the week's project. `headline.rs::Headline` lists every one, a variant each, and names where each is worded; that enum is the place to look to know them all. A new headline is a new variant, and the build stops where the house decides something per headline: its metric label, and whether the bulletin lists it.
 
-- **Posting.** A sender hands chat the kind and the body: `Wording::Headline(kind)` through `send_lounge_message_task` (the activity feed, `activity/filter.rs::lounge_headline`) or `send_lounge_headline` (the herald's project, the award roll, a vote call, each after its own claim in the database). The author is the `system` user, which the sender looks up, before its claim where it has one. The row is `ChatMessage::create_headline`: an ordinary message (it reads, pages, searches, counts and notifies its `@name`s like one) with `chat_messages.pinned_until` set (migration 298). `late_ssh_chat_headlines_total{headline}` counts them.
-- **The pin.** Every headline is pinned for `headline::PIN_HOURS` (2), one time for all. While it lasts the room's tile title carries the headline's first line, so a body's first line has to say what happened on its own: `── chat · #lounge ── 🏆 The November awards are in! o open ──`. The title row is the tile tree's (`../zen/CONTEXT.md`), so the pin costs no row; the line is cut with an ellipsis on a short row and dropped under `PIN_TITLE_MIN_COLS` (`ui.rs::PinTitle`). The newest live pin shows, and an older one comes back when it runs out.
-- **The key.** `o` goes to the pinned message as a search hit is gone to: the cursor lands on it when the loaded tail holds it, and the history modal opens on it when it is further back (`ChatState::open_pin_in_room`). The key is named on the page's chat only; a tile that only watches the room shows the line without it.
-- **The color.** A headline's rows wear a green wash and bar in the message list (`ui.rs::ChatAttention::Headline`, `theme::CHAT_HEADLINE_BG`), for good: the color is the message's, not the pin's, so the house's news stays findable scrolling back. A headline that names the reader shows as their mention instead (`RENDERING.md`).
-- **What a session holds.** `headline.rs::Pins`, fed three ways: a room load reads the room's live pins (`ChatMessage::list_pinned`, its own read since a pin can be older than the 500 message tail) and merges them with what is known, as the tail's messages merge, since the load can have read before a headline that already arrived live; `MessageCreated` and `MessageEdited` carry the pin on the message; `MessageDeleted` takes it down. An ignored author's pins are dropped like their messages. The tick drops the ones that ran out and reports the change, so the draw reads no clock.
-- **Replicas.** The pin is a column, so it is the same on every replica and after a reconnect. A session on another replica learns of a new pin as it learns of the message, and at its next room load at the latest.
+- **Posting.** A sender hands chat the kind and the body: `Wording::Headline(kind)` through `send_lounge_message_task` (the activity feed, `activity/filter.rs::lounge_headline`) or `send_lounge_headline` (the herald's project, the award roll, a vote call, each after its own claim in the database). The author is the `system` user, which the sender looks up, before its claim where it has one. The row is `ChatMessage::create_headline`: an ordinary message (it reads, pages, searches, counts and notifies its `@name`s like one) with `chat_messages.is_headline` set (migration 312). `late_ssh_chat_headlines_total{headline}` counts them.
+- **The bulletin.** `Headline::bulletin` says, one arm per headline and no catch-all, whether the bulletin lists it (`../bulletin/CONTEXT.md`): news that is still news tomorrow is listed (the award roll, a DCSS, NetHack or Brogue win, a field opening or falling, the week's project, an invite paying out, a vote call), and a call to act now is not (the pot's draw and last call, a stream going live, an event starting), nor is a Realm world's muster, which is for the people who play it. A listed headline's message and its `bulletin_items` row are written in one transaction in `send_message_returning`, and so is an operator's post in the public `#announcements` room, as `BulletinKind::Announcement`. Every send runs in that one short transaction; most write the message alone.
+- **The color.** A headline's rows wear a green wash and bar in the message list (`ui.rs::ChatAttention::Headline`, `theme::CHAT_HEADLINE_BG`), for good, so the house's news stays findable scrolling back. A headline that names the reader shows as their mention instead (`RENDERING.md`).
+- **Replicas.** The mark is a column and the bulletin's item a row, so both are the same on every replica and after a reconnect.
 
 ---
 
@@ -312,7 +309,7 @@ In `COMMANDS.md`, Keybindings: Home chat center, the dashboard lounge, and the s
 1. Composer submit creates a `request_id`.
 2. `send_message_with_reply_task` or `edit_message_task` runs async DB work.
 3. Service enforces membership. Reply targets must be in the same room.
-4. `#announcements` is admin-only in the send path.
+4. `#announcements` is admin-only in the send path, judged on the room the message lands in (`is_announcements_room`), so a send that names no slug (a bot's reply) is held to it too. What is typed there is listed on the bulletin, printed on the web and posted by the herald.
 5. Message create/edit broadcasts full `ChatMessage` plus optional `target_user_ids`.
 6. Sender receives success/failure ack keyed by `request_id`.
 7. Delete hard-deletes by author or admin and broadcasts `MessageDeleted`.
@@ -348,7 +345,7 @@ Scroll-driven room history (`history_modal/`), opened by `/history` or by a sear
 ### Tail And Delta Recovery
 
 1. Visible-room changes request a tail.
-2. Tail checks membership and loads newest 500 messages plus reactions and author metadata, and the room's live pins, a read of their own (`ChatMessage::list_pinned`, §9f). It carries **no** read cursor: `RoomTailLoaded` fans out to every session of the account, so a cursor on it let one device rewrite another's divider.
+2. Tail checks membership and loads newest 500 messages plus reactions and author metadata. It carries **no** read cursor: `RoomTailLoaded` fans out to every session of the account, so a cursor on it let one device rewrite another's divider.
 3. Tail merge dedupes by id, sorts newest-first, truncates to 500, and preserves ignored-user filtering.
 4. Broadcast lag requests a visible-room tail reload.
 5. Delta sync checks membership and loads up to 256 messages after `(created, id)`.
@@ -402,9 +399,9 @@ Repo-wide rule from the root context still applies:
 - Targeted runs go through `make test ARGS="-p late-ssh --lib -E 'test(chat)'"` (`cargo nextest` with the check DB). The full sweep is `make check` and stays with the human owner.
 
 Where the coverage sits:
-- `svc_test.rs` is the DB-backed service suite (send, reactions, tails, ignores, discover, search scoping, gilds and each gild refusal, a headline's pin, its notification and its place in the room load); `svc_internal_test.rs` covers the pure service helpers (link detection and cooldown tiers, report kinds, poll copy).
+- `svc_test.rs` is the DB-backed service suite (send, reactions, tails, ignores, discover, search scoping, gilds and each gild refusal, a headline's mark, its notification, and which sends the bulletin lists); `svc_internal_test.rs` covers the pure service helpers (link detection and cooldown tiers, report kinds, poll copy).
 - `state_internal_test.rs` reaches `pub(crate)` `ChatState` internals (command parsing, autocomplete ranking, visual order, reply helpers, translation display, inline preview links and YouTube link shapes); `state_test.rs` is a placeholder.
-- `headline_test.rs` drives the pin list whole (the newest shows, the older comes back, edits, deletes, a room load merging, a load that read before a live headline, ignores) and pins each headline's metric label. The title row's drawing is in `../zen/ui_test.rs`, and the whole path (pinned title, `o` to the message, `o` to the history modal) in `../input_flow_test.rs`.
+- `headline_test.rs` pins each headline's metric label and the set the bulletin lists, whole.
 - `commands_test.rs` pins the command registry and popup ranking; `ui_test.rs`/`ui_text_test.rs` the layout, wrapping and hit testing; `slur_test.rs` the drunk-text contract (§14 Drunk Text).
 - Each synthetic entry (`news/`, `showcase/`, `work/`, ...) and `../ai/` carries its own `*_test.rs`, and the chat models' tests sit beside them in `late-core/src/models/`.
 
@@ -426,7 +423,6 @@ Test gaps:
 - Any operation exposing room contents must check membership first.
 - DM/private message bodies must not leak to non-members through broadcast handling.
 - Ignore filtering covers all rooms including DMs, and also hides bot replies whose `reply_to_user_id` is ignored. DMs with an ignored peer are hidden from the room rail entirely.
-- `#announcements` admin-only currently depends on the provided `room_slug`; stale/missing slug is a fragile path.
 - Reaction tasks are async; UI should not assume optimistic success.
 - A gild marker repaints off the Postgres notify, not off `evt_tx`. If `start_notify_worker` and the process listener are not running (tests, or a process wired without it) the marker only appears on the next room tail load. Do not "fix" that by broadcasting locally as well: two paths would mean two repaints and a marker that behaves differently on the replica that sold it.
 - Poll create/vote tasks are async; `ChatEvent::PollUpdated` patches the local active-poll map and `ChatSnapshot.active_polls` refreshes authoritative visibility. Successful poll creation spawns a sleep-until-expiry finalizer that atomically claims the expired poll in Postgres, marks it inactive, and posts compact results into the room as the poll creator. `ChatService::start_poll_finalizer_recovery_task` runs a coarse 10-minute recovery scan for expired active polls so restarts/redeploys do not strand result posts; the DB claim is the cross-replica duplicate guard.

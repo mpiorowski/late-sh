@@ -322,6 +322,8 @@ struct DrawContext<'a> {
     /// unread count, or absent while the board has no room.
     realm_chat: Option<crate::app::door::realm::ui::RealmChatPane<'a>>,
     paper_modal: Option<&'a crate::app::paper::state::PaperModal>,
+    /// The bulletin's modal (`app/bulletin`), `None` unless it is up.
+    bulletin_modal: Option<&'a crate::app::bulletin::state::BulletinModal>,
     stream_modal: Option<&'a crate::app::state::StreamModal>,
     show_help: bool,
     /// The Profiles page's map shelf. Mutable because drawing is what tells
@@ -1560,24 +1562,8 @@ impl App {
                         }))
                     }
                 };
-                // The headline pinned to the room the tile shows. The
-                // active tile shows the rail's selection (as its label
-                // does), and it is the one tile `o` works on.
-                let pin_room = match active {
-                    true => match self.chat.synthetic_entry_selected() {
-                        true => None,
-                        false => self.chat.selected_room_id,
-                    },
-                    false => source.and_then(ChatTileSource::room_id),
-                };
                 crate::app::zen::ui::ZenChatTile {
                     label: label.clone(),
-                    pin: pin_room
-                        .and_then(|room_id| self.chat.pin_in_room(room_id))
-                        .map(|pin| chat::ui::PinTitle {
-                            line: pin.line.as_str(),
-                            keyed: active,
-                        }),
                     stream_badge: source
                         .and_then(ChatTileSource::room_id)
                         .and_then(|room_id| {
@@ -1673,6 +1659,7 @@ impl App {
             || self.show_lobby_modal
             || self.paper.modal_visible()
             || self.comeback.is_open()
+            || self.bulletin.modal_visible()
             || self.clubhouse.whats_next.is_some()
             || self.show_help
             || self.show_ultimate_modal
@@ -1701,6 +1688,7 @@ impl App {
             || self.show_lobby_modal
             || self.paper.modal_visible()
             || self.comeback.is_open()
+            || self.bulletin.modal_visible()
             || self.clubhouse.whats_next.is_some()
             || self.show_help
             || self.show_ultimate_modal
@@ -1957,6 +1945,7 @@ impl App {
                         realm: &self.realm,
                         realm_chat: Some(realm_chat),
                         paper_modal: self.paper.modal.as_ref(),
+                        bulletin_modal: self.bulletin.modal.as_ref(),
                         stream_modal: self.stream_modal.as_ref(),
                         show_help: self.show_help,
                         usermap: &mut self.usermap,
@@ -3067,6 +3056,12 @@ impl App {
                     listen_url: ctx.listen_url,
                 },
             );
+        }
+
+        // The bulletin, where the comeback box is: its keys are taken at
+        // the same place, ahead of every chord that opens a modal below.
+        if let Some(modal) = ctx.bulletin_modal {
+            crate::app::bulletin::ui::draw(frame, inner, modal);
         }
 
         if ctx.show_ultimate_modal {

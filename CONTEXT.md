@@ -32,7 +32,7 @@ changing a domain.
 |-------|-----------|---------|
 | `late-ssh` | SSH server (russh, port 2222), the TUI, HTTP API (4000), embedded IRC (6667 dev, 6697 TLS prod) | `late-ssh/CONTEXT.md` |
 | `late-core` | Models, migrations, DB pool, shared helpers | `late-core/CONTEXT.md` |
-| `late-web` | Web pages (axum, port 3000): landing, `/listen`, gallery, profiles, The Late Edition (`/paper`, with RSS), `/stream` proxy, `/live` | `late-web/CONTEXT.md` |
+| `late-web` | Web pages (axum, port 3000): landing, `/listen`, gallery, profiles, The Late Edition (`/paper`, with RSS), the bulletin (`/bulletin`), `/stream` proxy, `/live` | `late-web/CONTEXT.md` |
 | `late-cli` | The `late` companion: launches SSH, plays audio locally, pairs over WS, voice | `late-cli/CONTEXT.md` |
 | `late-webview` | The CLI's YouTube helper process (keeps WebKitGTK out of `late`) | `late-webview/CONTEXT.md` |
 | `late-{nethack,dcss,brogue,usurper,dopewars,bashquest,codekeep,zork}` | Standalone door hosts, one pod each | the door's context under `late-ssh/src/app/door/` |
@@ -167,7 +167,7 @@ Not in the cycle: the door screens (from the hub), the daily match board and
 house tables (from the Lobby), the Realm board, the paired Scratchpad, the
 Nightcap (behind the Clubhouse) and the undercity street. Overlays: Settings
 `Ctrl+O`, Lobby `Ctrl+G`, Home's layouts `Ctrl+E`, Shop `Ctrl+S`, the guide `?`, the
-bonsai `w`, the pet's care box `p` and the reef full screen `a` (Home's keys), the profile modal, The Late Edition `/paper`. Global keys and the
+bonsai `w`, the pet's care box `p` and the reef full screen `a` (Home's keys), the profile modal, The Late Edition `/paper`, the bulletin `/bulletin`. Global keys and the
 keybinding change checklist: `late-ssh/CONTEXT.md`.
 
 ## 5. Domains
@@ -184,7 +184,7 @@ otherwise.
 | `late-webview/CONTEXT.md` | The YouTube helper process: lifecycle, mute/volume, troubleshooting, the Linux spectrum capture |
 | `late-ssh/src/ircd/CONTEXT.md` | Embedded IRC server: token auth, room/DM projection, IRCv3 caps, history, moderation |
 | `DESIGN_GUIDE.md` | TUI conventions: layout, spacing, text roles, palette, modals, forms, hit geometry |
-| `chat` | Rooms, DMs, composer, message actions, Showcase/Work feeds, the house's headlines and their two hour pin on the room's title (`headline.rs` lists every one); the composer, every slash command and key in `COMMANDS.md`, rendering in `RENDERING.md`, read marks in `MARKS.md`, room data and the rail in `ROOMS.md` |
+| `chat` | Rooms, DMs, composer, message actions, Showcase/Work feeds, the house's headlines (`headline.rs` lists every one, and which of them the bulletin lists); the composer, every slash command and key in `COMMANDS.md`, rendering in `RENDERING.md`, read marks in `MARKS.md`, room data and the rail in `ROOMS.md` |
 | `ai` | The model calls: ghost bots (@bot, @graybeard, @bartender), the round (`ROUND.md`) and bartender memory (`MEMORY.md`), text screening, translation, `/summary`, the line on what a chat YouTube link is about |
 | `chat/gild` | Gilds: chips paid to mark another user's message |
 | `chat/news` | Shared links, the News room, the reader, where a story's watch position is kept |
@@ -195,6 +195,7 @@ otherwise.
 | `stream` | `/golive` and `/watch` streams, the stream registry, the late-web live pages (staff and streamer tools in `MODERATION.md`) |
 | `live` | The live strip (`now`), the headline of Home's `now` tile, and the live rows under it (rows and keys in `PANEL.md`) |
 | `paper` | The Late Edition: the daily paper and its print sweeper |
+| `bulletin` | The house's news in one modal: the operator's announcements and the headlines the house lists, popped once a day on open sessions, `/bulletin`, the `now` row |
 | `jobs` | The job feed: nightly press, posts, tags, matches |
 | `herald` | The herald: two posts a day on the Fediverse and Bluesky, words and art, each slot's claim and post |
 | `usermap` | The People map |

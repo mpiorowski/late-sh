@@ -13,11 +13,11 @@ use super::statusline::{
 use super::user::{
     LandingPage, Screensaver, TerminalImagesMode, User, chat_badge_picks_json,
     extract_artboard_disclaimer, extract_auto_restart, extract_auto_translate, extract_bio,
-    extract_chat_badge_picks, extract_country, extract_enable_background_color,
-    extract_favorite_room_ids, extract_favorite_theme_ids, extract_ide,
-    extract_keep_composer_focused, extract_landing_page, extract_langs, extract_notify_bell,
-    extract_notify_cooldown_mins, extract_notify_format, extract_notify_kinds, extract_os,
-    extract_paper_at_login, extract_screensaver, extract_show_flag_fallback,
+    extract_bulletin_pop, extract_chat_badge_picks, extract_country,
+    extract_enable_background_color, extract_favorite_room_ids, extract_favorite_theme_ids,
+    extract_ide, extract_keep_composer_focused, extract_landing_page, extract_langs,
+    extract_notify_bell, extract_notify_cooldown_mins, extract_notify_format, extract_notify_kinds,
+    extract_os, extract_paper_at_login, extract_screensaver, extract_show_flag_fallback,
     extract_start_with_music_muted, extract_statusline_components, extract_terminal,
     extract_terminal_images, extract_text_brightness_adjustment, extract_theme_id,
     extract_timezone, extract_translate_mine_to_en, extract_translate_to,
@@ -64,6 +64,8 @@ pub struct Profile {
     /// Tweak: during a server update, move an idle `late` CLI session to the
     /// new version on its own.
     pub auto_restart: bool,
+    /// Tweak: let the bulletin open by itself once a day.
+    pub bulletin_pop: bool,
     /// Tweak: the piece that covers the screen while the session is away.
     pub screensaver: Screensaver,
     /// Ask before showing potentially NSFW Artboard content on each visit.
@@ -118,6 +120,7 @@ impl Default for Profile {
             landing_page: LandingPage::Clubhouse,
             paper_at_login: true,
             auto_restart: true,
+            bulletin_pop: true,
             screensaver: Screensaver::DEFAULT,
             artboard_disclaimer: true,
             terminal_images: TerminalImagesMode::Auto,
@@ -155,6 +158,7 @@ pub struct ProfileParams {
     pub landing_page: LandingPage,
     pub paper_at_login: bool,
     pub auto_restart: bool,
+    pub bulletin_pop: bool,
     pub screensaver: Screensaver,
     pub artboard_disclaimer: bool,
     pub terminal_images: TerminalImagesMode,
@@ -309,10 +313,11 @@ impl Profile {
                          'statusline_components', $28::jsonb,
                          'artboard_disclaimer', $29::bool,
                          'screensaver', $30::text,
-                         'auto_restart', $31::bool
+                         'auto_restart', $31::bool,
+                         'bulletin_pop', $32::bool
                      ),
                      updated = current_timestamp
-                 WHERE id = $32
+                 WHERE id = $33
                  RETURNING *",
                 &[
                     &params.username,
@@ -346,6 +351,7 @@ impl Profile {
                     &params.artboard_disclaimer,
                     &params.screensaver.as_str(),
                     &params.auto_restart,
+                    &params.bulletin_pop,
                     &user_id,
                 ],
             )
@@ -379,6 +385,7 @@ impl Profile {
             landing_page: extract_landing_page(&user.settings),
             paper_at_login: extract_paper_at_login(&user.settings),
             auto_restart: extract_auto_restart(&user.settings),
+            bulletin_pop: extract_bulletin_pop(&user.settings),
             screensaver: extract_screensaver(&user.settings),
             artboard_disclaimer: extract_artboard_disclaimer(&user.settings),
             terminal_images: extract_terminal_images(&user.settings),

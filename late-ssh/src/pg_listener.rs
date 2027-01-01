@@ -22,6 +22,7 @@ use late_core::db::DbConfig;
 use late_core::models::{
     article::ARTICLES_CHANGED_CHANNEL,
     bonsai::BONSAI_CHANGED_CHANNEL,
+    bulletin::BULLETIN_CHANGED_CHANNEL,
     chat_message_gild::CHAT_MESSAGE_GILDED_CHANNEL,
     chips::CHIP_USER_CHANGED_CHANNEL,
     daily_match::DAILY_MATCH_CHANGED_CHANNEL,
@@ -65,6 +66,7 @@ pub enum Refresh {
     GalleryCards,
     PetSpars,
     Field,
+    Bulletin,
 }
 
 impl Refresh {
@@ -84,6 +86,7 @@ impl Refresh {
             Refresh::GalleryCards => "gallery cards",
             Refresh::PetSpars => "pet spars",
             Refresh::Field => "field",
+            Refresh::Bulletin => "bulletin",
         }
     }
 }
@@ -144,10 +147,11 @@ pub enum Channel {
     ShopCatalogChanged,
     ShopUserChanged,
     ArtboardPiecesChanged,
+    BulletinChanged,
 }
 
 impl Channel {
-    pub const ALL: [Channel; 21] = [
+    pub const ALL: [Channel; 22] = [
         Channel::CalendarChanged,
         Channel::ArticlesChanged,
         Channel::BonsaiChanged,
@@ -169,12 +173,14 @@ impl Channel {
         Channel::ShopCatalogChanged,
         Channel::ShopUserChanged,
         Channel::ArtboardPiecesChanged,
+        Channel::BulletinChanged,
     ];
     /// The Postgres channel name, owned by the model that sends it.
     pub fn name(self) -> &'static str {
         match self {
             Channel::CalendarChanged => late_core::models::calendar::CALENDAR_CHANGED_CHANNEL,
             Channel::ArticlesChanged => ARTICLES_CHANGED_CHANNEL,
+            Channel::BulletinChanged => BULLETIN_CHANGED_CHANNEL,
             Channel::BonsaiChanged => BONSAI_CHANGED_CHANNEL,
             Channel::ChatMessageGilded => CHAT_MESSAGE_GILDED_CHANNEL,
             Channel::ChipUserChanged => CHIP_USER_CHANGED_CHANNEL,

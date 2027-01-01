@@ -63,7 +63,6 @@ use super::{
     commands::{RoomScopedCommand, rank_command_matches, room_owns_command},
     cyberspace, discover, feeds,
     gild::state::GildTarget,
-    headline::{Pin, Pins},
     history_modal, news, notifications,
     notifications::svc::NotificationService,
     showcase,
@@ -875,9 +874,6 @@ pub struct ChatState {
     /// the UI packs these left-to-right into the one-row activity ticker
     /// above the composer. IRC and persistence are unaffected.
     activity_ticker: Vec<ActivityTickerEntry>,
-    /// The headlines pinned to this session's rooms (`headline.rs`). Each
-    /// room's title draws its newest, and `o` goes to the message.
-    pins: Pins,
     pub(crate) usernames: HashMap<Uuid, String>,
     pub(crate) countries: HashMap<Uuid, String>,
     ignored_user_ids: HashSet<Uuid>,
@@ -1169,6 +1165,9 @@ pub struct ChatState {
     hits_on: bool,
     /// Set by `/paper`; consumed by `paper::svc::tick` every tick.
     requested_paper: Option<crate::app::paper::state::PaperCommand>,
+    /// Set by `/bulletin`; taken on the same key by
+    /// `chat/input.rs::handle_post_submit_requests`.
+    requested_bulletin: bool,
     /// Set by `/herald` (admins only); consumed by `herald::svc::tick`.
     requested_herald: Option<crate::app::herald::state::HeraldCommand>,
     requested_jobs: Option<crate::app::jobs::state::JobsCommand>,
@@ -1401,7 +1400,6 @@ impl ChatState {
             active_polls: HashMap::new(),
             lounge_room_id: None,
             activity_ticker: Vec::new(),
-            pins: Pins::default(),
             // Seeded with the session's own name so self-referential features
             // (the mention highlight, rendered-mention read stamps) work
             // before the user has authored anything a payload would carry.
@@ -1538,6 +1536,7 @@ impl ChatState {
             requested_hit: false,
             hits_on: false,
             requested_paper: None,
+            requested_bulletin: false,
             requested_herald: None,
             requested_jobs: None,
             own_message_landed: None,
@@ -2429,6 +2428,10 @@ impl ChatState {
 
     pub(crate) fn take_requested_golive(&mut self) -> Option<GoLiveCommand> {
         self.requested_golive.take()
+    }
+
+    pub(crate) fn take_requested_bulletin(&mut self) -> bool {
+        std::mem::take(&mut self.requested_bulletin)
     }
 
     pub(crate) fn take_requested_paper(
@@ -4358,6 +4361,13 @@ impl ChatState {
             return None;
         }
 
+        // `/bulletin` opens the house's news for the week.
+        if crate::app::bulletin::state::is_command(&body) {
+            self.clear_composer_after_submit();
+            self.requested_bulletin = true;
+            return None;
+        }
+
         // `/paper` opens The Late Edition for anyone; the press commands after it
         // are admin-only and say so, unlike `/haunt`, which hides.
         if let Some(parsed) = crate::app::paper::state::parse_paper_command(&body) {
@@ -5960,10 +5970,6 @@ impl ChatState {
         self.drain_username_directory();
         let changed = self.drain_snapshot() || changed;
         let banner = self.drain_events();
-        // A pin runs out on the clock with no event behind it, so the tick
-        // is what takes it off the title. One that arrives is covered by
-        // the event peek above.
-        let changed = self.pins.expire(Utc::now()) || changed;
         let translation_banner = self.drain_translation_events();
         let (summary_banner, summary_overlay_promoted) = self.drain_summary_events();
         self.drain_video_blurbs();
@@ -6390,28 +6396,6 @@ impl ChatState {
     /// newest first.
     pub fn activity_ticker(&self) -> &[ActivityTickerEntry] {
         &self.activity_ticker
-    }
-
-    /// The headline pinned to `room_id`, the one its title shows.
-    pub(crate) fn pin_in_room(&self, room_id: Uuid) -> Option<&Pin> {
-        self.pins.current(room_id)
-    }
-
-    /// Go to the headline pinned to `room_id`, as a search hit is gone to:
-    /// the cursor lands on the message when the loaded tail holds it, and
-    /// the history modal opens on it when it sits further back. False when
-    /// nothing is pinned there.
-    pub(crate) fn open_pin_in_room(&mut self, room_id: Uuid) -> bool {
-        let Some(message_id) = self.pins.current(room_id).map(|pin| pin.message_id) else {
-            return false;
-        };
-        match self.message_is_loaded_in_room(room_id, message_id) {
-            true => {
-                self.select_message_by_id_in_room(room_id, message_id);
-            }
-            false => self.open_history_at_message(room_id, message_id),
-        }
-        true
     }
 
     pub fn usernames(&self) -> &HashMap<Uuid, String> {
@@ -6852,9 +6836,6 @@ impl ChatState {
                         && !self.translations.contains_key(&message.id)
                         && needs_translation(&message.body, self.translate_to))
                     .then(|| (message.id, message.room_id, message.body.clone()));
-                    if !ignored_author {
-                        self.pins.note(&message);
-                    }
                     self.push_message(message);
                     if let Some((message_id, room_id, body)) = translate_candidate
                         && self.rooms.iter().any(|(room, messages)| {
@@ -6902,7 +6883,6 @@ impl ChatState {
                     user_id,
                     room_id,
                     messages,
-                    pinned,
                     message_reactions,
                     message_gilds,
                     usernames,
@@ -6939,11 +6919,6 @@ impl ChatState {
                         self.context_epoch += 1;
                     }
                     self.merge_room_tail(room_id, messages);
-                    let pinned: Vec<ChatMessage> = pinned
-                        .into_iter()
-                        .filter(|message| !self.message_is_ignored(message))
-                        .collect();
-                    self.pins.merge_load(&pinned);
                     let mut reactions_changed = false;
                     for (message_id, reactions) in message_reactions {
                         match self.message_reactions.get(&message_id) {
@@ -7124,7 +7099,6 @@ impl ChatState {
                     message_id,
                 } => {
                     self.remove_message(room_id, message_id);
-                    self.pins.remove(message_id);
                     if self.user_id == user_id {
                         banner = Some(Banner::success("Message deleted"));
                     }
@@ -7153,9 +7127,6 @@ impl ChatState {
                         message.user_id,
                         author_profile_award_badges.as_deref(),
                     );
-                    if !self.message_is_ignored(&message) {
-                        self.pins.note(&message);
-                    }
                     self.replace_message(message);
                 }
                 ChatEvent::DiscoverRoomsLoaded { user_id, rooms } if self.user_id == user_id => {
@@ -8002,7 +7973,6 @@ impl ChatState {
         for (_, messages) in &mut self.rooms {
             messages.retain(|m| !message_is_ignored_in(ignored, m));
         }
-        self.pins.drop_authors(ignored);
         // Every room may have lost rows; the epoch invalidates all row caches.
         self.context_epoch += 1;
         self.sync_selection();

@@ -961,6 +961,58 @@ async fn paper_shown_claim_wins_once_per_edition_and_only_moves_forward() {
     );
 }
 
+/// The bulletin mark only moves forward, whatever order the writes land
+/// in, and the login path reads the same moment off the row's settings. An
+/// account that never closed a bulletin has none.
+#[tokio::test]
+async fn the_bulletin_mark_only_moves_forward_and_reads_back_both_ways() {
+    use crate::models::user::extract_bulletin_seen;
+    let (client, _test_db) = setup_db().await;
+    let user = create_first_contact_user(&client, json!({})).await;
+    let noon = chrono::DateTime::parse_from_rfc3339("2026-09-03T12:00:00Z")
+        .unwrap()
+        .with_timezone(&chrono::Utc);
+    let evening = noon + chrono::Duration::hours(6);
+    let seen = async || {
+        let seen = User::bulletin_reader(&client, user.id).await.unwrap().seen;
+        let settings = User::get(&client, user.id).await.unwrap().unwrap().settings;
+        (seen, extract_bulletin_seen(&settings))
+    };
+
+    let reader = User::bulletin_reader(&client, user.id).await.unwrap();
+    assert_eq!(
+        (reader.created, reader.seen, reader.pop),
+        (user.created, None, true),
+        "a new account: no mark, and the pop on"
+    );
+    assert_eq!(extract_bulletin_seen(&json!({})), None);
+
+    User::advance_bulletin_seen(&client, user.id, evening)
+        .await
+        .unwrap();
+    assert_eq!(seen().await, (Some(evening), Some(evening)));
+    // An older close arriving late changes nothing.
+    User::advance_bulletin_seen(&client, user.id, noon)
+        .await
+        .unwrap();
+    assert_eq!(seen().await, (Some(evening), Some(evening)));
+
+    // Migration 312 stamps accounts with `to_jsonb(now())`: both readers
+    // take that form too.
+    client
+        .execute(
+            "UPDATE users
+             SET settings = settings || jsonb_build_object('bulletin_seen', to_jsonb(now()))
+             WHERE id = $1",
+            &[&user.id],
+        )
+        .await
+        .unwrap();
+    let (by_sql, by_settings) = seen().await;
+    assert!(by_sql.is_some_and(|stamp| stamp > evening));
+    assert_eq!(by_sql, by_settings);
+}
+
 #[test]
 fn terminal_images_tweak_reads_back_and_defaults_to_auto() {
     use crate::models::user::{TerminalImagesMode, extract_terminal_images};

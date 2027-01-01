@@ -46,4 +46,4 @@ Activity lines: the `#lounge` activity feed (`app/activity/lounge.rs`) posts per
 `ChatSnapshot` is summary data. `RoomTailLoaded` is history data. Do not merge those responsibilities back together.
 
 Announcements:
-- There is no login `#announcements` modal. Yesterday's posts print verbatim at the top of The Late Edition (`app/paper`, `ChatMessage::list_public_room_between_with_author`); `#announcements` unread counts behave like any other room's (auto-join starts it read, the same as every other room), and the paper never touches `chat_room_members.last_read_at`.
+- `#announcements` posts are listed on the bulletin (`app/bulletin`), which pops once a day and keeps its own mark of what an account has read (`users.settings.bulletin_seen`); `#announcements` unread counts behave like any other room's (auto-join starts it read, the same as every other room), and the bulletin never touches `chat_room_members.last_read_at`.

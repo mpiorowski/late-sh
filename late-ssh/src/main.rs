@@ -380,6 +380,12 @@ async fn main() -> anyhow::Result<()> {
     let paper_service =
         late_ssh::app::paper::svc::PaperService::new(db.clone(), ai_service.clone());
     let _paper_sweeper_task = paper_service.start_sweeper_task();
+    // The bulletin: each replica keeps the week's item stamps, re-read on
+    // every `bulletin_changed`. See `app/bulletin/svc.rs`.
+    let bulletin_service = late_ssh::app::bulletin::svc::BulletinService::new(db.clone());
+    let _bulletin_notify_task = bulletin_service.start_notify_worker(
+        pg_listener.subscribe(late_ssh::app::bulletin::svc::BulletinService::CHANNELS),
+    );
     // The herald: every replica checks, the day's row decides who posts.
     // See `app/herald/svc.rs`.
     let herald_service = late_ssh::app::herald::svc::HeraldService::new(
@@ -559,6 +565,7 @@ async fn main() -> anyhow::Result<()> {
         summary_service: summary_service.clone(),
         video_blurb_service: video_blurb_service.clone(),
         paper_service: paper_service.clone(),
+        bulletin_service: bulletin_service.clone(),
         herald_service: herald_service.clone(),
         jobs_service: jobs_service.clone(),
         audio_service: audio_service.clone(),
