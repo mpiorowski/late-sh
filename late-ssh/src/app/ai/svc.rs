@@ -163,6 +163,28 @@ fn extract_json_object(text: &str) -> &str {
     }
 }
 
+/// How a source citation opens in a grounded reply.
+const CITATION_OPEN: &str = "[cite:";
+
+/// Drop the `[cite: url, url]` markers Gemini writes into grounded text, with
+/// the spaces before each, so the sentence closes up. The links inside are
+/// mostly Google's opaque `grounding-api-redirect` ones, hundreds of
+/// characters long and no use to a reader. A marker that never closes stays:
+/// where it ends is a guess.
+fn strip_citations(text: &str) -> String {
+    let mut kept = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((before, marker)) = rest.split_once(CITATION_OPEN) {
+        let Some((_sources, after)) = marker.split_once(']') else {
+            break;
+        };
+        kept.push_str(before.trim_end_matches(' '));
+        rest = after;
+    }
+    kept.push_str(rest);
+    kept
+}
+
 /// Strip a markdown code fence wrapped round a schema reply. Schema mode
 /// should never produce one, and Gemini sometimes does anyway.
 fn strip_code_fence(raw: &str) -> &str {
@@ -286,7 +308,11 @@ impl AiService {
             raw_response_len = body_text.len(),
             "received Gemini API response"
         );
-        first_text("generate", &body_text)
+        match first_text("generate", &body_text)? {
+            Some(text) if grounded => Ok(Some(strip_citations(&text))),
+            Some(text) => Ok(Some(text)),
+            None => Ok(None),
+        }
     }
 
     /// A grounded (Google Search) call whose reply is expected to be JSON.
@@ -331,7 +357,9 @@ impl AiService {
         let body_text = self.post_generate(AI_MODEL, &req).await?;
         tracing::debug!(raw_response = %body_text, "Full Gemini API response");
         match first_text("generate_json_with_search", &body_text)? {
-            Some(text) => Ok(Some(extract_json_object(&text).to_string())),
+            Some(text) => Ok(Some(
+                extract_json_object(&strip_citations(&text)).to_string(),
+            )),
             None => Ok(None),
         }
     }
