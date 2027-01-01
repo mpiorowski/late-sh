@@ -257,6 +257,7 @@ pub(super) fn wrap_chat_entry_to_lines(
     body: &str,
     stamp: &str,
     prefix: &str,
+    author_name: &str,
     width: usize,
     author_style: Style,
     author_tint: Option<AuthorTint>,
@@ -306,7 +307,9 @@ pub(super) fn wrap_chat_entry_to_lines(
     } else if let Some((kind, text)) = report_payload {
         wrap_report_to_lines(stamp, prefix, width, author_style, kind, text)
     } else if let Some(action) = action_payload {
-        wrap_action_to_lines(action, prefix, width, body_style, gutter)
+        // A `/me` action shows only the bare username, never the decorated
+        // author header's badges, marks, title or presence tags.
+        wrap_action_to_lines(action, author_name, width, body_style, gutter)
     } else {
         wrap_message_to_lines(
             body,
@@ -448,14 +451,14 @@ fn wrap_system_to_lines(text: &str, width: usize) -> Vec<Line<'static>> {
 
 fn wrap_action_to_lines(
     action: &str,
-    prefix: &str,
+    author_name: &str,
     width: usize,
     body_style: Style,
     gutter: Gutter,
 ) -> Vec<Line<'static>> {
     let pad = gutter.span();
     let style = body_style.add_modifier(Modifier::ITALIC);
-    render_body_to_lines(&format!("* {prefix} {action}"), width, pad, style)
+    render_body_to_lines(&format!("* {author_name} {action}"), width, pad, style)
 }
 
 pub(super) struct WrappedChatEntry {

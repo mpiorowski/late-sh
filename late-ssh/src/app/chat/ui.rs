@@ -2001,6 +2001,7 @@ fn ensure_chat_rows_cache(
             &body,
             &stamp,
             &prefix,
+            &author,
             text_width,
             author_style,
             author_tint,
