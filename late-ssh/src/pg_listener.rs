@@ -21,6 +21,7 @@ use anyhow::Result;
 use late_core::db::DbConfig;
 use late_core::models::{
     article::ARTICLES_CHANGED_CHANNEL,
+    atlas::ATLAS_CHANGED_CHANNEL,
     bonsai::BONSAI_CHANGED_CHANNEL,
     chat_message_gild::CHAT_MESSAGE_GILDED_CHANNEL,
     chips::CHIP_USER_CHANGED_CHANNEL,
@@ -65,6 +66,7 @@ pub enum Refresh {
     GalleryCards,
     PetSpars,
     Field,
+    Atlas,
 }
 
 impl Refresh {
@@ -84,6 +86,7 @@ impl Refresh {
             Refresh::GalleryCards => "gallery cards",
             Refresh::PetSpars => "pet spars",
             Refresh::Field => "field",
+            Refresh::Atlas => "atlas",
         }
     }
 }
@@ -125,6 +128,7 @@ where
 pub enum Channel {
     CalendarChanged,
     ArticlesChanged,
+    AtlasChanged,
     BonsaiChanged,
     ChatMessageGilded,
     ChipUserChanged,
@@ -147,9 +151,10 @@ pub enum Channel {
 }
 
 impl Channel {
-    pub const ALL: [Channel; 21] = [
+    pub const ALL: [Channel; 22] = [
         Channel::CalendarChanged,
         Channel::ArticlesChanged,
+        Channel::AtlasChanged,
         Channel::BonsaiChanged,
         Channel::ChatMessageGilded,
         Channel::ChipUserChanged,
@@ -175,6 +180,7 @@ impl Channel {
         match self {
             Channel::CalendarChanged => late_core::models::calendar::CALENDAR_CHANGED_CHANNEL,
             Channel::ArticlesChanged => ARTICLES_CHANGED_CHANNEL,
+            Channel::AtlasChanged => ATLAS_CHANGED_CHANNEL,
             Channel::BonsaiChanged => BONSAI_CHANGED_CHANNEL,
             Channel::ChatMessageGilded => CHAT_MESSAGE_GILDED_CHANNEL,
             Channel::ChipUserChanged => CHIP_USER_CHANGED_CHANNEL,
