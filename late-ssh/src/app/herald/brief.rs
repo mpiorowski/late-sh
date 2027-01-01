@@ -1,6 +1,6 @@
 //! The brief: one text call at pick time that compresses the operator's
 //! `#announcements` of the day into the words of an announcement post
-//! (`state::ANNOUNCEMENT_MAX_CHARS`), the full note being on the edition's
+//! (`state::ANNOUNCEMENT_MAX_CHARS`), the full note being on the bulletin's
 //! page the post links. Returns the words or an error; `svc.rs` logs and
 //! counts, and posts an error as the note as written, cut
 //! (`state::Brief::Cut`). AI off is `None`, without a call.

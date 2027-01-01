@@ -584,6 +584,7 @@ pub(crate) fn open_mentions(app: &mut App) -> bool {
 
 fn act_on_attention(app: &mut App, item: AttentionItem) {
     match item {
+        AttentionItem::Bulletin { .. } => crate::app::bulletin::svc::open_from_row(app),
         AttentionItem::Result { .. } => crate::app::input::open_daily_modal_globally(app),
         AttentionItem::Dm { room_id, .. } => open_message_target(app, room_id, None),
         AttentionItem::Mention {

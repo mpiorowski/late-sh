@@ -20,10 +20,10 @@ crate::model! {
         // `system` line whose body starts with `· `, for the pods of the
         // release before this column that are still draining.
         pub is_activity: bool,
-        // A headline's pin (`Self::create_headline`): the room shows the
-        // message's first line in its title until this moment. `None` on
-        // everything that is not a headline.
-        pub pinned_until: Option<DateTime<Utc>>;
+        // A headline (`Self::create_headline`): a message the house posts in
+        // its own name that everyone should get to read. The message list
+        // colors it for good.
+        pub is_headline: bool;
         @data
         pub room_id: Uuid,
         pub user_id: Uuid,
@@ -178,50 +178,6 @@ impl ChatMessage {
             )
             .await?;
         Ok(row.map(|row| row.get("created")))
-    }
-
-    /// One public room's messages inside `[floor, ceiling)` with the
-    /// author's username resolved, oldest first, the newest `limit` of
-    /// them. Used by the daily paper's ANNOUNCEMENTS column, which prints
-    /// yesterday's `#announcements` posts verbatim: no viewer and no ignore
-    /// list, since the column reads the same to everyone, only the
-    /// public-room line.
-    pub async fn list_public_room_between_with_author(
-        client: &Client,
-        room_id: Uuid,
-        floor: DateTime<Utc>,
-        ceiling: DateTime<Utc>,
-        limit: i64,
-    ) -> Result<Vec<AuthoredRoomMessage>> {
-        let rows = client
-            .query(
-                "SELECT msg.id,
-                        msg.created,
-                        msg.body,
-                        u.username AS author
-                 FROM chat_messages msg
-                 JOIN users u ON u.id = msg.user_id
-                 JOIN chat_rooms room ON room.id = msg.room_id
-                 WHERE msg.room_id = $1
-                   AND room.visibility = 'public'
-                   AND msg.created >= $2
-                   AND msg.created < $3
-                 ORDER BY msg.created DESC, msg.id DESC
-                 LIMIT $4",
-                &[&room_id, &floor, &ceiling, &limit],
-            )
-            .await?;
-        let mut page: Vec<AuthoredRoomMessage> = rows
-            .into_iter()
-            .map(|row| AuthoredRoomMessage {
-                id: row.get("id"),
-                created: row.get("created"),
-                author: row.get("author"),
-                body: row.get("body"),
-            })
-            .collect();
-        page.reverse();
-        Ok(page)
     }
 
     /// One keyset-paginated page of a room's history, always returned oldest
@@ -653,53 +609,21 @@ impl ChatMessage {
     }
 
     /// A headline: a message the house posts in its own name (the pot's
-    /// winner, the monthly award roll) that stays pinned to its room until
-    /// `pinned_until`. An ordinary message in every other way: it reads,
-    /// pages, searches and counts like one.
+    /// winner, the monthly award roll), marked as one on its row. An
+    /// ordinary message in every other way: it reads, pages, searches and
+    /// counts like one.
     pub async fn create_headline(
         client: &impl GenericClient,
         params: ChatMessageParams,
-        pinned_until: DateTime<Utc>,
     ) -> Result<Self> {
         let row = client
             .query_one(
-                "INSERT INTO chat_messages (room_id, user_id, body, pinned_until)
-                 VALUES ($1, $2, $3, $4) RETURNING *",
-                &[
-                    &params.room_id,
-                    &params.user_id,
-                    &params.body,
-                    &pinned_until,
-                ],
+                "INSERT INTO chat_messages (room_id, user_id, body, is_headline)
+                 VALUES ($1, $2, $3, true) RETURNING *",
+                &[&params.room_id, &params.user_id, &params.body],
             )
             .await?;
         Ok(Self::from(row))
-    }
-
-    /// The messages still pinned to `room_id` at `now`, newest first. A pin
-    /// can sit further back than the tail a room load fetches, which is why
-    /// this is its own read. The caller has already checked the viewer may
-    /// read the room. At most `limit`: only the newest shows, the rest wait
-    /// behind it.
-    pub async fn list_pinned(
-        client: &Client,
-        room_id: Uuid,
-        now: DateTime<Utc>,
-        limit: i64,
-    ) -> Result<Vec<Self>> {
-        let rows = client
-            .query(
-                "SELECT *
-                 FROM chat_messages
-                 WHERE room_id = $1
-                   AND pinned_until > $2
-                 ORDER BY created DESC, id DESC
-                 LIMIT $3",
-                &[&room_id, &now, &limit],
-            )
-            .await?;
-
-        Ok(rows.into_iter().map(Self::from).collect())
     }
 
     /// Whether `message_id` was written by [`Self::create_house_card`]. The
@@ -859,16 +783,6 @@ impl ChatMessage {
             })
             .collect())
     }
-}
-
-/// A message with its author's username resolved: what the daily paper
-/// prints in its ANNOUNCEMENTS column.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AuthoredRoomMessage {
-    pub id: Uuid,
-    pub created: DateTime<Utc>,
-    pub author: String,
-    pub body: String,
 }
 
 /// Escape `%`, `_`, and `\` in a user-supplied query so it matches literally

@@ -5,6 +5,7 @@ pub mod artboard;
 pub mod ascii;
 pub mod audio;
 pub mod bonsai;
+pub mod bulletin;
 pub mod calendar;
 #[cfg(test)]
 mod calendar_flow_test;

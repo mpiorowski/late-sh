@@ -29,12 +29,22 @@ impl Drop for ProfileState {
 }
 
 impl ProfileState {
-    pub fn new(profile_service: ProfileService, user_id: Uuid, initial_theme_id: String) -> Self {
+    /// `initial_theme_id` and `initial_bulletin_pop` are the login's read of
+    /// the row: what the session goes by until its own profile read lands,
+    /// for the two settings that cannot wait for it (the first frame's
+    /// colors, and a pop that must not open on a default).
+    pub fn new(
+        profile_service: ProfileService,
+        user_id: Uuid,
+        initial_theme_id: String,
+        initial_bulletin_pop: bool,
+    ) -> Self {
         let snapshot_rx = profile_service.subscribe_snapshot(user_id);
         let event_rx = profile_service.subscribe_events();
         profile_service.find_profile(user_id);
         let profile = Profile {
             theme_id: Some(theme::normalize_id(&initial_theme_id).to_string()),
+            bulletin_pop: initial_bulletin_pop,
             ..Profile::default()
         };
         Self {
@@ -219,6 +229,7 @@ pub(crate) fn profile_params_from_profile(profile: &Profile) -> ProfileParams {
         landing_page: profile.landing_page,
         paper_at_login: profile.paper_at_login,
         auto_restart: profile.auto_restart,
+        bulletin_pop: profile.bulletin_pop,
         screensaver: profile.screensaver,
         artboard_disclaimer: profile.artboard_disclaimer,
         terminal_images: profile.terminal_images,

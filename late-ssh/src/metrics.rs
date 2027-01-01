@@ -281,6 +281,26 @@ pub enum PaperOpenResult {
     Failed,
 }
 
+/// How an ask for the bulletin (`app/bulletin`) resolved. `Pop`, `Command`
+/// and `Row` are the ways a reader got it; the rest are why a pop showed
+/// nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BulletinOpenResult {
+    /// The day's pop, on its own.
+    Pop,
+    /// `/bulletin`.
+    Command,
+    /// The row in Home's `now` tile.
+    Row,
+    /// A pop with no item behind it any more.
+    Nothing,
+    /// A pop the account's mark already covers: read on another session.
+    AlreadySeen,
+    /// A pop for an account whose row has the pop turned off.
+    TurnedOff,
+    Failed,
+}
+
 /// How one source's fetch in the nightly job press (`app/jobs`) went.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JobsFetchResult {
@@ -923,18 +943,19 @@ mod inner {
     use super::WhatsNextAnswer;
     use super::{
         ActivityGame, ArcadeDailyLoad, ArcadeDifficulty, ArcadeFinish, ArcadeMode,
-        AwardAnnouncementOutcome, BioScreenOutcome, DailyPuzzle, DailyWinPayout, DoorCard,
-        DoorOpeningResult, DoorWatchOutcome, FightBeat, FirstContactBeat, GalleryApplauseResult,
-        GalleryHangResult, GalleryTakeDownResult, GateVerdict, GiftDrinkRefusal, GildRefusal,
-        GildTier, HeraldBriefResult, HeraldDeliveryResult, HeraldLookResult, HeraldLoungeResult,
-        HeraldPostResult, HeraldProjectResult, JobsFetchResult, JobsPostResult, JobsPressResult,
-        JobsReadResult, LoungeBeat, NewsShareReward, NightcapHouseFailure, NightcapOrderResult,
-        OldSignalPayout, OnlineTimeFlushResult, OutputKind, PaperOpenResult, PaperPrintResult,
-        PayoutTimersRead, Place, PoolShotOutcome, PotRefusal, PotReminderOutcome, Presence,
-        PresenceScope, PresenceWire, RadioStation, RealmChatRoomAttach, RealmFightResult,
-        RealmNightOutcome, RealmOrderOutcome, RealmPayout, RealmSeasonOpen, RealmSnapshotRowError,
-        Refresh, RefreshOutcome, RenderReason, RingBeat, RollCallResult, RoundRefusal, RunnerDoor,
-        Screen, SendRefusal, SessionStartStage, SessionUser, SnapshotRowError, SongQueueReward,
+        AwardAnnouncementOutcome, BioScreenOutcome, BulletinOpenResult, DailyPuzzle,
+        DailyWinPayout, DoorCard, DoorOpeningResult, DoorWatchOutcome, FightBeat, FirstContactBeat,
+        GalleryApplauseResult, GalleryHangResult, GalleryTakeDownResult, GateVerdict,
+        GiftDrinkRefusal, GildRefusal, GildTier, HeraldBriefResult, HeraldDeliveryResult,
+        HeraldLookResult, HeraldLoungeResult, HeraldPostResult, HeraldProjectResult,
+        JobsFetchResult, JobsPostResult, JobsPressResult, JobsReadResult, LoungeBeat,
+        NewsShareReward, NightcapHouseFailure, NightcapOrderResult, OldSignalPayout,
+        OnlineTimeFlushResult, OutputKind, PaperOpenResult, PaperPrintResult, PayoutTimersRead,
+        Place, PoolShotOutcome, PotRefusal, PotReminderOutcome, Presence, PresenceScope,
+        PresenceWire, RadioStation, RealmChatRoomAttach, RealmFightResult, RealmNightOutcome,
+        RealmOrderOutcome, RealmPayout, RealmSeasonOpen, RealmSnapshotRowError, Refresh,
+        RefreshOutcome, RenderReason, RingBeat, RollCallResult, RoundRefusal, RunnerDoor, Screen,
+        SendRefusal, SessionStartStage, SessionUser, SnapshotRowError, SongQueueReward,
         SshRejectReason, SummaryResult, TailorBeat, ThumbnailFetch, TranslationResult,
         VideoBlurbResult, VizWireBands, WatchDoor,
     };
@@ -1274,7 +1295,7 @@ mod inner {
         METRIC.get_or_init(|| {
             meter()
                 .u64_counter("late_ssh_chat_headlines_total")
-                .with_description("Headlines the house posted and pinned, by kind")
+                .with_description("Headlines the house posted, by kind")
                 .build()
         })
     }
@@ -3198,6 +3219,7 @@ mod inner {
             Refresh::GalleryCards => "gallery_cards",
             Refresh::PetSpars => "pet_spars",
             Refresh::Field => "field",
+            Refresh::Bulletin => "bulletin",
         }
     }
 
@@ -4719,6 +4741,37 @@ mod inner {
         );
     }
 
+    fn bulletin_open_result_label(result: BulletinOpenResult) -> &'static str {
+        match result {
+            BulletinOpenResult::Pop => "pop",
+            BulletinOpenResult::Command => "command",
+            BulletinOpenResult::Row => "row",
+            BulletinOpenResult::Nothing => "nothing",
+            BulletinOpenResult::AlreadySeen => "already_seen",
+            BulletinOpenResult::TurnedOff => "turned_off",
+            BulletinOpenResult::Failed => "failed",
+        }
+    }
+
+    fn bulletin_opens_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_bulletin_opens_total")
+                .with_description(
+                    "Asks for the bulletin (the day's pop, /bulletin, the now row) by resolution",
+                )
+                .build()
+        })
+    }
+
+    pub fn record_bulletin_open(result: BulletinOpenResult) {
+        bulletin_opens_total().add(
+            1,
+            &[KeyValue::new("result", bulletin_open_result_label(result))],
+        );
+    }
+
     fn herald_post_result_label(result: HeraldPostResult) -> &'static str {
         match result {
             HeraldPostResult::Posted => "posted",
@@ -5474,18 +5527,19 @@ mod inner {
     use super::WhatsNextAnswer;
     use super::{
         ActivityGame, ArcadeDailyLoad, ArcadeDifficulty, ArcadeFinish, ArcadeMode,
-        AwardAnnouncementOutcome, BioScreenOutcome, DailyPuzzle, DailyWinPayout, DoorCard,
-        DoorOpeningResult, DoorWatchOutcome, FightBeat, FirstContactBeat, GalleryApplauseResult,
-        GalleryHangResult, GalleryTakeDownResult, GateVerdict, GiftDrinkRefusal, GildRefusal,
-        GildTier, HeraldBriefResult, HeraldDeliveryResult, HeraldLookResult, HeraldLoungeResult,
-        HeraldPostResult, HeraldProjectResult, JobsFetchResult, JobsPostResult, JobsPressResult,
-        JobsReadResult, LoungeBeat, NewsShareReward, NightcapHouseFailure, NightcapOrderResult,
-        OldSignalPayout, OnlineTimeFlushResult, OutputKind, PaperOpenResult, PaperPrintResult,
-        PayoutTimersRead, Place, PoolShotOutcome, PotRefusal, PotReminderOutcome, Presence,
-        PresenceScope, PresenceWire, RadioStation, RealmChatRoomAttach, RealmFightResult,
-        RealmNightOutcome, RealmOrderOutcome, RealmPayout, RealmSeasonOpen, RealmSnapshotRowError,
-        Refresh, RefreshOutcome, RenderReason, RingBeat, RollCallResult, RoundRefusal, RunnerDoor,
-        Screen, SendRefusal, SessionStartStage, SessionUser, SnapshotRowError, SongQueueReward,
+        AwardAnnouncementOutcome, BioScreenOutcome, BulletinOpenResult, DailyPuzzle,
+        DailyWinPayout, DoorCard, DoorOpeningResult, DoorWatchOutcome, FightBeat, FirstContactBeat,
+        GalleryApplauseResult, GalleryHangResult, GalleryTakeDownResult, GateVerdict,
+        GiftDrinkRefusal, GildRefusal, GildTier, HeraldBriefResult, HeraldDeliveryResult,
+        HeraldLookResult, HeraldLoungeResult, HeraldPostResult, HeraldProjectResult,
+        JobsFetchResult, JobsPostResult, JobsPressResult, JobsReadResult, LoungeBeat,
+        NewsShareReward, NightcapHouseFailure, NightcapOrderResult, OldSignalPayout,
+        OnlineTimeFlushResult, OutputKind, PaperOpenResult, PaperPrintResult, PayoutTimersRead,
+        Place, PoolShotOutcome, PotRefusal, PotReminderOutcome, Presence, PresenceScope,
+        PresenceWire, RadioStation, RealmChatRoomAttach, RealmFightResult, RealmNightOutcome,
+        RealmOrderOutcome, RealmPayout, RealmSeasonOpen, RealmSnapshotRowError, Refresh,
+        RefreshOutcome, RenderReason, RingBeat, RollCallResult, RoundRefusal, RunnerDoor, Screen,
+        SendRefusal, SessionStartStage, SessionUser, SnapshotRowError, SongQueueReward,
         SshRejectReason, SummaryResult, TailorBeat, ThumbnailFetch, TranslationResult,
         VideoBlurbResult, VizWireBands, WatchDoor,
     };
@@ -5685,6 +5739,7 @@ mod inner {
     pub fn record_chat_summary(_result: SummaryResult) {}
     pub fn record_paper_print(_result: PaperPrintResult) {}
     pub fn record_paper_open(_result: PaperOpenResult) {}
+    pub fn record_bulletin_open(_result: BulletinOpenResult) {}
     pub fn record_herald_post(
         _slot: late_core::models::herald::HeraldSlot,
         _result: HeraldPostResult,

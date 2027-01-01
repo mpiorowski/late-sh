@@ -183,6 +183,9 @@ pub(crate) fn handle_post_submit_requests(app: &mut App, allow_poll_modal: bool)
     if app.chat.take_requested_audio_skip() {
         app.audio.skip_trusted();
     }
+    if app.chat.take_requested_bulletin() {
+        crate::app::bulletin::svc::open_from_command(app);
+    }
     if let Some(command) = app.chat.take_requested_voice_command() {
         let banner = match command {
             crate::app::chat::state::VoiceCommand::Join => app.voice_toggle_join(),
@@ -576,13 +579,6 @@ pub fn handle_message_action_in_room(app: &mut App, room_id: Uuid, byte: u8) -> 
             if let Some(b) = app.chat.toggle_translation_selected_in_room(room_id) {
                 app.banner = Some(b);
             }
-            return true;
-        }
-        // `o` opens the headline pinned to the room, the one its title
-        // shows: the cursor goes to the message, or the history modal opens
-        // on it when it is further back than the loaded tail. A room with
-        // nothing pinned leaves the key alone.
-        b'o' | b'O' if app.chat.open_pin_in_room(room_id) => {
             return true;
         }
         // `G` always jumps to a reply's referenced message. Enter is overloaded

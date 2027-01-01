@@ -1002,6 +1002,7 @@ impl russh::server::Handler for ClientHandler {
             summary_service: self.state.summary_service.clone(),
             video_blurb_service: self.state.video_blurb_service.clone(),
             paper_service: self.state.paper_service.clone(),
+            bulletin_service: self.state.bulletin_service.clone(),
             herald_service: self.state.herald_service.clone(),
             jobs_service: self.state.jobs_service.clone(),
             notification_service: self.state.notification_service.clone(),
@@ -1197,8 +1198,10 @@ impl russh::server::Handler for ClientHandler {
 
             is_new_user: self.is_new_user,
             comeback_mark: late_core::models::user::extract_comeback_mark(&user.settings),
+            bulletin_seen: late_core::models::user::extract_bulletin_seen(&user.settings),
             landing_page: late_core::models::user::extract_landing_page(&user.settings),
             paper_at_login: late_core::models::user::extract_paper_at_login(&user.settings),
+            bulletin_pop: late_core::models::user::extract_bulletin_pop(&user.settings),
 
             // Display config
             initial_theme_id: late_ssh_theme_id(&user.settings),

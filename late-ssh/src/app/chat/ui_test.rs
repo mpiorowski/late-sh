@@ -296,7 +296,7 @@ fn a_rented_title_renders_after_the_author_name_in_chat() {
         reply_to_message_id: None,
         reply_to_user_id: None,
         is_activity: false,
-        pinned_until: None,
+        is_headline: false,
         room_id,
         user_id: author_id,
         body: "rain again".to_string(),
@@ -402,7 +402,7 @@ fn the_ladder_marks_glue_to_the_name_ahead_of_the_title() {
         reply_to_message_id: None,
         reply_to_user_id: None,
         is_activity: false,
-        pinned_until: None,
+        is_headline: false,
         room_id,
         user_id: author_id,
         body: "rain again".to_string(),
@@ -511,7 +511,7 @@ fn plain_glyphs_drops_nerd_font_icons_from_the_body_and_the_reaction_chips() {
             reply_to_message_id: None,
             reply_to_user_id: None,
             is_activity: false,
-            pinned_until: None,
+            is_headline: false,
             room_id,
             user_id: author_id,
             body: "ship \u{e7a8} now".to_string(),
@@ -624,7 +624,7 @@ fn spoilers_render_masked_until_revealed() {
             reply_to_message_id: None,
             reply_to_user_id: None,
             is_activity: false,
-            pinned_until: None,
+            is_headline: false,
             room_id: Uuid::from_u128(1),
             user_id: author_id,
             body: body.to_string(),
@@ -870,7 +870,7 @@ fn editing_a_grouped_message_gives_it_its_own_header() {
         reply_to_message_id: None,
         reply_to_user_id: None,
         is_activity: false,
-        pinned_until: None,
+        is_headline: false,
         room_id,
         user_id: author_id,
         body: body.to_string(),
@@ -977,7 +977,7 @@ fn unread_boundary_ignores_read_and_own_messages() {
         reply_to_message_id: None,
         reply_to_user_id: None,
         is_activity: false,
-        pinned_until: None,
+        is_headline: false,
         room_id,
         user_id,
         body: "hello".to_string(),
@@ -1035,7 +1035,7 @@ fn replies_to_user_resolves_the_target_author() {
         reply_to_message_id,
         reply_to_user_id,
         is_activity: false,
-        pinned_until: None,
+        is_headline: false,
         room_id,
         user_id: other_user_id,
         body: "sure".to_string(),
@@ -1087,7 +1087,7 @@ fn mentions_replies_and_headlines_paint_a_background_wash() {
         reply_to_message_id,
         reply_to_user_id: None,
         is_activity: false,
-        pinned_until: None,
+        is_headline: false,
         room_id,
         user_id,
         body: body.to_string(),
@@ -1102,14 +1102,13 @@ fn mentions_replies_and_headlines_paint_a_background_wash() {
         Some(our_message_id),
     );
     let ours = make_message(our_message_id, current_user_id, "who can help?", None);
-    // The house's headlines, both with their pin run out: one names nobody
-    // here, one names us.
+    // The house's headlines: one names nobody here, one names us.
     let headline = ChatMessage {
-        pinned_until: Some(created),
+        is_headline: true,
         ..make_message(Uuid::from_u128(14), other_user_id, "The pot is won!", None)
     };
     let headline_naming_us = ChatMessage {
-        pinned_until: Some(created),
+        is_headline: true,
         ..make_message(Uuid::from_u128(15), other_user_id, "@alice won it", None)
     };
     // `ensure_chat_rows_cache` walks the slice newest-first.
@@ -1191,8 +1190,8 @@ fn mentions_replies_and_headlines_paint_a_background_wash() {
 
     assert_eq!(background_of(mention.id), Some(theme::CHAT_MENTION_BG()));
     assert_eq!(background_of(reply.id), Some(theme::CHAT_REPLY_BG()));
-    // A headline has a wash and a bar of its own, and keeps them after its
-    // pin; one that names us is our mention first.
+    // A headline has a wash and a bar of its own; one that names us is our
+    // mention first.
     assert_eq!(background_of(headline.id), Some(theme::CHAT_HEADLINE_BG()));
     assert_eq!(bar_of(headline.id).fg, Some(theme::SUCCESS()));
     assert_eq!(
@@ -1219,7 +1218,7 @@ fn background_wash_fills_the_whole_row_width() {
         reply_to_message_id: None,
         reply_to_user_id: None,
         is_activity: false,
-        pinned_until: None,
+        is_headline: false,
         room_id,
         user_id: other_user_id,
         body: "hey @alice".to_string(),
@@ -4190,7 +4189,7 @@ fn the_you_left_rule_draws_above_the_first_message_past_the_left_app_mark() {
             reply_to_message_id: None,
             reply_to_user_id: None,
             is_activity: false,
-            pinned_until: None,
+            is_headline: false,
             room_id,
             user_id,
             body: body.to_string(),
@@ -4374,7 +4373,7 @@ fn the_wire_seats_a_runners_portrait_beside_their_message() {
         reply_to_message_id: None,
         reply_to_user_id: None,
         is_activity: false,
-        pinned_until: None,
+        is_headline: false,
         room_id,
         user_id,
         body: body.to_string(),

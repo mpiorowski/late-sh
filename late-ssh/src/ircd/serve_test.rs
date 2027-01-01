@@ -1076,6 +1076,7 @@ async fn profile_username_change_projects_to_live_irc_session() {
             landing_page: late_core::models::user::LandingPage::Clubhouse,
             paper_at_login: true,
             auto_restart: true,
+            bulletin_pop: true,
             screensaver: late_core::models::user::Screensaver::DEFAULT,
             artboard_disclaimer: true,
             terminal_images: late_core::models::user::TerminalImagesMode::Auto,

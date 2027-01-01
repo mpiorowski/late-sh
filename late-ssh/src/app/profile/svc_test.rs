@@ -488,6 +488,7 @@ async fn edit_profile_emits_saved_event_and_refreshes_snapshot() {
             landing_page: LandingPage::Home,
             paper_at_login: true,
             auto_restart: false,
+            bulletin_pop: false,
             screensaver: late_core::models::user::Screensaver::Off,
             artboard_disclaimer: false,
             terminal_images: TerminalImagesMode::Off,
@@ -527,6 +528,7 @@ async fn edit_profile_emits_saved_event_and_refreshes_snapshot() {
     assert_eq!(updated.chat_badges, chat_badges);
     assert!(!updated.artboard_disclaimer);
     assert!(!updated.auto_restart);
+    assert!(!updated.bulletin_pop);
     assert_eq!(
         updated.screensaver,
         late_core::models::user::Screensaver::Off
@@ -540,6 +542,7 @@ async fn edit_profile_emits_saved_event_and_refreshes_snapshot() {
     );
     assert_eq!(saved.settings["screensaver"], serde_json::json!("off"));
     assert_eq!(saved.settings["auto_restart"], serde_json::json!(false));
+    assert_eq!(saved.settings["bulletin_pop"], serde_json::json!(false));
 }
 
 #[tokio::test]
@@ -584,6 +587,7 @@ async fn edit_profile_normalizes_username_before_persisting() {
             landing_page: late_core::models::user::LandingPage::Clubhouse,
             paper_at_login: true,
             auto_restart: true,
+            bulletin_pop: true,
             screensaver: late_core::models::user::Screensaver::DEFAULT,
             artboard_disclaimer: true,
             terminal_images: late_core::models::user::TerminalImagesMode::Auto,
@@ -656,6 +660,7 @@ async fn edit_profile_preserves_unrelated_settings_keys() {
             landing_page: late_core::models::user::LandingPage::Clubhouse,
             paper_at_login: true,
             auto_restart: true,
+            bulletin_pop: true,
             screensaver: late_core::models::user::Screensaver::DEFAULT,
             artboard_disclaimer: true,
             terminal_images: late_core::models::user::TerminalImagesMode::Auto,
@@ -939,6 +944,7 @@ async fn edit_profile_snapshots_stay_per_user() {
             landing_page: late_core::models::user::LandingPage::Clubhouse,
             paper_at_login: true,
             auto_restart: true,
+            bulletin_pop: true,
             screensaver: late_core::models::user::Screensaver::DEFAULT,
             artboard_disclaimer: true,
             terminal_images: late_core::models::user::TerminalImagesMode::Auto,

@@ -41,7 +41,7 @@ Message rendering:
 Cache:
 - `ChatRowsCache` stores wrapped rows plus selected/highlighted row ranges.
 - Validity is an O(1) counter compare, not a content hash. The key (`ChatRowsCacheKey`) is `ChatRowsVersions` (rendered `room_id`, that room's `room_version`, `ChatState::context_epoch`, `App::chat_ctx_epoch`) plus width, theme, current minute, unread marker, current user, and flag-fallback. Nothing hashes message bodies per frame.
-- `room_version` bumps on any message-store change for that room: `push_message`, `remove_message`, `replace_message` (edits/pins), `merge_room_tail`, reaction updates, and snapshot merges whose `(id, updated)` sequence differs.
+- `room_version` bumps on any message-store change for that room: `push_message`, `remove_message`, `replace_message` (edits), `merge_room_tail`, reaction updates, and snapshot merges whose `(id, updated)` sequence differs.
 - `ChatState::context_epoch` bumps when author context actually changes: usernames (`note_username`/`extend_usernames`), countries, friends, ignore refilters, glyphs/badges (`set_context_value`), inline image cache changes, and snapshot applies with real diffs. Snapshots arrive every 10s regardless of change, so every snapshot write compares before bumping.
 - `App::chat_ctx_epoch` covers App-owned inputs: the username directory (Arc pointer compare in `render.rs`), drunk levels, resolved name styles, and peer status badges (value compare in the 1Hz `tick.rs` block).
 - When adding a new render input to chat rows, either put it in `ChatRowsCacheKey` directly (cheap values) or bump one of the counters at its mutation site; a missed bump is a stale-rows bug.

@@ -139,14 +139,7 @@ tile's title names its room, and a stream room's also
 carries the rail's watcher count, `chat · #mat-live [3]` (`[…]` while
 pending, `chat::ui::stream_count_badge`): the tile draws no stream header,
 so this is the page's only count. On a narrow tile the room label shortens,
-never the count (`chat_tile_title`, `ui_test.rs`). A room with a pinned
-headline carries its first line on the same row, after the title and over
-the rule: `── chat · #lounge ── The November awards are in! o open ──`
-(`draw_title_pin`, placed here; how the line reads and how short a row
-drops it is chat's, `chat::ui::PinTitle`, `../chat/CONTEXT.md` §9f). The
-`o open` shows on the page's chat only, where the key works. It needs a
-row that names the tile: a title set to a bare rule or hidden shows no
-pin, and neither does arrange mode, whose row is the mode's.
+never the count (`chat_tile_title`, `ui_test.rs`).
 
 ### Home
 
@@ -379,12 +372,13 @@ Every row is a fact the session already holds, and every row clears on the act t
 
 | Row | While | Clears on |
 |---|---|---|
+| `▤ bulletin · n new` | the bulletin holds items new to you (`BulletinState::unread`, `../bulletin/CONTEXT.md`); always the first row | closing the bulletin |
 | `■ result: game vs name` | a finished daily match you have not looked at (`DailyState::my_finished`) | opening the board |
 | `✉ @peer · n new` | a DM room with unread messages (`ChatState::unread_dms`) | reading it |
 | `@ @actor in #room` | an unread mention (the same rows, read ones left out) | its row's key or click, its message rendering in its room, or opening Mentions: each stamps `read_at`, the one read signal |
 | `∘ tree w  pet p  tank a` | one word and key per chore still due: `AquariumCare` has no meal today, `last_watered` is not today, the pet is out (`App::pet_out`) and not petted today | the meal, the water, the pat, each done in the modal its key or click opens |
 
-Order: results, DMs, mentions, then the care row, its chores tree, pet, tank (`attention::items`, folded by `now_ui.rs`). The care chores are keyed on the UTC day, so they come back each morning; ownership is gated by the glue (`App::care_today`, a `Care` of three `Chore`s), a put-away pet is never due; everyone has a pet, a tank and a tree. A row's key or click does its act through the page's global functions (`open_daily_modal_globally`, `open_message_target`, and for a chore the modal its Home key opens: `open_aquarium_modal_globally`, `open_bonsai_modal_globally`, `pet::input::open_care_from_key`); a DM or mention opens in the first chat tile and moves the focus there: a DM binds the tile to its room; a mention binds it to the mention's room and selects the message the way a `Ctrl+/` message jump does. A mention in a room the account never joined, or on a page with no chat tile, opens the history modal instead, and a DM with no chat tile says so in a banner. The list never switches a layout on its own.
+Order: the bulletin, results, DMs, mentions, then the care row, its chores tree, pet, tank (`attention::items`, folded by `now_ui.rs`). The care chores are keyed on the UTC day, so they come back each morning; ownership is gated by the glue (`App::care_today`, a `Care` of three `Chore`s), a put-away pet is never due; everyone has a pet, a tank and a tree. A row's key or click does its act through the page's global functions (`open_daily_modal_globally`, `open_message_target`, and for a chore the modal its Home key opens: `open_aquarium_modal_globally`, `open_bonsai_modal_globally`, `pet::input::open_care_from_key`); a DM or mention opens in the first chat tile and moves the focus there: a DM binds the tile to its room; a mention binds it to the mention's room and selects the message the way a `Ctrl+/` message jump does. A mention in a room the account never joined, or on a page with no chat tile, opens the history modal instead, and a DM with no chat tile says so in a banner. The list never switches a layout on its own.
 
 ### Not built
 
@@ -400,7 +394,7 @@ late-ssh/src/app/zen/
 |-- state.rs      # TileKind and its key table (TileHint: TileKey, HouseKey), Node (split tree), Look, RiceLayout (serde, fold_into_now), ZenState + edits
 |-- layout.rs     # pure rect math: Gaps, Chrome (boxes, Home's rules), rice_fits (the 40x12 floor under which the page is its too-small notice alone), rice_areas (tiles + the arrange footer row while the mode is on), tile_rects and row_gutters over the hidden tiles' mask (deal_split), tile_inner, neighbour_side, pet_neighbours
 |-- presets.rs    # Home's named layouts: Layouts (serde, the nine slots and the current), LayoutList (the L list and its typed name), LayoutCommand (/layout)
-|-- attention.rs  # what waits on you: Item and items (the ordered list; what is unread is chat's call, ChatState::unread_dms and unread_mentions), Item::care_key (a chore's Home key), Care / Chore (today's three chores, App::care_today)
+|-- attention.rs  # what waits on you: Item and items (the ordered list; what is unread is chat's call, ChatState::unread_dms and unread_mentions, and the bulletin's, BulletinState::unread), Item::care_key (a chore's Home key), Care / Chore (today's three chores, App::care_today)
 |-- now.rs        # the `now` tile's pure core: NowTarget (what a row opens), NowHits (the rows drawn and the care row's chores, for the keys and the clicks), plan (the floor rule over its sections) and cut
 |-- now_ui.rs     # the `now` tile drawn: NowView, now_lines (every row with its key and NowClick: a row, a care row's chores, or nothing), care_line, draw_now_tile
 |-- ui.rs         # ZenView (one view per domain), draw_rice (the chrome, and the one match from a kind to its domain's drawer), the picker, the layouts list, the clock and blank tiles
@@ -600,7 +594,7 @@ update.
   aquarium and tank tiles paint it (`hub/aquarium/ui.rs`,
   `care_bar_spans`, `ui_test.rs`) on the top row of the water, right
   end. A title row holds the title on the left and the tile's keys on
-  the right, and between them a chat tile's pinned headline, nothing else.
+  the right, nothing else.
 - Arrange mode passes `v` on and defers every key while
   `App::music_prefix_armed` is set, so the `v` chords (`v x` audio source, `v s` skip vote) stay global
   although the mode swallows stray letters and `X` closes a tile. Adding

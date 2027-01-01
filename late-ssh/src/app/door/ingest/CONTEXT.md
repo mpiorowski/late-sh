@@ -83,8 +83,11 @@ internals stay in each door's own `CONTEXT.md` (`../dcss`, `../nethack`,
   nothing at all. That is what makes backfill safe.
 - **Feed events are gated twice.** Deaths and wins post to #lounge only when the
   fact row is freshly inserted AND the event is inside a 10-minute recency
-  window, so a backfill of years of history never floods the feed. "Started a
-  game" is connect-based in the client.
+  window, so a backfill of years of history never floods the feed. A win is
+  told twice: the ticker line, and a `system` headline naming the winner that
+  the bulletin lists (`Headline::RoguelikeWin`, worded in
+  `activity/filter.rs::lounge_headline`). "Started a game" is connect-based in
+  the client.
 - **Never build boards or badges on a screen scrape.** Anything that pays
   chips or ranks a player reads the spoof-proof host files. Non-scoring
   games are excluded at the source, per door: wizard/explore xlogfile lines are

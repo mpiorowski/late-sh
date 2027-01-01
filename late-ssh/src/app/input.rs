@@ -838,6 +838,13 @@ fn handle_parsed_input_inner(app: &mut App, event: ParsedInput) {
         return;
     }
 
+    // The bulletin holds every key but its own, so the key that closes it
+    // (and marks it read) is always one meant for it.
+    if app.bulletin.modal_visible() {
+        crate::app::bulletin::input::handle_input(app, &event);
+        return;
+    }
+
     if handle_reserved_global_chord(app, &event) {
         return;
     }
@@ -1916,6 +1923,13 @@ fn dispatch_escape(app: &mut App) {
         return;
     }
     if crate::app::comeback::input::handle_escape(app) {
+        return;
+    }
+    // The paper is drawn over everything, the bulletin included, and can
+    // land while the bulletin is up (a login's paper, a preview): Esc is
+    // the paper's first, further down.
+    if app.bulletin.modal_visible() && !app.paper.modal_visible() {
+        crate::app::bulletin::svc::close(app);
         return;
     }
     if app.show_help {

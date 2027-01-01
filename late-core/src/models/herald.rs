@@ -36,8 +36,8 @@ pub enum HeraldKind {
     Scoreboard,
     /// The Late Edition's card.
     Paper,
-    /// The operator's `#announcements` of the day an edition covers, as
-    /// one text-only post the day the edition prints.
+    /// The operator's `#announcements` of a day, as one text-only post
+    /// the day after.
     Announcement,
     /// A member's project, written up by the model, one a week.
     Project,

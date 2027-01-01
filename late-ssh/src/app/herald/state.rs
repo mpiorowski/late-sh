@@ -65,10 +65,13 @@ const PROJECT_TAGS: [&str; 2] = ["#tildeverse", "#terminal"];
 pub(crate) const ALT_MAX_CHARS: usize = 1000;
 
 /// The longest an announcement's words run: under Bluesky's 300 with what
-/// `status_text` puts after them, `Full notes: ` and the edition's page
-/// (`https://late.sh/paper/YYYY-MM-DD`, 44), two blank lines (4) and
+/// `status_text` puts after them, `Full notes: ` and the notes' page
+/// (`https://late.sh/bulletin/YYYY-MM-DD`, 47), two blank lines (4) and
 /// `ANNOUNCEMENT_TAGS` (26). The brief is asked for this many.
-pub(crate) const ANNOUNCEMENT_MAX_CHARS: usize = 225;
+pub(crate) const ANNOUNCEMENT_MAX_CHARS: usize = 222;
+
+/// The longest the link card's description runs: the notes' first line.
+const CARD_SUMMARY_MAX_CHARS: usize = 200;
 
 /// An announcement's: no art tags on a post with no art, `#TUI` for the
 /// people who browse terminal apps, who are who a release note is for.
@@ -400,16 +403,27 @@ impl PaperCandidate {
     }
 }
 
-/// The operator's `#announcements` posts of the day an edition covers, as
-/// written, once the edition is swept: what the brief compresses
-/// (`brief.rs`).
+/// The operator's announcements of the day before `edition` (the day an
+/// edition of that date covers), as written, oldest first: what the brief
+/// compresses (`brief.rs`). They are the bulletin's rows, the ones its web
+/// page for that day prints.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct AnnouncementFound {
     pub(crate) edition: NaiveDate,
     pub(crate) text: String,
-    /// The edition's first line of OUTSIDE, else of WHAT WE WERE READING,
-    /// for the link card, the way the web's own card reads it.
-    pub(crate) summary: Option<String>,
+}
+
+impl AnnouncementFound {
+    /// The notes' first line for the link card, made safe the way the
+    /// post's own words are: a note often opens on a `# ` heading, and the
+    /// card must tag nobody either.
+    pub(crate) fn summary(&self) -> Option<String> {
+        outgoing_words(&self.text, CARD_SUMMARY_MAX_CHARS)
+            .lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .map(str::to_string)
+    }
 }
 
 /// Where an announcement's words came from.
@@ -432,7 +446,7 @@ impl Brief {
 }
 
 /// The day's announcement as it goes out: one text, no picture, the
-/// edition's page under it for the full note.
+/// bulletin's page for the notes' day under it for the full note.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct AnnouncementCandidate {
     pub(crate) edition: NaiveDate,
@@ -443,8 +457,8 @@ pub(crate) struct AnnouncementCandidate {
 }
 
 /// The link card a Bluesky post of words alone carries
-/// (`app.bsky.embed.external`): the edition's page, named and described
-/// as the web's own preview card is.
+/// (`app.bsky.embed.external`): the page the post links, named and
+/// described as the web's own preview card is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct LinkCard {
     pub(crate) uri: String,
@@ -476,14 +490,25 @@ impl AnnouncementCandidate {
         }
     }
 
+    /// The day the notes were written: the day before the edition they
+    /// are filed under, and the date of the bulletin page that holds them.
+    pub(crate) fn notes_day(&self) -> NaiveDate {
+        self.edition.pred_opt().unwrap_or(self.edition)
+    }
+
+    /// The bulletin's page for the notes' day (`late-web`, `/bulletin`).
+    pub(crate) fn page(&self, web_url: &str) -> String {
+        format!("{web_url}/bulletin/{}", self.notes_day())
+    }
+
     /// The card under the words on Bluesky.
     pub(crate) fn link_card(&self, web_url: &str) -> LinkCard {
         LinkCard {
-            uri: format!("{web_url}/paper/{}", self.edition),
-            title: format!("The Late Edition, {}", long_date(self.edition)),
+            uri: self.page(web_url),
+            title: format!("The late.sh bulletin, {}", long_date(self.notes_day())),
             description: match &self.summary {
                 Some(summary) => summary.clone(),
-                None => "late.sh's daily paper.".to_string(),
+                None => "News from the late.sh clubhouse.".to_string(),
             },
         }
     }
@@ -688,7 +713,7 @@ pub(crate) fn plain_lines(text: &str) -> String {
 /// Everything the words slot could post on a day, as found.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct WordsFound {
-    /// The edition's announcements, when the operator spoke.
+    /// The day before's announcements, when the operator spoke.
     pub(crate) announcement: Option<AnnouncementFound>,
     /// The projects drawn for the week, in the order to try them. Empty when
     /// the day has no project on its schedule, the week already had one, or
@@ -841,17 +866,16 @@ impl Picture {
     /// day's snapshot: the Artboard keeps only the newest seven dailies
     /// (`app/artboard/CONTEXT.md`), and a post outlives that by years. The
     /// scoreboard links the front page; the boards live in the terminal. An
-    /// announcement links the edition, which carries the note in full, and a
-    /// project its member's own link, the one address not on late.sh.
+    /// announcement links the bulletin's page for its day, which carries
+    /// the note in full, and a project its member's own link, the one
+    /// address not on late.sh.
     pub(crate) fn page(&self, web_url: &str) -> String {
         match self {
             Self::Board(_) => format!("{web_url}/gallery"),
             Self::Piece(piece) => format!("{web_url}/gallery/pieces/{}", piece.id),
             Self::Scoreboard(_) => web_url.to_string(),
             Self::Paper(paper) => format!("{web_url}/paper/{}", paper.edition),
-            Self::Announcement(announcement) => {
-                format!("{web_url}/paper/{}", announcement.edition)
-            }
+            Self::Announcement(announcement) => announcement.page(web_url),
             Self::Project(project) => project.url.clone(),
         }
     }

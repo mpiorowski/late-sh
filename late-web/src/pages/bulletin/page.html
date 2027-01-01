@@ -1,0 +1,55 @@
+{% extends "pages/layout.html" %}
+{% import "pages/shared/meta.html" as meta %}
+
+{% block title %}{{ title }} - late.sh{% endblock %}
+{% block meta %}{% call meta::card(og_title, og_description, page_url, og_image, og_image_alt) %}{% endcall %}{% endblock %}
+
+{% block page %}
+<div class="max-w-2xl mx-auto pt-8 sm:pt-16 pb-24">
+
+    <div class="mb-12">
+        <a href="/" class="text-xs text-gray-400 hover:text-green-400 underline underline-offset-2 transition-colors">&larr;
+            late.sh</a>
+        <h1 class="text-2xl sm:text-3xl text-green-500 tracking-tight mt-4">The bulletin</h1>
+        {% if let Some(dateline) = dateline %}
+        <p class="text-xs text-gray-400 mt-2">{{ dateline }}</p>
+        {% endif %}
+        <p class="text-sm text-gray-300 mt-4 leading-relaxed">
+            News from the house, as the operator wrote it: what shipped, what changed, what is coming.
+            Times are UTC.
+        </p>
+    </div>
+
+    {% if days.is_empty() %}
+    <p class="text-sm text-gray-300 mb-12">Nothing on the bulletin for this page.</p>
+    {% endif %}
+
+    {% for day in days %}
+    <div class="mb-12">
+        <div class="text-xs text-gray-400 mb-3"><span class="text-gray-500">#</span>
+            <a href="{{ day.path }}" class="hover:text-green-400 transition-colors">{{ day.dateline }}</a></div>
+        <div class="space-y-2">
+            {% for note in day.notes %}
+            <div class="border border-gray-600 px-4 py-3 bg-gray-900/20">
+                <div class="text-xs text-gray-400 mb-1">@{{ note.author }} <span class="text-gray-500">·</span> {{ note.time }}</div>
+                {% for line in note.lines %}
+                <p class="text-sm text-gray-300 leading-relaxed">{{ line }}</p>
+                {% endfor %}
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    {% endfor %}
+
+    {% if dateline.is_some() %}
+    <p class="text-xs text-gray-400 leading-relaxed mb-4">
+        <a href="/bulletin" class="text-gray-300 hover:text-green-400 underline underline-offset-2 transition-colors">every note</a>
+    </p>
+    {% endif %}
+
+    <p class="text-xs text-gray-400 leading-relaxed">
+        Inside the clubhouse the bulletin also lists what the house itself announced, the awards and the seasons:
+        <a href="/" class="text-gray-300 hover:text-green-400 transition-colors">ssh late.sh</a> and type /bulletin on Home.
+    </p>
+</div>
+{% endblock %}

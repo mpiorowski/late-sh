@@ -659,9 +659,9 @@ Live, in order of evidence behind them:
   connected runner can take (a spawn, a crossing landing while you are on
   the wire) raises hours left open without a new surface.
 - **The front door is on the web; what is left is to post.** The paper
-  is public at `/paper`, with dated back issues and an RSS feed (the
-  announcements, WHAT WE WERE READING and OUTSIDE; room pages stay in the
-  clubhouse), profile contact and links carry `rel="me"` so a member's
+  is public at `/paper`, with dated back issues and an RSS feed (the day
+  in numbers, WHAT WE WERE READING and OUTSIDE; room pages stay in the
+  clubhouse), the operator's announcements are public at `/bulletin`, profile contact and links carry `rel="me"` so a member's
   Mastodon profile shows late.sh verified, and every page unfurls into a
   preview card: a profile into its runner's poster, a gallery link into
   its snapshot, both drawn server-side as PNG (`late-web/CONTEXT.md`).
@@ -697,10 +697,10 @@ Live, in order of evidence behind them:
   never likes, reposts or replies unprompted, so the human half there is
   done from a person's own account.
   - **What it posts.** Two slots a day, five hours apart, each with its
-    own kinds. Words at 15:00 UTC: the operator's word first, a day whose
-    edition carries `#announcements` posts going out as words alone, the
-    note compressed by the model into one post that links the edition for
-    the note in full, whatever the weekday. Else by the week: a member's
+    own kinds. Words at 15:00 UTC: the operator's word first, the day after
+    one with `#announcements` posts going out as words alone, the note
+    compressed by the model into one post that links the bulletin's page
+    for the note in full, whatever the weekday. Else by the week: a member's
     project on Monday, moving along to Friday if the operator's word or a
     failed write-up bumped it; the Late Edition's front page as a card on
     Wednesday and Saturday (the most played arcade game with its ASCII

@@ -2,7 +2,7 @@ use late_core::models::field::FieldGame;
 use uuid::Uuid;
 
 use crate::app::activity::event::{
-    ActivityEvent, ClearedField, FieldClearedStory, FieldOpenedStory,
+    ActivityEvent, ActivityGame, ClearedField, FieldClearedStory, FieldOpenedStory,
 };
 use crate::app::activity::filter::*;
 use crate::app::chat::headline::Headline;
@@ -86,6 +86,56 @@ fn lounge_headline_skips_ticker_only_events() {
     let joined = ActivityEvent::joined(Uuid::nil(), "tom");
     assert!(lounge_includes(&joined));
     assert_eq!(lounge_headline(&joined), None);
+}
+
+/// A roguelike won headlines as well as tickers: a real #lounge row naming
+/// the winner in the event's own words, for the bulletin to list a day
+/// later. Every other win, the other doors' endings included, stays the
+/// ticker's.
+#[test]
+fn lounge_headlines_a_roguelike_win_and_no_other_win() {
+    let roguelikes = [
+        (
+            ActivityGame::Dcss,
+            None,
+            "\u{1F3C6} @mat escaped DCSS with the Orb of Zot.",
+        ),
+        (
+            ActivityGame::Nethack,
+            None,
+            "\u{1F3C6} @mat conquered NetHack.",
+        ),
+        (
+            ActivityGame::Brogue,
+            None,
+            "\u{1F3C6} @mat conquered Brogue.",
+        ),
+        (
+            ActivityGame::Brogue,
+            Some("mastery".to_string()),
+            "\u{1F3C6} @mat conquered Brogue (mastery).",
+        ),
+    ];
+    for (game, detail, body) in roguelikes {
+        let won = ActivityEvent::game_won(Uuid::nil(), "mat", game, detail, None);
+        assert!(lounge_includes(&won), "{game:?}");
+        assert_eq!(
+            lounge_headline(&won),
+            Some((Headline::RoguelikeWin, body.to_string())),
+            "{game:?}"
+        );
+    }
+
+    for game in [
+        ActivityGame::GreenDragon,
+        ActivityGame::Darkroom,
+        ActivityGame::Chess,
+        ActivityGame::Sudoku,
+    ] {
+        let won = ActivityEvent::game_won(Uuid::nil(), "mat", game, None, None);
+        assert!(lounge_includes(&won), "{game:?}");
+        assert_eq!(lounge_headline(&won), None, "{game:?}");
+    }
 }
 
 /// The pot's one line. The draw names the winner and the odds and also
@@ -181,8 +231,8 @@ fn lounge_includes_the_fields_cleared_board_line() {
     );
 }
 
-/// A mural's headline says what the picture was on its first line, the one
-/// #lounge's title keeps, and the ticker line says it too.
+/// A mural's headline says what the picture was on its first line, and
+/// the ticker line says it too.
 #[test]
 fn lounge_is_told_what_a_finished_mural_turned_out_to_be() {
     let cleared = ActivityEvent::field_cleared(

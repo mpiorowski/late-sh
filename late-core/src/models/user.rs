@@ -502,6 +502,7 @@ const LANDING_PAGE_KEY: &str = "landing_page";
 const SCREENSAVER_KEY: &str = "screensaver";
 const PAPER_AT_LOGIN_KEY: &str = "paper_at_login";
 const AUTO_RESTART_KEY: &str = "auto_restart";
+const BULLETIN_POP_KEY: &str = "bulletin_pop";
 const TERMINAL_IMAGES_KEY: &str = "terminal_images";
 /// The award badges the user picked for their chat label, in order
 /// ([`ChatBadgePicks`]).
@@ -512,6 +513,9 @@ const PAPER_SHOWN_ON_KEY: &str = "paper_shown_on";
 /// series) and the UTC date (ISO) it was shown on; see [`ComebackMark`].
 const COMEBACK_STEP_KEY: &str = "comeback_step";
 const COMEBACK_DAY_KEY: &str = "comeback_day";
+/// The moment (RFC 3339) up to which this account has read the bulletin;
+/// see [`User::advance_bulletin_seen`].
+const BULLETIN_SEEN_KEY: &str = "bulletin_seen";
 const TRANSLATE_TO_KEY: &str = "translate_to";
 const AUTO_TRANSLATE_KEY: &str = "auto_translate";
 const TRANSLATE_MINE_TO_EN_KEY: &str = "translate_mine_to_en";
@@ -1684,6 +1688,59 @@ impl User {
         Ok(())
     }
 
+    /// Move this account's bulletin mark forward to `through`: everything
+    /// on the bulletin up to that moment is read. The mark never moves
+    /// back, so the write is safe from any device or replica in any order
+    /// and needs no claim.
+    pub async fn advance_bulletin_seen(
+        client: &Client,
+        user_id: Uuid,
+        through: DateTime<Utc>,
+    ) -> Result<()> {
+        let updated = client
+            .execute(
+                "UPDATE users
+                 SET settings = settings || jsonb_build_object(
+                         $1::text,
+                         to_jsonb(GREATEST(
+                             COALESCE((settings->>$1)::timestamptz, '-infinity'::timestamptz),
+                             $2::timestamptz
+                         ))
+                     ),
+                     updated = current_timestamp
+                 WHERE id = $3",
+                &[&BULLETIN_SEEN_KEY, &through, &user_id],
+            )
+            .await?;
+        if updated == 0 {
+            bail!("user not found");
+        }
+        Ok(())
+    }
+
+    /// What the bulletin reads of an account, off its row: what decides
+    /// which items are new to it, and whether it wants the daily pop.
+    pub async fn bulletin_reader(client: &Client, user_id: Uuid) -> Result<BulletinReader> {
+        let row = client
+            .query_opt(
+                "SELECT created,
+                        (settings->>$1)::timestamptz AS seen,
+                        COALESCE((settings->>$2)::bool, true) AS pop
+                 FROM users
+                 WHERE id = $3",
+                &[&BULLETIN_SEEN_KEY, &BULLETIN_POP_KEY, &user_id],
+            )
+            .await?;
+        let Some(row) = row else {
+            bail!("user not found");
+        };
+        Ok(BulletinReader {
+            created: row.get("created"),
+            seen: row.get("seen"),
+            pop: row.get("pop"),
+        })
+    }
+
     /// Take the paper's login stamp off (the admin `/paper reset` hook), so
     /// the next session pops the paper again whatever edition is printed.
     pub async fn clear_paper_shown(client: &Client, user_id: Uuid) -> Result<()> {
@@ -2007,6 +2064,27 @@ pub fn extract_paper_at_login(settings: &Value) -> bool {
         .unwrap_or(true)
 }
 
+/// An account as the bulletin reads it (`User::bulletin_reader`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BulletinReader {
+    /// When the account was made: nothing older is news to it.
+    pub created: DateTime<Utc>,
+    /// Its mark, `None` until it has closed a bulletin.
+    pub seen: Option<DateTime<Utc>>,
+    /// The tweak: whether the bulletin opens by itself.
+    pub pop: bool,
+}
+
+/// Tweak: let the bulletin open by itself once a day (late-ssh
+/// `app/bulletin`). Defaults to true; off, `/bulletin` and the `now` row
+/// still open it by hand.
+pub fn extract_bulletin_pop(settings: &Value) -> bool {
+    settings
+        .get(BULLETIN_POP_KEY)
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+}
+
 /// Tweak: during a server update, move an idle `late` CLI session to the new
 /// version on its own (late-ssh `app/handoff`). Defaults to true; off keeps
 /// the update banner and the manual reconnect.
@@ -2052,6 +2130,14 @@ pub fn extract_comeback_mark(settings: &Value) -> Option<ComebackMark> {
         step: i32::try_from(step).ok()?,
         day,
     })
+}
+
+/// The account's bulletin mark as the login path reads it off the row it
+/// already holds; `None` for no mark or one that does not parse.
+pub fn extract_bulletin_seen(settings: &Value) -> Option<DateTime<Utc>> {
+    let seen = settings.get(BULLETIN_SEEN_KEY)?.as_str()?;
+    let seen = DateTime::parse_from_rfc3339(seen).ok()?;
+    Some(seen.with_timezone(&Utc))
 }
 
 /// True once the user has finished (or skipped) the clubhouse first-visit

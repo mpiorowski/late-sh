@@ -1,9 +1,9 @@
 //! What waits on you, as the `now` tile lists it under the backtick stops
-//! (`now.rs`). Every row is a thing the session already knows about (a
-//! daily match with a result you have not looked at, a DM or a mention
-//! unread, a companion uncared for today), and each row clears on the act
-//! that answers it: the care rows on the UTC day, so they come back each
-//! morning, the rest on the read. A daily match on your move is not here:
+//! (`now.rs`). Every row is a thing the session already knows about (the
+//! house's news you have not read, a daily match with a result you have
+//! not looked at, a DM or a mention unread, a companion uncared for
+//! today), and each row clears on the act that answers it: the care rows
+//! on the UTC day, so they come back each morning, the rest on the read. A daily match on your move is not here:
 //! it is a stop on the backtick cycle, listed with the others. Nothing here
 //! fetches or decides what is unread: `items` orders what the glue hands it
 //! (`App::attention_items`, which asks chat and the daily board). Pure, so
@@ -17,6 +17,8 @@ use super::state::HouseKey;
 /// One row of the list, in the order `items` puts them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Item {
+    /// The bulletin (`app/bulletin`) holds `unread` items new to you.
+    Bulletin { unread: usize },
     /// A finished daily match whose result you have not looked at.
     Result {
         game: &'static str,
@@ -48,6 +50,7 @@ impl Item {
     /// lists it by (`now.rs` folds the three into one row).
     pub fn label(&self) -> String {
         match self {
+            Item::Bulletin { unread } => format!("bulletin · {unread} new"),
             Item::Result { game, opponent } => format!("result: {game} vs {opponent}"),
             Item::Dm { peer, unread, .. } => format!("@{peer} · {unread} new"),
             Item::Mention { actor, room, .. } => match room {
@@ -63,6 +66,7 @@ impl Item {
     /// The glyph before the words.
     pub fn glyph(&self) -> &'static str {
         match self {
+            Item::Bulletin { .. } => "▤",
             Item::Result { .. } => "■",
             Item::Dm { .. } => "✉",
             Item::Mention { .. } => "@",
@@ -79,7 +83,10 @@ impl Item {
             Item::FeedTank => Some(HouseKey::Reef),
             Item::WaterTree => Some(HouseKey::Tend),
             Item::PetPet => Some(HouseKey::Care),
-            Item::Result { .. } | Item::Dm { .. } | Item::Mention { .. } => None,
+            Item::Bulletin { .. }
+            | Item::Result { .. }
+            | Item::Dm { .. }
+            | Item::Mention { .. } => None,
         }
     }
 }
@@ -97,6 +104,8 @@ pub struct Match {
 /// is never due, nor is a pet its owner put away.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Inputs {
+    /// How many of the bulletin's items are new to you; no row at zero.
+    pub bulletin_unread: usize,
     /// Finished matches you have not looked at, newest finish first.
     pub results: Vec<Match>,
     /// The unread DMs, then the unread mentions, each in chat's order
@@ -107,11 +116,15 @@ pub struct Inputs {
     pub pet_due: bool,
 }
 
-/// The list, in the order a glance wants: what finished, then people
-/// (DMs, mentions), then the companions: the tree, the pet, the tank.
-/// Empty when nothing waits.
+/// The list, in the order a glance wants: the house's news, what
+/// finished, then people (DMs, mentions), then the companions: the tree,
+/// the pet, the tank. Empty when nothing waits.
 pub fn items(inputs: Inputs) -> Vec<Item> {
     let mut rows: Vec<Item> = Vec::new();
+    match inputs.bulletin_unread {
+        0 => {}
+        unread => rows.push(Item::Bulletin { unread }),
+    }
     rows.extend(inputs.results.into_iter().map(|m| Item::Result {
         game: m.game,
         opponent: m.opponent,

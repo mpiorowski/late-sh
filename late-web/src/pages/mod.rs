@@ -1,6 +1,7 @@
 use crate::AppState;
 use axum::Router;
 
+pub(crate) mod bulletin;
 pub(crate) mod gallery;
 pub(crate) mod games;
 pub(crate) mod home;
@@ -21,6 +22,7 @@ pub(crate) fn router() -> Router<AppState> {
         .merge(listen::router())
         .merge(live::router())
         .merge(gallery::router())
+        .merge(bulletin::router())
         .merge(games::router())
         .merge(paper::router())
         .merge(profiles::router())

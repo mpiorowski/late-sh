@@ -810,98 +810,6 @@ async fn is_house_card_holds_only_for_the_house_cards_lines() {
     assert_eq!(marks, (true, false, false));
 }
 
-#[tokio::test]
-async fn list_public_room_between_with_author_reads_the_window_oldest_first_for_everyone() {
-    let test_db = test_db().await;
-    let client = test_db.db.get().await.expect("db client");
-
-    let room = ChatRoom::find_non_dm_by_slug(&client, "announcements")
-        .await
-        .expect("find announcements")
-        .expect("announcements room");
-    let admin = User::create(
-        &client,
-        UserParams {
-            fingerprint: "between-admin".to_string(),
-            username: "betweenadmin".to_string(),
-            settings: serde_json::json!({}),
-        },
-    )
-    .await
-    .unwrap();
-    let floor = chrono::Utc::now() - chrono::Duration::days(1);
-    let ceiling = chrono::Utc::now() + chrono::Duration::minutes(1);
-    let base = chrono::Utc::now() - chrono::Duration::hours(2);
-    for (index, body) in ["before the window", "first", "second"]
-        .into_iter()
-        .enumerate()
-    {
-        let message = ChatMessage::create(
-            &client,
-            ChatMessageParams {
-                room_id: room.id,
-                user_id: admin.id,
-                body: body.to_string(),
-            },
-        )
-        .await
-        .unwrap();
-        let created = if index == 0 {
-            floor - chrono::Duration::hours(1)
-        } else {
-            base + chrono::Duration::seconds(index as i64)
-        };
-        client
-            .execute(
-                "UPDATE chat_messages SET created = $2 WHERE id = $1",
-                &[&message.id, &created],
-            )
-            .await
-            .unwrap();
-    }
-
-    // No viewer: the author's own posts come back too, and the message
-    // before the window does not.
-    let page =
-        ChatMessage::list_public_room_between_with_author(&client, room.id, floor, ceiling, 10)
-            .await
-            .unwrap();
-    assert_eq!(
-        page.iter()
-            .map(|message| (message.author.as_str(), message.body.as_str()))
-            .collect::<Vec<_>>(),
-        vec![("betweenadmin", "first"), ("betweenadmin", "second")]
-    );
-
-    // The cap keeps the newest, still handed back oldest first.
-    let capped =
-        ChatMessage::list_public_room_between_with_author(&client, room.id, floor, ceiling, 1)
-            .await
-            .unwrap();
-    assert_eq!(capped.len(), 1);
-    assert_eq!(capped[0].body, "second");
-
-    // A private room never comes back, whatever the window.
-    let private = ChatRoom::create_private_room(&client, "between-secret", admin.id)
-        .await
-        .unwrap();
-    ChatMessage::create(
-        &client,
-        ChatMessageParams {
-            room_id: private.id,
-            user_id: admin.id,
-            body: "secret".to_string(),
-        },
-    )
-    .await
-    .unwrap();
-    let hidden =
-        ChatMessage::list_public_room_between_with_author(&client, private.id, floor, ceiling, 10)
-            .await
-            .unwrap();
-    assert!(hidden.is_empty());
-}
-
 /// The bar out back (`chat_room::HIDDEN_ROOM_KINDS`) seats every account,
 /// so membership is no gate there. Neither the cross-room search nor the
 /// history pager may read it: what is said at the bar is only ever seen
@@ -1129,76 +1037,36 @@ async fn an_unmarked_feed_line_from_an_older_pod_is_stored_marked() {
     );
 }
 
-/// A room's pins are its own headlines whose time has not come, newest
-/// first: one that ran out, one in another room and a plain message are
-/// all left out. The pinned message is otherwise a message like any other.
+/// A headline is marked as one on its row and is otherwise a message like
+/// any other; a plain message carries no mark.
 #[tokio::test]
-async fn list_pinned_returns_a_rooms_live_headlines_newest_first() {
+async fn a_headline_is_marked_on_its_row_and_stays_a_message() {
     let test_db = test_db().await;
     let client = test_db.db.get().await.expect("db client");
-    let system = create_test_user(&test_db.db, "pin-system").await;
+    let system = create_test_user(&test_db.db, "headline-system").await;
     let lounge = ChatRoom::ensure_lounge(&client).await.expect("lounge");
-    let other = ChatRoom::get_or_create_public_room(&client, "pin-other")
-        .await
-        .expect("other room");
-    let now = chrono::Utc::now();
-    let params = |room_id: Uuid, body: &str| ChatMessageParams {
-        room_id,
+    let params = |body: &str| ChatMessageParams {
+        room_id: lounge.id,
         user_id: system.id,
         body: body.to_string(),
     };
 
-    let ran_out = ChatMessage::create_headline(
-        &client,
-        params(lounge.id, "ran out"),
-        now - chrono::Duration::minutes(1),
-    )
-    .await
-    .expect("expired headline");
-    let older = ChatMessage::create_headline(
-        &client,
-        params(lounge.id, "older"),
-        now + chrono::Duration::hours(2),
-    )
-    .await
-    .expect("older headline");
-    let newer = ChatMessage::create_headline(
-        &client,
-        params(lounge.id, "newer"),
-        now + chrono::Duration::hours(1),
-    )
-    .await
-    .expect("newer headline");
-    let elsewhere = ChatMessage::create_headline(
-        &client,
-        params(other.id, "elsewhere"),
-        now + chrono::Duration::hours(2),
-    )
-    .await
-    .expect("other room's headline");
-    let plain = ChatMessage::create(&client, params(lounge.id, "plain"))
+    let headline = ChatMessage::create_headline(&client, params("the awards are in"))
+        .await
+        .expect("headline");
+    let plain = ChatMessage::create(&client, params("plain"))
         .await
         .expect("plain message");
 
-    assert_eq!(plain.pinned_until, None);
-    assert!(
-        !older.is_activity,
+    assert_eq!(
+        (headline.is_headline, headline.is_activity),
+        (true, false),
         "a headline is a message, not a feed line"
     );
-
-    let pinned = ChatMessage::list_pinned(&client, lounge.id, now, 8)
+    assert!(!plain.is_headline);
+    let reread = ChatMessage::get(&client, headline.id)
         .await
-        .expect("lounge pins");
-    assert_eq!(
-        pinned.iter().map(|m| m.id).collect::<Vec<_>>(),
-        [newer.id, older.id],
-        "newest first, without {} or {}",
-        ran_out.id,
-        elsewhere.id
-    );
-
-    let capped = ChatMessage::list_pinned(&client, lounge.id, now, 1)
-        .await
-        .expect("capped pins");
-    assert_eq!(capped.iter().map(|m| m.id).collect::<Vec<_>>(), [newer.id]);
+        .expect("read")
+        .expect("the headline");
+    assert!(reread.is_headline, "the mark is the row's");
 }

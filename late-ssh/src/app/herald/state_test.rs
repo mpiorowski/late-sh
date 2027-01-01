@@ -80,7 +80,7 @@ fn announcement() -> AnnouncementCandidate {
         edition: day(24),
         text: "Server updates no longer kick you out.\n\nOn the late CLI, an idle session moves to the new server by itself.".to_string(),
         brief: Brief::Model,
-        summary: Some("The world turned.".to_string()),
+        summary: Some("Server updates no longer kick you out".to_string()),
     }
 }
 
@@ -183,7 +183,7 @@ fn each_kind_names_its_subject_route_and_page() {
                 HeraldKind::Announcement,
                 "announcement:2026-10-24".to_string(),
                 None,
-                "https://late.sh/paper/2026-10-24".to_string(),
+                "https://late.sh/bulletin/2026-10-23".to_string(),
             ),
             (
                 HeraldKind::Project,
@@ -238,7 +238,7 @@ fn the_words_fit_and_never_mention_anyone() {
     assert_eq!(tags(Picture::Project(project())), "#tildeverse #terminal");
     assert_eq!(
         status_text(&Picture::Announcement(announcement()), "https://late.sh"),
-        "Server updates no longer kick you out.\n\nOn the late CLI, an idle session moves to the new server by itself.\n\nFull notes: https://late.sh/paper/2026-10-24\n\n#tildeverse #terminal #TUI"
+        "Server updates no longer kick you out.\n\nOn the late CLI, an idle session moves to the new server by itself.\n\nFull notes: https://late.sh/bulletin/2026-10-23\n\n#tildeverse #terminal #TUI"
     );
     assert!(
         status_text(&Picture::Paper(paper()), "https://late.sh")
@@ -251,9 +251,9 @@ fn the_words_fit_and_never_mention_anyone() {
     assert_eq!(
         announcement().link_card("https://late.sh"),
         LinkCard {
-            uri: "https://late.sh/paper/2026-10-24".to_string(),
-            title: "The Late Edition, 24 October 2026".to_string(),
-            description: "The world turned.".to_string(),
+            uri: "https://late.sh/bulletin/2026-10-23".to_string(),
+            title: "The late.sh bulletin, 23 October 2026".to_string(),
+            description: "Server updates no longer kick you out".to_string(),
         }
     );
     assert_eq!(
@@ -263,7 +263,7 @@ fn the_words_fit_and_never_mention_anyone() {
         }
         .link_card("https://late.sh")
         .description,
-        "late.sh's daily paper."
+        "News from the late.sh clubhouse."
     );
     assert_eq!(
         WordsAlone::Project(&project()).link_card("https://late.sh"),
@@ -604,11 +604,29 @@ fn the_paper_carries_the_most_played_game_and_the_columns() {
 /// them: markdown markers dropped, a dash a comma, `@` and `#` gone, a
 /// scheme broken but a time kept whole, at most `ANNOUNCEMENT_MAX_CHARS`
 /// with an ellipsis; and under the page and the tags they fit the
-/// tightest network.
+/// tightest network. The link card's line is the notes' first, made safe
+/// the same way.
 #[test]
 fn an_announcements_words_are_plain_dead_and_cut() {
     let note = "# Server updates no longer kick you out\n\n## Update your CLI\n\n- Run `curl -fsSL https://cli.late.sh/install.sh | bash`\n- Thanks @mat — see #lounge at 16:00\n";
-    let cut = AnnouncementCandidate::of(day(24), note, Brief::Cut, None);
+    let found = AnnouncementFound {
+        edition: day(24),
+        text: note.to_string(),
+    };
+    assert_eq!(
+        found.summary().as_deref(),
+        Some("Server updates no longer kick you out")
+    );
+    assert_eq!(
+        AnnouncementFound {
+            edition: day(24),
+            text: "\n@mat says #hi\n".to_string(),
+        }
+        .summary()
+        .as_deref(),
+        Some("mat says hi")
+    );
+    let cut = AnnouncementCandidate::of(day(24), note, Brief::Cut, found.summary());
     assert_eq!(
         cut.text,
         "Server updates no longer kick you out\n\nUpdate your CLI\n\nRun `curl -fsSL https: //cli.late.sh/install.sh | bash`\nThanks mat, see lounge at 16:00"
@@ -624,7 +642,7 @@ fn an_announcements_words_are_plain_dead_and_cut() {
     );
     assert!(
         text.ends_with(
-            "\n\nFull notes: https://late.sh/paper/2026-10-24\n\n#tildeverse #terminal #TUI"
+            "\n\nFull notes: https://late.sh/bulletin/2026-10-23\n\n#tildeverse #terminal #TUI"
         ),
         "{text}"
     );
@@ -744,7 +762,6 @@ fn the_words_slot_walks_the_days_schedule() {
         announcement: Some(AnnouncementFound {
             edition: day(19),
             text: "A new late CLI is out.".to_string(),
-            summary: None,
         }),
         projects: vec![found_project()],
         scoreboard: Some(scoreboard()),

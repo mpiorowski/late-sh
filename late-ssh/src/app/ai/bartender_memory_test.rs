@@ -172,7 +172,7 @@ fn message(author: Uuid, body: &str, created: DateTime<Utc>) -> ChatMessage {
         reply_to_message_id: None,
         reply_to_user_id: None,
         is_activity: false,
-        pinned_until: None,
+        is_headline: false,
         room_id: Uuid::from_u128(1),
         user_id: author,
         body: body.to_string(),

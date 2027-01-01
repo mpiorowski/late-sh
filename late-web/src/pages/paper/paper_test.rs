@@ -6,6 +6,7 @@ use chrono::{Duration, NaiveDate, Utc};
 use late_core::{
     db::{Db, DbConfig},
     models::{
+        bulletin::{BulletinItem, BulletinKind},
         chat_message::{ChatMessage, ChatMessageParams},
         chat_room::ChatRoom,
         leaderboard::{ArcadeGame, DailyPuzzle, ScoreGame},
@@ -73,7 +74,7 @@ async fn print_section(
 }
 
 /// One `#announcements` post by `author`, stamped inside `edition`'s
-/// window the way the press's own tests stamp theirs.
+/// window (the day before it, 01:00 UTC) and listed on the bulletin.
 async fn announce(
     client: &late_core::db::PooledClient,
     db: &Db,
@@ -104,14 +105,19 @@ async fn announce(
         )
         .await
         .expect("backdate message");
+    BulletinItem::record(client, message.id, BulletinKind::Announcement)
+        .await
+        .expect("list it on the bulletin");
 }
 
-/// A printed edition shows the operator's word, the reading column and
-/// the outside column, never a room's column; leafs to the nearest
-/// edition with a printed section; is the latest at `/paper`; and the
-/// feed carries it newest first with its columns escaped once for the
-/// reader. A day with nothing printed is 404, an announcement over an
-/// unswept day included, and so is a path that is not a date.
+/// A printed edition shows the numbers, the reading column and the
+/// outside column, never a room's column and never the operator's notes,
+/// which it links on the bulletin instead; leafs to the nearest edition
+/// with a printed section; is the latest at `/paper`; and the feed carries
+/// it newest first with its columns escaped once for the reader. A day
+/// with no column still answers when its covered day had notes, so a link
+/// to it leads to them; a day with neither is 404, and so is a path that
+/// is not a date.
 #[tokio::test]
 async fn the_paper_prints_its_columns_on_the_web_and_in_the_feed() {
     let test = test_db().await;
@@ -154,7 +160,7 @@ async fn the_paper_prints_its_columns_on_the_web_and_in_the_feed() {
         "maintenance tonight\nback by 02:00",
     )
     .await;
-    // The day after is unswept: its announcement must wait for the press.
+    // The day after printed nothing, and the operator posted.
     announce(
         &client,
         &test.db,
@@ -193,9 +199,7 @@ async fn the_paper_prints_its_columns_on_the_web_and_in_the_feed() {
         "We read about ducks.",
         "And geese &#38; swans.",
         "The world turned.",
-        "@operator",
-        "maintenance tonight",
-        "back by 02:00",
+        r#"href="/bulletin/2026-09-02""#,
         r#"href="/paper/2026-08-31""#,
         r#"<meta property="og:url" content="http://late.test/paper/2026-09-03">"#,
         r#"<meta property="og:title" content="The Late Edition, 3 September 2026">"#,
@@ -205,6 +209,7 @@ async fn the_paper_prints_its_columns_on_the_web_and_in_the_feed() {
         assert!(html.contains(needle), "{needle}");
     }
     assert!(!html.contains("lounge gossip"));
+    assert!(!html.contains("maintenance tonight"), "the notes moved");
     assert!(!html.contains("later &rarr;"));
     assert!(
         html.find("yesterday on late.sh").unwrap() < html.find("what we were reading").unwrap(),
@@ -216,15 +221,20 @@ async fn the_paper_prints_its_columns_on_the_web_and_in_the_feed() {
     assert!(html.contains("Three days before."));
     assert!(html.contains(r#"href="/paper/2026-09-03""#));
     assert!(!html.contains("&larr; earlier"));
+    assert!(!html.contains("/bulletin/"), "no notes, no link");
 
     let (status, _, html) = get(&router, "/paper").await;
     assert_eq!(status, StatusCode::OK);
     assert!(html.contains("The world turned."));
 
     let (status, _, html) = get(&router, "/paper/2026-09-04").await;
+    assert_eq!(status, StatusCode::OK, "a link posted to it still lands");
+    assert!(html.contains("Nothing printed for this day."));
+    assert!(html.contains(r#"href="/bulletin/2026-09-03""#));
+    assert!(!html.contains("too early"));
+    let (status, _, html) = get(&router, "/paper/2026-09-05").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert!(html.contains("Nothing printed for this day."));
-    assert!(!html.contains("too early"));
     let (status, _, _) = get(&router, "/paper/yesterday").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 

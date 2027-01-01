@@ -172,9 +172,9 @@ impl ChatRoomMember {
         let count = client
             .execute(
                 // Auto-joined rooms start "read" so new users aren't flooded
-                // with unread badges. #announcements included: the daily
-                // paper prints yesterday's posts, so nothing needs the badge
-                // to point at the room's whole history.
+                // with unread badges. #announcements included: the bulletin
+                // lists its posts, so nothing needs the badge to point at the
+                // room's whole history.
                 "INSERT INTO chat_room_members (room_id, user_id, last_read_at)
                  SELECT id, $1, current_timestamp
                  FROM chat_rooms

@@ -18,10 +18,9 @@ use uuid::Uuid;
 
 use super::chat_room::RoomKind;
 
-/// The room the paper prints verbatim at the top instead of as a column.
+/// The operator's room. The press prints no column for it: its posts are
+/// the bulletin's (`models/bulletin.rs`), as written.
 pub const ANNOUNCEMENTS_SLUG: &str = "announcements";
-/// The most `#announcements` posts one edition carries, newest kept.
-pub const ANNOUNCEMENTS_LIMIT: i64 = 50;
 
 /// Where a page is in its life. Stored as text, parsed on read, and never
 /// defaulted: an unknown status in the table is a bug worth a crash.
@@ -274,14 +273,6 @@ impl PaperEdition {
             .and_then(|section| section.text.as_deref())
     }
 
-    /// True once the sweeper has reached this edition: at least one row,
-    /// quiet, printing, and failed ones included. Every sweep settles the
-    /// reading section, so an edition with no rows at all has simply not
-    /// been swept yet.
-    pub fn is_swept(&self) -> bool {
-        !self.rooms.is_empty() || !self.sections.is_empty()
-    }
-
     /// The closest edition strictly before or after `from` that a reader
     /// would get a printed page from: a `ready` section, or a `ready` room
     /// page still public (the same line `load` draws). Swept days where
@@ -339,8 +330,8 @@ impl PaperRoomEdition {
     /// `printing` claim older than `stale_before`, or a `failed` row with
     /// fewer than `max_attempts` claims. Public lounge, topic, and language
     /// rooms only; DMs, game rooms, and the haunted channel never reach the
-    /// paper. `#announcements` is skipped too: the paper prints its
-    /// messages verbatim at the top, never as a column.
+    /// paper. `#announcements` is skipped too: its posts are the
+    /// bulletin's, never a column.
     pub async fn list_candidates(
         client: &Client,
         edition: NaiveDate,
