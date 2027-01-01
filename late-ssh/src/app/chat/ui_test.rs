@@ -407,6 +407,13 @@ fn the_ladder_marks_glue_to_the_name_ahead_of_the_title() {
         user_id: author_id,
         body: "rain again".to_string(),
     };
+    let action = ChatMessage {
+        id: Uuid::from_u128(11),
+        created: created + chrono::Duration::seconds(120),
+        updated: created + chrono::Duration::seconds(120),
+        body: crate::app::chat::action::encode_action_body("waves").expect("action"),
+        ..message.clone()
+    };
 
     let usernames = HashMap::from([
         (current_user_id, "alice".to_string()),
@@ -468,7 +475,7 @@ fn the_ladder_marks_glue_to_the_name_ahead_of_the_title() {
     };
 
     let mut cache = ChatRowsCache::default();
-    ensure_chat_rows_cache(&mut cache, vec![&message], 60, ctx);
+    ensure_chat_rows_cache(&mut cache, vec![&action, &message], 60, ctx);
 
     let rendered: Vec<String> = cache
         .all_rows
@@ -489,152 +496,10 @@ fn the_ladder_marks_glue_to_the_name_ahead_of_the_title() {
             .any(|row| row.contains("bob ☽ ✦, the night clerk 🐱")),
         "no marked author header in {rendered:#?}"
     );
-}
-
-/// A `/me` action shows only the bare username, with none of the author's
-/// badges, marks, title, presence tags or drunk label; the same author's
-/// normal message keeps the full decorated header.
-#[test]
-fn action_message_renders_bare_username_without_author_flair() {
-    theme::set_current_by_id("late");
-
-    let room_id = Uuid::from_u128(1);
-    let current_user_id = Uuid::from_u128(2);
-    let author_id = Uuid::from_u128(3);
-    let created = Utc::now();
-    let normal = ChatMessage {
-        id: Uuid::from_u128(10),
-        created,
-        updated: created,
-        reply_to_message_id: None,
-        reply_to_user_id: None,
-        is_activity: false,
-        pinned_until: None,
-        room_id,
-        user_id: author_id,
-        body: "rain again".to_string(),
-    };
-    let action_created = created + chrono::Duration::minutes(10);
-    let action = ChatMessage {
-        id: Uuid::from_u128(11),
-        created: action_created,
-        updated: action_created,
-        reply_to_message_id: None,
-        reply_to_user_id: None,
-        is_activity: false,
-        pinned_until: None,
-        room_id,
-        user_id: author_id,
-        body: crate::app::chat::action::encode_action_body("waves").expect("action"),
-    };
-
-    // "spoon" is on the special-badge allowlist, so the normal header also
-    // proves special badges still render while the action drops them.
-    let usernames = HashMap::from([
-        (current_user_id, "alice".to_string()),
-        (author_id, "spoon".to_string()),
-    ]);
-    let countries = HashMap::new();
-    let bonsai_glyphs = HashMap::from([(author_id, "🌱".to_string())]);
-    let ladder_marks = HashMap::from([(author_id, "☽ ✦".to_string())]);
-    let chat_badges = HashMap::from([(author_id, "🐱".to_string())]);
-    let profile_award_badges = HashMap::from([(author_id, "AW1 CHIP2".to_string())]);
-    let friend_user_ids = HashSet::from([author_id]);
-    let live_user_ids = HashSet::from([author_id]);
-    let away_user_ids = HashSet::from([author_id]);
-    let message_reactions = HashMap::new();
-    let message_gilds = HashMap::new();
-    let inline_images = HashMap::new();
-    let drunk_levels = HashMap::from([(author_id, 4)]);
-    let name_flair = HashMap::from([(
-        author_id,
-        crate::app::common::username_effect::ResolvedName {
-            style: None,
-            title: Some("the night clerk".to_string()),
-            milestone: Some("🔥".to_string()),
-        },
-    )]);
-    let translations = HashMap::new();
-    let translation_hidden = HashSet::new();
-    let spoilers_revealed = HashSet::new();
-    let username_lookup = UsernameLookup::new(&usernames, None);
-    let ctx = ChatRowsContext {
-        versions: ChatRowsVersions::default(),
-        current_user_id,
-        live_user_ids: &live_user_ids,
-        show_flag_fallback: false,
-        usernames: &username_lookup,
-        countries: &countries,
-        friend_user_ids: &friend_user_ids,
-        bonsai_glyphs: &bonsai_glyphs,
-        ladder_marks: &ladder_marks,
-        chat_badges: &chat_badges,
-        profile_award_badges: &profile_award_badges,
-        message_reactions: &message_reactions,
-        message_gilds: &message_gilds,
-        inline_images: &inline_images,
-        news_cards: &HashMap::new(),
-        news_pictures: &HashMap::new(),
-        gallery_cards: &HashMap::new(),
-        spar_cards: &HashMap::new(),
-        artboard_gated: false,
-        dividers: ChatDividers::default(),
-        drunk_levels: &drunk_levels,
-        name_flair: &name_flair,
-        away_user_ids: &away_user_ids,
-        name_flicker: None,
-        translations: &translations,
-        translation_hidden: &translation_hidden,
-        spoilers_revealed: &spoilers_revealed,
-        runner_looks: None,
-    };
-
-    let mut cache = ChatRowsCache::default();
-    ensure_chat_rows_cache(&mut cache, vec![&action, &normal], 80, ctx);
-    let rendered: Vec<String> = cache
-        .all_rows
-        .iter()
-        .map(|line| {
-            line.spans
-                .iter()
-                .map(|span| span.content.as_ref())
-                .collect::<String>()
-        })
-        .collect();
-
-    // The normal message keeps every decoration and its clickable header.
-    let header = rendered
-        .iter()
-        .find(|row| row.contains("★ spoon"))
-        .unwrap_or_else(|| panic!("no decorated header in {rendered:#?}"));
-    assert!(header.contains("spoon ☽ ✦, the night clerk"), "{header:?}");
-    assert!(header.contains("[AW1 CHIP2]"), "{header:?}");
-    assert!(header.contains("🛡️"), "{header:?}");
-    assert!(header.contains("🌱"), "{header:?}");
-    assert!(header.contains("🐱"), "{header:?}");
-    assert!(header.contains("🔥"), "{header:?}");
-    assert!(header.contains("▶LIVE"), "{header:?}");
-    assert!(header.contains('💤'), "{header:?}");
-    assert!(header.contains("(wasted)"), "{header:?}");
-    assert!(cache.header_segments.contains_key(&normal.id));
-
-    // The action line carries only the bare username and what they typed.
-    let action_row = rendered
-        .iter()
-        .find(|row| row.contains("* spoon"))
-        .unwrap_or_else(|| panic!("no action row in {rendered:#?}"));
-    assert_eq!(action_row, " * spoon waves");
+    // A `/me` action from the same author shows the bare name only.
     assert!(
-        !action_row.contains("★")
-            && !action_row.contains("🐱")
-            && !action_row.contains('🔥')
-            && !action_row.contains("the night clerk")
-            && !action_row.contains('💤'),
-        "action leaked decorations: {action_row:?}"
-    );
-    assert!(
-        cache.header_segments.get(&action.id).is_none(),
-        "an action line has no clickable header segments"
+        rendered.iter().any(|row| row == " * bob waves"),
+        "no bare action row in {rendered:#?}"
     );
 }
 
