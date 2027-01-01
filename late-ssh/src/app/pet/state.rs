@@ -29,20 +29,25 @@ pub const RESTLESS_DAYS: i32 = 3;
 /// Toys fetched in a UTC day that make a play: about half a minute of it.
 pub const FETCHES_A_PLAY: u32 = 5;
 
-/// The mood a pet shows, `restless` or not: what just happened (a pat, a
-/// win, a loss, a message) still shows; a restless pet neither sleeps nor
-/// settles into music or idling. The session's reading and the profile's
-/// stored mood both go through here.
+/// The mood a pet shows: a restless pet is restless whatever else happens
+/// (a pat, a win, sleep), until a play settles it. The session's reading
+/// and the profile's stored mood both go through here.
 pub fn unsettled(mood: PetMood, restless: bool) -> PetMood {
     match (mood, restless) {
-        (PetMood::Purring | PetMood::Proud | PetMood::Sulking | PetMood::Chatty, _) => mood,
-        (PetMood::Restless | PetMood::Asleep | PetMood::Vibing | PetMood::Idle, true) => {
-            PetMood::Restless
-        }
+        (_, true) => PetMood::Restless,
         // A stored `restless` its session has not rewritten yet, after a
         // play from another session.
         (PetMood::Restless, false) => PetMood::Idle,
-        (PetMood::Asleep | PetMood::Vibing | PetMood::Idle, false) => mood,
+        (
+            PetMood::Purring
+            | PetMood::Proud
+            | PetMood::Sulking
+            | PetMood::Chatty
+            | PetMood::Asleep
+            | PetMood::Vibing
+            | PetMood::Idle,
+            false,
+        ) => mood,
     }
 }
 

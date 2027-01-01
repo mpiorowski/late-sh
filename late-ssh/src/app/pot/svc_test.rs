@@ -4,7 +4,6 @@
 //! the cap refuses uncharged, the ledger shows the 20% gap, two sweepers
 //! settle one payout, and there is always exactly one open pot afterwards.
 
-use chrono::{Duration, Utc};
 use late_core::models::{
     chips::{CHIP_FLOOR, ChipMove, INITIAL_CHIP_BALANCE, UserChips},
     pot::{POT_MAX_TICKETS_PER_DAY, POT_TICKET_PRICE, Pot, PotStatus, next_draw_at},
@@ -311,7 +310,11 @@ async fn the_draw_pays_four_fifths_and_burns_the_rest() {
         .expect("find open")
         .expect("the next pot is open");
     assert_ne!(open.id, pot_id);
-    assert!(open.draws_at > Utc::now() + Duration::hours(1));
+    assert_eq!(
+        open.draws_at,
+        next_draw_at(open.opens_at),
+        "the next pot draws at the first weekly hour after it opened"
+    );
 }
 
 /// Two replicas sweeping the same due pot: one pays, the other finds the

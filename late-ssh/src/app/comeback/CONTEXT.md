@@ -12,7 +12,7 @@ behind it and what each moment is measured by are in `AUDIENCE.md`
 (section 5, the ladder). Weighed and not picked as moments: "the star"
 (the rung is already the tour's send-off and the arcade week,
 a third telling is nagging), "leave it open" (the regulars' behavior,
-and it needs the CLI first, so it is one line inside the first box),
+and it needs the CLI first),
 "say something in #lounge" (where the tour already lands, and with the
 minutes on day one held equal, chat predicts little about return).
 
@@ -28,9 +28,9 @@ minutes on day one held equal, chat predicts little about return).
 ## The series
 
 1. **Hear it** (`/comeback 1`). The house has a radio and a YouTube
-   booth, every enabled station by name under the count (from
-   `late_core::radio`, never a copy), and over plain ssh you hear none
-   of it: the `late` CLI's install one-liner (the same constant the Pair
+   jukebox, every enabled station by name under the count (from
+   `late_core::radio`, never a copy), and over plain ssh you cannot hear
+   it: the `late` CLI's install one-liner (the same constant the Pair
    guide prints, `help_modal/data.rs`), then the listen page. Enter opens
    the guide on its Pair topic, which has the QR. A session with a client
    paired on its token hears it already, so the moment has nothing to
@@ -40,17 +40,18 @@ minutes on day one held equal, chat predicts little about return).
 2. **The big games** (`/comeback 2`). Page `3`, the Games hub: its roster
    by group from `door::hub::state::HubGame::roster(false)` (the runners'
    own card left off, so a door added or dropped shows up here without a
-   copy), the Lobby on `Ctrl+G`, the hub's live rail, and two dim lines
-   that something is moving in the static for those who stick around:
+   copy), that you can watch other people play there, the Lobby on
+   `Ctrl+G`, and one dim line that there is a hidden game and it may find
+   you:
    deadchannel is never named, its door is the haunting
    (`../deadchannel/haunt/CONTEXT.md`), and the line is the only foreshadowing
    that ever reaches a session the static has not picked. Enter opens the
    Games page, what the `3` key does. To every newcomer once.
 3. **The people** (`/comeback 3`). Page `5`, People: its three shelves
-   by name from `directory::state::Shelf::ALL` (the map and its `m`, the
-   work cards and `w`, the job shelf and `/`), the web profile page, and
-   `p` on a name in chat. Enter lands on People on its Map shelf, what
-   `/map` does. To every newcomer once.
+   by name (the map, the work cards and `w`, the job shelf and `/`; the
+   test holds the names to `directory::state::Shelf::ALL`), the web
+   profile page, and `p` on a message in chat. Enter lands on People on
+   its Map shelf, what `/map` does. To every newcomer once.
 
 ## The gate
 

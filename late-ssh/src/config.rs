@@ -473,7 +473,8 @@ impl Config {
                 ),
                 instance.web_port,
             )?,
-            // Personal opt-in: link validation stays off without a key.
+            // Personal opt-in: link validation and chat's video lines stay off
+            // without a key.
             youtube_api_key: optional("LATE_YOUTUBE_API_KEY"),
             voice: VoiceConfig::enabled(
                 // Client-facing: browsers and the CLI run on the host.

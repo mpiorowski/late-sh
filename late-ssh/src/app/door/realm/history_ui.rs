@@ -26,7 +26,7 @@ use super::log_ui::{entry_lines, fought_line};
 use super::map::{TerritoryId, WorldMap};
 use super::map_ui::RAIL_WIDTH;
 use super::resolver::{DayBoard, LogEntry, RealmGameState};
-use super::state::{RealmState, palette_shades, replay_steps, shade_index};
+use super::state::{Playback, RealmState, palette_shades, replay_steps, shade_index};
 use super::svc::ArchivedDay;
 
 /// The fought-over territory on a replayed step: bright against every
@@ -79,10 +79,10 @@ pub fn draw(frame: &mut Frame, area: Rect, realm: &RealmState) {
     let view = Viewport::fitted(&map, canvas.width as i32, canvas.height as i32 * 2);
 
     let shown_day = days.get(index).map(|day| day.day());
-    let replay_step = board
-        .replay
-        .filter(|replay| Some(replay.day) == shown_day)
-        .map(|replay| replay.step);
+    let replay_step = match board.playback {
+        Playback::Night(replay) if Some(replay.day) == shown_day => Some(replay.step),
+        Playback::Night(_) | Playback::Season(_) | Playback::Idle => None,
+    };
     render(
         frame,
         area,

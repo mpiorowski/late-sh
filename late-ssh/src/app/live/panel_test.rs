@@ -106,6 +106,7 @@ fn article(shared_by: &str, title: &str, shared_at: DateTime<Utc>) -> ArticleFee
             title: title.to_string(),
             summary: String::new(),
             ascii_art: String::new(),
+            blurb: None,
         },
         author_username: shared_by.to_string(),
         body: late_core::models::article_body::BodyStatus::Pending,

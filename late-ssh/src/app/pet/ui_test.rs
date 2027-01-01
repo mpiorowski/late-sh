@@ -10,7 +10,7 @@ use ratatui::{Terminal, backend::TestBackend, layout::Rect};
 use super::{
     LEG_TICKS, Neighbours, PET_BOX_MIN_ROWS, PetArt, PetPose, PetView, Portrait, STROLL_TICKS,
     WATCH_TICKS, WatchSide, WatchTarget, draw_pet_box, frame_changed, guest_label, mini_line,
-    pick_name, portrait_lines, portrait_with_guests, status_line, still_rows,
+    pick_name, portrait_eyes, portrait_lines, portrait_with_guests, status_line, still_rows,
 };
 use crate::app::common::text_layout;
 use crate::app::pet::session::{
@@ -518,6 +518,20 @@ fn mini(species: PetSpecies, form: Form, carries: Option<TreatKind>) -> String {
     text
 }
 
+/// A surface with one row for a pet draws that same row, flush: no blank
+/// either side to part a rule with.
+#[test]
+fn a_one_row_portrait_is_the_eye_row_with_no_blank_around_it() {
+    let eyes = |form: Form, mood: PetMood| {
+        portrait_eyes(Portrait::new(PetSpecies::Cat, form, mood, None), 10)
+            .content
+            .into_owned()
+    };
+    assert_eq!(eyes(ADULT, PetMood::Idle), "( o.o )~");
+    // A baby is a head on the floor: its eyes are a row lower.
+    assert_eq!(eyes(Form::Baby, PetMood::Idle), "(o.o) ~");
+}
+
 /// On the Compose rule a hatched pet is the row of its own drawing that
 /// holds its eyes, tail and all: the face its owner picked, not a stand-in
 /// for its animal. A space either side parts the rule around it.
@@ -744,6 +758,24 @@ fn a_birds_eyes_change_around_its_beak() {
         portrait_in(PetSpecies::Cat, young, PetMood::Purring, None).contains("(^.^)"),
         "a cat's nose stays put"
     );
+}
+
+/// A restless pet looks sad wherever it is drawn: on a profile, and in its
+/// box while it walks after the cursor.
+#[test]
+fn a_restless_pet_looks_sad_standing_and_following() {
+    let sad = portrait_in(PetSpecies::Cat, ADULT, PetMood::Restless, None);
+    assert!(sad.contains("( T_T )"), "{sad}");
+
+    let restless = body(PetMood::Restless);
+    let eyes = |look| {
+        let pose = PetPose::At(Perch { x: 0, y: 0, look });
+        let art = PetArt::at(restless, pose, 10, PetTravel { x: 0, y: 0 });
+        mini_line(restless, art).0.to_string()
+    };
+    for look in [Look::Left, Look::Right, Look::Ahead] {
+        assert!(eyes(look).contains("T_T"), "{look:?}: {}", eyes(look));
+    }
 }
 
 /// Nothing a body can show is wider than the box it walks in: the tail,

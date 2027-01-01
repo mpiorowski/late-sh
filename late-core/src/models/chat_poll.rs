@@ -11,6 +11,50 @@ pub const POLL_MAX_OPTIONS: usize = 4;
 pub const POLL_MIN_OPTIONS: usize = 2;
 pub const POLL_DURATION_OPTIONS_SECS: [i64; 2] = [30 * 60, 60 * 60];
 
+/// Why a poll was not started or a vote not taken: the asker's to see, never
+/// ours to log as a failure. Its `Display` is the banner, lowercase. Carried
+/// through `anyhow` as the typed error late-ssh's chat service matches on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PollRefusal {
+    NotAMember,
+    /// The room's poll is still running for this long.
+    ActivePoll {
+        ends_in: Duration,
+    },
+    QuestionMissing,
+    QuestionTooLong,
+    TooFewOptions,
+    TooManyOptions,
+    OptionTooLong,
+    BadDuration,
+    InvalidOption,
+    /// The poll closed, the option is not on it, or the voter left the room.
+    OptionGone,
+}
+
+impl std::fmt::Display for PollRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            PollRefusal::NotAMember => f.write_str("join the room before starting a poll"),
+            PollRefusal::ActivePoll { ends_in } => write!(
+                f,
+                "this room already has an active poll; ends in {}",
+                format_poll_wait(*ends_in)
+            ),
+            PollRefusal::QuestionMissing => f.write_str("poll question is required"),
+            PollRefusal::QuestionTooLong => f.write_str("poll question is too long"),
+            PollRefusal::TooFewOptions => f.write_str("poll needs at least two options"),
+            PollRefusal::TooManyOptions => f.write_str("poll supports at most four options"),
+            PollRefusal::OptionTooLong => f.write_str("poll option is too long"),
+            PollRefusal::BadDuration => f.write_str("poll duration must be 30 minutes or 1 hour"),
+            PollRefusal::InvalidOption => f.write_str("invalid poll option"),
+            PollRefusal::OptionGone => f.write_str("poll option is no longer available"),
+        }
+    }
+}
+
+impl std::error::Error for PollRefusal {}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChatPoll {
     pub id: Uuid,
@@ -86,7 +130,7 @@ async fn ensure_can_start_poll_with_client(
         )
         .await?
         .get::<_, bool>("member");
-    ensure!(is_member, "join the room before starting a poll");
+    ensure!(is_member, PollRefusal::NotAMember);
 
     let active_poll = client
         .query_opt(
@@ -102,10 +146,9 @@ async fn ensure_can_start_poll_with_client(
         .await?;
     if let Some(row) = active_poll {
         let ends_at: DateTime<Utc> = row.get("ends_at");
-        bail!(
-            "this room already has an active poll; ends in {}",
-            format_poll_wait(ends_at - Utc::now())
-        );
+        bail!(PollRefusal::ActivePoll {
+            ends_in: ends_at - Utc::now(),
+        });
     }
 
     Ok(())
@@ -164,7 +207,7 @@ pub async fn cast_vote(
 ) -> Result<ActiveChatPoll> {
     ensure!(
         (1..=POLL_MAX_OPTIONS as i32).contains(&option_position),
-        "invalid poll option"
+        PollRefusal::InvalidOption
     );
     let tx = client.transaction().await?;
 
@@ -182,7 +225,7 @@ pub async fn cast_vote(
         )
         .await?;
     let Some(row) = row else {
-        bail!("poll option is no longer available");
+        bail!(PollRefusal::OptionGone);
     };
     let room_id: Uuid = row.get("room_id");
     let option_id: Uuid = row.get("option_id");
@@ -355,10 +398,10 @@ pub async fn claim_expired_poll(
 
 fn normalize_question(question: &str) -> Result<String> {
     let question = question.trim();
-    ensure!(!question.is_empty(), "poll question is required");
+    ensure!(!question.is_empty(), PollRefusal::QuestionMissing);
     ensure!(
         question.chars().count() <= POLL_QUESTION_MAX_CHARS,
-        "poll question is too long"
+        PollRefusal::QuestionTooLong
     );
     Ok(question.to_string())
 }
@@ -371,16 +414,16 @@ fn normalize_options(options: Vec<String>) -> Result<Vec<String>> {
         .collect::<Vec<_>>();
     ensure!(
         options.len() >= POLL_MIN_OPTIONS,
-        "poll needs at least two options"
+        PollRefusal::TooFewOptions
     );
     ensure!(
         options.len() <= POLL_MAX_OPTIONS,
-        "poll supports at most four options"
+        PollRefusal::TooManyOptions
     );
     for option in &options {
         ensure!(
             option.chars().count() <= POLL_OPTION_MAX_CHARS,
-            "poll option is too long"
+            PollRefusal::OptionTooLong
         );
     }
     Ok(options)
@@ -389,7 +432,7 @@ fn normalize_options(options: Vec<String>) -> Result<Vec<String>> {
 fn normalize_duration_secs(duration_secs: i64) -> Result<i64> {
     ensure!(
         POLL_DURATION_OPTIONS_SECS.contains(&duration_secs),
-        "poll duration must be 30 minutes or 1 hour"
+        PollRefusal::BadDuration
     );
     Ok(duration_secs)
 }

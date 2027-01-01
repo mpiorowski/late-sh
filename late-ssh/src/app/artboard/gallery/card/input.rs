@@ -16,7 +16,7 @@ use crate::app::state::App;
 pub(crate) enum LoungeDoor {
     /// One piece full frame, from its card.
     Piece(Box<GalleryPiece>),
-    /// The Vote listing full frame, from a vote call's line.
+    /// The Vote listing, from a vote call's line.
     Vote,
 }
 
@@ -69,7 +69,7 @@ pub(crate) fn handle_input(app: &mut App, event: &ParsedInput) {
 }
 
 impl App {
-    /// Go to the Artboard page with `door` open full-frame in its gallery.
+    /// Go to the Artboard page with `door` open in its gallery.
     /// It waits in `pending_gallery_door` until the page may show
     /// (`sync_dartboard_connection`): at once, or after the content
     /// disclaimer is answered.

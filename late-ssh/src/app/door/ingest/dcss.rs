@@ -1,5 +1,5 @@
 // Pure parsers for crawl's xlog files, verified against the pinned DCSS
-// 0.34.1 source (source/hiscores.cc):
+// 0.35.0 source (source/hiscores.cc):
 //
 // - A line is `key=value` fields joined by `:`; a literal `:` inside a value
 //   is escaped as `::` (`_xlog_escape`), so `place=D:5` lands as `place=D::5`.

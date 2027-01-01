@@ -193,6 +193,7 @@ pub struct SessionConfig {
     pub chat_service: ChatService,
     pub translation_service: crate::app::ai::translate::TranslationService,
     pub summary_service: crate::app::ai::summary::SummaryService,
+    pub video_blurb_service: crate::app::ai::video_blurb::VideoBlurbService,
     /// The Late Edition (`app/paper`): the newsstand this session reads from.
     pub paper_service: crate::app::paper::svc::PaperService,
     /// The herald (`app/herald`): the social accounts' switch and press,
@@ -1842,6 +1843,7 @@ impl App {
                     chat: config.chat_service,
                     translation: config.translation_service,
                     summary: config.summary_service,
+                    video_blurbs: config.video_blurb_service,
                     notifications: config.notification_service,
                     articles: config.article_service.clone(),
                     feeds: config.feed_service.clone(),

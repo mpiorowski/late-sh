@@ -132,21 +132,6 @@ impl ActivityPublisher {
         ));
     }
 
-    /// A world ended, conquered or dissolved. The winner's name is already
-    /// in the state, so no lookup here either.
-    pub fn realm_season_ended(
-        &self,
-        game_id: Uuid,
-        season: i32,
-        winner: Option<crate::app::activity::event::RealmWinner>,
-        pot: i64,
-        players: u8,
-    ) {
-        let _ = self.tx.send(ActivityEvent::realm_season_ended(
-            game_id, season, winner, pot, players,
-        ));
-    }
-
     /// A realm called its players. No user to look up, so this is a plain
     /// send rather than a task.
     pub fn realm_calls(&self, game_id: Uuid, name: &str, day: i32) {

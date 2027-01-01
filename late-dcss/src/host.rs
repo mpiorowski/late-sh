@@ -394,12 +394,16 @@ fn send_sighup(pid: u32, playname: &str) {
 /// is the command-line form for the same reason: `fixup_options()` re-applies
 /// `SysEnv.morgue_dir` AFTER the rc is parsed (initfile.cc), so it settles a
 /// pushed rc's `morgue_dir =` line, which unlike `macro_dir` IS a live option
-/// on this build. The `-extra-opt-last` lines are server-side display
-/// defaults: the viewport maxima let the map grow with the terminal instead of
-/// crawl's cramped 33x21 default (81x71 are the hard caps), and
-/// use_terminal_default_colours makes crawl inherit the terminal's default
-/// background (pair 0 via ncurses use_default_colors) so the late.sh theme
-/// shows through instead of every cell being painted ANSI black.
+/// on this build. `-extra-opt-last name_bypasses_menu=true` settles a pushed
+/// rc's `name_bypasses_menu = false`, which would open crawl's startup menu:
+/// that menu lists every save in the shared playground and loads whichever
+/// name is typed. (The other way into it, aborting out of a menu, is patched
+/// out in docker/doors/dcss.Dockerfile.) The remaining `-extra-opt-last` lines
+/// are server-side display defaults: the viewport maxima let the map grow with
+/// the terminal instead of crawl's cramped 33x21 default (81x71 are the hard
+/// caps), and use_terminal_default_colours makes crawl inherit the terminal's
+/// default background (pair 0 via ncurses use_default_colors) so the late.sh
+/// theme shows through instead of every cell being painted ANSI black.
 ///
 /// **Do NOT add `-extra-opt-last macro_dir=...` (or `save_dir=`).** Both are
 /// `DisabledGameOption` on this exact build: our Dockerfile's `make install
@@ -427,6 +431,8 @@ fn crawl_args(
         macro_dir.to_string(),
         "-morgue".to_string(),
         morgue_dir.to_string(),
+        "-extra-opt-last".to_string(),
+        "name_bypasses_menu=true".to_string(),
         "-extra-opt-last".to_string(),
         "view_max_width=81".to_string(),
         "-extra-opt-last".to_string(),

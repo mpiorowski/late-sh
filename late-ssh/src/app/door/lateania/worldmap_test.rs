@@ -258,7 +258,7 @@ fn coord_ordering_is_stable_for_reports() {
 #[test]
 fn biomes_cover_the_regions() {
     use crate::app::door::lateania::world::{
-        BROCELIANDE_BASE, Biome, KAELMYR_BASE, LAKES_BASE, biome_of, region_layout,
+        BROCELIANDE_BASE, Biome, KAELMYR_BASE, LAKES_BASE, Region, biome_of, region_layout,
     };
     let world = seed_world();
 
@@ -277,7 +277,7 @@ fn biomes_cover_the_regions() {
             assert_eq!(biome_of(id), Biome::Islands, "arch room {id}");
         }
         if let Some(p) = region_layout(id)
-            && matches!(p.region, "catacombs" | "caverns")
+            && matches!(p.region, Region::Catacombs | Region::Caverns)
         {
             assert_eq!(biome_of(id), Biome::Cavern, "underground room {id}");
         }
@@ -372,6 +372,7 @@ fn viewport_biome_dump_is_coherent() {
                     Biome::Ash => 'a',
                     Biome::Cavern => 'c',
                     Biome::Badlands => 'b',
+                    Biome::Snow => 's',
                 },
                 None => ' ',
             };
@@ -612,7 +613,7 @@ fn one_screen_never_shows_two_reserved_blocks() {
             let there = region_layout(id);
             assert!(
                 there.is_some_and(|p| (p.region, p.zone) == (here.region, here.zone)),
-                "from {center:?}, room {id} at {c:?} shares the screen with {}/{}, \
+                "from {center:?}, room {id} at {c:?} shares the screen with {:?}/{}, \
                  but belongs to {:?}",
                 here.region,
                 here.zone,

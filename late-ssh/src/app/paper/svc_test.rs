@@ -826,7 +826,7 @@ async fn a_newcomers_tour_ends_on_the_box_and_the_paper_does_not_pop() {
     assert!(!frame.contains("The Late Edition"), "{frame}");
     app.handle_input(b"\r");
     assert_eq!(app.clubhouse.tutorial, Tutorial::Done);
-    wait_for_render_contains(&mut app, "what next?").await;
+    wait_for_render_contains(&mut app, "What next?").await;
     app.handle_input(b"\r");
     assert!(app.clubhouse.whats_next.is_none());
     assert_render_not_contains_for(&mut app, "The Late Edition", Duration::from_millis(300)).await;

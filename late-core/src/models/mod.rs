@@ -233,6 +233,7 @@ mod user_ssh_key_test;
 #[cfg(test)]
 mod user_test;
 pub mod username_effect;
+pub mod video_blurb;
 pub mod voice_channel;
 pub mod word_wheel;
 #[cfg(test)]

@@ -357,6 +357,19 @@ fn draw_rail(frame: &mut Frame, area: Rect, realm: &RealmState, board: &RealmBoa
         lines.push(Line::from(""));
     }
 
+    // How the last season ended, on the board of the one that stands.
+    if !board.is_finished()
+        && let Some(last) = realm.snapshot.last_finished.as_ref()
+    {
+        lines.push(Line::from(Span::styled("last season", bright)));
+        lines.push(Line::from(Span::styled(
+            super::svc::ended_label(last),
+            text,
+        )));
+        lines.push(Line::from(Span::styled("r standings and timelapse", dim)));
+        lines.push(Line::from(""));
+    }
+
     // Players card.
     lines.push(Line::from(Span::styled("players", bright)));
     let mut players: Vec<_> = state.players.iter().collect();

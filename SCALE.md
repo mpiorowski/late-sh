@@ -182,6 +182,7 @@ The per-structure ledger. A design that cannot meet the multi-replica rule adds 
 | @bot + @graybeard chat | `GhostService` | Always-on presence + AI chat tasks; both are dedicated DB users with fixed fingerprints | Single-leader to avoid duplicate chat responses. During pod drain today, the old pod cancels bot tasks immediately. |
 | Leaderboard data | `LeaderboardService` | DB-backed `watch` channel, 300s refresh | Already DB-backed; each replica runs its own refresh loop: duplicate work but no write conflict |
 | Chat translation | `TranslationService` (`app/ai/translate.rs`) | DB-backed cache + in-memory single-flight set, daily call cap, and concurrency gate, all per replica | Cache is already shared through Postgres, so correctness holds across replicas; only the dedupe and the cap are per-process, meaning N replicas can each spend up to the cap and can duplicate one call for the same message. Both are acceptable at current scale; a shared counter would be the fix. |
+| `/summary` | `SummaryService` (`app/ai/summary.rs`) | In-memory slot per (user, room), holding the in-flight request and the ten minute cooldown, daily call cap, and concurrency gate, all per replica | N replicas can each spend up to the cap, and a cooldown holds only on the replica that served the summary. Acceptable at current scale; a shared counter and a claimed slot would be the fix. |
 | `SharedScratchpadRegistry` | `scratchpad/registry.rs` | In-memory `/pair` intents + `user_id → pairing` | Stays local by design: `/pair` pairings are explicitly ephemeral, acceptable to drop on failover |
 | Drunk map | `clubhouse/drunk.rs` (`State.drunk_map`) | A per-process mirror of `user_drinks`, seeded from the table every 60s by each replica's ghost task and bumped on a local pour | Correct across replicas (the table is the truth); a pour on another replica shows here on the next seed, up to a minute late. A notify would make it instant. |
 | Nightcap `SharedWall` | `state.rs` (`State.nightcap_house`) | One process-global wall (TV captions, tab board, carvings) refreshed by one task per process; a carve updates it in place | A second replica shows a carve late until its next refresh (5 min), or needs the notify shape from root `CONTEXT.md` |
@@ -195,7 +196,7 @@ What each remaining item needs is not the same, which is why "make it a row" is 
 - session registry, paired client registry: stay pod-local by design under sticky ownership (the transport half, item 8 below)
 - active user presence, clubhouse lobby, scratchpad pairings, stream registry: a shared presence store (Redis) or an explicit "pod-local, dies with the pod" decision per structure; the round's buyer roster is where a wrong answer is user-visible (the clubhouse frame no longer shows a headcount)
 - ghost bots (@bot, @graybeard, @bartender, the door announcers): single-leader election so two replicas never answer the same mention
-- translation daily call cap and single-flight set: a shared counter
+- translation and `/summary` daily call caps, translation's single-flight set and `/summary`'s slots: a shared counter and a claimed slot
 - leaderboard refresh loops: already DB-backed, duplicate work only
 
 ### 3. Connect storms hit DB and service startup paths

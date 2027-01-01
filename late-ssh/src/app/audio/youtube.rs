@@ -6,6 +6,7 @@ use super::thumbnail::{THUMBNAIL_MAX_BYTES, shrink, thumbnail_url};
 
 const MIN_DURATION_MS: i32 = 30_000;
 const THUMBNAIL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+const DATA_API_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 const OEMBED_ENDPOINT: &str = "https://www.youtube.com/oembed";
 const OEMBED_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 /// An oEmbed answer is under a kilobyte; anything near this is not one.
@@ -55,6 +56,13 @@ impl YoutubeRefusal {
             YoutubeRefusal::TooShort => "Video must be at least 30 seconds",
         }
     }
+}
+
+/// What a video's uploader wrote about it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VideoText {
+    pub title: String,
+    pub description: String,
 }
 
 /// What `validate_url` found behind a link.
@@ -115,7 +123,14 @@ impl YoutubeClient {
         self.validate_video_id(video_id).await
     }
 
-    async fn validate_video_id(&self, video_id: String) -> Result<YoutubeLookup> {
+    /// The title and description of a public video, `None` when it is gone,
+    /// not public, or has no description.
+    pub async fn fetch_video_text(&self, video_id: &str) -> Result<Option<VideoText>> {
+        Ok(self.fetch_item(video_id).await?.and_then(video_text))
+    }
+
+    /// The video's row in the Data API, `None` when it has none.
+    async fn fetch_item(&self, video_id: &str) -> Result<Option<VideoItem>> {
         let api_key = self
             .api_key
             .as_deref()
@@ -127,25 +142,30 @@ impl YoutubeClient {
         api_url
             .query_pairs_mut()
             .append_pair("part", "snippet,contentDetails,status")
-            .append_pair("id", video_id.as_str())
+            .append_pair("id", video_id)
             .append_pair("key", api_key);
 
         let response = self
             .http
             .get(api_url)
+            .timeout(DATA_API_TIMEOUT)
             .send()
             .await
             .map_err(reqwest::Error::without_url)
             .context("failed to call YouTube Data API")?
             .error_for_status()
             .map_err(reqwest::Error::without_url)
-            .context("YouTube Data API rejected the validation request")?
+            .context("YouTube Data API rejected the request")?
             .json::<VideosListResponse>()
             .await
             .map_err(reqwest::Error::without_url)
             .context("failed to decode YouTube Data API response")?;
 
-        let Some(item) = response.items.into_iter().next() else {
+        Ok(response.items.into_iter().next())
+    }
+
+    async fn validate_video_id(&self, video_id: String) -> Result<YoutubeLookup> {
+        let Some(item) = self.fetch_item(&video_id).await? else {
             return Ok(YoutubeLookup::Refused(YoutubeRefusal::NotFound));
         };
 
@@ -192,6 +212,21 @@ impl YoutubeClient {
             is_stream,
         }))
     }
+}
+
+/// A public video's words, when its uploader wrote a description.
+fn video_text(item: VideoItem) -> Option<VideoText> {
+    if item.status.privacy_status.as_deref() != Some("public") {
+        return None;
+    }
+    let description = item.snippet.description?.trim().to_string();
+    if description.is_empty() {
+        return None;
+    }
+    Some(VideoText {
+        title: item.snippet.title.unwrap_or_default().trim().to_string(),
+        description,
+    })
 }
 
 /// Canonical watch link for a video id, the same form the CLI's MPRIS
@@ -349,6 +384,7 @@ struct VideoItem {
 #[derive(Debug, Deserialize)]
 struct VideoSnippet {
     title: Option<String>,
+    description: Option<String>,
     #[serde(rename = "channelTitle")]
     channel_title: Option<String>,
     #[serde(rename = "liveBroadcastContent")]

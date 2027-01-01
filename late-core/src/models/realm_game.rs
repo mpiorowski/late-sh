@@ -10,6 +10,78 @@ use uuid::Uuid;
 /// the payload is empty and never trusted.
 pub const REALM_GAME_CHANGED_CHANNEL: &str = "realm_game_changed";
 
+/// Where a world is in its life. At most one row is open or active at a
+/// time (`realm_games_one_live`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RealmStatus {
+    Open,
+    Active,
+    Finished,
+    Cancelled,
+}
+
+impl RealmStatus {
+    /// The persisted `realm_games.status` value.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::Active => "active",
+            Self::Finished => "finished",
+            Self::Cancelled => "cancelled",
+        }
+    }
+
+    /// A status the database wrote. A value outside the CHECK constraint is
+    /// impossible, so this crashes rather than inventing a state.
+    pub fn from_db(value: &str) -> Self {
+        match value {
+            "open" => Self::Open,
+            "active" => Self::Active,
+            "finished" => Self::Finished,
+            "cancelled" => Self::Cancelled,
+            other => panic!("unknown realm game status in the database: {other}"),
+        }
+    }
+}
+
+crate::text_column_enum!(RealmStatus);
+
+/// What the pot did once a finished world was settled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RealmSettlement {
+    Paid,
+    /// Over before it was really played: the win stands, the pot does not.
+    Unearned,
+    /// Nobody held it.
+    Dissolved,
+}
+
+impl RealmSettlement {
+    /// The persisted `realm_games.payout` value.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Paid => "paid",
+            Self::Unearned => "unearned",
+            Self::Dissolved => "dissolved",
+        }
+    }
+
+    /// A payout the database wrote. A value outside the CHECK constraint is
+    /// impossible, so this crashes rather than inventing a state.
+    pub fn from_db(value: &str) -> Self {
+        match value {
+            "paid" => Self::Paid,
+            "unearned" => Self::Unearned,
+            "dissolved" => Self::Dissolved,
+            other => panic!("unknown realm payout in the database: {other}"),
+        }
+    }
+}
+
+crate::text_column_enum!(RealmSettlement);
+
 // One realm game: a season of the house's standing world. `season` numbers
 // the worlds in order (0 on rows from before the house opened them);
 // `name` is the label player-made realms carried, blank on house worlds
@@ -24,7 +96,7 @@ crate::model! {
     params = RealmGameParams;
     struct RealmGame {
         @data
-        pub status: String,
+        pub status: RealmStatus,
         pub season: i32,
         pub creator_id: Uuid,
         pub name: String,
@@ -33,7 +105,7 @@ crate::model! {
         pub reset_hour_utc: i16,
         pub last_resolved_day: i32,
         pub winner_user_id: Option<Uuid>,
-        pub payout: Option<String>,
+        pub payout: Option<RealmSettlement>,
         pub state: Value,
     }
 }
@@ -68,16 +140,6 @@ impl From<tokio_postgres::Row> for RealmDay {
 }
 
 impl RealmGame {
-    pub const STATUS_OPEN: &'static str = "open";
-    pub const STATUS_ACTIVE: &'static str = "active";
-    pub const STATUS_FINISHED: &'static str = "finished";
-    pub const STATUS_CANCELLED: &'static str = "cancelled";
-
-    /// `payout` spellings; the column's CHECK is the closed set.
-    pub const PAYOUT_PAID: &'static str = "paid";
-    pub const PAYOUT_UNEARNED: &'static str = "unearned";
-    pub const PAYOUT_DISSOLVED: &'static str = "dissolved";
-
     /// Insert the next world, already live: the row lands active, so there
     /// is no second write to promote it and nothing between two writes that
     /// can strand it. The caller holds the opening claim
@@ -102,7 +164,7 @@ impl RealmGame {
                  VALUES ($1, $2, $3, $4, $5, $6, $7)
                  RETURNING *",
                 &[
-                    &Self::STATUS_ACTIVE,
+                    &RealmStatus::Active,
                     &season,
                     &creator_id,
                     &ruleset_id,
@@ -185,22 +247,19 @@ impl RealmGame {
         Ok(rows.into_iter().map(Self::from).collect())
     }
 
-    /// Recently finished games, bounded like the daily unseen-result window so
-    /// the snapshot can show fresh results without pinning rows forever.
-    /// Games that finished within the last `hours` — what the hub card and
-    /// the live strip still show so the result can be read. The rows live on either way; this is
-    /// only about what is worth listing.
-    pub async fn list_finished_recent(client: &Client, hours: i64) -> Result<Vec<Self>> {
-        let rows = client
-            .query(
+    /// The last world that ended, however long ago: it stays listed until the
+    /// next one ends.
+    pub async fn last_finished(client: &Client) -> Result<Option<Self>> {
+        let row = client
+            .query_opt(
                 "SELECT * FROM realm_games
                  WHERE status = 'finished'
-                   AND updated > current_timestamp - make_interval(hours => $1::int)
-                 ORDER BY updated DESC, id ASC",
-                &[&(hours as i32)],
+                 ORDER BY season DESC, updated DESC
+                 LIMIT 1",
+                &[],
             )
             .await?;
-        Ok(rows.into_iter().map(Self::from).collect())
+        Ok(row.map(Self::from))
     }
 
     /// Active games whose day cursor trails their own clock at `now`, oldest
@@ -250,7 +309,11 @@ impl RealmGame {
     /// Record what the pot did, once. Only a finished game that has not been
     /// settled takes the write, so two replicas settling the same game both
     /// credit (idempotently, through the payout claims) and one records.
-    pub async fn set_payout(client: &Client, game_id: Uuid, payout: &str) -> Result<u64> {
+    pub async fn set_payout(
+        client: &Client,
+        game_id: Uuid,
+        payout: RealmSettlement,
+    ) -> Result<u64> {
         let updated = client
             .execute(
                 "UPDATE realm_games
@@ -399,11 +462,11 @@ impl RealmGame {
     }
 
     /// Hard-delete the chat rooms (and their voice channels) of worlds that
-    /// finished or were cancelled over 30 days ago, long after the 24h the
-    /// board stays listed, so the talk outlives every surface that could
-    /// show it. Chat FK cascades remove memberships and messages;
-    /// `realm_games.chat_room_id` goes NULL via ON DELETE SET NULL, so the
-    /// world keeps its row. Voice channels have no FK to their polymorphic
+    /// finished or were cancelled over 30 days ago. The last world that ended
+    /// (`last_finished`) keeps its room however old it is, so the talk
+    /// outlives every surface that could show it. Chat FK cascades remove
+    /// memberships and messages; `realm_games.chat_room_id` goes NULL via ON
+    /// DELETE SET NULL, so the world keeps its row. Voice channels have no FK to their polymorphic
     /// target and go alongside, the `DailyMatch::delete_stale_chat_rooms`
     /// shape.
     pub async fn delete_stale_chat_rooms(client: &impl GenericClient) -> Result<u64> {
@@ -415,6 +478,12 @@ impl RealmGame {
                      WHERE chat_room_id IS NOT NULL
                        AND status IN ('finished', 'cancelled')
                        AND updated < current_timestamp - INTERVAL '30 days'
+                       AND realm_games.id IS DISTINCT FROM (
+                           SELECT id FROM realm_games
+                           WHERE status = 'finished'
+                           ORDER BY season DESC, updated DESC
+                           LIMIT 1
+                       )
                  ),
                  deleted_voice AS (
                      DELETE FROM voice_channels v

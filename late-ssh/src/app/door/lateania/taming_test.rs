@@ -113,6 +113,31 @@ fn every_beast_has_a_roaming_spot_in_broceliande() {
 }
 
 #[test]
+fn every_wild_beast_is_homed_at_a_real_safe_gate() {
+    // Regression for #584: Broceliande's cavern zones frame their grid in
+    // rock, so homing a beast at zone offset 0 pointed it at a room that
+    // never exists and those Forest Gates had nothing to tame.
+    let world = super::super::world::seed_world();
+    for b in wild_beasts() {
+        let room = world
+            .room(b.home)
+            .unwrap_or_else(|| panic!("beast {} homed at missing room {}", b.species, b.home));
+        assert!(
+            room.safe,
+            "beast {} homed at unsafe room {}",
+            b.species, b.home
+        );
+    }
+    // Every Broceliande gate (cavern zones included) has something to tame.
+    for &gate in super::super::world::broceliande_entrances() {
+        assert!(
+            !beasts_at(gate).is_empty(),
+            "Forest Gate {gate} has no beasts"
+        );
+    }
+}
+
+#[test]
 fn a_companion_kill_trains_taming_by_fifteen_percent_of_its_xp() {
     assert_eq!(companion_kill_taming_xp(1000), 150);
     assert_eq!(companion_kill_taming_xp(47), 7, "the share rounds down");

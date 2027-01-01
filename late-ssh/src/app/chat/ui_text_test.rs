@@ -79,6 +79,34 @@ fn wrap_chat_entry_to_lines_renders_action_message() {
     assert_eq!(wrapped.header_line_index, None);
 }
 
+/// An inline preview's rows start in the message text's column.
+#[test]
+fn wrap_chat_entry_to_lines_seats_a_preview_in_the_text_column() {
+    let preview = [Line::from("picture"), Line::from("hint")];
+    let wrapped = wrap_chat_entry_to_lines(
+        "look at this",
+        "[now]",
+        "mat",
+        40,
+        Style::default(),
+        None,
+        Style::default(),
+        false,
+        false,
+        None,
+        Some(&preview),
+        None,
+        &[],
+        None,
+        None,
+    );
+    assert_eq!(
+        lines_to_strings(&wrapped.lines),
+        vec![" mat [now]", " look at this", " picture", " hint"]
+    );
+    assert_eq!(wrapped.image_line_range, Some((2, 4)));
+}
+
 #[test]
 fn format_news_ascii_art_for_display_limits_to_requested_rows() {
     let art = "abc\ndef\nghi\njkl";
