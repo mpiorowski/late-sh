@@ -1,8 +1,9 @@
 use anyhow::{Context, Result};
 use axum::{
     Json, Router,
+    body::Bytes,
     extract::{
-        ConnectInfo, Path, Query, State as AxumState, WebSocketUpgrade,
+        ConnectInfo, DefaultBodyLimit, Path, Query, State as AxumState, WebSocketUpgrade,
         ws::{Message, WebSocket},
     },
     http::HeaderMap,
@@ -296,6 +297,10 @@ pub async fn run_api_server_with_listener(
             post(post_stream_watch_heartbeat),
         )
         .route("/api/ws/pair", get(ws_handler))
+        .route(
+            "/api/github/webhook",
+            post(post_github_webhook).layer(DefaultBodyLimit::max(1024 * 1024)),
+        )
         .layer(middleware::from_fn(http_telemetry_middleware))
         .with_state(state);
 
@@ -603,6 +608,31 @@ async fn post_stream_watch_heartbeat(
         StatusCode::NO_CONTENT
     } else {
         StatusCode::NOT_FOUND
+    }
+}
+
+async fn post_github_webhook(
+    AxumState(state): AxumState<State>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> StatusCode {
+    let Some(svc) = state.bug_sync_service.as_ref() else {
+        return StatusCode::NOT_FOUND;
+    };
+    let sig = headers
+        .get("x-hub-signature-256")
+        .and_then(|v| v.to_str().ok());
+    if !svc.verify(sig, &body) {
+        return StatusCode::UNAUTHORIZED;
+    }
+    let event = headers
+        .get("x-github-event")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    match svc.apply_webhook(event, &body).await {
+        Ok(_) => StatusCode::NO_CONTENT,
+        Err(crate::app::bugsync::svc::WebhookError::BadPayload) => StatusCode::BAD_REQUEST,
+        Err(crate::app::bugsync::svc::WebhookError::Db(_)) => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }
 

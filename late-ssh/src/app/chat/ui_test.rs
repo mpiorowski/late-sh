@@ -344,6 +344,7 @@ fn a_rented_title_renders_after_the_author_name_in_chat() {
         profile_award_badges: &profile_award_badges,
         message_reactions: &message_reactions,
         message_gilds: &message_gilds,
+        message_bug_issues: &HashMap::new(),
         inline_images: &inline_images,
         news_cards: &HashMap::new(),
         news_pictures: &HashMap::new(),
@@ -450,6 +451,7 @@ fn the_ladder_marks_glue_to_the_name_ahead_of_the_title() {
         profile_award_badges: &profile_award_badges,
         message_reactions: &message_reactions,
         message_gilds: &message_gilds,
+        message_bug_issues: &HashMap::new(),
         inline_images: &inline_images,
         news_cards: &HashMap::new(),
         news_pictures: &HashMap::new(),
@@ -563,6 +565,7 @@ fn plain_glyphs_drops_nerd_font_icons_from_the_body_and_the_reaction_chips() {
             profile_award_badges: &profile_award_badges,
             message_reactions: &message_reactions,
             message_gilds: &message_gilds,
+            message_bug_issues: &HashMap::new(),
             inline_images: &inline_images,
             news_cards: &HashMap::new(),
             news_pictures: &HashMap::new(),
@@ -653,6 +656,7 @@ fn spoilers_render_masked_until_revealed() {
             profile_award_badges: &HashMap::new(),
             message_reactions: &HashMap::new(),
             message_gilds: &HashMap::new(),
+            message_bug_issues: &HashMap::new(),
             inline_images: &HashMap::new(),
             news_cards: &HashMap::new(),
             news_pictures: &HashMap::new(),
@@ -736,6 +740,7 @@ fn chat_rows_cache_key_changes_when_theme_changes() {
         profile_award_badges: &profile_award_badges,
         message_reactions: &message_reactions,
         message_gilds: &message_gilds,
+        message_bug_issues: &HashMap::new(),
         inline_images: &inline_images,
         news_cards: &HashMap::new(),
         news_pictures: &HashMap::new(),
@@ -796,6 +801,7 @@ fn chat_rows_cache_key_changes_with_any_version_counter() {
         chat_ctx_epoch: 1,
         app_ctx_epoch: 1,
     };
+    let message_bug_issues = HashMap::new();
     let ctx = |versions| ChatRowsContext {
         versions,
         current_user_id: user_id,
@@ -810,6 +816,7 @@ fn chat_rows_cache_key_changes_with_any_version_counter() {
         profile_award_badges: &profile_award_badges,
         message_reactions: &message_reactions,
         message_gilds: &message_gilds,
+        message_bug_issues: &message_bug_issues,
         inline_images: &inline_images,
         news_cards: &news_cards,
         news_pictures: &news_pictures,
@@ -914,6 +921,7 @@ fn editing_a_grouped_message_gives_it_its_own_header() {
         profile_award_badges: &profile_award_badges,
         message_reactions: &message_reactions,
         message_gilds: &message_gilds,
+        message_bug_issues: &HashMap::new(),
         inline_images: &inline_images,
         news_cards: &HashMap::new(),
         news_pictures: &HashMap::new(),
@@ -1157,6 +1165,7 @@ fn mentions_replies_and_headlines_paint_a_background_wash() {
         profile_award_badges: &profile_award_badges,
         message_reactions: &message_reactions,
         message_gilds: &message_gilds,
+        message_bug_issues: &HashMap::new(),
         inline_images: &inline_images,
         news_cards: &HashMap::new(),
         news_pictures: &HashMap::new(),
@@ -1260,6 +1269,7 @@ fn background_wash_fills_the_whole_row_width() {
         profile_award_badges: &profile_award_badges,
         message_reactions: &message_reactions,
         message_gilds: &message_gilds,
+        message_bug_issues: &HashMap::new(),
         inline_images: &inline_images,
         news_cards: &HashMap::new(),
         news_pictures: &HashMap::new(),
@@ -1372,6 +1382,9 @@ fn chat_view<'a>(
     > = OnceLock::new();
     static ROOM_VERSIONS: OnceLock<HashMap<Uuid, u64>> = OnceLock::new();
     static MESSAGE_GILDS: OnceLock<HashMap<Uuid, ChatMessageGildSummary>> = OnceLock::new();
+    static MESSAGE_BUG_ISSUES: OnceLock<
+        HashMap<Uuid, late_core::models::bug_issue::BugIssueSummary>,
+    > = OnceLock::new();
     static LADDER_MARKS: OnceLock<HashMap<Uuid, String>> = OnceLock::new();
 
     ChatRenderInput {
@@ -1431,6 +1444,7 @@ fn chat_view<'a>(
         friend_user_ids: FRIEND_USER_IDS.get_or_init(HashSet::new),
         message_reactions,
         message_gilds: MESSAGE_GILDS.get_or_init(HashMap::new),
+        message_bug_issues: MESSAGE_BUG_ISSUES.get_or_init(HashMap::new),
         inline_images: INLINE_IMAGES.get_or_init(HashMap::new),
         news_cards: NEWS_CARDS.get_or_init(HashMap::new),
         news_pictures: NEWS_PICTURES.get_or_init(HashMap::new),
@@ -4245,6 +4259,7 @@ fn the_you_left_rule_draws_above_the_first_message_past_the_left_app_mark() {
             profile_award_badges: &profile_award_badges,
             message_reactions: &message_reactions,
             message_gilds: &message_gilds,
+            message_bug_issues: &HashMap::new(),
             inline_images: &inline_images,
             news_cards: &HashMap::new(),
             news_pictures: &HashMap::new(),
@@ -4458,6 +4473,7 @@ fn the_wire_seats_a_runners_portrait_beside_their_message() {
         profile_award_badges: &profile_award_badges,
         message_reactions: &message_reactions,
         message_gilds: &message_gilds,
+        message_bug_issues: &HashMap::new(),
         inline_images: &inline_images,
         news_cards: &HashMap::new(),
         news_pictures: &HashMap::new(),

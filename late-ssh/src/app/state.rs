@@ -199,6 +199,7 @@ pub struct SessionConfig {
     /// The herald (`app/herald`): the social accounts' switch and press,
     /// for an admin's `/herald`.
     pub herald_service: crate::app::herald::svc::HeraldService,
+    pub bug_sync_service: Option<crate::app::bugsync::svc::BugSyncService>,
     /// The job feed (`app/jobs`): the shelf snapshot this session copies.
     pub jobs_service: crate::app::jobs::svc::JobsService,
     pub notification_service: NotificationService,
@@ -563,6 +564,8 @@ pub struct App {
     pub(crate) comeback: crate::app::comeback::state::State,
     /// The herald: the `/herald` drain and its answers.
     pub(crate) herald: crate::app::herald::state::HeraldState,
+    /// GitHub bug sync: the `/bugsync` drain and its answers.
+    pub(crate) bugsync: crate::app::bugsync::state::BugSyncState,
     /// The watch player and setup box, and the session's one play on the
     /// paired CLI (`app/video/`).
     pub(crate) video: crate::app::video::state::State,
@@ -1719,6 +1722,7 @@ impl App {
                 config.user_id,
             ),
             herald: crate::app::herald::state::HeraldState::new(config.herald_service),
+            bugsync: crate::app::bugsync::state::BugSyncState::new(config.bug_sync_service),
             jobs: crate::app::jobs::state::JobsState::new(config.jobs_service),
             help_modal_state: help_modal::state::HelpModalState::new(),
             leaderboard_page: crate::app::leaderboard::state::LeaderboardPageState::new(),

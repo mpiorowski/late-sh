@@ -90,6 +90,18 @@ variable "HERALD_MASTODON_TOKEN" {
   sensitive   = true
 }
 
+variable "GITHUB_BUGS_TOKEN" {
+  description = "Fine-grained GitHub PAT with Issues read/write on late-sh/late-sh for #bugs sync."
+  type        = string
+  sensitive   = true
+}
+
+variable "GITHUB_BUGS_WEBHOOK_SECRET" {
+  description = "Shared HMAC-SHA256 secret for GitHub webhook deliveries to /api/github/webhook."
+  type        = string
+  sensitive   = true
+}
+
 variable "HERALD_BLUESKY_PASSWORD" {
   description = "Bluesky app password for the herald's account."
   type        = string

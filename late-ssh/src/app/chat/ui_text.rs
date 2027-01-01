@@ -22,6 +22,7 @@ use crate::app::pet::spar::svc::SparCard;
 use crate::app::pet::spar::ui::lounge_card_lines as spar_card_lines;
 use late_core::models::{
     article::ArticleFeedItem,
+    bug_issue::{BugIssueSummary, IssueStatus},
     chat_message::ChatMessage,
     chat_message_gild::{ChatMessageGildSummary, GildTier},
     chat_message_reaction::ChatMessageReactionSummary,
@@ -269,6 +270,7 @@ pub(super) fn wrap_chat_entry_to_lines(
     reactions: &[ChatMessageReactionSummary],
     gild: Option<ChatMessageGildSummary>,
     translation: Option<&TranslationDisplay>,
+    bug_issue: Option<&BugIssueSummary>,
 ) -> WrappedChatEntry {
     let gutter = Gutter::of(mentions_us, gild);
     let pad = gutter.span();
@@ -304,7 +306,15 @@ pub(super) fn wrap_chat_entry_to_lines(
     let mut lines = if let Some(system) = system_text {
         wrap_system_to_lines(system, width)
     } else if let Some((kind, text)) = report_payload {
-        wrap_report_to_lines(stamp, prefix, width, author_style, kind, text)
+        wrap_report_to_lines(
+            stamp,
+            prefix,
+            width,
+            author_style,
+            kind,
+            text,
+            (kind == ReportKind::Bug).then_some(bug_issue).flatten(),
+        )
     } else if let Some(action) = action_payload {
         wrap_action_to_lines(action, prefix, width, body_style, gutter)
     } else {
@@ -517,6 +527,7 @@ fn wrap_report_to_lines(
     author_style: Style,
     kind: ReportKind,
     text: &str,
+    bug_issue: Option<&BugIssueSummary>,
 ) -> Vec<Line<'static>> {
     let border_style = Style::default().fg(theme::BORDER());
     let body_style = Style::default().fg(theme::CHAT_BODY());
@@ -556,8 +567,48 @@ fn wrap_report_to_lines(
     };
     lines.push(rule());
     lines.extend(render_body_to_lines(&body, width, pad, body_style));
+    if let Some(issue) = bug_issue {
+        lines.push(format_bug_issue_status_line(issue, width));
+    }
     lines.push(rule());
     lines
+}
+
+fn format_bug_issue_status_line(issue: &BugIssueSummary, width: usize) -> Line<'static> {
+    let (badge, color) = match issue.status {
+        IssueStatus::Pending => ("⧗ sending to GitHub…", theme::TEXT_FAINT()),
+        IssueStatus::Failed => ("! GitHub sync failed", theme::ERROR()),
+        IssueStatus::Open => ("● open", theme::SUCCESS()),
+        IssueStatus::Fixed => ("✓ fixed", theme::TEXT_DIM()),
+        IssueStatus::NotPlanned => ("✗ won't fix", theme::TEXT_DIM()),
+        IssueStatus::Duplicate => ("≡ duplicate", theme::TEXT_DIM()),
+        IssueStatus::Closed => ("✓ closed", theme::TEXT_DIM()),
+        IssueStatus::Deleted => ("– issue removed", theme::TEXT_FAINT()),
+    };
+    let mut spans = vec![
+        Span::raw(" "),
+        Span::styled(badge.to_string(), Style::default().fg(color)),
+    ];
+    if !matches!(
+        issue.status,
+        IssueStatus::Pending | IssueStatus::Failed | IssueStatus::Deleted
+    ) {
+        if let Some(number) = issue.number {
+            spans.push(Span::styled(
+                format!("  #{number}"),
+                Style::default().fg(theme::TEXT_DIM()),
+            ));
+        }
+        if width >= 40
+            && let Some(url) = issue.url.as_deref()
+        {
+            spans.push(Span::styled(
+                format!("  {url}"),
+                Style::default().fg(theme::TEXT_FAINT()),
+            ));
+        }
+    }
+    Line::from(spans)
 }
 
 // ── Reaction footer ─────────────────────────────────────────

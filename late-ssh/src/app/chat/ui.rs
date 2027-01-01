@@ -4,6 +4,7 @@ use crate::app::artboard::gallery::svc::GalleryPiece;
 use crate::app::pet::spar::svc::SparCard;
 use chrono::{DateTime, Utc};
 use late_core::models::article::{ArticleFeedItem, NEWS_SHARE_REWARD_CHIPS};
+use late_core::models::bug_issue::BugIssueSummary;
 use late_core::models::chat_message_gild::ChatMessageGildSummary;
 use late_core::models::chat_message_reaction::ChatMessageReactionSummary;
 use late_core::models::chat_poll::{ActiveChatPoll, ChatPollOptionSummary};
@@ -131,6 +132,7 @@ pub struct DashboardChatView<'a> {
     pub live_user_ids: &'a HashSet<Uuid>,
     pub message_reactions: &'a HashMap<Uuid, Vec<ChatMessageReactionSummary>>,
     pub message_gilds: &'a HashMap<Uuid, ChatMessageGildSummary>,
+    pub message_bug_issues: &'a HashMap<Uuid, BugIssueSummary>,
     pub dividers: ChatDividers,
     pub current_user_id: Uuid,
     pub voice_channel_id: Option<Uuid>,
@@ -1222,6 +1224,7 @@ pub fn draw_dashboard_chat_card(
                 profile_award_badges: view.profile_award_badges,
                 message_reactions: view.message_reactions,
                 message_gilds: view.message_gilds,
+                message_bug_issues: view.message_bug_issues,
                 inline_images: view.inline_images,
                 news_cards: view.news_cards,
                 news_pictures: view.news_pictures,
@@ -1323,6 +1326,7 @@ struct ChatRowsContext<'a> {
     profile_award_badges: &'a HashMap<Uuid, String>,
     message_reactions: &'a HashMap<Uuid, Vec<ChatMessageReactionSummary>>,
     message_gilds: &'a HashMap<Uuid, ChatMessageGildSummary>,
+    message_bug_issues: &'a HashMap<Uuid, BugIssueSummary>,
     inline_images: &'a HashMap<Uuid, InlinePreview>,
     /// News shares' #lounge cards by message id (`news::State::lounge_cards`):
     /// those messages draw as the card.
@@ -2055,6 +2059,7 @@ fn ensure_chat_rows_cache(
             reactions,
             gild,
             translation,
+            ctx.message_bug_issues.get(&msg.id),
         );
         // The face starts level with the header and wears as much as the
         // block has rows for: a one-liner (the header and one body row)
@@ -3161,6 +3166,7 @@ pub struct ChatRenderInput<'a> {
     pub friend_user_ids: &'a HashSet<Uuid>,
     pub message_reactions: &'a HashMap<Uuid, Vec<ChatMessageReactionSummary>>,
     pub message_gilds: &'a HashMap<Uuid, ChatMessageGildSummary>,
+    pub message_bug_issues: &'a HashMap<Uuid, BugIssueSummary>,
     pub inline_images: &'a HashMap<Uuid, InlinePreview>,
     /// News shares' #lounge cards by message id: those messages draw as
     /// the card.
@@ -3384,6 +3390,7 @@ pub struct EmbeddedRoomChatView<'a> {
     pub live_user_ids: &'a HashSet<Uuid>,
     pub message_reactions: &'a HashMap<Uuid, Vec<ChatMessageReactionSummary>>,
     pub message_gilds: &'a HashMap<Uuid, ChatMessageGildSummary>,
+    pub message_bug_issues: &'a HashMap<Uuid, BugIssueSummary>,
     pub inline_images: &'a HashMap<Uuid, InlinePreview>,
     /// News shares' #lounge cards by message id: those messages draw as
     /// the card.
@@ -3606,6 +3613,7 @@ fn draw_embedded_messages(
             profile_award_badges: view.profile_award_badges,
             message_reactions: view.message_reactions,
             message_gilds: view.message_gilds,
+            message_bug_issues: view.message_bug_issues,
             inline_images: view.inline_images,
             news_cards: view.news_cards,
             news_pictures: view.news_pictures,
@@ -5545,6 +5553,7 @@ fn draw_selected_content(
                     profile_award_badges: view.profile_award_badges,
                     message_reactions: view.message_reactions,
                     message_gilds: view.message_gilds,
+                    message_bug_issues: view.message_bug_issues,
                     inline_images: view.inline_images,
                     news_cards: view.news_cards,
                     news_pictures: view.news_pictures,

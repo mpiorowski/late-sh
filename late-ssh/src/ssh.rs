@@ -1003,6 +1003,7 @@ impl russh::server::Handler for ClientHandler {
             video_blurb_service: self.state.video_blurb_service.clone(),
             paper_service: self.state.paper_service.clone(),
             herald_service: self.state.herald_service.clone(),
+            bug_sync_service: self.state.bug_sync_service.clone(),
             jobs_service: self.state.jobs_service.clone(),
             notification_service: self.state.notification_service.clone(),
             article_service,

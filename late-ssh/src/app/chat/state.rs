@@ -1013,6 +1013,7 @@ pub struct ChatState {
     /// Gild markers by message. Only gilded messages have an entry, which is
     /// almost none of them, so this stays tiny even in a busy room.
     pub(crate) message_gilds: HashMap<Uuid, ChatMessageGildSummary>,
+    pub(crate) message_bug_issues: HashMap<Uuid, late_core::models::bug_issue::BugIssueSummary>,
     pub(crate) voice_channels_by_room_id: HashMap<Uuid, VoiceChannel>,
     /// Translation handle + result feed (`app/ai/translate.rs`). Requests are
     /// fire-and-forget; results land on `translation_rx` and drain in tick.
@@ -1171,6 +1172,8 @@ pub struct ChatState {
     requested_paper: Option<crate::app::paper::state::PaperCommand>,
     /// Set by `/herald` (admins only); consumed by `herald::svc::tick`.
     requested_herald: Option<crate::app::herald::state::HeraldCommand>,
+    /// Set by `/bugsync` (admins only); consumed by `bugsync::svc::tick`.
+    requested_bugsync: Option<crate::app::bugsync::state::BugSyncCommand>,
     requested_jobs: Option<crate::app::jobs::state::JobsCommand>,
     /// The just-landed echo of this session's own send, and the room it
     /// landed in, for the stage-2 name flicker; consumed by
@@ -1455,6 +1458,7 @@ impl ChatState {
             profile_award_badges: HashMap::new(),
             message_reactions: HashMap::new(),
             message_gilds: HashMap::new(),
+            message_bug_issues: HashMap::new(),
             voice_channels_by_room_id: HashMap::new(),
             translation_rx: translation_service.subscribe(),
             translation_service,
@@ -1539,6 +1543,7 @@ impl ChatState {
             hits_on: false,
             requested_paper: None,
             requested_herald: None,
+            requested_bugsync: None,
             requested_jobs: None,
             own_message_landed: None,
             own_send_succeeded: false,
@@ -2441,6 +2446,12 @@ impl ChatState {
         &mut self,
     ) -> Option<crate::app::herald::state::HeraldCommand> {
         self.requested_herald.take()
+    }
+
+    pub(crate) fn take_requested_bugsync(
+        &mut self,
+    ) -> Option<crate::app::bugsync::state::BugSyncCommand> {
+        self.requested_bugsync.take()
     }
 
     pub(crate) fn take_requested_jobs(&mut self) -> Option<crate::app::jobs::state::JobsCommand> {
@@ -4387,6 +4398,20 @@ impl ChatState {
                 ));
             };
             self.requested_herald = Some(command);
+            return None;
+        }
+
+        // `/bugsync` manages GitHub issue sync for `#bugs` reports:
+        // admin-only in every form.
+        if let Some(parsed) = crate::app::bugsync::state::parse_bugsync_command(&body) {
+            self.clear_composer_after_submit();
+            if !self.is_admin {
+                return Some(Banner::error("Only admins can run /bugsync"));
+            }
+            let Ok(command) = parsed else {
+                return Some(Banner::error("Usage: /bugsync status|retry|resync"));
+            };
+            self.requested_bugsync = Some(command);
             return None;
         }
 
@@ -6585,6 +6610,12 @@ impl ChatState {
         &self.message_gilds
     }
 
+    pub fn message_bug_issues(
+        &self,
+    ) -> &HashMap<Uuid, late_core::models::bug_issue::BugIssueSummary> {
+        &self.message_bug_issues
+    }
+
     /// Returns true when applying the snapshot changed anything
     /// render-visible. Snapshots arrive on a fixed cadence whether or not
     /// anything changed, so every write below detects real change before
@@ -6905,6 +6936,7 @@ impl ChatState {
                     pinned,
                     message_reactions,
                     message_gilds,
+                    message_bug_issues,
                     usernames,
                     bonsai_glyphs,
                     ladder_marks,
@@ -6965,6 +6997,19 @@ impl ChatState {
                         }
                     }
                     if reactions_changed || gilds_changed {
+                        self.bump_room_version(room_id);
+                    }
+                    let mut bug_issues_changed = false;
+                    for (message_id, summary) in message_bug_issues {
+                        match self.message_bug_issues.get(&message_id) {
+                            Some(existing) if *existing == summary => {}
+                            _ => {
+                                self.message_bug_issues.insert(message_id, summary);
+                                bug_issues_changed = true;
+                            }
+                        }
+                    }
+                    if bug_issues_changed && !(reactions_changed || gilds_changed) {
                         self.bump_room_version(room_id);
                     }
                     if self.visible_room_id == Some(room_id) {
@@ -7296,6 +7341,21 @@ impl ChatState {
                         }
                         None => {
                             self.message_gilds.remove(&message_id);
+                        }
+                    }
+                    self.bump_room_version(room_id);
+                }
+                ChatEvent::MessageBugIssueUpdated {
+                    room_id,
+                    message_id,
+                    summary,
+                } => {
+                    match summary {
+                        Some(summary) => {
+                            self.message_bug_issues.insert(message_id, summary);
+                        }
+                        None => {
+                            self.message_bug_issues.remove(&message_id);
                         }
                     }
                     self.bump_room_version(room_id);
@@ -7701,6 +7761,7 @@ impl ChatState {
             for message_id in removed_ids {
                 self.message_reactions.remove(&message_id);
                 self.message_gilds.remove(&message_id);
+                self.message_bug_issues.remove(&message_id);
                 // Evicted messages can never render again this session, so
                 // their translation state is dead weight; without this a
                 // long-lived auto-translate session grows unbounded.
@@ -7730,6 +7791,9 @@ impl ChatState {
         // The gild rows went with the message (`ON DELETE CASCADE`), so the
         // marker must go too.
         if self.message_gilds.remove(&message_id).is_some() {
+            changed = true;
+        }
+        if self.message_bug_issues.remove(&message_id).is_some() {
             changed = true;
         }
         self.forget_translation(message_id);

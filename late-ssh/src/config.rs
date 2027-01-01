@@ -119,6 +119,59 @@ impl HeraldConfig {
     }
 }
 
+/// GitHub issue sync for `#bugs` reports (`app/bugsync`). `None` turns the
+/// feature off: a staff 👍 stays a plain reaction, and the webhook route
+/// answers 404.
+#[derive(Clone, Debug)]
+pub struct GithubBugsConfig {
+    /// Repository in `owner/name` form (e.g. `"late-sh/late-sh"`).
+    pub repo: String,
+    /// Fine-grained PAT with Issues read/write on `repo`.
+    pub token: String,
+    /// Shared HMAC-SHA256 secret for `X-Hub-Signature-256`.
+    pub webhook_secret: String,
+    /// Labels applied to created issues. The recovery label (`from-late.sh`)
+    /// is used to find already-created issues when taking over a stale claim.
+    pub labels: Vec<String>,
+    /// GitHub REST API base URL (`"https://api.github.com"`, or a local fake in tests).
+    pub api_base: String,
+}
+
+pub const GITHUB_API_BASE: &str = "https://api.github.com";
+pub const GITHUB_BUGS_REPO: &str = "late-sh/late-sh";
+pub const GITHUB_BUGS_RECOVERY_LABEL: &str = "from-late.sh";
+
+fn is_valid_github_repo(repo: &str) -> bool {
+    let mut parts = repo.split('/');
+    matches!(
+        (parts.next(), parts.next(), parts.next()),
+        (Some(owner), Some(name), None)
+            if !owner.is_empty() && !name.is_empty() && !owner.contains(' ') && !name.contains(' ')
+    )
+}
+
+/// Dev opt-in for GitHub bug sync: all three vars set turns it on, none
+/// leaves it off, a partial set refuses to start.
+pub(crate) fn dev_github_bugs(
+    repo: Option<String>,
+    token: Option<String>,
+    webhook_secret: Option<String>,
+) -> anyhow::Result<Option<GithubBugsConfig>> {
+    match (repo, token, webhook_secret) {
+        (Some(repo), Some(token), Some(webhook_secret)) => Ok(Some(GithubBugsConfig {
+            repo,
+            token,
+            webhook_secret,
+            labels: vec!["bug".to_string(), GITHUB_BUGS_RECOVERY_LABEL.to_string()],
+            api_base: GITHUB_API_BASE.to_string(),
+        })),
+        (None, None, None) => Ok(None),
+        _ => anyhow::bail!(
+            "LATE_GITHUB_BUGS_REPO, LATE_GITHUB_BUGS_TOKEN, and LATE_GITHUB_BUGS_WEBHOOK_SECRET must all be set together"
+        ),
+    }
+}
+
 /// Embedded ircd settings; see devdocs/FRD-IRCD.md.
 #[derive(Clone, Debug)]
 pub struct IrcConfig {
@@ -183,6 +236,7 @@ pub struct Config {
     pub ws_pair_rate_limit_window_secs: u64,
     pub ai: AiConfig,
     pub herald: HeraldConfig,
+    pub github_bugs: Option<GithubBugsConfig>,
     pub youtube_api_key: Option<String>,
     pub voice: VoiceConfig,
     pub irc: IrcConfig,
@@ -473,6 +527,12 @@ impl Config {
                 ),
                 instance.web_port,
             )?,
+            // Personal opt-in: all three set enables GitHub bug sync.
+            github_bugs: dev_github_bugs(
+                optional("LATE_GITHUB_BUGS_REPO"),
+                optional("LATE_GITHUB_BUGS_TOKEN"),
+                optional("LATE_GITHUB_BUGS_WEBHOOK_SECRET"),
+            )?,
             // Personal opt-in: link validation and chat's video lines stay off
             // without a key.
             youtube_api_key: optional("LATE_YOUTUBE_API_KEY"),
@@ -606,6 +666,13 @@ impl Config {
                 // The cluster service in front of service-web (port 80).
                 web_internal_url: "http://service-web-sv".to_string(),
             },
+            github_bugs: Some(GithubBugsConfig {
+                repo: GITHUB_BUGS_REPO.to_string(),
+                token: required("LATE_GITHUB_BUGS_TOKEN")?,
+                webhook_secret: required("LATE_GITHUB_BUGS_WEBHOOK_SECRET")?,
+                labels: vec!["bug".to_string(), GITHUB_BUGS_RECOVERY_LABEL.to_string()],
+                api_base: GITHUB_API_BASE.to_string(),
+            }),
             youtube_api_key: Some(required("LATE_YOUTUBE_API_KEY")?),
             voice: VoiceConfig::enabled(
                 // Client-facing: the public signaling endpoint through ingress.
@@ -713,6 +780,20 @@ impl Config {
                 anyhow::bail!("herald bluesky is configured without a pds url");
             }
         }
+        if let Some(github_bugs) = &self.github_bugs {
+            if !is_valid_github_repo(&github_bugs.repo) {
+                anyhow::bail!("github bugs repo must be owner/name");
+            }
+            if github_bugs.token.is_empty() {
+                anyhow::bail!("github bugs is configured without a token");
+            }
+            if github_bugs.webhook_secret.is_empty() {
+                anyhow::bail!("github bugs is configured without a webhook secret");
+            }
+            if !is_http_url(&github_bugs.api_base) {
+                anyhow::bail!("github bugs is configured without an api base url");
+            }
+        }
         let door_secrets = [
             ("rebels", self.rebels_enabled, &self.rebels_secret),
             ("nethack", self.nethack_enabled, &self.nethack_secret),
@@ -790,6 +871,11 @@ impl Config {
             bluesky_identifier = self.herald.bluesky.as_ref().map(|b| b.identifier.as_str()),
             web_internal_url = %self.herald.web_internal_url,
             "herald: the networks it posts to, mastodon visibility, picture source"
+        );
+        tracing::info!(
+            enabled = self.github_bugs.is_some(),
+            repo = self.github_bugs.as_ref().map(|g| g.repo.as_str()),
+            "github_bugs: #bugs issue sync status and target repository"
         );
         tracing::info!(
             has_key = self.youtube_api_key.is_some(),
