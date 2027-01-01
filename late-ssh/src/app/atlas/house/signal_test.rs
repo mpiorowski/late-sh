@@ -54,7 +54,7 @@ fn a_voice_falls_to_different_captains_and_not_to_one() {
     let OldSignal::Singing { voices } = &silent else {
         panic!("three voices still sing: {silent:?}");
     };
-    assert_eq!(voices[0], Voice::Silent { until: day(5) });
+    assert_eq!(voices[0], Voice::Silent { until: day(7) });
     assert_eq!(stands(&silent, captain(3), hum, ACTIVE, day(0)), Stand::Not);
 }
 
@@ -62,17 +62,17 @@ fn a_voice_falls_to_different_captains_and_not_to_one() {
 fn a_voice_left_alone_grows_back() {
     let hum = Facing::Voice(VoiceId::Hum);
     let (hurt, _) = beaten(&untouched(ACTIVE), captain(1), hum, ACTIVE, day(0));
-    assert_eq!(settle(&hurt, ACTIVE, day(1)), (hurt.clone(), vec![]));
+    assert_eq!(settle(&hurt, ACTIVE, day(13)), (hurt.clone(), vec![]));
     assert_eq!(
-        settle(&hurt, ACTIVE, day(2)),
+        settle(&hurt, ACTIVE, day(14)),
         (untouched(ACTIVE), vec![]),
         "its wins are forgotten"
     );
 
     let (silent, _) = silence(untouched(ACTIVE), VoiceId::Hum, day(0));
-    assert_eq!(settle(&silent, ACTIVE, day(4)), (silent.clone(), vec![]));
+    assert_eq!(settle(&silent, ACTIVE, day(6)), (silent.clone(), vec![]));
     assert_eq!(
-        settle(&silent, ACTIVE, day(5)),
+        settle(&silent, ACTIVE, day(7)),
         (
             untouched(ACTIVE),
             vec![Deed::VoiceReturned {
@@ -183,12 +183,12 @@ fn a_win_after_the_time_is_up_is_none() {
     let hum = Facing::Voice(VoiceId::Hum);
     let (hurt, _) = beaten(&untouched(ACTIVE), captain(1), hum, ACTIVE, day(0));
     assert_eq!(
-        stands(&hurt, captain(1), hum, ACTIVE, day(2)),
+        stands(&hurt, captain(1), hum, ACTIVE, day(14)),
         Stand::Sings,
         "it has forgotten them"
     );
-    let (again, deeds) = beaten(&hurt, captain(2), hum, ACTIVE, day(2));
+    let (again, deeds) = beaten(&hurt, captain(2), hum, ACTIVE, day(14));
     assert_eq!(deeds, []);
-    let (first, _) = beaten(&untouched(ACTIVE), captain(2), hum, ACTIVE, day(2));
+    let (first, _) = beaten(&untouched(ACTIVE), captain(2), hum, ACTIVE, day(14));
     assert_eq!(again, first, "the first win of a new count");
 }

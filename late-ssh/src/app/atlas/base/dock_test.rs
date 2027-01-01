@@ -168,6 +168,33 @@ fn guns_and_parts_go_between_the_slots_and_the_locker() {
     assert!(captain.bank.0 > 0);
 }
 
+/// However the captain came by the second. What stores sell goes in twice.
+#[test]
+fn a_ship_fits_one_of_each_signature_thing() {
+    let map = house();
+    for thing in [Item::Gun(GunId::PatientKnock), Item::Part(PartId::SaltLine)] {
+        let mut captain = captain(0);
+        captain.ship.guns = vec![];
+        captain.ship.parts = vec![];
+        captain.locker = vec![thing, thing];
+        let fit = DockOrder::Fit { locker: 0 };
+        assert_eq!(act(&mut captain, &map, fit, day(0)), Ok(()));
+        let before = captain.clone();
+        assert_eq!(
+            act(&mut captain, &map, fit, day(0)),
+            Err(DockRefusal::FittedAlready)
+        );
+        assert_eq!(captain, before);
+
+        let out = match thing {
+            Item::Gun(_) => DockOrder::TakeOutGun { slot: 0 },
+            Item::Part(_) => DockOrder::TakeOutPart { slot: 0 },
+        };
+        assert_eq!(act(&mut captain, &map, out, day(0)), Ok(()));
+        assert_eq!(act(&mut captain, &map, fit, day(0)), Ok(()));
+    }
+}
+
 /// Out on a trip the loose things are the ones in the hold, and the locker is
 /// at home. Nothing is fitted in the middle of something.
 #[test]
@@ -351,6 +378,28 @@ fn every_level_costs_more_than_the_one_before_up_to_the_last() {
             _ => {}
         }
     }
+}
+
+/// The last ones are for a captain who has the deep to pay for them.
+#[test]
+fn levels_are_three_times_as_dear_from_the_fifth_on() {
+    let map = house();
+    let costs = |system| {
+        let mut captain = captain(1_000_000);
+        let order = DockOrder::UpgradeSystem(system);
+        let mut costs = Vec::new();
+        while let Some(cost) = price(&captain, &map, order, day(0)) {
+            costs.push(cost.0);
+            act(&mut captain, &map, order, day(0)).expect("it is rich");
+        }
+        costs
+    };
+    // From what the first ship has: two of each, and one of the last two.
+    assert_eq!(costs(System::Guns), [24, 32, 180, 216, 336, 384]);
+    assert_eq!(costs(System::Shields), [30, 40, 225, 270, 420, 480]);
+    assert_eq!(costs(System::Engines), [24, 32, 180, 216]);
+    assert_eq!(costs(System::Scanner), [16, 48, 64]);
+    assert_eq!(costs(System::Medbay), [12, 36]);
 }
 
 /// A ship is worth what was paid for it: every level, every point of power

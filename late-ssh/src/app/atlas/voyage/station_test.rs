@@ -7,7 +7,9 @@ use uuid::Uuid;
 use super::encounter::holds;
 use super::expedition::land;
 use super::flight::{act, fight_over};
-use super::model::{ChoiceId, Clock, Encounter, HelmOrder, HelmRefusal, Situation, Told, Voyage};
+use super::model::{
+    Cargo, ChoiceId, Clock, Encounter, HelmOrder, HelmRefusal, Situation, Told, Voyage, Wreck,
+};
 use super::rumour::rings;
 use super::station::{Counter, known};
 use crate::app::atlas::base::dock;
@@ -17,11 +19,11 @@ use crate::app::atlas::content::stations::{Ground, StationId};
 use crate::app::atlas::expedition::{Fuel, RollSeed, Salvage};
 use crate::app::atlas::fight::model::{Fight, FightEnd};
 use crate::app::atlas::house::ending;
-use crate::app::atlas::house::model::{Deed, HouseMap};
+use crate::app::atlas::house::model::{Deed, HouseMap, OwnedWreck};
 use crate::app::atlas::records::FindRecord;
 use crate::app::atlas::ship::captain::{Captain, Whereabouts};
 use crate::app::atlas::ship::model::Item;
-use crate::app::atlas::unit::{CaptainId, ExpeditionId};
+use crate::app::atlas::unit::{CaptainId, ExpeditionId, WreckId};
 use crate::app::atlas::world::{Coord, HOME, SiteSlot, Station, World, WorldSeed};
 
 fn me() -> CaptainId {
@@ -209,13 +211,13 @@ fn a_counter_is_open_while_the_dark_is_only_on_it() {
     assert_eq!(voyage(&mut captain).cargo.items, [kept.item]);
 }
 
-/// Paid at once, in the hold until it is fitted, and as often as one comes.
+/// Paid at once, and in the hold until it is fitted.
 #[test]
 fn what_a_station_keeps_is_bought_into_the_hold() {
     let (mut captain, mut map, station) = beside_the_nearest();
     let kept = station.kind.spec().keeps[0];
     let order = HelmOrder::Buy { item: kept.item };
-    captain.bank = Salvage(3 * kept.price.0 - 1);
+    captain.bank = Salvage(kept.price.0 - 1);
     assert_eq!(
         ask(&mut captain, &map, order),
         Err(HelmRefusal::NoStation),
@@ -227,24 +229,25 @@ fn what_a_station_keeps_is_bought_into_the_hold() {
     };
     assert_eq!(ask(&mut captain, &map, common), Err(HelmRefusal::NotKept));
 
+    let (cost, have) = (kept.price, captain.bank);
+    let broke = Err(HelmRefusal::NotEnoughSalvage { cost, have });
+    assert_eq!(ask(&mut captain, &map, order), broke);
+    captain.bank = Salvage(9_000);
+    let room = captain.ship.design.spec().hold.items;
+    let other = Item::Gun(GunId::LightPulse);
+    voyage(&mut captain).cargo.items = vec![other; usize::from(room)];
+    let before = captain.clone();
+    assert_eq!(ask(&mut captain, &map, order), Err(HelmRefusal::HoldFull));
+    assert_eq!(captain, before);
+    voyage(&mut captain).cargo.items.clear();
+
     let bought = Told::Bought {
         item: kept.item,
         price: kept.price,
     };
-    assert_eq!(ask(&mut captain, &map, order), Ok(bought.clone()));
-    assert_eq!(voyage(&mut captain).cargo.items, [kept.item]);
-    assert_eq!(captain.bank, Salvage(2 * kept.price.0 - 1));
     assert_eq!(ask(&mut captain, &map, order), Ok(bought));
-    let (cost, have) = (kept.price, captain.bank);
-    let broke = Err(HelmRefusal::NotEnoughSalvage { cost, have });
-    assert_eq!(ask(&mut captain, &map, order), broke);
-
-    captain.bank = Salvage(9_000);
-    let room = captain.ship.design.spec().hold.items;
-    voyage(&mut captain).cargo.items = vec![kept.item; usize::from(room)];
-    let before = captain.clone();
-    assert_eq!(ask(&mut captain, &map, order), Err(HelmRefusal::HoldFull));
-    assert_eq!(captain, before);
+    assert_eq!(voyage(&mut captain).cargo.items, [kept.item]);
+    assert_eq!(captain.bank, Salvage(9_000 - kept.price.0));
 
     captain.ship.guns.clear();
     captain.ship.parts.clear();
@@ -258,6 +261,73 @@ fn what_a_station_keeps_is_bought_into_the_hold() {
         Err(HelmRefusal::NoStation),
         "the dark has it"
     );
+}
+
+/// In the hold, fitted or in the locker, whatever the bank says.
+#[test]
+fn a_station_sells_a_captain_one_of_each_thing() {
+    let (mut captain, map, station) = beside_the_nearest();
+    ask(&mut captain, &map, HelmOrder::Jump { to: station.at }).expect("one jump");
+    captain.bank = Salvage(9_000);
+    for kept in station.kind.spec().keeps {
+        let order = HelmOrder::Buy { item: kept.item };
+        let without = captain.clone();
+        let refused = |mut having: Captain| {
+            let before = having.clone();
+            assert_eq!(ask(&mut having, &map, order), Err(HelmRefusal::HaveOne));
+            assert_eq!(having, before);
+        };
+        let mut in_the_hold = without.clone();
+        ask(&mut in_the_hold, &map, order).expect("the first one");
+        refused(in_the_hold);
+        let mut in_the_locker = without.clone();
+        in_the_locker.locker.push(kept.item);
+        in_the_locker.bank = Salvage(0);
+        refused(in_the_locker);
+        let mut fitted = without;
+        match kept.item {
+            Item::Gun(gun) => fitted.ship.guns = vec![gun],
+            Item::Part(part) => fitted.ship.parts = vec![part],
+        }
+        refused(fitted);
+    }
+}
+
+/// What went down with the ship is theirs until it is gone for good.
+#[test]
+fn a_thing_in_a_wreck_of_theirs_is_one_they_have() {
+    let (mut captain, mut map, station) = beside_the_nearest();
+    ask(&mut captain, &map, HelmOrder::Jump { to: station.at }).expect("one jump");
+    let kept = station.kind.spec().keeps[0];
+    captain.bank = kept.price;
+    let order = HelmOrder::Buy { item: kept.item };
+    let wreck = |owner, items| OwnedWreck {
+        wreck: Wreck {
+            id: WreckId(Uuid::from_u128(7)),
+            at: HOME,
+            cargo: Cargo {
+                salvage: Salvage(0),
+                items,
+            },
+            fell_at: clock().now,
+        },
+        owner,
+    };
+    map.wrecks = vec![wreck(Some(me()), vec![kept.item])];
+    let before = captain.clone();
+    let refused = ask(&mut captain, &map, order);
+    assert_eq!(refused, Err(HelmRefusal::HaveOne));
+    assert_eq!(captain, before);
+
+    // Somebody else's, nobody's, and one of theirs with something else in it.
+    let other = CaptainId(Uuid::from_u128(2));
+    map.wrecks = vec![
+        wreck(Some(other), vec![kept.item]),
+        wreck(None, vec![kept.item]),
+        wreck(Some(me()), vec![Item::Gun(GunId::LightPulse)]),
+    ];
+    ask(&mut captain, &map, order).expect("theirs is gone");
+    assert_eq!(voyage(&mut captain).cargo.items, [kept.item]);
 }
 
 /// The shallows are where every captain gets to, so what stands there has to

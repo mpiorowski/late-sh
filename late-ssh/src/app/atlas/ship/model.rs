@@ -33,6 +33,16 @@ pub struct Ship {
     pub spikes: Spikes,
 }
 
+impl Ship {
+    /// Whether one of `item` is in a slot.
+    pub fn has_fitted(&self, item: Item) -> bool {
+        match item {
+            Item::Gun(gun) => self.guns.contains(&gun),
+            Item::Part(part) => self.parts.contains(&part),
+        }
+    }
+}
+
 /// How far each system is built. The helm takes no power and has no level.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SystemLevels {

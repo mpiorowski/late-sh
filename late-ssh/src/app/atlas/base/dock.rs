@@ -9,6 +9,7 @@ use chrono::NaiveDate;
 use super::model::{DockOrder, DockRefusal, Good, OutpostLevel, WareSlot};
 use super::{outpost, store, stowage};
 use crate::app::atlas::content::hulls::{FIRST_SHIP, HullId};
+use crate::app::atlas::content::stations;
 use crate::app::atlas::expedition::{Fuel, Salvage, ShipPoints};
 use crate::app::atlas::house::model::HouseMap;
 use crate::app::atlas::ship::blueprint::System;
@@ -35,6 +36,11 @@ const FUEL_PRICE: u32 = 1;
 /// how much dearer each is than the one before it.
 const FIRST_POWER_PRICE: u32 = 10;
 const POWER_PRICE_STEP: u32 = 6;
+
+/// From this level on one costs so many times what it would: the last ones are
+/// paid for in the deep, by a house on its way to the source.
+const DEAR_FROM: Level = Level(5);
+const DEAR: u32 = 3;
 
 /// What an order will cost and do, worked out against the captain as they
 /// are.
@@ -132,7 +138,7 @@ pub fn level_cap(system: System) -> Level {
 }
 
 /// What a level costs, for each level it comes to.
-fn level_price(system: System, to: Level) -> Salvage {
+fn level_price(system: System, level: Level) -> Salvage {
     let step = match system {
         System::Guns => 4,
         System::Shields => 5,
@@ -140,10 +146,13 @@ fn level_price(system: System, to: Level) -> Salvage {
         System::Scanner => 8,
         System::Medbay => 6,
     };
-    // Dearer by the level twice over: the last ones are for a captain who
-    // has the deep to pay for them.
-    let to = u32::from(to.0);
-    Salvage(step * to * to.div_ceil(2))
+    // Dearer by the level twice over.
+    let to = u32::from(level.0);
+    let price = step * to * to.div_ceil(2);
+    Salvage(match level >= DEAR_FROM {
+        true => price * DEAR,
+        false => price,
+    })
 }
 
 /// The next point of power and its price; `None` at the most there is.
@@ -443,10 +452,14 @@ fn quote_out(ship: &Ship, voyage: &Voyage, order: DockOrder) -> Result<Quote, Do
 fn fit(ship: &Ship, loose: &[Item], place: u8) -> Result<Quote, DockRefusal> {
     let place = usize::from(place);
     let spec = ship.design.spec();
-    let (fitted, slots) = match loose.get(place) {
-        Some(Item::Gun(_)) => (ship.guns.len(), spec.gun_slots),
-        Some(Item::Part(_)) => (ship.parts.len(), spec.part_slots),
-        None => return Err(DockRefusal::NoSuchThing),
+    let item = *loose.get(place).ok_or(DockRefusal::NoSuchThing)?;
+    let is_signature = stations::price(item).is_some();
+    if is_signature && ship.has_fitted(item) {
+        return Err(DockRefusal::FittedAlready);
+    }
+    let (fitted, slots) = match item {
+        Item::Gun(_) => (ship.guns.len(), spec.gun_slots),
+        Item::Part(_) => (ship.parts.len(), spec.part_slots),
     };
     match fitted < usize::from(slots) {
         true => Ok(unpriced(Change::Fit { place })),

@@ -187,6 +187,9 @@ pub enum ExpeditionEnd {
     TurnedBack { foe: FoeId },
     /// Somebody else had lit the sector by the time it came.
     AlreadyLit,
+    /// There was only static: it is the source, and the house had not taken
+    /// its bearings. The ship is as it left and nothing is known.
+    Static,
 }
 
 /// What a dark sector holds, the same for whoever comes
@@ -194,7 +197,7 @@ pub enum ExpeditionEnd {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Holds {
     pub encounter: Encounter,
-    /// Every storm sector has one, and so has the doorstep.
+    /// Every storm sector has one but the source, and so has the doorstep.
     pub condition: Option<ConditionId>,
     /// Stays when the sector is lit, until somebody opens it.
     pub lock: Option<LockId>,
@@ -330,6 +333,10 @@ pub enum Told {
         met: Option<Encounter>,
     },
     Scanned(Holds),
+    /// The sector the ship has jumped to, or scanned, is static: it is the
+    /// source, and the house has not taken its bearings (`house::bearing`).
+    /// Nothing is found or known, and a ship that is in it can go on or home.
+    Static,
     /// A scan of a lit sector, and the site it turned up.
     Searched {
         site: Option<SiteSlot>,
@@ -433,6 +440,9 @@ pub enum HelmRefusal {
     AlreadyWon,
     /// They have fought this one today and did not win it.
     TriedToday,
+    /// They are at the source, and all they hear is static until the house has
+    /// taken its bearings.
+    NoFix,
     /// That voice is silent, or the heart is shut.
     NotSinging,
     /// Nobody is adrift there.
@@ -441,6 +451,9 @@ pub enum HelmRefusal {
     NoStation,
     /// This station does not keep it.
     NotKept,
+    /// They have one already: fitted, in the hold, in the locker or in a
+    /// wreck of theirs that nobody has recovered.
+    HaveOne,
     NotEnoughSalvage {
         cost: Salvage,
         have: Salvage,

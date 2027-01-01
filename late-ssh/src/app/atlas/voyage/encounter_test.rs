@@ -39,6 +39,9 @@ fn every_sector_holds_what_its_danger_and_its_place_allow() {
         let sector = world.sector(at);
         let storm = sector.danger == Danger::Storm;
         match (storm, at.distance(HOME).0) {
+            (true, _) if world.is_source(at) => {
+                assert_eq!(holds.condition, None, "the eye of the storm: {at:?}");
+            }
             (true, out) => {
                 assert!(out > 2, "no storm on the doorstep: {at:?}");
                 let storm = holds.condition.expect("a storm bends its fights");

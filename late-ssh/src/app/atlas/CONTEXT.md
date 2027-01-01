@@ -33,8 +33,8 @@ and follows the signal to its source.
   is dark and known: a shade is in it, and its finds and names stay.
 - **An expedition** and the free tow take 6 hours to 3 sectors out, 24 to 8, 72 past it; a trip handed over 6, 12 and 24.
 - **The signal** is 100 at the source and falls 2 a sector, bent by a noise
-  that grows with the distance. The source is an anomaly under a storm, 23 or
-  more from home and 3 or more from the edge, and the only reading of 100.
+  that grows with the distance. The source is under a storm no fight there
+  feels, 23 or more from home and 3 from the edge. Before the fix it is static.
 - **A name** is given once, by the finder, and fits 22 columns.
 - **Show** a station by `station::known` alone, a rumour by `rumour::rings`.
 
@@ -48,7 +48,7 @@ no rules, and changing one changes every folder.
 | `late-core/src/models/atlas.rs` | The tables, the lock, every query. |
 | `svc.rs` | `AtlasService`: every task a session can ask for, the timer, the notify worker, the snapshot, the logs and the metrics. The work is in `service/`. |
 | `session.rs` | `AtlasState`, what the root holds: which of the deck, the pages and the fight's screen has the page and the keys. |
-| `world.rs` | Pure: the map and everything on it, the seven stations included, from a seed. |
+| `world.rs` | Pure: the map and everything on it, the seven stations included (three of them answer a voice), from a seed. |
 | `site.rs` | Pure: the kinds of site and how rare each is. |
 | `expedition.rs` | Pure: fuel, salvage, the reactor, the chart (each sector dark, scouted, lit, dim or taken by the dark, and how often it fell), the bases, where an outpost may stand, how long an expedition is gone. |
 | `name.rs` | `SiteName`, a name that fits the plate and can be drawn. |
@@ -99,17 +99,18 @@ no rules, and changing one changes every folder.
 | `voyage/encounter.rs` | Pure: what a sector holds, from the seed, the shade in one that is dim or taken (`encounter::shade`), and the gentle kinds that are all there is on the doorstep (`world::DOORSTEP`) and in the hunts of a first ship, all in sheltered water, with the weaker shelter of the shallows past it (`world::SHALLOWS`); how far out it is (`Belt` for anyone, `Tier` with the source in it); what may be shown of it. |
 | `voyage/event.rs` | Pure: which choices a ship has and what it lacks for the others (`event::lack`), what one does, and every effect applied. |
 | `voyage/flight.rs` | Pure: every order at the helm, a fight that is over, fuel passed on, a station's counter, the ways home, the free tow from a base with no road among them, a ship at a base that fell. |
-| `voyage/expedition.rs` | Pure: landing an expedition through the autopilot. It lights nests and still sectors, fights the shade on a dim or taken one, and leaves an event for a captain. |
+| `voyage/expedition.rs` | Pure: landing an expedition through the autopilot. It lights nests and still sectors, fights the shade on a dim or taken one, leaves an event for a captain, and comes back from the source with nothing before the fix. |
 | `voyage/spoils.rs` | Pure: what a sector gives up, the same for a trip and an expedition: loot, sites, searches, wrecks. Private to `voyage/`. |
 | `voyage/hunt.rs` | Pure: a captain's hunts of a day, the glyphs in lit space on their side of a cut road that are theirs alone (`hunt::today`, for the board) and what one pays (`hunt::pays`, the same on a dim sector), worked out and never stored but for the ones they won. |
 | `voyage/station.rs`, `voyage/rumour.rs` | Pure: all that may be shown of a station, and to whom (its counter only to a captain who has stood there); the rings on a captain's own chart, how one more is heard and how often. |
-| `voyage/sim/` | Tests only: the world simulation. Captains with habits and hands of their own (`roster.rs`) play a house for weeks through the real rules (`house.rs` the clock and the map, `captain.rs` and `outfit.rs` a captain's day, `seek.rs` their rings and stations, `source.rs` which voice they go at, `kit.rs` which guns and parts they pick). They know no more of a station than a player: `station::known` and `rumour::rings`. `chronicle.rs` keeps all that happened, `report.rs`, `dark.rs`, `stations.rs` and `tables.rs` print it, and `sim_test.rs` holds GAMEPLAY.md, "Pace", to it. |
+| `voyage/sim/` | Tests only: the world simulation. Captains with habits and hands of their own (`roster.rs`) play a house for weeks through the real rules (`house.rs` the clock and the map, `captain.rs` and `outfit.rs` a captain's day, `seek.rs` their rings and stations, `bearings.rs` who lights the day's new ground past the wall, `source.rs` which voice they go at, `kit.rs` which guns and parts they pick, `ready.rs` the hull and the shopping for the source, `weigh.rs` the estimate of how a ship stands against a foe there, `trials.rs` the real fights that settle it). They know no more of a station than a player: `station::known` and `rumour::rings`. `chronicle.rs` keeps all that happened, `report.rs`, `dark.rs`, `stations.rs` and `tables.rs` print it, and `sim_test.rs` holds GAMEPLAY.md, "Pace", to it. `voices_test.rs` flies the ships a house has by the end at each voice of the Old Signal; it only reports. |
 | `base/model.rs` | **Contract.** Outpost levels and states, a store's stock, the orders at a dock and their refusals. |
 | `base/dock.rs` | Pure: every order at a dock and what it costs, what a ship is worth (what hunts go by), and fitting on a trip, between the slots and the hold; a new captain. |
 | `base/store.rs` | Pure: the day's stock of a base, what a thing is worth, what is found where. |
 | `base/outpost.rs` | Pure: starting an outpost from a ship on the spot, paying for one from anywhere, never on a station; what one costs, the same for each active captain, by how far out it is; which bases a ship can move to: through the light only. One that is cut off is towed (`voyage/flight.rs`), fit to fly or not. |
 | `base/stowage.rs` | Pure: what fits aboard: tank, hold, spikes, berths, the parts that count on the map. |
 | `house/model.rs` | **Contract.** What everyone shares: `HouseMap` (what every rule is given), wrecks, sieges, the Old Signal, `Deed` (what happened, for the rows and the log), the end of a world. |
+| `house/bearing.rs` | Pure: the bearings, one a day for new ground past the wall and fifty for the fix, or all the ground there is, which puts the source on the chart. |
 | `house/night.rs` | Pure: what the dark takes back each night, how many sectors (never more than a part of what lies open) and which, and what each base shelters. All its numbers are here. |
 | `house/siege.rs` | Pure: when a siege comes and how it ends. |
 | `house/signal.rs` | Pure: the voices and the heart of the Old Signal, and the wins they need from a house as big as it is now. |
@@ -137,7 +138,7 @@ case is what is stored, so renaming one is a migration.
 
 | Table | A row is | Held by the database |
 |---|---|---|
-| `atlas_worlds` | a world: its seed, when it opened, the Old Signal as one value (`signal`), the last day whose night was done (`night`), when it was finished and when the next one opens | one open world (`atlas_worlds_single_open`); finished and next together or not at all |
+| `atlas_worlds` | a world: its seed, when it opened, the Old Signal as one value (`signal`), the last day whose night was done (`night`), how many bearings are taken, the day of the last and whether there is a fix, when it was finished and when the next one opens | one open world (`atlas_worlds_single_open`); finished and next together or not at all; at most fifty bearings, and a day exactly when there is one |
 | `atlas_finds` | a site found: finder, when, name | one a site: `UNIQUE (world_id, x, y, slot)` is the finder's claim |
 | `atlas_outposts` | an outpost: what is paid, when it stood, its level, what is paid to the next one, when it fell | one a sector; a level only while it stands; fallen only while it does not |
 | `atlas_gifts` | what one player gave one outpost | one row a giver |
@@ -155,8 +156,8 @@ case is what is stored, so renaming one is a migration.
 the game before this one. Nothing reads or writes them; 313 filled
 `atlas_sectors` from the trips that had settled.
 
-- The chart is `atlas_sectors` and the finds, which light a sector with no row
-  too. `lit_at` stays set on one the dark took: lit is that and not `taken`.
+- The chart is `atlas_sectors` and the finds, which light one with no row too.
+  `lit_at` stays set on one the dark took: lit is that and not `taken`.
 - A site is not stored: `atlas_finds.slot` is 0 for the main one, 1 and 2 for
   the hidden, and the world's seed says the rest. **A change to the generator
   changes what is under an open world**, finds already made included.
@@ -319,12 +320,12 @@ that is out keeps its landing time.
 - **What leaves the house is decided in `public::snapshot`** and nowhere else.
   A sector that is not lit is dark there, and that somebody has been to it is
   not said, but for the ones the dark took: they and the dim ones are the
-  `front`. A station is a find like any other: its counter stays in, and so
-  does every rumour. Ships are counts. A line of the log goes out when it is
-  about the map or done for somebody else; scouting, wrecks, crew lost, ships
-  adrift, fuel passed and gifts of salvage stay in, with any line whose sector
+  `front`. Ships and bearings are counts. A station is a find like any other:
+  its counter stays in, and so does every rumour. A line of the log goes out
+  when it is about the map or done for somebody else; scouting, wrecks, crew
+  lost, ships adrift, fuel passed and gifts stay in, with any line whose sector
   (`public::place`) is not lit. A night's has the base and a count.
-- **The source.** From the day somebody reaches it the page follows the fight
+- **The source.** From the fix on, the page follows the fight
   there: the voices, the heart and their lines in the log, all without a
   place. Where it is goes out once its sector is lit, which the rules do when
   the Old Signal falls.
@@ -429,11 +430,11 @@ screen gets a `FightView` and never the fight. What is at which size is in
 
 | Beat | When |
 |---|---|
-| `voyage_launched`, `jumped`, `slipped_past`, `scanned`, `searched`, `event_chosen`, `faced`, `voyage_docked`, `handed_over`, `sent_out`, `bought`, `tow_called` | an order at the helm went through |
+| `voyage_launched`, `jumped`, `slipped_past`, `scanned`, `heard_static`, `searched`, `event_chosen`, `faced`, `voyage_docked`, `handed_over`, `sent_out`, `bought`, `tow_called` | an order at the helm went through |
 | `fight_won`, `fight_left`, `fight_foe_left`, `fight_lost` | a fight ended, one of the four |
 | `dock_work`, `report_read` | as it says; the log line has which order |
-| `scouted`, `lit`, `site_found`, `named`, `lock_opened`, `crew_lost`, `wrecked`, `wreck_recovered`, `went_adrift`, `fuel_passed`, `outpost_started`, `delivered`, `outpost_standing`, `outpost_raised`, `wave_beaten`, `sector_held`, `sector_taken_back`, `sectors_dim`, `sectors_lost`, `voice_beaten`, `heart_beaten`, `world_opened`, `siege_opened`, `siege_held`, `siege_lost`, `voice_silenced`, `voice_returned`, `heart_opened`, `heart_shut`, `world_ended` | a deed of the log, once each |
-| `expedition_won`, `_held`, `_took_back`, `_event`, `_still`, `_turned_back`, `_already_lit` | an expedition landed, one of the seven |
+| `scouted`, `lit`, `site_found`, `named`, `lock_opened`, `crew_lost`, `wrecked`, `wreck_recovered`, `went_adrift`, `fuel_passed`, `outpost_started`, `delivered`, `outpost_standing`, `outpost_raised`, `wave_beaten`, `sector_held`, `sector_taken_back`, `sectors_dim`, `sectors_lost`, `bearing_taken`, `fix_made`, `voice_beaten`, `heart_beaten`, `world_opened`, `siege_opened`, `siege_held`, `siege_lost`, `voice_silenced`, `voice_returned`, `heart_opened`, `heart_shut`, `world_ended` | a deed of the log, once each |
+| `expedition_won`, `_held`, `_took_back`, `_event`, `_still`, `_turned_back`, `_already_lit`, `_static` | an expedition landed, one of the eight |
 | `night_done` | a night, each with a line in the log of its day, who played and the sectors |
 | `came_home`, `towed` | the clock brought a ship in; `towed` is one that was adrift |
 | `helm_taken`, `helm_taken_over`, `helm_held`, `helm_lost` | a session reached for the helm, or found it gone |

@@ -113,6 +113,11 @@ fn they_are_as_far_out_as_the_ship_can_take() {
     assert_eq!(belts(16, 2), mid, "nor all the power there is");
     assert_eq!(belts(9, 3), mid);
     assert_eq!(belts(13, 5), [Belt::Far, Belt::Far, Belt::Deep]);
+    assert_eq!(
+        belts(16, 4),
+        belts(13, 5),
+        "a ship is not done before its dear levels"
+    );
     assert_eq!(belts(16, 6), [Belt::Deep; 3]);
     map = lit(1, 5);
     let hunts = today(&map, me(1), day(3), &captain);

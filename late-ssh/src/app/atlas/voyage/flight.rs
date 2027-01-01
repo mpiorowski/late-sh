@@ -15,6 +15,9 @@
 //!   when the fight ends;
 //! - clearing a sector recovers every wreck in it, and so does coming to one
 //!   that is lit, or to the source;
+//! - until the house has its fix (`house::bearing`) the source is static: a
+//!   ship can jump in, look at it and leave, on fuel as anywhere, and learns
+//!   nothing (`Told::Static`);
 //! - a ship with an empty tank that is not at a base is adrift as soon as
 //!   nothing else is going on. That is always in the deeds; it is what the
 //!   captain is told when a jump met nothing or a fight ended it, and else
@@ -60,6 +63,7 @@ use crate::app::atlas::content::signal::HEART_FOE;
 use crate::app::atlas::expedition::{Flight, Fuel, Hours, RollSeed, Salvage, Survey};
 use crate::app::atlas::fight::engine;
 use crate::app::atlas::fight::model::{Fight, FightEnd, FightSetup};
+use crate::app::atlas::house::bearing;
 use crate::app::atlas::house::model::{Deed, HouseMap, WorldPhase};
 use crate::app::atlas::house::siege;
 use crate::app::atlas::house::signal::{self, Stand};
@@ -102,7 +106,7 @@ pub fn act(
         HelmOrder::Defend { siege } => defend(captain, me, map, siege, clock, luck)?,
         HelmOrder::Hold => hold(captain, map, luck)?,
         HelmOrder::Face(facing) => face(captain, me, map, facing, clock, luck)?,
-        HelmOrder::Buy { item } => buy(captain, map, item)?,
+        HelmOrder::Buy { item } => buy(captain, me, map, item)?,
         HelmOrder::TowHome => tow_home(captain, map, clock)?,
     };
     Ok(finish(captain, me, map, clock, &knew, deeds, told))
@@ -429,7 +433,11 @@ fn jump(captain: &mut Captain, me: CaptainId, map: &HouseMap, to: Coord) -> Done
         Encounter::OldSignal => {
             let mut deeds: Vec<Deed> = event::scouted(map, to).into_iter().collect();
             deeds.extend(spoils::recover(map, me, to, ship, &mut voyage.cargo).deeds);
-            Ok((deeds, Told::Arrived { met }))
+            let told = match encounter::is_static(map, to) {
+                true => Told::Static,
+                false => Told::Arrived { met },
+            };
+            Ok((deeds, told))
         }
     }
 }
@@ -498,9 +506,11 @@ fn scan(captain: &mut Captain, map: &HouseMap, at: Coord) -> Done {
     if voyage.at.distance(at) != Distance(1) {
         return Err(HelmRefusal::NotBeside { to: at });
     }
-    let Some(scouted) = event::scouted(map, at) else {
+    let scouted = event::scouted(map, at);
+    let is_static = encounter::is_static(map, at);
+    if scouted.is_none() && !is_static {
         return Err(HelmRefusal::NothingToScan);
-    };
+    }
     let needs = encounter::scan_needs(encounter::tier(&map.world, at));
     if stowage::scanner(ship) < needs {
         return Err(HelmRefusal::WeakScanner { needs });
@@ -508,8 +518,11 @@ fn scan(captain: &mut Captain, map: &HouseMap, at: Coord) -> Done {
     if !outpost::under_beacon(map, at) {
         burn(ship, Fuel(1))?;
     }
-    let holds = encounter::holds(&map.world, at);
-    Ok((vec![scouted], Told::Scanned(holds)))
+    let told = match is_static {
+        true => Told::Static,
+        false => Told::Scanned(encounter::holds(&map.world, at)),
+    };
+    Ok((scouted.into_iter().collect(), told))
 }
 
 fn choose(captain: &mut Captain, me: CaptainId, map: &HouseMap, choice: ChoiceId) -> Done {
@@ -754,6 +767,9 @@ fn face(
     if !map.world.is_source(at) {
         return Err(HelmRefusal::NothingThere);
     }
+    if encounter::is_static(map, at) {
+        return Err(HelmRefusal::NoFix);
+    }
     match signal::stands(&map.signal, me, facing, map.active, clock.now) {
         Stand::Sings => {}
         Stand::Won => return Err(HelmRefusal::AlreadyWon),
@@ -766,15 +782,22 @@ fn face(
     Ok((Vec::new(), Told::Faced { foe }))
 }
 
-fn buy(captain: &mut Captain, map: &HouseMap, item: Item) -> Done {
+fn buy(captain: &mut Captain, me: CaptainId, map: &HouseMap, item: Item) -> Done {
     open(map)?;
     let have = captain.bank;
+    let is_in_locker = captain.locker.contains(&item);
+    let mut theirs = map.wrecks.iter().filter(|lost| lost.owner == Some(me));
+    let is_in_a_wreck = theirs.any(|lost| lost.wreck.cargo.items.contains(&item));
     let Helm { ship, voyage, .. } = helm(captain)?;
     let station = station::open_at(map, voyage.at).ok_or(HelmRefusal::NoStation)?;
     let mut keeps = station.spec().keeps.iter();
     let kept = keeps
         .find(|kept| kept.item == item)
         .ok_or(HelmRefusal::NotKept)?;
+    let is_aboard = ship.has_fitted(item) || voyage.cargo.items.contains(&item);
+    if is_aboard || is_in_locker || is_in_a_wreck {
+        return Err(HelmRefusal::HaveOne);
+    }
     let price = kept.price;
     if have < price {
         return Err(HelmRefusal::NotEnoughSalvage { cost: price, have });
@@ -903,8 +926,9 @@ fn left_dark(map: &HouseMap, at: Coord, stakes: Stakes) -> Option<Deed> {
     }
 }
 
-/// The end of every order: what there was to hear is heard, a ship left with
-/// an empty tank is adrift, and in a finished world nothing is a deed.
+/// The end of every order: new ground past the wall gives its bearing, what
+/// there was to hear is heard, a ship left with an empty tank is adrift, and in
+/// a finished world nothing is a deed.
 fn finish(
     captain: &mut Captain,
     me: CaptainId,
@@ -915,7 +939,10 @@ fn finish(
     told: Told,
 ) -> HelmDone {
     match map.phase {
-        WorldPhase::Open => listen(captain, me, map, &deeds),
+        WorldPhase::Open => {
+            deeds.extend(bearing::taken(map, &deeds, clock.now.date_naive()));
+            listen(captain, me, map, &deeds);
+        }
         WorldPhase::Closed { .. } => {}
     }
     let told = match run_dry(captain, map, clock) {

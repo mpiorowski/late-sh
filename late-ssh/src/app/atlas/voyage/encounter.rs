@@ -72,9 +72,13 @@ pub fn holds(world: &World, at: Coord) -> Holds {
     };
     Holds {
         encounter,
-        condition: match sector.danger {
-            Danger::Quiet | Danger::Rough => sheltered(at),
-            Danger::Storm => Some(condition),
+        condition: match encounter {
+            // It is in the eye of its storm.
+            Encounter::OldSignal => None,
+            Encounter::Nest(_) | Encounter::Event(_) | Encounter::Still => match sector.danger {
+                Danger::Quiet | Danger::Rough => sheltered(at),
+                Danger::Storm => Some(condition),
+            },
         },
         lock: match encounter {
             Encounter::OldSignal => None,
@@ -83,6 +87,13 @@ pub fn holds(world: &World, at: Coord) -> Holds {
             }
         },
     }
+}
+
+/// Whether a ship finds nothing but static at `at`: it is the source, and the
+/// house has not taken its bearings. For the rules alone: a captain learns it
+/// from what they are told out there, and the map never says so.
+pub(super) fn is_static(map: &HouseMap, at: Coord) -> bool {
+    map.world.is_source(at) && !map.bearings.is_fix()
 }
 
 /// What came with the dark to `at`: a plain one of those that live there.

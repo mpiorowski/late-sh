@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Days, Utc};
 use uuid::Uuid;
 
 use super::event::{Lack, Scene, apply, choices, lack, meets, outcome};
@@ -11,7 +11,7 @@ use crate::app::atlas::content::model::{Choice, Effect, EventFoe, Requirement};
 use crate::app::atlas::content::parts::PartId;
 use crate::app::atlas::expedition::{Fuel, Salvage};
 use crate::app::atlas::house::ending;
-use crate::app::atlas::house::model::Deed;
+use crate::app::atlas::house::model::{Deed, HouseMap};
 use crate::app::atlas::ship::blueprint::System;
 use crate::app::atlas::ship::captain::Captain;
 use crate::app::atlas::ship::model::{Item, Mastery, Practice, Skill};
@@ -219,6 +219,41 @@ fn a_look_around_scouts_the_dark_and_a_fight_is_named() {
     // Eight around it, home among them and lit.
     assert_eq!(deeds.len(), 7);
     assert!(!deeds.contains(&Deed::Scouted { at: HOME }));
+}
+
+/// Eyes that see the sectors around are no way round the bearings.
+#[test]
+fn a_look_around_beside_the_source_shows_it_once_there_is_a_fix() {
+    let today = DateTime::<Utc>::UNIX_EPOCH.date_naive();
+    let mut map = ending::open(World::new(WorldSeed(1)), 1);
+    let source = Coord::all().find(|at| map.world.is_source(*at));
+    let source = source.expect("a world has one");
+    let beside = source.neighbours().next().expect("it has neighbours");
+    let seen = |map: &HouseMap| {
+        let mut captain = captain();
+        let (came, _) = apply(
+            &[Effect::Reveal(Distance(1))],
+            &mut Scene {
+                map,
+                at: beside,
+                ship: &mut captain.ship,
+                designs: &mut captain.designs,
+                rumours: &mut captain.rumours,
+                cargo: &mut Cargo::EMPTY.clone(),
+                dice: &mut Dice::new(1, Stream::Voyage),
+            },
+        );
+        came.deeds
+    };
+    let all_but_it = seen(&map);
+    let scouted = Deed::Scouted { at: source };
+    assert_eq!(all_but_it.len(), 7);
+    assert!(!all_but_it.contains(&scouted));
+    for n in 0..50 {
+        map.bearings.take(today + Days::new(n));
+    }
+    assert_eq!(seen(&map).len(), 8);
+    assert!(seen(&map).contains(&scouted));
 }
 
 /// From a few choices, and never as the whole of what came of one: there may

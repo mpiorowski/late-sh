@@ -183,15 +183,16 @@ fn grounds(map: &HouseMap, from: Coord, just_lit: &[Coord]) -> Vec<Coord> {
 
 /// The belt whose plain glyphs a ship is a match for, by what all of it is
 /// worth: power alone wins no fight, and neither does a gun with no power to
-/// it. The steps are the ships of 260 simulated captains, who build evenly,
-/// with eight, twelve and sixteen points of power: worth about 210, 540 and
-/// from 965 up.
+/// it. The steps are the ships of simulated captains, who build evenly, with
+/// eight, twelve and sixteen points of power. At the last one the power is all
+/// there and the first of the dear levels (`dock::level_price`) are being
+/// bought.
 pub(super) fn fit(ship: &Ship) -> Belt {
     match dock::worth(ship).0 {
         ..200 => Belt::Near,
         200..500 => Belt::Mid,
-        500..950 => Belt::Far,
-        950.. => Belt::Deep,
+        500..1100 => Belt::Far,
+        1100.. => Belt::Deep,
     }
 }
 

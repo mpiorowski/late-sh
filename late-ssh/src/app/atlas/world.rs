@@ -12,6 +12,7 @@ use std::ops::RangeInclusive;
 
 use serde::{Deserialize, Serialize};
 
+use super::content::signal::VoiceId;
 use super::content::stations::{Ground, StationId};
 use super::site::{Rarity, SiteKind};
 use super::unit::Percent;
@@ -51,9 +52,9 @@ pub const DOORSTEP: Distance = Distance(2);
 /// and there may be storms. Past them the dark is what it is.
 pub const SHALLOWS: Distance = Distance(4);
 
-/// Where the stations of a world stand. From the source inward, because the
-/// kinds that may stand far out are the fewest: in this order there is always
-/// one left to pick.
+/// Where the stations of a world stand. From the source inward: once the
+/// answers have their places ([`seat_answers`]), in this order there is always
+/// a kind left for each of the others, whichever were picked before it.
 const STANDS: [Ground; 7] = [
     Ground::NearSource,
     Ground::Deep,
@@ -516,22 +517,23 @@ impl World {
     }
 }
 
-/// Which stations a world has and where: no kind twice, none near another,
-/// and at least one whose things make a fair fight of a voice of the Old
-/// Signal. Every world has every voice.
+/// Which stations a world has and where: no kind twice, none near another.
+/// Three of them answer a voice of the Old Signal ([`seat_answers`]) and four
+/// answer none. Every world has every voice.
 fn hide_stations(seed: WorldSeed, source: Coord) -> [Station; STANDS.len()] {
-    let answers = |kind: StationId| kind.spec().answers.is_some();
+    let answers = seat_answers(seed);
     let mut dice = Dice::new(seed.0, Stream::Stations);
     let mut hidden: Vec<Station> = Vec::new();
     STANDS.map(|ground| {
-        let is_last = hidden.len() + 1 == STANDS.len();
-        let needs_answer = is_last && !hidden.iter().any(|one| answers(one.kind));
-        let kinds: Vec<StationId> = StationId::ALL
-            .into_iter()
-            .filter(|kind| kind.spec().stands.contains(&ground))
-            .filter(|kind| hidden.iter().all(|one| one.kind != *kind))
-            .filter(|kind| !needs_answer || answers(*kind))
-            .collect();
+        let kinds: Vec<StationId> = match answers[hidden.len()] {
+            Some(kind) => vec![kind],
+            None => StationId::ALL
+                .into_iter()
+                .filter(|kind| kind.spec().answers.is_none())
+                .filter(|kind| kind.spec().stands.contains(&ground))
+                .filter(|kind| hidden.iter().all(|one| one.kind != *kind))
+                .collect(),
+        };
         let sectors: Vec<Coord> = Coord::all()
             .filter(|at| ground_at(source, *at) == Some(ground))
             .filter(|at| {
@@ -546,6 +548,46 @@ fn hide_stations(seed: WorldSeed, source: Coord) -> [Station; STANDS.len()] {
         hidden.push(station);
         station
     })
+}
+
+/// The kinds that answer a voice, each on one of [`STANDS`] it may stand on,
+/// and `None` where another kind goes. One voice has no answer, each of the
+/// four as likely. Of all the ways to seat the three others one is drawn, and
+/// none that has them all past the wall: a house is to have one in reach
+/// before it goes there.
+fn seat_answers(seed: WorldSeed) -> [Option<StationId>; STANDS.len()] {
+    let mut dice = Dice::new(seed.0, Stream::Answers);
+    let unanswered = *dice.pick(&VoiceId::ALL);
+    let answers = StationId::ALL
+        .into_iter()
+        .filter(|kind| match kind.spec().answers {
+            Some(voice) => voice != unanswered,
+            None => false,
+        });
+    let mut seatings: Vec<[Option<StationId>; STANDS.len()]> = vec![[None; STANDS.len()]];
+    for kind in answers {
+        seatings = seatings
+            .into_iter()
+            .flat_map(|seated| {
+                let may_stand = move |stand: &usize| {
+                    seated[*stand].is_none() && kind.spec().stands.contains(&STANDS[*stand])
+                };
+                (0..STANDS.len()).filter(may_stand).map(move |stand| {
+                    let mut with_it = seated;
+                    with_it[stand] = Some(kind);
+                    with_it
+                })
+            })
+            .collect();
+    }
+    seatings.retain(|seated| {
+        let mut taken = STANDS.iter().zip(seated).filter(|(_, kind)| kind.is_some());
+        taken.any(|(ground, _)| match ground {
+            Ground::Shallows | Ground::BeforeWall => true,
+            Ground::Deep | Ground::NearSource => false,
+        })
+    });
+    *dice.pick(&seatings)
 }
 
 /// Which kind of ground `at` is for a station, if one may stand there.
@@ -656,6 +698,8 @@ pub(super) enum Stream {
     },
     /// Which stations there are and where ([`hide_stations`]).
     Stations,
+    /// Which voices they answer, and which of them do ([`seat_answers`]).
+    Answers,
 }
 
 impl Stream {
@@ -674,6 +718,7 @@ impl Stream {
             Stream::Muster => 13 << 32,
             Stream::Raid => 14 << 32,
             Stream::Stations => 15 << 32,
+            Stream::Answers => 16 << 32,
             // Eleven bits hold every index.
             Stream::Shelf { base, day } => (1 << 48) | (u64::from(day) << 11) | base.index() as u64,
             Stream::Hunt { day, at } => (2 << 48) | (u64::from(day) << 11) | at.index() as u64,

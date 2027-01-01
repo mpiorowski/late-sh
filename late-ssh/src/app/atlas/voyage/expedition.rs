@@ -25,6 +25,7 @@ use crate::app::atlas::content::signal::HEART_FOE;
 use crate::app::atlas::expedition::RollSeed;
 use crate::app::atlas::fight::autopilot;
 use crate::app::atlas::fight::model::{FightEnd, FightSetup};
+use crate::app::atlas::house::bearing;
 use crate::app::atlas::house::model::{Deed, HouseMap, WorldPhase};
 use crate::app::atlas::ship::captain::{Captain, Whereabouts};
 use crate::app::atlas::ship::model::{CrewMember, Ship};
@@ -61,8 +62,11 @@ pub fn land(
         hold: Cargo::EMPTY,
         captain,
     };
-    let (end, came) = trip.meet();
+    let (end, mut came) = trip.meet();
     trip.listen(&end, &came.deeds);
+    // The day is the one it was there, however late the landing is worked out.
+    let day = flown.lands_at.date_naive();
+    came.deeds.extend(bearing::taken(map, &came.deeds, day));
     let brought = trip.hold;
     let finds = came
         .deeds
@@ -140,6 +144,9 @@ impl Trip<'_> {
                 (ExpeditionEnd::Event { event }, came)
             }
             Encounter::Still => (ExpeditionEnd::Still, self.light()),
+            Encounter::OldSignal if encounter::is_static(self.map, self.at) => {
+                (ExpeditionEnd::Static, Came::nothing())
+            }
             // It takes a captain, and more than one. The ship finds out how
             // hard and says where.
             Encounter::OldSignal => {
@@ -151,7 +158,8 @@ impl Trip<'_> {
 
     /// What the ship heard out there: in the log of a wreck it took in, and
     /// by luck where few have been. One that was turned back heard nothing:
-    /// it never got to where there is something to hear.
+    /// it never got to where there is something to hear. Nor did one that
+    /// heard only static.
     fn listen(&mut self, end: &ExpeditionEnd, deeds: &[Deed]) {
         match self.map.phase {
             WorldPhase::Open => {}
@@ -166,7 +174,7 @@ impl Trip<'_> {
             | ExpeditionEnd::Event { .. }
             | ExpeditionEnd::Still
             | ExpeditionEnd::AlreadyLit => true,
-            ExpeditionEnd::TurnedBack { .. } => false,
+            ExpeditionEnd::TurnedBack { .. } | ExpeditionEnd::Static => false,
         };
         let is_far = match encounter::belt(self.at) {
             Belt::Near | Belt::Mid => false,
