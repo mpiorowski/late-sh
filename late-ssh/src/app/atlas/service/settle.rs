@@ -1,15 +1,19 @@
-//! What happens by the clock, whoever is watching: expeditions land, ships
-//! on autopilot come home, tows arrive, sieges open and end, voices grow
-//! back, the heart shuts, a finished world is put away and the next one
-//! opens.
+//! What happens by the clock, whoever is watching: nights fall, expeditions
+//! land, ships on autopilot come home, tows arrive, sieges open and end,
+//! voices grow back, the heart shuts, a finished world is put away and the
+//! next one opens.
 //!
 //! One step, [`settle`], called by `AtlasService::settle_house_at`:
 //! idempotent, so every replica runs it on the same timer and a second
 //! caller finds nothing due. It looks without the atlas's lock, and nearly
 //! every time that is all. What is due is a transaction of its own under
-//! the lock, where it is looked at again: ships first, in the order they
-//! fell due, each against the map as the one before it left it, then the
-//! sieges, the signal, and a siege to open.
+//! the lock, where it is looked at again: the nights first, then ships in the
+//! order they fell due, each against the map as the one before it left it,
+//! then the sieges, the signal, and a siege to open.
+//!
+//! The nights go first because one falls on the map as it was at midnight,
+//! and a ship brought in now lights ground, or wins it back, after that. If
+//! they cannot be done nothing after them is.
 //!
 //! A ship that cannot be brought in (a captain that does not parse) is an
 //! error of its own and holds up nobody else. Nor does one who has a part in
@@ -17,8 +21,8 @@
 //!
 //! Private to `svc.rs`.
 
-use anyhow::{Context, Result};
-use chrono::{DateTime, Utc};
+use anyhow::{Context, Result, anyhow};
+use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use late_core::models::atlas::{
     AtlasCaptain, AtlasDeed, AtlasReport, AtlasReportParams, AtlasSiege, AtlasWorld,
     AtlasWorldState,
@@ -32,7 +36,7 @@ use super::rows::{self, Unread};
 use crate::app::atlas::base::outpost;
 use crate::app::atlas::expedition::RollSeed;
 use crate::app::atlas::house::model::{Deed, HouseMap, LogLine, WorldPhase};
-use crate::app::atlas::house::{siege, signal};
+use crate::app::atlas::house::{night, siege, signal};
 use crate::app::atlas::ship::captain::Whereabouts;
 use crate::app::atlas::unit::{CaptainId, SiegeId};
 use crate::app::atlas::voyage::model::{Clock, ExpeditionReport, VoyageEnd};
@@ -43,6 +47,8 @@ use crate::app::atlas::voyage::{expedition, flight};
 pub(in crate::app::atlas) struct Settled {
     /// The one that is played now.
     pub world: AtlasWorld,
+    /// The ones that were due, in order.
+    pub nights: Result<Vec<Night>, UndoneNights>,
     pub ships: Vec<BroughtIn>,
     /// Every line it put in the log.
     pub log: Vec<LogLine>,
@@ -56,6 +62,73 @@ pub(in crate::app::atlas) struct Settled {
     pub house: Result<()>,
 }
 
+/// What the night that begins `day` did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::app::atlas) struct Night {
+    pub day: NaiveDate,
+    /// How many captains had played the day before.
+    pub played: u32,
+    /// In sectors.
+    pub dimmed: usize,
+    pub lost: usize,
+}
+
+impl Night {
+    fn of(day: NaiveDate, played: u32, deeds: &[Deed]) -> Night {
+        let (mut dimmed, mut lost) = (0, 0);
+        for deed in deeds {
+            match deed {
+                Deed::WentDim { sectors, .. } => dimmed += sectors.len(),
+                Deed::Lost { sectors, .. } => lost += sectors.len(),
+                Deed::Scouted { .. }
+                | Deed::Lit { .. }
+                | Deed::Found { .. }
+                | Deed::Named { .. }
+                | Deed::LockOpened { .. }
+                | Deed::CrewLost { .. }
+                | Deed::Wrecked { .. }
+                | Deed::WreckRecovered { .. }
+                | Deed::WentAdrift { .. }
+                | Deed::FuelPassed { .. }
+                | Deed::OutpostStarted { .. }
+                | Deed::OutpostGiven { .. }
+                | Deed::OutpostStood { .. }
+                | Deed::OutpostRaised { .. }
+                | Deed::WaveBeaten { .. }
+                | Deed::Held { .. }
+                | Deed::TakenBack { .. }
+                | Deed::VoiceBeaten { .. }
+                | Deed::HeartBeaten
+                | Deed::WorldOpened
+                | Deed::SiegeOpened { .. }
+                | Deed::SiegeHeld { .. }
+                | Deed::SiegeLost { .. }
+                | Deed::VoiceSilenced { .. }
+                | Deed::VoiceReturned { .. }
+                | Deed::HeartOpened { .. }
+                | Deed::HeartShut
+                | Deed::HeartFell => {}
+            }
+        }
+        Night {
+            day,
+            played,
+            dimmed,
+            lost,
+        }
+    }
+}
+
+/// The nights after `done`, as it was read before they were tried, up to the
+/// one of `today`, that were due and could not be done. The next step tries
+/// them again.
+#[derive(Debug)]
+pub(in crate::app::atlas) struct UndoneNights {
+    pub done: NaiveDate,
+    pub today: NaiveDate,
+    pub error: anyhow::Error,
+}
+
 /// A ship the clock brought in.
 #[derive(Debug)]
 pub(in crate::app::atlas) struct BroughtIn {
@@ -66,8 +139,10 @@ pub(in crate::app::atlas) struct BroughtIn {
 #[derive(Debug)]
 pub(in crate::app::atlas) enum Homecoming {
     Expedition(ExpeditionReport),
-    /// On autopilot, from a trip handed over.
+    /// On autopilot from a trip handed over, or towed from a base with no
+    /// road because its captain asked.
     Autopilot(VoyageEnd),
+    /// It was adrift.
     Tow(VoyageEnd),
 }
 
@@ -102,12 +177,29 @@ pub(in crate::app::atlas) async fn settle(
     };
     let mut settled = Settled {
         world,
+        nights: Ok(Vec::new()),
         ships: Vec::new(),
         log,
         unread: Vec::new(),
         failures: Vec::new(),
         house: Ok(()),
     };
+    if state.rest.is_none() {
+        let (done, today) = (state.night, now.date_naive());
+        match settle_nights(client, world.id, done, clock).await {
+            Ok(None) => {}
+            Ok(Some((nights, closed))) => {
+                settled.nights = Ok(nights);
+                settled.log.extend(closed.log);
+                settled.unread.extend(closed.unread);
+            }
+            Err(error) => {
+                settled.nights = Err(UndoneNights { done, today, error });
+                settled.house = Err(anyhow!("no atlas night after {done} is done"));
+                return Ok(settled);
+            }
+        }
+    }
     for due in AtlasCaptain::list_due(&*client, world.id, now).await? {
         let captain = CaptainId(due);
         match bring_in(client, world.id, captain, clock).await {
@@ -192,6 +284,42 @@ async fn begin(
     }])
 }
 
+/// Every night that is due, day by day, each on the map the one before it
+/// left. `None` when none is, or the world is over. `glimpse` is the last one
+/// done as it was read without the lock, which is enough to see that one may
+/// be due. Which are is decided under it: another replica may have done some
+/// of them since and, across a midnight, not the last one.
+async fn settle_nights(
+    client: &mut Client,
+    world_id: Uuid,
+    glimpse: NaiveDate,
+    clock: Clock,
+) -> Result<Option<(Vec<Night>, Closed)>> {
+    let today = clock.now.date_naive();
+    if today <= glimpse {
+        return Ok(None);
+    }
+    let tx = client.transaction().await?;
+    let Some(mut ledger) = open_ledger(&tx, world_id, clock).await? else {
+        return Ok(None);
+    };
+    let done = ledger.night;
+    if !AtlasWorldState::claim_nights_in_tx(&tx, world_id, done, today).await? {
+        return Ok(None);
+    }
+    let mut nights = Vec::new();
+    for day in done.iter_days().skip(1).take_while(|day| *day <= today) {
+        let played = ledger.played_in(night::day_before(day)).await?;
+        let deeds = night::fall(&ledger.map, played, day);
+        nights.push(Night::of(day, played, &deeds));
+        let midnight = day.and_time(NaiveTime::MIN).and_utc();
+        ledger.write(None, deeds, midnight).await?;
+    }
+    let closed = ledger.close().await?;
+    tx.commit().await?;
+    Ok(Some((nights, closed)))
+}
+
 /// Bring in one ship, if it is still due.
 async fn bring_in(
     client: &mut Client,
@@ -222,7 +350,6 @@ async fn bring_in(
                 anyhow::bail!("atlas expedition {} landed twice", report.flown.id.0);
             }
             ledger.write(Some(me), deeds, landed_at).await?;
-            AtlasCaptain::note_flown_in_tx(&tx, world_id, me.0, now).await?;
             Homecoming::Expedition(report)
         }
         None => {

@@ -2,8 +2,8 @@
 //! which words and draws it (`late-ssh/src/app/atlas/service/public.rs`),
 //! and `late-web`, which lays it out (`late-web/src/pages/atlas`). Whatever
 //! is in here is public. There is no id of a user in it, nothing of what a
-//! sector that is not lit holds, and nothing of where one captain is or
-//! what they carry.
+//! sector that is not lit holds but the names given before the dark took it,
+//! and nothing of where one captain is or what they carry.
 //!
 //! This module owns every read and write of `atlas_public` and
 //! `atlas_public_pictures`. The game's own tables are `models/atlas.rs`'s.
@@ -25,6 +25,8 @@ pub struct AtlasPublicSnapshot {
     pub phase: AtlasPublicPhase,
     /// The map, row by row from the top, every row as long as the first.
     pub rows: Vec<Vec<AtlasPublicCell>>,
+    #[serde(default)]
+    pub front: AtlasPublicFront,
     /// The named finds, the newest first.
     pub finds: Vec<AtlasPublicFind>,
     /// How many more were found and have no name yet.
@@ -49,8 +51,22 @@ pub enum AtlasPublicPhase {
     },
 }
 
+/// Where the dark pushes back, each list by column and row from the top left.
+/// Beside the cells and not in them, so a page that does not know of it yet
+/// still reads the map.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AtlasPublicFront {
+    /// Lit, with the dark on them: lost the next night unless somebody holds
+    /// them or a base shelters them. Their cells are [`AtlasPublicCell::Lit`].
+    pub dim: Vec<AtlasPublicPlace>,
+    /// The house had them and the dark took them back. Their cells are dark
+    /// like any other, and what was named there keeps its name.
+    pub taken: Vec<AtlasPublicPlace>,
+}
+
 /// A sector. One that is not lit says that and no more, not even whether
-/// somebody has been there.
+/// somebody has been there: only of the ones the dark took it is known
+/// ([`AtlasPublicFront::taken`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AtlasPublicCell {

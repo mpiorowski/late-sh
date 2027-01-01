@@ -22,6 +22,7 @@ use super::rows::{self, HouseSnapshot};
 use crate::app::atlas::base::model::OutpostState;
 use crate::app::atlas::base::outpost;
 use crate::app::atlas::content::model::Habit;
+use crate::app::atlas::content::stations::StationId;
 use crate::app::atlas::expedition::Salvage;
 use crate::app::atlas::fight::model::{Fight, FightEnd};
 use crate::app::atlas::house::model::HouseMap;
@@ -81,6 +82,17 @@ pub(in crate::app::atlas) fn sector_with(away: u8, wanted: impl Fn(Encounter) ->
         .filter(|at| wanted(encounter::holds(&sky(), *at).encounter))
         .min_by_key(|at| at.distance(HOME))
         .expect("a sector like that")
+}
+
+/// The station nearest to home.
+pub(in crate::app::atlas) fn a_station() -> (Coord, StationId) {
+    let sky = sky();
+    let nearest = sky
+        .stations()
+        .iter()
+        .min_by_key(|station| station.at.distance(HOME));
+    let station = nearest.expect("every world has its stations");
+    (station.at, station.kind)
 }
 
 /// What an outpost at `at` takes to stand.
@@ -263,7 +275,7 @@ impl House {
             .ask(user, lease, CaptainCommand::Helm(order), now)
             .await
         {
-            Ok(CaptainDone::Helm(told)) => Ok(told),
+            Ok(CaptainDone::Helm { told, .. }) => Ok(told),
             Ok(other) => panic!("expected an answer from the helm, got {other:?}"),
             Err(refusal) => Err(refusal),
         }
@@ -331,6 +343,15 @@ impl House {
 
     /// The world is over, and the next one may open. The one that was.
     pub(in crate::app::atlas) async fn end_world(&self, now: DateTime<Utc>) -> AtlasWorld {
+        self.finish_world(now, now).await
+    }
+
+    /// The world is over, and the next one may open at `next_at`.
+    pub(in crate::app::atlas) async fn finish_world(
+        &self,
+        now: DateTime<Utc>,
+        next_at: DateTime<Utc>,
+    ) -> AtlasWorld {
         let mut client = self.test_db.db.get().await.expect("db client");
         let tx = client.transaction().await.expect("tx");
         let world = AtlasWorld::lock_open(&tx)
@@ -339,7 +360,7 @@ impl House {
             .expect("a world");
         let rest = AtlasRest {
             finished_at: now,
-            next_at: now,
+            next_at,
         };
         let finished = AtlasWorldState::finish_in_tx(&tx, world.id, rest).await;
         assert!(finished.expect("finish"));

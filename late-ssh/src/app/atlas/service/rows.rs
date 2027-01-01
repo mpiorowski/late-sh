@@ -22,7 +22,7 @@ use chrono::{DateTime, Utc};
 use late_core::models::atlas::{
     AtlasCaptain, AtlasCaptainParams, AtlasDeed, AtlasDefender, AtlasFind, AtlasGift, AtlasLease,
     AtlasOut, AtlasOutpost, AtlasOutpostLevel, AtlasPlace, AtlasRest, AtlasSector, AtlasSiege,
-    AtlasWorld, AtlasWorldState, AtlasWreck,
+    AtlasSurvey, AtlasWorld, AtlasWorldState, AtlasWreck,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -31,14 +31,14 @@ use uuid::Uuid;
 
 use super::lease::{Helm, LeaseId};
 use crate::app::atlas::base::model::{OutpostLevel, OutpostState};
-use crate::app::atlas::expedition::{Chart, Salvage};
+use crate::app::atlas::expedition::{Chart, Falls, Light, Salvage, Survey};
 use crate::app::atlas::house::ending;
 use crate::app::atlas::house::model::{
     AdriftOnMap, Deed, HouseMap, LogLine, OldSignal, OutpostOnMap, OwnedWreck, Siege, Tally, Voice,
     WorldPhase,
 };
 use crate::app::atlas::records::{
-    self, FindRecord, Giver, coord, salvage, site_slot, small, spot, stored_salvage,
+    self, FindRecord, Giver, Keeper, coord, salvage, site_slot, small, spot, stored_salvage,
 };
 use crate::app::atlas::ship::captain::{Captain, Whereabouts};
 use crate::app::atlas::ship::model::CrewName;
@@ -94,6 +94,8 @@ pub struct HouseSnapshot {
     pub defenders: HashMap<Coord, Vec<CaptainId>>,
     /// Where somebody of a crew died.
     pub memorials: HashMap<Coord, Vec<Memorial>>,
+    /// Who held a dim sector or took a lost one back, the first first.
+    pub keepers: HashMap<Coord, Vec<Keeper>>,
     /// Every ship that is out, the longest out first.
     pub out: Vec<ShipOut>,
     /// The last lines, the newest first.
@@ -170,6 +172,8 @@ pub(super) struct SnapshotRows {
     pub gifts: Vec<AtlasGift>,
     pub defenders: Vec<AtlasDefender>,
     pub crew_lost: Vec<AtlasDeed>,
+    /// The sectors that were won from the dark.
+    pub kept: Vec<AtlasDeed>,
     pub log: Vec<AtlasDeed>,
     /// The whole log, of a world that is finished.
     pub whole_log: Option<Vec<AtlasDeed>>,
@@ -187,10 +191,7 @@ pub(super) fn house_map(rows: &MapRows) -> Result<(HouseMap, Vec<Unread>)> {
     let mut opened = Vec::new();
     for sector in &rows.sectors {
         let at = coord(sector.at)?;
-        match sector.lit {
-            true => chart.light(at),
-            false => chart.scout(at),
-        }
+        chart.put(at, survey(sector.survey)?);
         if sector.lock_opened {
             opened.push(at);
         }
@@ -291,6 +292,7 @@ impl HouseSnapshot {
                 });
             }
         }
+        let keepers = records::keepers(&log(&rows.kept, &mut unread));
         let out = rows
             .map
             .out
@@ -309,6 +311,7 @@ impl HouseSnapshot {
             plates,
             defenders,
             memorials,
+            keepers,
             out,
             log,
             last_page,
@@ -336,6 +339,7 @@ impl HouseSnapshot {
         }
         all.extend(self.defenders.values().flatten());
         all.extend(self.memorials.values().flatten().filter_map(|m| m.captain));
+        all.extend(self.keepers.values().flatten().filter_map(|k| k.captain));
         all.extend(self.out.iter().map(|ship| ship.captain));
         all.extend(self.last_page.iter().map(|tally| tally.captain));
         for line in &self.log {
@@ -364,6 +368,10 @@ fn other_captain(deed: &Deed) -> Option<CaptainId> {
         | Deed::OutpostStood { .. }
         | Deed::OutpostRaised { .. }
         | Deed::WaveBeaten { .. }
+        | Deed::Held { .. }
+        | Deed::TakenBack { .. }
+        | Deed::WentDim { .. }
+        | Deed::Lost { .. }
         | Deed::VoiceBeaten { .. }
         | Deed::HeartBeaten
         | Deed::WorldOpened
@@ -538,6 +546,33 @@ pub(super) fn helm(lease: AtlasLease) -> Helm {
         since: lease.since,
         until: lease.until,
     }
+}
+
+/// With no hidden site found: the finds are read after it.
+fn survey(stored: AtlasSurvey) -> Result<Survey> {
+    let lit = |light, falls| -> Result<Survey> {
+        Ok(Survey::Lit {
+            light,
+            fell: fell(falls)?,
+            one_found: false,
+            two_found: false,
+        })
+    };
+    match stored {
+        AtlasSurvey::Scouted => Ok(Survey::Scouted),
+        AtlasSurvey::Lit { falls } => lit(Light::Steady, falls),
+        AtlasSurvey::Dim { falls } => lit(Light::Dim, falls),
+        AtlasSurvey::Taken { falls } => Ok(Survey::Taken {
+            fell: fell(falls)?.context("the dark has an atlas sector it never took")?,
+            one_found: false,
+            two_found: false,
+        }),
+    }
+}
+
+fn fell(stored: i16) -> Result<Option<Falls>> {
+    let times = u16::try_from(stored).context("reading how often an atlas sector fell")?;
+    Ok(Falls::new(times))
 }
 
 fn phase(rest: Option<AtlasRest>) -> WorldPhase {

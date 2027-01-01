@@ -149,32 +149,33 @@ pub(in crate::app::atlas) async fn run(
     let mut ledger = Ledger::open(&tx, world, asked.clock).await?;
     let done = match command {
         CaptainCommand::Helm(order) => {
+            in_time(asked)?;
             at_the_helm(&tx, world.id, asked, too_late()).await?;
             let luck = RollSeed(OsRng.next_u64());
             let (captain, map) = ledger.captain(me).await?;
-            let HelmDone { deeds, told } = flight::act(captain, me, map, order, asked.clock, luck)?;
-            // A launch or a jump is not play enough to count as active.
-            let lit = deeds.iter().any(|deed| matches!(deed, Deed::Lit { .. }));
+            let HelmDone { deeds, told, heard } =
+                flight::act(captain, me, map, order, asked.clock, luck)?;
+            ledger.note_play(me).await?;
             ledger.write(Some(me), deeds, now).await?;
-            if lit {
-                AtlasCaptain::note_flown_in_tx(&tx, world.id, me.0, now).await?;
-            }
-            CaptainDone::Helm(told)
+            CaptainDone::Helm { told, heard }
         }
         CaptainCommand::PassFuel { to, fuel } => {
+            in_time(asked)?;
             at_the_helm(&tx, world.id, asked, too_late()).await?;
             let phase = ledger.map.phase;
-            let HelmDone { deeds, told } = match ledger.pair(me, to).await? {
+            let HelmDone { deeds, told, heard } = match ledger.pair(me, to).await? {
                 Some((captain, stranded)) => flight::pass_fuel(captain, stranded, phase, to, fuel)?,
                 None => return Err(HelmRefusal::NobodyAdrift.into()),
             };
+            ledger.note_play(me).await?;
             ledger.write(Some(me), deeds, now).await?;
-            CaptainDone::Helm(told)
+            CaptainDone::Helm { told, heard }
         }
         CaptainCommand::FinishFight { fight } => {
             finish_fight(&tx, &mut ledger, world.id, asked, &fight).await?
         }
         CaptainCommand::Dock(order) => {
+            in_time(asked)?;
             at_the_helm(&tx, world.id, asked, too_late()).await?;
             let (captain, map) = ledger.captain(me).await?;
             dock::act(captain, map, order, now.date_naive())?;
@@ -184,14 +185,14 @@ pub(in crate::app::atlas) async fn run(
             in_time(asked)?;
             let (captain, map) = ledger.captain(me).await?;
             let given = outpost::start(captain, map, at, salvage)?;
-            AtlasCaptain::note_flown_in_tx(&tx, world.id, me.0, now).await?;
+            ledger.note_play(me).await?;
             paid(&mut ledger, me, at, given).await?
         }
         CaptainCommand::GiveOutpost { at, salvage } => {
             in_time(asked)?;
             let (captain, map) = ledger.captain(me).await?;
             let given = outpost::give(captain, map, at, salvage)?;
-            AtlasCaptain::note_flown_in_tx(&tx, world.id, me.0, now).await?;
+            ledger.note_play(me).await?;
             paid(&mut ledger, me, at, given).await?
         }
         CaptainCommand::Name { at, slot, name } => {
@@ -318,9 +319,12 @@ async fn at_the_helm(
     }
 }
 
-/// The same for what spends the bank without the helm, and so has no place
-/// in line. Asked with the world locked: whatever the player sends once
-/// nobody counts on this one comes after it, or finds it refused here.
+/// Whether anybody still counts on what was asked. Its place in line stops
+/// one that comes after the one sent in its stead, and not one that comes
+/// just before it, and what spends the bank without the helm has no place in
+/// line at all. Asked with the world locked: whatever the player sends once
+/// nobody counts on this one comes after it, or finds it refused here. Not
+/// asked of the end of a fight, which counts once however late it is.
 fn in_time(asked: Asked) -> Result<(), CaptainError> {
     match Instant::now() < asked.until {
         true => Ok(()),
@@ -346,13 +350,14 @@ async fn finish_fight(
     let no_fight = CaptainRefusal::NoFight;
     at_the_helm(tx, world_id, asked, CaptainError::Refused(no_fight)).await?;
     let (captain, map) = ledger.captain(me).await?;
-    let Some(HelmDone { deeds, told }) = flight::fight_over(captain, me, map, fight, asked.clock)
+    let Some(HelmDone { deeds, told, heard }) =
+        flight::fight_over(captain, me, map, fight, asked.clock)
     else {
         return Err(CaptainError::Refused(no_fight));
     };
+    ledger.note_play(me).await?;
     ledger.write(Some(me), deeds, now).await?;
-    AtlasCaptain::note_flown_in_tx(tx, world_id, me.0, now).await?;
-    Ok(CaptainDone::Helm(told))
+    Ok(CaptainDone::Helm { told, heard })
 }
 
 async fn paid(
@@ -427,6 +432,7 @@ pub(in crate::app::atlas) async fn read_house(
         gifts: AtlasGift::list(&tx, world.id).await?,
         defenders: AtlasSiege::list_defenders(&tx, world.id).await?,
         crew_lost: AtlasDeed::list_crew_lost(&tx, world.id).await?,
+        kept: AtlasDeed::list_kept(&tx, world.id).await?,
         log: AtlasDeed::list_last(&tx, world.id, rows::LOG_PAGE).await?,
         whole_log,
     };

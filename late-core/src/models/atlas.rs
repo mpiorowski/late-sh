@@ -19,8 +19,10 @@
 //! checkpoints of their fight are one conditional `UPDATE` of one row each
 //! and take no lock.
 
+use std::ops::Range;
+
 use anyhow::Result;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde_json::Value;
 use tokio_postgres::{GenericClient, Row, Transaction};
 use uuid::Uuid;
@@ -93,14 +95,15 @@ impl AtlasWorld {
         Self::find_open(tx).await
     }
 
-    /// Open a world. The caller holds [`Self::lock_open`] and found none.
+    /// Open a world. The caller holds [`Self::lock_open`] and found none. Its
+    /// first night is the one the next day begins with.
     pub async fn raise_in_tx(tx: &Transaction<'_>, seed: i64, now: DateTime<Utc>) -> Result<Self> {
         let row = tx
             .query_one(
-                "INSERT INTO atlas_worlds (seed, status, opened_at)
-                 VALUES ($1, 'open', $2)
+                "INSERT INTO atlas_worlds (seed, status, opened_at, night)
+                 VALUES ($1, 'open', $2, $3)
                  RETURNING *",
-                &[&seed, &now],
+                &[&seed, &now, &now.date_naive()],
             )
             .await?;
         Ok(Self::from(row))
@@ -114,6 +117,8 @@ pub struct AtlasWorldState {
     pub signal: Option<Value>,
     /// Set while the world is over and the next one has not opened.
     pub rest: Option<AtlasRest>,
+    /// The last day whose night was done.
+    pub night: NaiveDate,
 }
 
 /// The days between a world that is over and the next one.
@@ -133,6 +138,7 @@ impl From<Row> for AtlasWorldState {
                 finished_at,
                 next_at: row.get("next_at"),
             }),
+            night: row.get("night"),
         }
     }
 }
@@ -141,7 +147,7 @@ impl AtlasWorldState {
     pub async fn find(client: &impl GenericClient, world_id: Uuid) -> Result<Self> {
         let row = client
             .query_one(
-                "SELECT signal, finished_at, next_at FROM atlas_worlds WHERE id = $1",
+                "SELECT signal, finished_at, next_at, night FROM atlas_worlds WHERE id = $1",
                 &[&world_id],
             )
             .await?;
@@ -164,6 +170,27 @@ impl AtlasWorldState {
             )
             .await?;
         Ok(moved == 1)
+    }
+
+    /// Claim every night after the one of `from`, which was read as the last
+    /// one done, up to the one of `to`. False when somebody did one since, the
+    /// world is over or `to` is no later: then none of them is the caller's,
+    /// and the last one done never moves back.
+    pub async fn claim_nights_in_tx(
+        tx: &Transaction<'_>,
+        world_id: Uuid,
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> Result<bool> {
+        let claimed = tx
+            .execute(
+                "UPDATE atlas_worlds SET night = $3
+                 WHERE id = $1 AND night = $2 AND night < $3
+                   AND status = 'open' AND finished_at IS NULL",
+                &[&world_id, &from, &to],
+            )
+            .await?;
+        Ok(claimed == 1)
     }
 
     /// The heart fell. False when the world was over already.
@@ -474,16 +501,48 @@ impl AtlasGift {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AtlasSector {
     pub at: AtlasSpot,
-    /// False for one that is only scouted.
-    pub lit: bool,
+    pub survey: AtlasSurvey,
     pub lock_opened: bool,
+}
+
+/// How a sector stands. `falls` is how often the dark took it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AtlasSurvey {
+    Scouted,
+    Lit {
+        falls: i16,
+    },
+    /// Lit, with the dark on it.
+    Dim {
+        falls: i16,
+    },
+    /// The dark has it.
+    Taken {
+        falls: i16,
+    },
+}
+
+impl From<&Row> for AtlasSurvey {
+    fn from(row: &Row) -> Self {
+        let lit_at: Option<DateTime<Utc>> = row.get("lit_at");
+        let dark: Option<&str> = row.get("dark");
+        let falls = row.get("falls");
+        match (lit_at, dark) {
+            // And nothing beside it: `atlas_sectors_dark_comes_for_light`.
+            (None, _) => Self::Scouted,
+            (Some(_), None) => Self::Lit { falls },
+            (Some(_), Some("dim")) => Self::Dim { falls },
+            (Some(_), Some("taken")) => Self::Taken { falls },
+            (Some(_), Some(other)) => panic!("unknown dark on an atlas sector: {other}"),
+        }
+    }
 }
 
 impl AtlasSector {
     pub async fn list(client: &impl GenericClient, world_id: Uuid) -> Result<Vec<Self>> {
         let rows = client
             .query(
-                "SELECT x, y, lit_at IS NOT NULL AS lit, lock_opened_at IS NOT NULL AS lock_opened
+                "SELECT x, y, lit_at, dark, falls, lock_opened_at IS NOT NULL AS lock_opened
                  FROM atlas_sectors WHERE world_id = $1 ORDER BY y, x",
                 &[&world_id],
             )
@@ -495,7 +554,7 @@ impl AtlasSector {
                     x: row.get("x"),
                     y: row.get("y"),
                 },
-                lit: row.get("lit"),
+                survey: AtlasSurvey::from(&row),
                 lock_opened: row.get("lock_opened"),
             })
             .collect())
@@ -512,7 +571,8 @@ impl AtlasSector {
         Ok(())
     }
 
-    /// Light a sector. False when it was lit.
+    /// Light a sector nobody has lit. False when somebody had, although the
+    /// dark may have it since ([`Self::take_back_in_tx`]).
     pub async fn light_in_tx(
         tx: &Transaction<'_>,
         world_id: Uuid,
@@ -528,6 +588,84 @@ impl AtlasSector {
             )
             .await?;
         Ok(lit == 1)
+    }
+
+    /// The dark is on these, which are lit: with a row or not, for a find
+    /// lights a sector too. On how many it was not before.
+    pub async fn dim_in_tx(
+        tx: &Transaction<'_>,
+        world_id: Uuid,
+        sectors: &[AtlasSpot],
+        now: DateTime<Utc>,
+    ) -> Result<u64> {
+        let (xs, ys) = columns(sectors);
+        let dimmed = tx
+            .execute(
+                "INSERT INTO atlas_sectors (world_id, x, y, lit_at, dark)
+                 SELECT $1::UUID, x, y, $4::TIMESTAMPTZ, 'dim'
+                 FROM UNNEST($2::SMALLINT[], $3::SMALLINT[]) AS s (x, y)
+                 ON CONFLICT (world_id, x, y)
+                 DO UPDATE SET lit_at = COALESCE(atlas_sectors.lit_at, EXCLUDED.lit_at),
+                               dark = 'dim'
+                 WHERE atlas_sectors.dark IS NULL",
+                &[&world_id, &xs, &ys, &now],
+            )
+            .await?;
+        Ok(dimmed)
+    }
+
+    /// The dark takes these, which are lit, as in [`Self::dim_in_tx`]. How
+    /// many it did not have before.
+    pub async fn take_in_tx(
+        tx: &Transaction<'_>,
+        world_id: Uuid,
+        sectors: &[AtlasSpot],
+        now: DateTime<Utc>,
+    ) -> Result<u64> {
+        let (xs, ys) = columns(sectors);
+        let taken = tx
+            .execute(
+                "INSERT INTO atlas_sectors (world_id, x, y, lit_at, dark, falls)
+                 SELECT $1::UUID, x, y, $4::TIMESTAMPTZ, 'taken', 1
+                 FROM UNNEST($2::SMALLINT[], $3::SMALLINT[]) AS s (x, y)
+                 ON CONFLICT (world_id, x, y)
+                 DO UPDATE SET lit_at = COALESCE(atlas_sectors.lit_at, EXCLUDED.lit_at),
+                               dark = 'taken',
+                               falls = atlas_sectors.falls + 1
+                 WHERE atlas_sectors.dark IS DISTINCT FROM 'taken'",
+                &[&world_id, &xs, &ys, &now],
+            )
+            .await?;
+        Ok(taken)
+    }
+
+    /// Hold a dim sector. False when it is not dim: somebody was first.
+    pub async fn hold_in_tx(tx: &Transaction<'_>, world_id: Uuid, at: AtlasSpot) -> Result<bool> {
+        let held = tx
+            .execute(
+                "UPDATE atlas_sectors SET dark = NULL
+                 WHERE world_id = $1 AND x = $2 AND y = $3 AND dark = 'dim'",
+                &[&world_id, &at.x, &at.y],
+            )
+            .await?;
+        Ok(held == 1)
+    }
+
+    /// Take a sector back. False when the dark has not got it: somebody was
+    /// first.
+    pub async fn take_back_in_tx(
+        tx: &Transaction<'_>,
+        world_id: Uuid,
+        at: AtlasSpot,
+    ) -> Result<bool> {
+        let taken_back = tx
+            .execute(
+                "UPDATE atlas_sectors SET dark = NULL
+                 WHERE world_id = $1 AND x = $2 AND y = $3 AND dark = 'taken'",
+                &[&world_id, &at.x, &at.y],
+            )
+            .await?;
+        Ok(taken_back == 1)
     }
 
     /// Open the lock on a sector, once. False when somebody had.
@@ -550,6 +688,11 @@ impl AtlasSector {
             .await?;
         Ok(opened == 1)
     }
+}
+
+/// The columns and the rows of `sectors`, for `UNNEST`.
+fn columns(sectors: &[AtlasSpot]) -> (Vec<i16>, Vec<i16>) {
+    sectors.iter().map(|at| (at.x, at.y)).unzip()
 }
 
 /// Where a captain's ship is, as a query asks for it.
@@ -907,8 +1050,8 @@ impl AtlasCaptain {
         Ok(())
     }
 
-    /// They played just now: a fight ended, a sector lit, an expedition landed
-    /// or salvage given to an outpost.
+    /// They played just now: gave the ship an order, passed fuel on, ended a
+    /// fight or gave salvage to an outpost.
     pub async fn note_flown_in_tx(
         tx: &Transaction<'_>,
         world_id: Uuid,
@@ -932,6 +1075,22 @@ impl AtlasCaptain {
             .query_one(
                 "SELECT count(DISTINCT user_id) AS flown FROM atlas_captains WHERE flown_at >= $1",
                 &[&since],
+            )
+            .await?;
+        Ok(row.get("flown"))
+    }
+
+    /// How many captains of this world last played in it within `window`.
+    pub async fn count_flown_in_world(
+        client: &impl GenericClient,
+        world_id: Uuid,
+        window: Range<DateTime<Utc>>,
+    ) -> Result<i64> {
+        let row = client
+            .query_one(
+                "SELECT count(*) AS flown FROM atlas_captains
+                 WHERE world_id = $1 AND flown_at >= $2 AND flown_at < $3",
+                &[&world_id, &window.start, &window.end],
             )
             .await?;
         Ok(row.get("flown"))
@@ -1552,6 +1711,19 @@ impl AtlasDeed {
             .query(
                 "SELECT id, captain_id, deed, happened_at FROM atlas_deeds
                  WHERE world_id = $1 AND deed ? 'crew_lost' ORDER BY happened_at, id",
+                &[&world_id],
+            )
+            .await?;
+        Ok(rows.iter().map(Self::from).collect())
+    }
+
+    /// Every time somebody won a sector from the dark, the oldest first.
+    pub async fn list_kept(client: &impl GenericClient, world_id: Uuid) -> Result<Vec<Self>> {
+        let rows = client
+            .query(
+                "SELECT id, captain_id, deed, happened_at FROM atlas_deeds
+                 WHERE world_id = $1 AND deed ?| ARRAY['held', 'taken_back']
+                 ORDER BY happened_at, id",
                 &[&world_id],
             )
             .await?;

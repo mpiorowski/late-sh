@@ -18,6 +18,7 @@ use crate::app::atlas::content::hulls::HullId;
 use crate::app::atlas::content::locks::LockId;
 use crate::app::atlas::content::parts::PartId;
 use crate::app::atlas::content::signal::VoiceId;
+use crate::app::atlas::content::stations::StationId;
 use crate::app::atlas::expedition::{Fuel, Salvage};
 use crate::app::atlas::fight::model::FightEnd;
 use crate::app::atlas::house::model::{Deed, OldSignal};
@@ -269,4 +270,5 @@ fn what_was_stored_before_reads_back() {
     every::<HullId>(&stored, "hulls");
     every::<ConditionId>(&stored, "conditions");
     every::<VoiceId>(&stored, "voices");
+    every::<StationId>(&stored, "stations");
 }

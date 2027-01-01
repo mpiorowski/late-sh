@@ -518,6 +518,8 @@ pub enum AtlasBeat {
     VoyageDocked,
     HandedOver,
     SentOut,
+    Bought,
+    TowCalled,
     DockWork,
     ReportRead,
     Scouted,
@@ -530,6 +532,11 @@ pub enum AtlasBeat {
     FuelPassed,
     OutpostRaised,
     WaveBeaten,
+    SectorHeld,
+    SectorTakenBack,
+    SectorsDim,
+    SectorsLost,
+    NightDone,
     VoiceBeaten,
     HeartBeaten,
     WorldOpened,
@@ -542,6 +549,8 @@ pub enum AtlasBeat {
     HeartShut,
     WorldEnded,
     ExpeditionWon,
+    ExpeditionHeld,
+    ExpeditionTookBack,
     ExpeditionEvent,
     ExpeditionStill,
     ExpeditionTurnedBack,
@@ -564,6 +573,7 @@ pub enum AtlasBeat {
     HelmFailed,
     CheckpointFailed,
     HouseSettleFailed,
+    NightFailed,
     PublicWriteFailed,
     EncounterUnreadable,
     CaptainUnreadable,
@@ -571,6 +581,15 @@ pub enum AtlasBeat {
     WreckUnreadable,
     SiegeUnreadable,
     DeedUnreadable,
+}
+
+/// What became of a sector of the atlas at the edge of the light.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AtlasGround {
+    Dimmed,
+    Lost,
+    Held,
+    TakenBack,
 }
 
 /// The Old Signal's chips after a kill (`fight/svc.rs::pay_mark`): `Paid`
@@ -973,7 +992,7 @@ pub enum VizWireBands {
 
 #[cfg(feature = "otel")]
 mod inner {
-    use super::AtlasBeat;
+    use super::{AtlasBeat, AtlasGround};
     use std::sync::{Arc, OnceLock};
 
     use late_core::models::user::{AsciiPiece, AsciiSelection};
@@ -1787,6 +1806,16 @@ mod inner {
             FieldRefusal::MarkCap { .. } => "mark_cap",
             FieldRefusal::NotOpenYet { .. } => "not_open_yet",
         }
+    }
+
+    fn atlas_ground_total() -> &'static Counter<u64> {
+        static METRIC: OnceLock<Counter<u64>> = OnceLock::new();
+        METRIC.get_or_init(|| {
+            meter()
+                .u64_counter("late_ssh_atlas_ground_total")
+                .with_description("atlas sectors gone dim, lost to the dark, held and taken back")
+                .build()
+        })
     }
 
     fn atlas_total() -> &'static Counter<u64> {
@@ -2962,6 +2991,8 @@ mod inner {
             AtlasBeat::VoyageDocked => "voyage_docked",
             AtlasBeat::HandedOver => "handed_over",
             AtlasBeat::SentOut => "sent_out",
+            AtlasBeat::Bought => "bought",
+            AtlasBeat::TowCalled => "tow_called",
             AtlasBeat::DockWork => "dock_work",
             AtlasBeat::ReportRead => "report_read",
             AtlasBeat::Scouted => "scouted",
@@ -2974,6 +3005,11 @@ mod inner {
             AtlasBeat::FuelPassed => "fuel_passed",
             AtlasBeat::OutpostRaised => "outpost_raised",
             AtlasBeat::WaveBeaten => "wave_beaten",
+            AtlasBeat::SectorHeld => "sector_held",
+            AtlasBeat::SectorTakenBack => "sector_taken_back",
+            AtlasBeat::SectorsDim => "sectors_dim",
+            AtlasBeat::SectorsLost => "sectors_lost",
+            AtlasBeat::NightDone => "night_done",
             AtlasBeat::VoiceBeaten => "voice_beaten",
             AtlasBeat::HeartBeaten => "heart_beaten",
             AtlasBeat::WorldOpened => "world_opened",
@@ -2986,6 +3022,8 @@ mod inner {
             AtlasBeat::HeartShut => "heart_shut",
             AtlasBeat::WorldEnded => "world_ended",
             AtlasBeat::ExpeditionWon => "expedition_won",
+            AtlasBeat::ExpeditionHeld => "expedition_held",
+            AtlasBeat::ExpeditionTookBack => "expedition_took_back",
             AtlasBeat::ExpeditionEvent => "expedition_event",
             AtlasBeat::ExpeditionStill => "expedition_still",
             AtlasBeat::ExpeditionTurnedBack => "expedition_turned_back",
@@ -3008,6 +3046,7 @@ mod inner {
             AtlasBeat::HelmFailed => "helm_failed",
             AtlasBeat::CheckpointFailed => "checkpoint_failed",
             AtlasBeat::HouseSettleFailed => "house_settle_failed",
+            AtlasBeat::NightFailed => "night_failed",
             AtlasBeat::PublicWriteFailed => "public_write_failed",
             AtlasBeat::EncounterUnreadable => "encounter_unreadable",
             AtlasBeat::CaptainUnreadable => "captain_unreadable",
@@ -3020,6 +3059,22 @@ mod inner {
 
     pub fn record_atlas(beat: AtlasBeat) {
         atlas_total().add(1, &[KeyValue::new("beat", atlas_beat_label(beat))]);
+    }
+
+    fn atlas_ground_label(ground: AtlasGround) -> &'static str {
+        match ground {
+            AtlasGround::Dimmed => "dimmed",
+            AtlasGround::Lost => "lost",
+            AtlasGround::Held => "held",
+            AtlasGround::TakenBack => "taken_back",
+        }
+    }
+
+    pub fn record_atlas_ground(ground: AtlasGround, sectors: usize) {
+        atlas_ground_total().add(
+            sectors as u64,
+            &[KeyValue::new("ground", atlas_ground_label(ground))],
+        );
     }
 
     pub fn record_deadchannel_ring(beat: RingBeat) {
@@ -5632,7 +5687,7 @@ mod inner {
 
 #[cfg(not(feature = "otel"))]
 mod inner {
-    use super::AtlasBeat;
+    use super::{AtlasBeat, AtlasGround};
     use late_core::models::user::{AsciiPiece, AsciiSelection};
 
     use super::BartenderMemoryWrite;
@@ -5699,6 +5754,7 @@ mod inner {
     pub fn record_deadchannel_lounge(_beat: LoungeBeat) {}
     pub fn record_deadchannel_ring(_beat: RingBeat) {}
     pub fn record_atlas(_beat: AtlasBeat) {}
+    pub fn record_atlas_ground(_ground: AtlasGround, _sectors: usize) {}
     pub fn record_presence(_beat: PresenceWire) {}
     pub fn record_presence_records(_scope: PresenceScope, _count: usize) {}
     pub fn record_runner_door(_door: RunnerDoor) {}
