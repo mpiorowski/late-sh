@@ -4,7 +4,7 @@ use crate::app::{
     common::primitives::Banner,
     hub::aquarium::state::CutOutcome,
     hub::shop::state::RoomEffectTarget,
-    input::{MouseButton, MouseEvent, MouseEventKind, ParsedInput},
+    input::{MouseButton, MouseEvent, MouseEventKind, ParsedInput, insert_pasted_text},
     state::App,
 };
 
@@ -50,6 +50,10 @@ pub(crate) fn handle_input(app: &mut App, event: &ParsedInput) -> bool {
                 }
             }
             ParsedInput::Byte(0x7F | 0x08) => app.shop_state.backspace_custom_title(),
+            ParsedInput::Paste(pasted) => {
+                let text = custom_title_paste_text(pasted);
+                app.shop_state.paste_custom_title(&text);
+            }
             ParsedInput::Char(ch) => app.shop_state.push_custom_title_char(*ch),
             ParsedInput::Byte(byte) if byte.is_ascii_graphic() || *byte == b' ' => {
                 app.shop_state.push_custom_title_char(*byte as char);
@@ -182,6 +186,14 @@ pub(crate) fn handle_input(app: &mut App, event: &ParsedInput) -> bool {
     }
 }
 
+fn custom_title_paste_text(pasted: &[u8]) -> String {
+    let mut text = String::new();
+    insert_pasted_text(pasted, |ch| {
+        text.push(if ch == '\n' { ' ' } else { ch });
+    });
+    text
+}
+
 fn current_room_effect_target(app: &App) -> Option<RoomEffectTarget> {
     let room_id = app.chat.selected_room_id?;
     let (room, _) = app.chat.rooms.iter().find(|(room, _)| room.id == room_id)?;
@@ -258,3 +270,7 @@ fn cut_sprout(app: &mut App) {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "input_test.rs"]
+mod input_test;

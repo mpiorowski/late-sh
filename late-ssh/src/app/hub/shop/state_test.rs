@@ -417,6 +417,18 @@ fn custom_title_enter_arms_a_prompt_that_stops_at_the_render_cap() {
 }
 
 #[test]
+fn pasted_custom_title_is_capped_like_typing() {
+    let mut state = ShopState::for_test_snapshot(snapshot_with(vec![custom_title_item()]));
+    assert!(state.activate_selected(None).is_some());
+
+    state.paste_custom_title("the last honest night clerk");
+
+    let pending = state.pending_custom_title().expect("prompt armed");
+    assert_eq!(pending.len(), TITLE_MAX_LEN);
+    assert_eq!(pending.input, "the last honest nigh");
+}
+
+#[test]
 fn a_custom_title_is_never_sold_without_a_screen_to_check_it() {
     let mut snapshot = snapshot_with(vec![custom_title_item()]);
     snapshot.custom_titles_available = false;

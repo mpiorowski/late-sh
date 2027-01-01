@@ -564,6 +564,14 @@ impl ShopState {
         }
     }
 
+    /// Append pasted title text, stopping at the same render cap as typing so
+    /// a long clipboard never produces a title the purchase would refuse.
+    pub(crate) fn paste_custom_title(&mut self, text: &str) {
+        for ch in text.chars() {
+            self.push_custom_title_char(ch);
+        }
+    }
+
     pub(crate) fn backspace_custom_title(&mut self) {
         if let Some(pending) = &mut self.pending_custom_title {
             pending.input.pop();
