@@ -20,7 +20,14 @@ fn snapshot(key: &ItemKey, started_at_ms: i64) -> Snapshot {
 fn track(key: &ItemKey, start_s: u64) -> Option<Track> {
     Some(Track {
         key: key.clone(),
-        start_s,
+        start: Start::At(start_s),
+    })
+}
+
+fn live_track(key: &ItemKey) -> Option<Track> {
+    Some(Track {
+        key: key.clone(),
+        start: Start::Live,
     })
 }
 
@@ -153,7 +160,7 @@ fn a_stream_and_the_fallback_start_from_the_top_and_restart() {
         ..snapshot(&live, 1_000_000)
     }));
     follower.load_video(live.clone(), true, now);
-    assert_eq!(follower.wanted(now, 1_500_000), track(&live, 0));
+    assert_eq!(follower.wanted(now, 1_500_000), live_track(&live));
     assert!(follower.restarts(&live));
 
     // The queue empties and the fallback source is loaded, with no queue
@@ -356,7 +363,6 @@ fn a_picture_names_every_rectangle_it_may_have_left_a_frame_in() {
         },
     );
     assert_eq!(Picture::Down.left_in(), [None, None]);
-    assert_eq!(Picture::Refused.left_in(), [None, None]);
     assert_eq!(Picture::Up(old).left_in(), [Some(old), None]);
     assert_eq!(
         Picture::Moving {
@@ -379,13 +385,12 @@ fn a_picture_names_every_rectangle_it_may_have_left_a_frame_in() {
 #[test]
 fn the_format_that_played_is_kept() {
     let mut latch = Latch::default();
-    assert_eq!(latch.first_rung(true), Rung::Muxed);
-    assert_eq!(latch.first_rung(false), Rung::Audio);
+    assert_eq!(latch.first_rung(), Rung::Audio);
     latch.played(Rung::Audio);
-    assert_eq!(latch.first_rung(false), Rung::Audio);
+    assert_eq!(latch.first_rung(), Rung::Audio);
     // The audio format failed here and the muxed one played.
     latch.played(Rung::Muxed);
-    assert_eq!(latch.first_rung(false), Rung::Muxed);
+    assert_eq!(latch.first_rung(), Rung::Muxed);
 }
 
 #[test]
@@ -543,7 +548,6 @@ fn queue_mpv_args_start_heard_and_unseen() {
         rung: Rung::Muxed,
         start_s: 42,
         volume_percent: 30,
-        use_shm: true,
         ytdlp_override: None,
         ipc_path: Path::new("/run/user/1000/late-queue-42.sock"),
         log_path: Path::new("/home/a/.local/state/late/queue.log"),
@@ -557,9 +561,6 @@ fn queue_mpv_args_start_heard_and_unseen() {
             "--log-file=/home/a/.local/state/late/queue.log",
             "--vo=null",
             "--vid=no",
-            "--vo-kitty-use-shm=yes",
-            "--vo-kitty-alt-screen=no",
-            "--vo-kitty-config-clear=no",
             "--ytdl=yes",
             "--ytdl-format=best[height<=360]/bestvideo[height<=360]+bestaudio/best",
             "--start=42",
@@ -579,7 +580,6 @@ fn queue_mpv_args_for_sound_only_from_the_top_with_a_ytdlp_override() {
         rung: Rung::Audio,
         start_s: 0,
         volume_percent: 100,
-        use_shm: false,
         ytdlp_override: Some(Path::new("/opt/yt-dlp")),
         ipc_path: Path::new("/tmp/late-queue-7.sock"),
         log_path: Path::new("/tmp/queue.log"),
@@ -593,9 +593,6 @@ fn queue_mpv_args_for_sound_only_from_the_top_with_a_ytdlp_override() {
             "--log-file=/tmp/queue.log",
             "--vo=null",
             "--vid=no",
-            "--vo-kitty-use-shm=no",
-            "--vo-kitty-alt-screen=no",
-            "--vo-kitty-config-clear=no",
             "--ytdl=yes",
             "--ytdl-format=bestaudio/best",
             "--script-opts=ytdl_hook-ytdl_path=/opt/yt-dlp",
@@ -608,42 +605,64 @@ fn queue_mpv_args_for_sound_only_from_the_top_with_a_ytdlp_override() {
     );
 }
 
-/// The picture comes up with the video track on before the output swap,
-/// and goes down output first so mpv's teardown reaches the relay.
+/// The picture is a second mpv: no sound, its video track on from the
+/// start (mpv ends a file with no track at all), drawing nowhere until it
+/// is placed, and holding its last frame so only the sound ends a track.
 #[test]
-fn the_picture_is_shown_and_hidden_over_the_socket() {
-    let rect = VideoRect {
-        left: 3,
-        top: 10,
-        cols: 18,
-        rows: 5,
-    };
-    // 200x50 cells of 10x20 pixels.
-    let tty = TtySize::new(200, 50, 2000, 1000).unwrap();
-    let shown: Vec<String> = show_commands(rect, tty)
-        .iter()
-        .map(Value::to_string)
-        .collect();
+fn picture_mpv_args_start_silent_and_unseen_where_the_sound_is() {
+    let args = picture_mpv_args(&PictureLaunch {
+        url: "https://www.youtube.com/watch?v=r6L-GUOAhGo",
+        start_s: 42,
+        use_shm: true,
+        ytdlp_override: Some(Path::new("/opt/yt-dlp")),
+        ipc_path: Path::new("/run/user/1000/late-queue-picture-42.sock"),
+        log_path: Path::new("/home/a/.local/state/late/queue-picture.log"),
+    });
     assert_eq!(
-        shown,
-        [
-            r#"{"command":["set_property","vid","auto"]}"#,
-            r#"{"command":["set_property","vo-kitty-left",4]}"#,
-            r#"{"command":["set_property","vo-kitty-top",11]}"#,
-            r#"{"command":["set_property","vo-kitty-cols",18]}"#,
-            r#"{"command":["set_property","vo-kitty-rows",5]}"#,
-            r#"{"command":["set_property","vo-kitty-width",180]}"#,
-            r#"{"command":["set_property","vo-kitty-height",100]}"#,
-            r#"{"command":["set_property","vo","null"]}"#,
-            r#"{"command":["set_property","vo","kitty"]}"#,
-        ]
+        args,
+        os_args(&[
+            "--no-config",
+            "--really-quiet",
+            "--terminal=no",
+            "--log-file=/home/a/.local/state/late/queue-picture.log",
+            "--vo=null",
+            "--aid=no",
+            "--vo-kitty-use-shm=yes",
+            "--vo-kitty-alt-screen=no",
+            "--vo-kitty-config-clear=no",
+            "--ytdl=yes",
+            "--ytdl-format=best[height<=360]/bestvideo[height<=360]",
+            "--start=42",
+            "--script-opts=ytdl_hook-ytdl_path=/opt/yt-dlp",
+            "--keep-open=yes",
+            // Without it a picture that reached its end stays paused when
+            // it is moved back to the sound.
+            "--keep-open-pause=no",
+            "--input-ipc-server=/run/user/1000/late-queue-picture-42.sock",
+            "--",
+            "https://www.youtube.com/watch?v=r6L-GUOAhGo",
+        ])
     );
+}
+
+/// The sound's mpv is never told anything about video, so a picture that
+/// comes and goes cannot make it seek: hiding only swaps the picture's
+/// own output, and its video track stays on.
+#[test]
+fn the_picture_is_hidden_by_its_output_alone() {
     let hidden: Vec<String> = hide_commands().iter().map(Value::to_string).collect();
-    assert_eq!(
-        hidden,
-        [
-            r#"{"command":["set_property","vo","null"]}"#,
-            r#"{"command":["set_property","vid","no"]}"#,
-        ]
-    );
+    assert_eq!(hidden, [r#"{"command":["set_property","vo","null"]}"#]);
+}
+
+/// The picture runs on its own clock: it is moved up to the sound when the
+/// two are apart, a little ahead for the seek's own cost, and left alone
+/// when they are close.
+#[test]
+fn a_picture_that_drifted_is_moved_up_to_the_sound() {
+    // It starts seconds behind.
+    assert_eq!(picture_sync_target(64.0, 60.0), Some(64.5));
+    // The sound waited for the network and the picture ran ahead.
+    assert_eq!(picture_sync_target(60.0, 63.5), Some(60.5));
+    assert_eq!(picture_sync_target(60.0, 58.5), None);
+    assert_eq!(picture_sync_target(60.0, 61.0), None);
 }

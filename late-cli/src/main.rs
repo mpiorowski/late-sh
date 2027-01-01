@@ -476,7 +476,6 @@ async fn run_ws_pairing(
     let mut youtube = youtube::YoutubePlayback::new(youtube::YoutubeSetup {
         choice: config.youtube_player,
         tools_found: queue_tools_found,
-        can_draw: client.video_blockers.is_empty(),
         tools: queue_tools,
         latch: Arc::clone(youtube_latch),
         webview: WebviewPlaybackController::new(

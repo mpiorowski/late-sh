@@ -376,6 +376,16 @@ impl VideoTools {
             ..self.clone()
         }
     }
+
+    /// The same tools for the queue's picture, a second mpv beside the
+    /// queue's sound: again its own socket and its own log.
+    pub(super) fn for_queue_picture(&self) -> Self {
+        Self {
+            ipc_path: runtime_socket_path("late-queue-picture"),
+            log_path: state_log_path("LATE_QUEUE_PICTURE_LOG", "queue-picture.log"),
+            ..self.clone()
+        }
+    }
 }
 
 pub(super) struct VideoProbe {

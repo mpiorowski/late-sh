@@ -173,8 +173,10 @@ embedded webview helper. It also falls back to the helper for the rest of that
 run when mpv cannot play the first track it tries or fails two different tracks
 in a row; one bad track among good ones is only skipped. `--youtube-player mpv|webview|auto` (or
 `LATE_YOUTUBE_PLAYER`, or `youtube-player` in the config file) picks one
-yourself. The queue's mpv logs to `$XDG_STATE_HOME/late/queue.log` or
-`~/.local/state/late/queue.log` (override with `LATE_QUEUE_LOG`). A stale
+yourself. The queue's sound is one mpv and its picture another, so showing or
+hiding the picture never touches what you hear. They log to `queue.log` and
+`queue-picture.log` in `$XDG_STATE_HOME/late/` or `~/.local/state/late/`
+(override with `LATE_QUEUE_LOG` and `LATE_QUEUE_PICTURE_LOG`). A stale
 `yt-dlp` is the usual reason mpv stops playing YouTube: update it, and make
 sure the new one is the first on your `PATH`.
 

@@ -1216,11 +1216,19 @@ async fn handle_pair_control(
                 cols,
                 rows,
             };
-            log_queue_outcomes(youtube.set_seat(Some(rect), video.holds_play()).await);
+            log_queue_outcomes(
+                youtube
+                    .set_seat(Some(rect), video.holds_play(), Instant::now())
+                    .await,
+            );
             Ok(false)
         }
         PairControlMessage::QueueHide => {
-            log_queue_outcomes(youtube.set_seat(None, video.holds_play()).await);
+            log_queue_outcomes(
+                youtube
+                    .set_seat(None, video.holds_play(), Instant::now())
+                    .await,
+            );
             Ok(false)
         }
         PairControlMessage::NowPlayingUpdate { mounts } => {
@@ -1335,7 +1343,9 @@ async fn handle_pair_control(
             // music it plays on, unseen.
             match sound {
                 StreamSound::Stream => silence_for_video(true, playback, youtube),
-                StreamSound::Music => log_queue_outcomes(youtube.yield_screen().await),
+                StreamSound::Music => {
+                    log_queue_outcomes(youtube.yield_screen(Instant::now()).await)
+                }
             }
             let ticket = StreamTicket {
                 livekit_url,
