@@ -355,8 +355,8 @@ fn quote(
             let mut price = ware.price;
             match &ware.good {
                 Good::Item(_) => fresh(bought)?,
+                // As often as they are asked for: a rack is filled in one go.
                 Good::Spikes(_) => {
-                    fresh(bought)?;
                     needed(u32::from(spec.spikes.0.saturating_sub(ship.spikes.0)))?;
                 }
                 // At home somebody always signs on to a ship that is short of
@@ -558,8 +558,13 @@ fn apply(captain: &mut Captain, change: Change) {
             captain.bank = Salvage(captain.bank.0.saturating_add(pays.0));
         }
         Change::Buy { base, slot, good } => {
-            if !captain.today.bought.contains(&(base, slot)) {
-                captain.today.bought.push((base, slot));
+            match good {
+                Good::Item(_) | Good::Crew(_) | Good::Design(_) => {
+                    if !captain.today.bought.contains(&(base, slot)) {
+                        captain.today.bought.push((base, slot));
+                    }
+                }
+                Good::Spikes(_) => {}
             }
             match good {
                 Good::Item(item) => captain.locker.push(item),

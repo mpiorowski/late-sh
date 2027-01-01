@@ -2,7 +2,8 @@
 //! function of the world, the base, how far it is built and the day, so
 //! nothing of it is stored and every captain sees the same.
 //!
-//! What a captain has bought is on the captain (`Today::bought`).
+//! What a captain has bought is on the captain (`Today::bought`): each thing on
+//! a shelf once a day, but spikes as often as they are asked for.
 
 use chrono::{Datelike, NaiveDate};
 
