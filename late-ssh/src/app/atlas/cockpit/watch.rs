@@ -7,7 +7,9 @@ use chrono::{DateTime, Duration, Utc};
 use crate::app::atlas::house::model::{Deed, LogLine, OldSignal};
 use crate::app::atlas::service::rows::{HouseSnapshot, Trip};
 use crate::app::atlas::ship::captain::Whereabouts;
+use crate::app::atlas::ui::next_night;
 use crate::app::atlas::unit::CaptainId;
+use crate::app::atlas::world::Coord;
 
 /// This long before something comes in it is counted down by the second.
 const SOON: Duration = Duration::minutes(10);
@@ -91,6 +93,10 @@ fn touches(line: &LogLine, me: CaptainId) -> bool {
         | Deed::Wrecked { .. }
         | Deed::WentAdrift { .. }
         | Deed::WaveBeaten { .. }
+        | Deed::Held { .. }
+        | Deed::TakenBack { .. }
+        | Deed::WentDim { .. }
+        | Deed::Lost { .. }
         | Deed::VoiceBeaten { .. }
         | Deed::HeartBeaten
         | Deed::SiegeOpened { .. }
@@ -116,9 +122,12 @@ pub(super) fn step(house: &HouseSnapshot, now: DateTime<Utc>) -> Option<i64> {
         OldSignal::Open { until, .. } => Some(until),
         OldSignal::Singing { .. } | OldSignal::Fallen { .. } => None,
     };
+    let is_dim = Coord::all().any(|at| house.map.chart.is_dim(at));
+    let night = is_dim.then(|| next_night(now));
     let next = ships
         .chain(sieges)
         .chain(heart)
+        .chain(night)
         .filter(|at| *at > now)
         .min()?;
     Some(match next - now < SOON {

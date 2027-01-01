@@ -1,5 +1,6 @@
 //! What is up over a page: a sheet to read, something to be sure of, how
-//! much to give, which voice to fight, and the cards.
+//! much to give, which voice to fight, what to buy of a station, and the
+//! cards.
 
 use ratatui::{
     Frame,
@@ -10,6 +11,7 @@ use ratatui::{
 };
 
 use super::chart;
+use super::dock;
 use super::lay::{self, Item};
 use super::rows::{Row, pair, say};
 use super::scene::Scene;
@@ -18,8 +20,10 @@ use super::ui::{Drawn, Spot};
 use super::words::{self, Tone, said};
 use crate::app::atlas::base::model::OutpostState;
 use crate::app::atlas::base::outpost;
+use crate::app::atlas::content::stations::Kept;
 use crate::app::atlas::expedition::Salvage;
 use crate::app::atlas::ui::{Hint, draw_keys};
+use crate::app::atlas::voyage::model::HelmOrder;
 use crate::app::atlas::{card_ui, ui};
 use crate::app::common::theme;
 
@@ -56,12 +60,7 @@ pub(super) fn draw(
         }
         Over::Faces { row } => {
             let faces = chart::faces(scene);
-            let mut lines = vec![Line::default(); faces.len() + 1];
-            if let Some(face) = faces.get(*row) {
-                lines.extend(lay::lines(&chart::foe_rows(face.foe), width));
-            }
-            let inner = boxed(frame, area, "Whom do you face?", lines.len(), keys);
-            lay::put(frame, inner, lines);
+            let foe = faces.get(*row).map(|face| chart::foe_rows(face.foe));
             let items: Vec<Item> = (0..)
                 .zip(&faces)
                 .map(|(row, face)| Item::Pick {
@@ -82,17 +81,84 @@ pub(super) fn draw(
                     ),
                 })
                 .collect();
-            let list = Rect {
-                height: (faces.len() as u16).min(inner.height),
-                ..inner
+            let below = lay::lines(&foe.unwrap_or_default(), width);
+            let below = (below, pages.read_from(About::Picked(*row)));
+            let title = "Whom do you face?";
+            picker(frame, area, title, (&items, *row), below, keys, drawn);
+        }
+        Over::Counter { row } => {
+            // Until the next key puts it away.
+            let Some(counter) = scene.counter() else {
+                let words = [say(Tone::Plain, "Nothing can be bought here now.")];
+                let lines = lay::lines(&words, width);
+                let inner = boxed(frame, area, "The counter is shut", lines.len(), keys);
+                lay::put(frame, inner, lines);
+                return;
             };
-            drawn.spots = lay::list(frame, list, &items, Some(*row))
-                .into_iter()
-                .map(|(at, row)| (at, Spot::Row(row)))
+            let items: Vec<Item> = (0..)
+                .zip(counter.keeps)
+                .map(|(row, kept)| Item::Pick {
+                    row,
+                    left: said(Tone::Plain, words::item_name(kept.item)),
+                    right: said(Tone::Good, format!("{} salvage", kept.price.0)),
+                })
                 .collect();
+            let below = counter.keeps.get(*row).map(|kept| on_sale(scene, kept));
+            let below = lay::lines(&below.unwrap_or_default(), width);
+            let below = (below, pages.read_from(About::Picked(*row)));
+            let title = words::opening(counter.kind);
+            picker(frame, area, &title, (&items, *row), below, keys, drawn);
         }
         Over::Cards(deck) => card_ui::draw(frame, area, &deck.view(web_url, keys)),
     }
+}
+
+/// A list to pick from, and under it what the picked row is, from the line
+/// the reader is at.
+fn picker(
+    frame: &mut Frame,
+    area: Rect,
+    title: &str,
+    (items, row): (&[Item], usize),
+    (below, first): (Vec<Line<'static>>, usize),
+    keys: &[Hint],
+    drawn: &mut Drawn,
+) {
+    let inner = boxed(frame, area, title, items.len() + 1 + below.len(), keys);
+    let list = Rect {
+        height: (items.len() as u16).min(inner.height),
+        ..inner
+    };
+    let under = Rect {
+        y: list.y + list.height + 1,
+        height: inner.height.saturating_sub(list.height + 1),
+        ..inner
+    };
+    drawn.reach = lay::read(frame, under, below, first);
+    drawn.spots = lay::list(frame, list, items, Some(row))
+        .into_iter()
+        .map(|(at, row)| (at, Spot::Row(row)))
+        .collect();
+}
+
+/// Something on a station's counter: whether it can be bought now, where it
+/// goes, and what it does for this ship.
+fn on_sale(scene: &Scene<'_>, kept: &Kept) -> Vec<Row> {
+    let mut rows = vec![match scene.try_helm(HelmOrder::Buy { item: kept.item }) {
+        Ok(()) => pair(
+            "from the bank",
+            format!("you have {}", scene.captain.bank.0),
+        ),
+        Err(refusal) => say(Tone::Bad, words::helm_refused(refusal)),
+    }];
+    rows.push(say(
+        Tone::Plain,
+        "It goes in the hold. Until you dock or fit it, it is lost with the ship.",
+    ));
+    rows.push(Row::Gap);
+    let (_, does) = dock::item_lines(kept.item, scene.ship(), Vec::new());
+    rows.extend(does);
+    rows
 }
 
 /// A frame in the middle of the page for so many lines, with its keys on its

@@ -5,6 +5,7 @@
 //! cursor where it is. One that cannot be done now is still offered, with
 //! what stands in the way, as long as it belongs to the place.
 
+use super::front;
 use super::rows::{Row, pair, say};
 use super::scene::{Place, Scene, jumps};
 use super::words::{self, Said, Tone, said};
@@ -17,10 +18,15 @@ use crate::app::atlas::content::signal::VoiceId;
 use crate::app::atlas::expedition::{Flight, Survey};
 use crate::app::atlas::house::model::{OldSignal, Voice};
 use crate::app::atlas::house::signal::{self, Stand};
+use crate::app::atlas::records::Kept;
 use crate::app::atlas::ui::{count, sector_name, time_left};
 use crate::app::atlas::unit::{CaptainId, ExpeditionId, Level};
 use crate::app::atlas::voyage::encounter::{self, Belt};
-use crate::app::atlas::voyage::model::{Encounter, Facing, HelmOrder, HelmRefusal, Holds, Known};
+use crate::app::atlas::voyage::hunt;
+use crate::app::atlas::voyage::model::{
+    Encounter, Facing, HelmOrder, HelmRefusal, Holds, Known, Shade,
+};
+use crate::app::atlas::voyage::station::KnownStation;
 use crate::app::atlas::world::{Coord, Danger, HOME};
 
 /// What a key of the chart is for. [`ACTS`] is the order they are shown in.
@@ -31,9 +37,13 @@ pub(super) enum Act {
     Dock,
     /// A wave of a siege.
     Defend,
+    /// The shade on a dim sector.
+    Hold,
     /// A voice of the Old Signal, or its heart.
     Face,
     Unlock,
+    /// The counter of a station.
+    Trade,
     PassFuel,
     Scan,
     Search,
@@ -43,16 +53,20 @@ pub(super) enum Act {
     Give,
     Finds,
     HandOver,
+    /// Home from a base with no road.
+    Tow,
     Abandon,
 }
 
-pub(super) const ACTS: [Act; 16] = [
+pub(super) const ACTS: [Act; 19] = [
     Act::Launch,
     Act::Jump,
     Act::Dock,
     Act::Defend,
+    Act::Hold,
     Act::Face,
     Act::Unlock,
+    Act::Trade,
     Act::PassFuel,
     Act::Scan,
     Act::Search,
@@ -62,6 +76,7 @@ pub(super) const ACTS: [Act; 16] = [
     Act::Give,
     Act::Finds,
     Act::HandOver,
+    Act::Tow,
     Act::Abandon,
 ];
 
@@ -72,8 +87,9 @@ impl Act {
             Act::Launch => 'l',
             Act::Jump => 'j',
             Act::Dock => 'd',
-            Act::Defend | Act::Face => 'w',
+            Act::Defend | Act::Hold | Act::Face => 'w',
             Act::Unlock => 'u',
+            Act::Trade => 'k',
             Act::PassFuel => 'p',
             Act::Scan | Act::Search => 's',
             Act::SendOut => 'e',
@@ -81,7 +97,7 @@ impl Act {
             Act::Start => 'b',
             Act::Give => 'g',
             Act::Finds => 'c',
-            Act::HandOver => 'h',
+            Act::HandOver | Act::Tow => 'h',
             Act::Abandon => 'x',
         }
     }
@@ -89,9 +105,14 @@ impl Act {
     /// Whether Enter does it, with the cursor on the ship or away from it.
     fn is_main(self, on_ship: bool) -> bool {
         match self {
-            Act::Launch | Act::Dock | Act::Defend | Act::Face | Act::Unlock | Act::Abandon => {
-                on_ship
-            }
+            Act::Launch
+            | Act::Dock
+            | Act::Defend
+            | Act::Hold
+            | Act::Face
+            | Act::Unlock
+            | Act::Trade
+            | Act::Abandon => on_ship,
             Act::Jump | Act::SendOut | Act::TakeShip => !on_ship,
             Act::PassFuel
             | Act::Scan
@@ -99,7 +120,8 @@ impl Act {
             | Act::Start
             | Act::Give
             | Act::Finds
-            | Act::HandOver => false,
+            | Act::HandOver
+            | Act::Tow => false,
         }
     }
 }
@@ -164,10 +186,6 @@ fn offer(scene: &Scene<'_>, cursor: Coord, act: Act) -> Option<Offer> {
         })
     };
     let lit = map.chart.survey(cursor) != Survey::Dark && map.chart.is_lit(cursor);
-    let scan_cost = |at| match outpost::under_beacon(map, at) {
-        true => "free".to_string(),
-        false => "1 fuel".to_string(),
-    };
     match act {
         Act::Launch => {
             let from = docked.filter(|at| *at == cursor && is_open)?;
@@ -179,14 +197,15 @@ fn offer(scene: &Scene<'_>, cursor: Coord, act: Act) -> Option<Offer> {
         }
         Act::Jump => {
             let voyage = out.filter(|voyage| jumps(voyage.at, cursor) == 1)?;
-            let is_lit = map.chart.is_lit(cursor) || cursor == HOME;
+            let fight = |foe: FoeId| format!("jump in and fight {}", words::the(foe.spec().name));
             helm(
-                match (scene.hunt(cursor), is_lit) {
-                    (Some(hunt), _) => {
-                        format!("jump in and fight {}", words::the(hunt.foe.spec().name))
+                match (scene.hunt(cursor), encounter::known(map, cursor)) {
+                    (Some(hunt), _) => fight(hunt.foe),
+                    (None, Known::Taken(shade)) => fight(shade.foe),
+                    (None, Known::Lit { .. }) => format!("jump to {}", sector_name(cursor)),
+                    (None, Known::Dark { .. } | Known::Scouted(_)) => {
+                        format!("jump into the dark at {}", sector_name(cursor))
                     }
-                    (None, true) => format!("jump to {}", sector_name(cursor)),
-                    (None, false) => format!("jump into the dark at {}", sector_name(cursor)),
                 },
                 "1 fuel".to_string(),
                 HelmOrder::Jump { to: cursor },
@@ -210,6 +229,18 @@ fn offer(scene: &Scene<'_>, cursor: Coord, act: Act) -> Option<Offer> {
                 HelmOrder::Defend { siege: siege.id },
             )
         }
+        // A siege of the base here goes first: the key is the same one.
+        Act::Hold => {
+            let voyage = out.filter(|voyage| is_open && scene.siege(voyage.at).is_none())?;
+            match map.chart.is_dim(voyage.at) {
+                true => helm(
+                    format!("hold {} against the dark", sector_name(voyage.at)),
+                    String::new(),
+                    HelmOrder::Hold,
+                ),
+                false => None,
+            }
+        }
         Act::Face => {
             let at = docked.or(out.map(|voyage| voyage.at))?;
             if !is_open || scene.source() != Some(at) {
@@ -227,7 +258,10 @@ fn offer(scene: &Scene<'_>, cursor: Coord, act: Act) -> Option<Offer> {
         }
         Act::Unlock => {
             let voyage = out?;
-            let Known::Lit { lock: Some(lock) } = encounter::known(map, voyage.at) else {
+            let Known::Lit {
+                lock: Some(lock), ..
+            } = encounter::known(map, voyage.at)
+            else {
                 return None;
             };
             helm(
@@ -235,6 +269,15 @@ fn offer(scene: &Scene<'_>, cursor: Coord, act: Act) -> Option<Offer> {
                 String::new(),
                 HelmOrder::OpenLock,
             )
+        }
+        Act::Trade => {
+            scene.counter()?;
+            Some(Offer {
+                act,
+                words: "see what the keeper has".to_string(),
+                cost: String::new(),
+                refused: None,
+            })
         }
         Act::PassFuel => {
             let (to, _) = stranded(scene)?;
@@ -249,14 +292,18 @@ fn offer(scene: &Scene<'_>, cursor: Coord, act: Act) -> Option<Offer> {
             })
         }
         Act::Scan => {
-            let voyage = out.filter(|voyage| jumps(voyage.at, cursor) == 1)?;
+            out.filter(|voyage| jumps(voyage.at, cursor) == 1)?;
             match map.chart.survey(cursor) {
                 Survey::Dark => helm(
                     format!("scan {}", sector_name(cursor)),
-                    scan_cost(voyage.at),
+                    // A beacon looks at what is near it, wherever the ship is.
+                    match outpost::under_beacon(map, cursor) {
+                        true => "free".to_string(),
+                        false => "1 fuel".to_string(),
+                    },
                     HelmOrder::Scan { at: cursor },
                 ),
-                Survey::Scouted | Survey::Lit { .. } => None,
+                Survey::Scouted | Survey::Lit { .. } | Survey::Taken { .. } => None,
             }
         }
         Act::Search => {
@@ -264,7 +311,7 @@ fn offer(scene: &Scene<'_>, cursor: Coord, act: Act) -> Option<Offer> {
             match lit && voyage.at != HOME {
                 true => helm(
                     "search here for something hidden".to_string(),
-                    scan_cost(voyage.at),
+                    "1 fuel".to_string(),
                     HelmOrder::Scan { at: cursor },
                 ),
                 false => None,
@@ -275,7 +322,11 @@ fn offer(scene: &Scene<'_>, cursor: Coord, act: Act) -> Option<Offer> {
             let distance = at.distance(cursor);
             helm(
                 format!(
-                    "send an expedition, back in {}",
+                    "send an expedition{}, back in {}",
+                    match encounter::shade(map, cursor) {
+                        Some(_) => " to fight for it",
+                        None => "",
+                    },
                     count(Flight::over(distance).hours().0.into(), "hour", "hours")
                 ),
                 format!("{} fuel", distance.0),
@@ -304,7 +355,8 @@ fn offer(scene: &Scene<'_>, cursor: Coord, act: Act) -> Option<Offer> {
                 // Said of every sector around a base it is only noise.
                 Err(OutpostRefusal::BadGround(_)) => return None,
                 Err(
-                    refusal @ (OutpostRefusal::NotThere
+                    refusal @ (OutpostRefusal::OnStation
+                    | OutpostRefusal::NotThere
                     | OutpostRefusal::NoOutpost
                     | OutpostRefusal::FullSize
                     | OutpostRefusal::WorldClosed
@@ -343,19 +395,34 @@ fn offer(scene: &Scene<'_>, cursor: Coord, act: Act) -> Option<Offer> {
         },
         Act::HandOver => {
             let voyage = out.filter(|voyage| !outpost::is_base(map, voyage.at))?;
-            let base = outpost::shelter(map, voyage.at);
+            let (_, distance) = outpost::bases(map).nearest(voyage.at);
+            let fuel = match is_open {
+                true => format!("{} fuel", distance.0.div_ceil(2)),
+                false => "free".to_string(),
+            };
+            let hours = Flight::over(distance).hours_home().0.into();
             helm(
                 "let the ship fly home".to_string(),
+                format!("{fuel}, {}", count(hours, "hour", "hours")),
+                HelmOrder::HandOver,
+            )
+        }
+        Act::Tow => {
+            let from = docked.filter(|at| cursor == *at || cursor == HOME)?;
+            if !is_cut_off(scene) {
+                return None;
+            }
+            helm(
+                "have the ship towed home".to_string(),
                 format!(
-                    "{} fuel, {}",
-                    voyage.at.distance(base).0.div_ceil(2),
+                    "free, {}",
                     count(
-                        Flight::over(voyage.at.distance(base)).hours().0.into(),
+                        Flight::over(from.distance(HOME)).hours().0.into(),
                         "hour",
                         "hours"
                     )
                 ),
-                HelmOrder::HandOver,
+                HelmOrder::TowHome,
             )
         }
         Act::Abandon => {
@@ -369,6 +436,11 @@ fn offer(scene: &Scene<'_>, cursor: Coord, act: Act) -> Option<Offer> {
             )
         }
     }
+}
+
+/// Whether the ship is docked where no lit road leads home from.
+fn is_cut_off(scene: &Scene<'_>) -> bool {
+    scene.try_helm(HelmOrder::TowHome).is_ok()
 }
 
 /// Somebody else's ship that drifts where this one is.
@@ -483,7 +555,9 @@ pub(super) fn card(scene: &Scene<'_>, at: Coord) -> Vec<Row> {
         (true, _) => said(Tone::Good, "always lit"),
         (false, Known::Dark { .. }) => said(Tone::Faint, "dark"),
         (false, Known::Scouted(_)) => said(Tone::Plain, "scouted"),
-        (false, Known::Lit { .. }) => said(Tone::Good, "lit"),
+        (false, Known::Lit { shade: None, .. }) => said(Tone::Good, "lit"),
+        (false, Known::Lit { shade: Some(_), .. }) => said(Tone::Bad, "dim"),
+        (false, Known::Taken(_)) => said(Tone::Bad, "lost to the dark"),
     };
     let mut rows = vec![Row::Pair(said(Tone::Good, title), state)];
     let ship = scene.at();
@@ -495,6 +569,9 @@ pub(super) fn card(scene: &Scene<'_>, at: Coord) -> Vec<Row> {
                 n => format!("{} from you", count(n.into(), "jump", "jumps")),
             },
         ));
+    }
+    if at == ship && is_cut_off(scene) {
+        rows.push(say(Tone::Bad, "No lit road leads home from here."));
     }
     if let Some(siege) = scene.siege(at) {
         rows.push(say(
@@ -520,7 +597,9 @@ pub(super) fn card(scene: &Scene<'_>, at: Coord) -> Vec<Row> {
         _ if at == HOME => {}
         Known::Dark { forecast, exact } => rows.extend(dark(scene, at, forecast, exact)),
         Known::Scouted(holds) => rows.extend(scouted(holds)),
-        Known::Lit { lock } => {
+        Known::Taken(shade) => rows.extend(taken(scene, at, shade)),
+        Known::Lit { lock, shade } => {
+            rows.extend(shade.into_iter().flat_map(|shade| dim(scene, at, shade)));
             if let Some(lock) = lock {
                 let spec = lock.spec();
                 rows.push(say(
@@ -534,9 +613,17 @@ pub(super) fn card(scene: &Scene<'_>, at: Coord) -> Vec<Row> {
             }
         }
     }
+    let mut rings = scene.rings();
+    rings.retain(|ring| ring.holds(at));
+    let is_found = match known {
+        Known::Dark { .. } | Known::Scouted(_) => false,
+        Known::Lit { .. } | Known::Taken(_) => true,
+    };
+    rows.extend(words::ringed(&rings, is_found).map(Row::Say));
     if let Some(state) = scene.outpost(at) {
         rows.push(outpost_line(scene, at, state));
     }
+    rows.extend(kept_by(scene, at));
     for find in scene.finds(at) {
         let kind = find.site.kind.label();
         let finder = scene.who(find.finder.as_ref().map(|finder| CaptainId(finder.user_id)));
@@ -545,6 +632,12 @@ pub(super) fn card(scene: &Scene<'_>, at: Coord) -> Vec<Row> {
             None => pair(format!("{}, no name yet", words::a(kind)), finder),
         });
     }
+    rows.extend(
+        scene
+            .station(at)
+            .iter()
+            .flat_map(|known| station(scene, known)),
+    );
     for wreck in map.wrecks.iter().filter(|owned| owned.wreck.at == at) {
         let whose = match wreck.owner {
             Some(owner) if owner == scene.me => "Your wreck".to_string(),
@@ -634,6 +727,119 @@ fn dark(scene: &Scene<'_>, at: Coord, forecast: Danger, exact: bool) -> Vec<Row>
     ];
     rows.extend(encounter::shelter_ahead(at, forecast).map(bend));
     rows
+}
+
+/// A lit sector the dark is on: until when, what holding it takes and pays.
+fn dim(scene: &Scene<'_>, at: Coord, shade: Shade) -> Vec<Row> {
+    if scene.is_closed() {
+        return vec![say(Tone::Plain, "The dark was on it at the end.")];
+    }
+    let mut rows = vec![match front::is_at_stake(scene, at) {
+        true => say(
+            Tone::Bad,
+            format!(
+                "The dark is on it: gone in {} unless somebody holds it.",
+                time_left(scene.clock.now, scene.next_night())
+            ),
+        ),
+        false => say(
+            Tone::Plain,
+            "The dark is on it, and a base near it keeps it from being lost.",
+        ),
+    }];
+    let pays = hunt::pays(shade.foe, scene.ship());
+    rows.push(say(Tone::Good, format!("A win pays {} salvage.", pays.0)));
+    if jumps(scene.at(), at) > 0 {
+        rows.push(say(
+            Tone::Faint,
+            "Fly there and press w, or send an expedition.",
+        ));
+    }
+    rows.extend(foe_rows(shade.foe));
+    rows.extend(shade.condition.map(bend));
+    rows
+}
+
+/// A sector that was lit and is dark again.
+fn taken(scene: &Scene<'_>, at: Coord, shade: Shade) -> Vec<Row> {
+    if scene.is_closed() {
+        return vec![say(Tone::Plain, "It was lit, and the dark kept it.")];
+    }
+    let mut rows = vec![
+        say(Tone::Bad, "It was lit. The dark took it."),
+        say(Tone::Good, "A win pays like a nest."),
+    ];
+    if jumps(scene.at(), at) > 1 {
+        rows.push(say(
+            Tone::Faint,
+            "Fly there and jump in, or send an expedition.",
+        ));
+    }
+    rows.extend(foe_rows(shade.foe));
+    rows.extend(shade.condition.map(bend));
+    rows
+}
+
+/// A station that is found: what it keeps is for whoever has stood there.
+fn station(scene: &Scene<'_>, station: &KnownStation<'_>) -> Vec<Row> {
+    let is_shut = !scene.map().chart.is_lit(station.at);
+    let shut = is_shut.then(|| {
+        say(
+            Tone::Bad,
+            "The counter is shut until the sector is lit again.",
+        )
+    });
+    let Some(counter) = station.counter else {
+        let mut rows = vec![say(Tone::Good, "A station. Somebody keeps a counter here.")];
+        rows.extend(shut);
+        rows.push(say(
+            Tone::Faint,
+            "Nobody who has been has told you what is on it. Go and see.",
+        ));
+        return rows;
+    };
+    let mut rows = vec![Row::Pair(
+        said(Tone::Good, words::opening(&words::a(counter.kind))),
+        said(Tone::Faint, "you have been here"),
+    )];
+    rows.extend(shut);
+    for kept in counter.keeps {
+        rows.push(Row::Pair(
+            said(Tone::Plain, words::item_name(kept.item)),
+            said(Tone::Good, format!("{} salvage", kept.price.0)),
+        ));
+        let does = words::item_does(kept.item);
+        rows.extend(does.into_iter().map(|words| say(Tone::Faint, words)));
+    }
+    rows.extend(keeper_says(counter.keeper));
+    rows
+}
+
+pub(super) fn keeper_says(lines: &[&str]) -> Vec<Row> {
+    lines
+        .iter()
+        .map(|line| say(Tone::Plain, format!("\"{line}\"")))
+        .collect()
+}
+
+/// Everybody who won the sector from the dark, once for each way.
+fn kept_by(scene: &Scene<'_>, at: Coord) -> Vec<Row> {
+    let names = |how: Kept| {
+        let mut names: Vec<String> = Vec::new();
+        for keeper in scene.keepers(at).iter().filter(|keeper| keeper.how == how) {
+            let name = scene.whom(keeper.captain).to_string();
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        names
+    };
+    [(Kept::Held, "Held"), (Kept::TookBack, "Taken back")]
+        .into_iter()
+        .map(|(how, words)| (names(how), words))
+        .filter(|(names, _)| !names.is_empty())
+        .map(|(names, words)| say(Tone::Good, format!("{words} by {}.", words::listed(&names))))
+        .collect()
 }
 
 fn scouted(holds: Holds) -> Vec<Row> {

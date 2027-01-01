@@ -85,7 +85,7 @@ async fn order(cockpit: &mut Cockpit, order: HelmOrder, now: DateTime<Utc>) -> T
     assert_eq!(cockpit.ask(CaptainCommand::Helm(order), now), Asked::Taken);
     let news = until(cockpit, now, "an answer", |_, news| !news.is_empty()).await;
     match news.as_slice() {
-        [News::Answer(CaptainAnswer::Done(CaptainDone::Helm(told)))] => told.clone(),
+        [News::Answer(CaptainAnswer::Done(CaptainDone::Helm { told, .. }))] => told.clone(),
         other => panic!("expected {order:?} to be done, got {other:?}"),
     }
 }
@@ -171,12 +171,13 @@ async fn a_short_trip_from_the_dock_through_a_fight_and_back() {
     assert!(
         matches!(
             news.as_slice(),
-            [News::Answer(CaptainAnswer::Done(CaptainDone::Helm(
-                Told::Fought {
+            [News::Answer(CaptainAnswer::Done(CaptainDone::Helm {
+                told: Told::Fought {
                     end: FightEnd::Won,
                     ..
-                }
-            )))]
+                },
+                ..
+            }))]
         ),
         "{news:?}"
     );

@@ -26,7 +26,7 @@ use crate::app::atlas::house::model::{
     WorldPhase,
 };
 use crate::app::atlas::name::SiteName;
-use crate::app::atlas::records::{FindRecord, Giver, public_site};
+use crate::app::atlas::records::{FindRecord, Giver, keepers, public_site};
 use crate::app::atlas::service::command::{CaptainAnswer, CaptainDone};
 use crate::app::atlas::service::rows::{HouseSnapshot, Memorial, ShipOut, Trip};
 use crate::app::atlas::ship::captain::{Captain, Whereabouts};
@@ -37,6 +37,7 @@ use crate::app::atlas::voyage::flight;
 use crate::app::atlas::voyage::model::{
     Cargo, Clock, Encounter, ExpeditionReport, HelmDone, HelmOrder, Situation, Told, Voyage, Wreck,
 };
+use crate::app::atlas::voyage::rumour::Ring;
 use crate::app::atlas::world::{Coord, HOME, SiteSlot, World, WorldSeed};
 use crate::app::input::ParsedInput;
 
@@ -83,6 +84,7 @@ impl Stage {
                 plates: HashMap::new(),
                 defenders: HashMap::new(),
                 memorials: HashMap::new(),
+                keepers: HashMap::new(),
                 out: Vec::new(),
                 log: Vec::new(),
                 last_page: Vec::new(),
@@ -219,11 +221,16 @@ impl Stage {
         self.pages = pages;
     }
 
-    /// What the game said to an order of a captain who was `before`.
+    /// What the game said to an order of a captain who was `before`, with
+    /// nothing heard on the way.
     pub(super) fn answer(&mut self, told: Told, before: &Captain) {
+        self.answer_hearing(told, Vec::new(), before);
+    }
+
+    pub(super) fn answer_hearing(&mut self, told: Told, heard: Vec<Ring>, before: &Captain) {
         let mut pages = std::mem::take(&mut self.pages);
         pages.answered(
-            &CaptainAnswer::Done(CaptainDone::Helm(told)),
+            &CaptainAnswer::Done(CaptainDone::Helm { told, heard }),
             before,
             &self.scene(),
         );
@@ -524,6 +531,143 @@ pub(super) fn a_busy_house() -> Stage {
         ),
         line(96, None, Deed::WorldOpened),
     ];
+    stage
+}
+
+/// What the dark is on in [`the_front`], the nearest to home first.
+pub(super) fn dim_ground() -> [Coord; 3] {
+    [spot(10, 1), spot(11, 1), spot(10, 2)]
+}
+
+/// Beside the first of it, a sector the dark has that something was found in.
+pub(super) fn lost_ground() -> Coord {
+    let [dim, ..] = dim_ground();
+    let world = World::new(WorldSeed(7));
+    [
+        spot(11, 2),
+        spot(10, 0),
+        spot(11, 0),
+        spot(9, 2),
+        spot(9, 0),
+    ]
+    .into_iter()
+    .filter(|at| at.neighbours().any(|near| near == dim))
+    .find(|at| world.sector(*at).site(SiteSlot::Main).is_some())
+    .expect("a sector with something in it")
+}
+
+/// The house pushed past its yard, Cold Lantern, and the dark pushes back:
+/// three sectors dim, two lost last night, one held and one taken back.
+pub(super) fn the_front() -> Stage {
+    let mut stage = a_busy_house();
+    let yard = spot(6, 1);
+    let dim = dim_ground();
+    let lost = [lost_ground(), spot(12, 1)];
+    for at in [spot(8, 1), spot(9, 1)].into_iter().chain(dim).chain(lost) {
+        stage.light(at, IDA);
+    }
+    let name = |words: &str| Some(SiteName::parse(words).expect("a name"));
+    let finds = &mut stage.house.finds;
+    finds.get_mut(&yard).expect("a find")[0].name = name("Cold Lantern");
+    finds.get_mut(&lost[0]).expect("a find")[0].name = name("Low Orchard");
+    let chart = &mut stage.house.map.chart;
+    dim.into_iter().for_each(|at| chart.dim(at));
+    lost.into_iter().for_each(|at| chart.take(at));
+    let line = |hours, captain: Option<CaptainId>, deed| LogLine {
+        at: ago(hours),
+        captain,
+        deed,
+    };
+    let past = yard;
+    stage.house.log.extend([
+        line(2, Some(IDA), Deed::Held { at: spot(9, 1) }),
+        line(7, Some(TOMEK), Deed::TakenBack { at: spot(8, 1) }),
+        line(
+            20,
+            None,
+            Deed::WentDim {
+                past,
+                sectors: [dim.as_slice(), &[spot(9, 1)]]
+                    .concat()
+                    .try_into()
+                    .expect("some went dim"),
+            },
+        ),
+        line(
+            20,
+            None,
+            Deed::Lost {
+                past,
+                sectors: lost.to_vec().try_into().expect("some were lost"),
+            },
+        ),
+    ]);
+    let log = &mut stage.house.log;
+    log.sort_by_key(|line| std::cmp::Reverse(line.at));
+    stage.house.keepers = keepers(log);
+    stage
+}
+
+/// Out on a dim sector, looking at it.
+pub(super) fn on_a_dim_sector() -> Stage {
+    let mut stage = the_front();
+    stage.fly_to(dim_ground()[0]);
+    stage
+}
+
+/// Beside ground the dark took, looking at it.
+pub(super) fn by_lost_ground() -> Stage {
+    let mut stage = on_a_dim_sector();
+    stage.look_at(lost_ground());
+    stage
+}
+
+/// Beside a station ida found, which this captain has never been to, looking
+/// at it.
+pub(super) fn by_a_station() -> Stage {
+    let mut stage = a_busy_house();
+    let at = nearest_station(&stage);
+    let from = at
+        .neighbours()
+        .min_by_key(|near| near.distance(HOME))
+        .expect("a sector beside it");
+    stage.light(from, IDA);
+    stage.light(at, IDA);
+    let name = SiteName::parse("Last Lamp").expect("a name");
+    stage.house.finds.get_mut(&at).expect("a find")[0].name = Some(name);
+    stage.captain.bank = Salvage(120);
+    stage.fly_to(from);
+    stage.look_at(at);
+    stage
+}
+
+pub(super) fn nearest_station(stage: &Stage) -> Coord {
+    let stations = stage.house.map.world.stations().iter();
+    let nearest = stations.map(|station| station.at);
+    nearest.min_by_key(|at| at.distance(HOME)).expect("seven")
+}
+
+/// There for the first time, with the keeper talking.
+pub(super) fn at_a_station() -> Stage {
+    let mut stage = by_a_station();
+    let to = stage.pages.cursor(&stage.scene());
+    let before = stage.captain.clone();
+    let done = stage.order(HelmOrder::Jump { to });
+    stage.answer_hearing(done.told, done.heard, &before);
+    stage
+}
+
+/// Docked at the yard with the road home dark, looking at the ship.
+pub(super) fn at_a_cut_off_dock() -> Stage {
+    let mut stage = a_busy_house();
+    stage.captain.whereabouts = Whereabouts::Docked { at: spot(6, 1) };
+    for y in -4..=4 {
+        let at = spot(4, y);
+        if stage.house.map.chart.is_lit(at) {
+            stage.map().chart.take(at);
+        }
+    }
+    stage.turn_to("Chart");
     stage
 }
 

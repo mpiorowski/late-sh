@@ -1,20 +1,24 @@
 //! What came of an order, in words: a line under the page for what is soon
 //! read, a sheet over it for what a captain should stop at. Pure.
 
+use super::chart::{self, Act};
+use super::front;
 use super::rows::{Row, head, say};
 use super::scene::{Place, Scene};
 use super::words::{self, Said, Tone, said};
 use crate::app::atlas::base::model::DockOrder;
-use crate::app::atlas::expedition::{Salvage, Survey};
+use crate::app::atlas::expedition::{Light, Salvage, Survey};
 use crate::app::atlas::fight::model::{Design, FightEnd};
+use crate::app::atlas::records::Kept;
 use crate::app::atlas::ship::captain::{Captain, Whereabouts};
-use crate::app::atlas::ship::model::Ship;
+use crate::app::atlas::ship::model::{Item, Ship};
 use crate::app::atlas::ui::{count, sector_name, time_left};
 use crate::app::atlas::unit::Health;
 use crate::app::atlas::voyage::model::{
     Cargo, Encounter, ExpeditionEnd, ExpeditionReport, HelmOrder, Situation, Stakes, Told,
     VoyageEnd,
 };
+use crate::app::atlas::voyage::rumour::Ring;
 use crate::app::atlas::world::{Coord, SiteSlot};
 
 /// A page of words over the page.
@@ -38,8 +42,80 @@ fn line(tone: Tone, words: impl Into<String>) -> News {
     News::Line(said(tone, words))
 }
 
-/// `before` is the captain as they were when the order went out.
-pub(super) fn helm(told: &Told, before: &Captain, scene: &Scene<'_>) -> News {
+/// What came of an order, the keeper of a station they had never been to, and
+/// what was `heard`. `before` is the captain as they were when the order went
+/// out.
+pub(super) fn helm(told: &Told, heard: &[Ring], before: &Captain, scene: &Scene<'_>) -> News {
+    let (place, mut more) = match first_visit(before, scene) {
+        Some((place, rows)) => (place, rows),
+        None => ("Word of a station".to_string(), Vec::new()),
+    };
+    let heard = heard.iter().map(|ring| words::heard(scene, "You", *ring));
+    more.extend(heard.map(Row::Say));
+    let news = came_of(told, before, scene);
+    if more.is_empty() {
+        return news;
+    }
+    News::Sheet(match news {
+        News::Nothing => Sheet {
+            title: place,
+            rows: more,
+            to_name: None,
+        },
+        News::Line(said) => {
+            let mut rows = vec![Row::Say(said), Row::Gap];
+            rows.extend(more);
+            Sheet {
+                title: place,
+                rows,
+                to_name: None,
+            }
+        }
+        News::Sheet(mut sheet) => {
+            sheet.rows.push(Row::Gap);
+            sheet.rows.extend(more);
+            sheet
+        }
+    })
+}
+
+/// The keeper of the station the ship has come to for the first time: what
+/// the place is called, and what they say.
+fn first_visit(before: &Captain, scene: &Scene<'_>) -> Option<(String, Vec<Row>)> {
+    if scene.captain.been.len() == before.been.len() {
+        return None;
+    }
+    let station = scene.station(scene.at())?;
+    let counter = station.counter?;
+    let kind = words::opening(&words::a(counter.kind));
+    let name = station.find.and_then(|find| find.name.as_ref());
+    let mut rows = vec![say(
+        Tone::Good,
+        format!("{kind}. Somebody looks up from the counter."),
+    )];
+    rows.extend(chart::keeper_says(counter.keeper));
+    let keeps: Vec<String> = counter
+        .keeps
+        .iter()
+        .map(|kept| {
+            let name = words::a(words::item_name(kept.item));
+            format!("{name} for {} salvage", kept.price.0)
+        })
+        .collect();
+    let on_it = format!("On the counter: {}.", words::listed(&keeps));
+    rows.push(say(
+        Tone::Plain,
+        // A ship that came in on its last fuel is adrift, and nobody trades.
+        match scene.counter() {
+            Some(_) => format!("{on_it} Press k to look."),
+            None => on_it,
+        },
+    ));
+    let title = name.map_or(kind, |name| name.as_str().to_string());
+    Some((title, rows))
+}
+
+fn came_of(told: &Told, before: &Captain, scene: &Scene<'_>) -> News {
     match told {
         Told::Launched => match picked_up(before, scene) {
             Some(cargo) => line(Tone::Good, format!("Away, with {cargo} from a wreck.")),
@@ -48,12 +124,19 @@ pub(super) fn helm(told: &Told, before: &Captain, scene: &Scene<'_>) -> News {
         Told::Arrived { met } => match met {
             Some(Encounter::Nest(_) | Encounter::Event(_)) => News::Nothing,
             Some(Encounter::Still) => News::Sheet(still(before, scene)),
+            // A ship that came in on its last fuel is adrift, and faces nothing.
             Some(Encounter::OldSignal) => line(
                 Tone::Bad,
-                "This is the source. Press w to pick what you face.",
+                match is_offered(scene, Act::Face) {
+                    true => "This is the source. Press w to pick what you face.",
+                    false => "This is the source.",
+                },
             ),
             None => match picked_up(before, scene) {
                 Some(cargo) => line(Tone::Good, format!("From the wreck here you take {cargo}.")),
+                None if is_offered(scene, Act::Hold) => {
+                    line(Tone::Bad, "The dark is on this sector. Press w to hold it.")
+                }
                 None => News::Nothing,
             },
         },
@@ -136,6 +219,14 @@ pub(super) fn helm(told: &Told, before: &Captain, scene: &Scene<'_>) -> News {
                 time_left(scene.clock.now, *lands_at)
             ),
         ),
+        Told::Bought { item, price } => News::Sheet(bought(*item, *price, scene)),
+        Told::Towed { lands_at } => line(
+            Tone::Good,
+            format!(
+                "The tow has the ship. It is home in {}, for nothing.",
+                time_left(scene.clock.now, *lands_at)
+            ),
+        ),
         Told::SentOut { lands_at } => line(
             Tone::Good,
             format!(
@@ -143,6 +234,37 @@ pub(super) fn helm(told: &Told, before: &Captain, scene: &Scene<'_>) -> News {
                 time_left(scene.clock.now, *lands_at)
             ),
         ),
+    }
+}
+
+fn is_offered(scene: &Scene<'_>, act: Act) -> bool {
+    chart::offers(scene, scene.at())
+        .iter()
+        .any(|offer| offer.act == act)
+}
+
+fn bought(item: Item, price: Salvage, scene: &Scene<'_>) -> Sheet {
+    Sheet {
+        title: "Bought".to_string(),
+        rows: vec![
+            say(
+                Tone::Good,
+                format!(
+                    "In the hold: {}, for {} salvage from the bank.",
+                    words::a(words::item_name(item)),
+                    price.0
+                ),
+            ),
+            say(
+                Tone::Plain,
+                "Until you dock or fit it, it is lost with the ship.",
+            ),
+            say(
+                Tone::Faint,
+                format!("{} salvage left in the bank.", scene.captain.bank.0),
+            ),
+        ],
+        to_name: None,
     }
 }
 
@@ -186,7 +308,7 @@ fn lit_rows(before: &Captain, scene: &Scene<'_>, at: Coord) -> Vec<Row> {
             ),
             found(scene, at, SiteSlot::Main),
         ],
-        Survey::Lit { .. } | Survey::Dark | Survey::Scouted => Vec::new(),
+        Survey::Lit { .. } | Survey::Dark | Survey::Scouted | Survey::Taken { .. } => Vec::new(),
     }
 }
 
@@ -280,7 +402,8 @@ fn fought(
     scene: &Scene<'_>,
 ) -> Sheet {
     let at = scene.at();
-    let (foe, stakes) = match &before.whereabouts {
+    // Whoever does not win is back where they came from.
+    let (foe, stakes, fought_at) = match &before.whereabouts {
         Whereabouts::Voyage(voyage) => match &voyage.now {
             Situation::Fight { fight, stakes } => (
                 match fight.foe.design {
@@ -288,13 +411,14 @@ fn fought(
                     Design::Hull(hull) => hull.spec().name,
                 },
                 Some(*stakes),
+                voyage.at,
             ),
-            Situation::Clear | Situation::Event { .. } => ("it", None),
+            Situation::Clear | Situation::Event { .. } => ("it", None, at),
         },
         Whereabouts::Docked { .. }
         | Whereabouts::Expedition(_)
         | Whereabouts::Homeward(_)
-        | Whereabouts::Adrift(_) => ("it", None),
+        | Whereabouts::Adrift(_) => ("it", None, at),
     };
     let title = match end {
         FightEnd::Won => "Won",
@@ -317,6 +441,22 @@ fn fought(
         FightEnd::HullLost | FightEnd::CrewLost => hurt(before, scene.ship()),
     });
     match (end, stakes) {
+        // Whoever fells the heart ends the atlas by it, so theirs did count.
+        (
+            FightEnd::Won,
+            Some(
+                Stakes::Nest
+                | Stakes::Event { .. }
+                | Stakes::Hunt
+                | Stakes::Hold
+                | Stakes::TakeBack
+                | Stakes::Siege { .. }
+                | Stakes::Voice { .. },
+            ),
+        ) if scene.is_closed() && gained.is_empty() => rows.push(say(
+            Tone::Plain,
+            "The atlas was finished before this fight was. It pays nothing and changes nothing.",
+        )),
         (FightEnd::Won, Some(Stakes::Nest | Stakes::Event { .. })) => {
             rows.extend(lit_rows(before, scene, at));
         }
@@ -347,6 +487,12 @@ fn fought(
                 },
             ));
         }
+        (FightEnd::Won, Some(Stakes::Hold | Stakes::TakeBack)) => {
+            rows.push(won_from_the_dark(scene, fought_at));
+        }
+        (FightEnd::Left | FightEnd::FoeLeft, Some(Stakes::Hold | Stakes::TakeBack)) => {
+            rows.push(not_won(scene, fought_at));
+        }
         (FightEnd::Won, Some(Stakes::Voice { voice })) => rows.push(say(
             Tone::Good,
             format!(
@@ -370,6 +516,52 @@ fn fought(
         rows,
         to_name: name_at(scene, at),
     }
+}
+
+/// How a sector stands whose shade the captain did not beat: a night may have
+/// passed, or somebody won there, while they fought.
+fn not_won(scene: &Scene<'_>, at: Coord) -> Row {
+    let place = sector_name(at);
+    match scene.map().chart.survey(at) {
+        Survey::Lit {
+            light: Light::Dim, ..
+        } => say(Tone::Bad, format!("The dark is still on {place}.")),
+        Survey::Lit {
+            light: Light::Steady,
+            ..
+        } => won_since(&place),
+        Survey::Taken { .. } | Survey::Dark | Survey::Scouted => {
+            say(Tone::Bad, format!("The dark has {place}."))
+        }
+    }
+}
+
+fn won_since(place: &str) -> Row {
+    say(
+        Tone::Good,
+        format!("Somebody has won there since, and {place} is lit."),
+    )
+}
+
+/// The shade is beaten. The map is read after the fight, so whoever was first
+/// is on it.
+fn won_from_the_dark(scene: &Scene<'_>, at: Coord) -> Row {
+    let place = sector_name(at);
+    let first = front::last_keeper(scene, at);
+    say(
+        Tone::Good,
+        match first.map(|keeper| (keeper.captain == Some(scene.me), keeper.how)) {
+            Some((true, Kept::Held)) => {
+                format!("You held {place}. The dark is off it, and it stays lit.")
+            }
+            Some((true, Kept::TookBack)) => {
+                format!("You took {place} back. It is lit again, for everyone.")
+            }
+            Some((false, Kept::Held | Kept::TookBack)) | None => {
+                format!("Somebody was faster, and {place} is lit. You are paid all the same.")
+            }
+        },
+    )
 }
 
 fn ended_sheet(end: &VoyageEnd, before: &Captain, scene: &Scene<'_>) -> Sheet {
@@ -500,6 +692,26 @@ pub(super) fn expedition(report: &ExpeditionReport, scene: &Scene<'_>) -> Sheet 
             ),
             say(Tone::Good, format!("{place} is lit, for everyone.")),
         ],
+        ExpeditionEnd::Held { foe } => vec![
+            say(
+                Tone::Good,
+                format!(
+                    "The dark was on {place}. They fought {} there, and won.",
+                    words::a(foe.spec().name)
+                ),
+            ),
+            say(Tone::Good, format!("{place} is held, and stays lit.")),
+        ],
+        ExpeditionEnd::TookBack { foe } => vec![
+            say(
+                Tone::Good,
+                format!(
+                    "The dark had {place}. They fought {} there, and won.",
+                    words::a(foe.spec().name)
+                ),
+            ),
+            say(Tone::Good, format!("{place} is lit again, for everyone.")),
+        ],
         ExpeditionEnd::Event { event } => vec![
             say(
                 Tone::Plain,
@@ -522,14 +734,11 @@ pub(super) fn expedition(report: &ExpeditionReport, scene: &Scene<'_>) -> Sheet 
                     words::a(foe.spec().name)
                 ),
             ),
-            say(
-                Tone::Plain,
-                "The sector is scouted now: you know what waits there.",
-            ),
+            turned_back(scene, at),
         ],
         ExpeditionEnd::AlreadyLit => vec![say(
             Tone::Plain,
-            format!("Somebody else had lit {place} by the time they came."),
+            format!("{place} was lit when they came. There was nobody to fight."),
         )],
     };
     rows.extend(
@@ -539,6 +748,8 @@ pub(super) fn expedition(report: &ExpeditionReport, scene: &Scene<'_>) -> Sheet 
             .map(|slot| found(scene, at, *slot))
             .filter(|row| *row != Row::Gap),
     );
+    let heard = report.heard.iter();
+    rows.extend(heard.map(|ring| Row::Say(words::heard(scene, "They", *ring))));
     rows.push(match words::cargo(&report.brought) {
         Some(cargo) => say(
             Tone::Good,
@@ -569,6 +780,29 @@ pub(super) fn expedition(report: &ExpeditionReport, scene: &Scene<'_>) -> Sheet 
     }
 }
 
+/// How a sector stands that an expedition could not win: the dark may have
+/// moved, or somebody won there, since the ship turned round.
+fn turned_back(scene: &Scene<'_>, at: Coord) -> Row {
+    let place = sector_name(at);
+    match scene.map().chart.survey(at) {
+        Survey::Dark | Survey::Scouted => say(
+            Tone::Plain,
+            "The sector is scouted now: you know what waits there.",
+        ),
+        Survey::Taken { .. } => say(Tone::Bad, format!("The dark still has {place}.")),
+        Survey::Lit {
+            light: Light::Dim, ..
+        } => say(
+            Tone::Bad,
+            format!("The dark is still on {place}. It needs somebody at the helm."),
+        ),
+        Survey::Lit {
+            light: Light::Steady,
+            ..
+        } => won_since(&place),
+    }
+}
+
 /// A title in the middle of a sentence.
 fn lower(title: &str) -> String {
     let mut chars = title.chars();
@@ -583,13 +817,16 @@ fn lower(title: &str) -> String {
 pub(super) fn meanwhile(before: &Captain, scene: &Scene<'_>) -> Option<Said> {
     let now = &scene.captain.whereabouts;
     match (&before.whereabouts, now) {
-        (Whereabouts::Homeward(_), Whereabouts::Docked { at }) => Some(said(
-            Tone::Good,
-            format!(
-                "The ship is at {}, and its cargo is yours.",
-                words::base_name(*at)
-            ),
-        )),
+        (Whereabouts::Homeward(homeward), Whereabouts::Docked { at }) => {
+            let base = words::base_name(*at);
+            Some(said(
+                Tone::Good,
+                match homeward.cargo.is_empty() {
+                    true => format!("The ship is at {base}."),
+                    false => format!("The ship is at {base}, and its cargo is yours."),
+                },
+            ))
+        }
         (Whereabouts::Adrift(_), Whereabouts::Docked { at }) => Some(said(
             Tone::Plain,
             format!(

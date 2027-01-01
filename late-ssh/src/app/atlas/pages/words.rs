@@ -6,9 +6,12 @@
 
 use super::scene::Scene;
 use crate::app::atlas::base::model::{DockRefusal, Good, OutpostLevel, OutpostRefusal};
+use crate::app::atlas::base::outpost;
 use crate::app::atlas::content::events::EventId;
 use crate::app::atlas::content::locks::LockId;
-use crate::app::atlas::content::model::{GunAction, Hit, PartEffect, Requirement};
+use crate::app::atlas::content::model::{
+    EventOutcome, GunAction, GunSpec, Hit, Knack, PartEffect, Requirement,
+};
 use crate::app::atlas::content::parts::PartId;
 use crate::app::atlas::expedition::{BadGround, Fuel, OUTPOST_SPACING, Salvage, Survey};
 use crate::app::atlas::fight::model::FightEnd;
@@ -17,10 +20,11 @@ use crate::app::atlas::service::command::CaptainRefusal;
 use crate::app::atlas::ship::blueprint::System;
 use crate::app::atlas::ship::model::{Item, Mastery, Skill, Skills};
 use crate::app::atlas::ui::{count, sector_name};
-use crate::app::atlas::unit::{BEAT, Beats, Health, Level, Percent, Spikes};
+use crate::app::atlas::unit::{BEAT, Beats, Health, HullPoints, Level, Percent, Spikes};
 use crate::app::atlas::voyage::encounter;
-use crate::app::atlas::voyage::event::Lack;
+use crate::app::atlas::voyage::event::{self, Lack, Price};
 use crate::app::atlas::voyage::model::{Cargo, Encounter, HelmRefusal};
+use crate::app::atlas::voyage::rumour::{Reach, Ring};
 use crate::app::atlas::world::{Coord, Danger, HOME, SiteSlot};
 
 /// How a line is to be taken.
@@ -92,6 +96,17 @@ pub(super) fn base_name(at: Coord) -> String {
     }
 }
 
+/// A base as somebody tells of it: by the name of what was found where it
+/// stands, once that has one.
+pub(super) fn known_as(scene: &Scene<'_>, base: Coord) -> String {
+    let finds = scene.finds(base);
+    let main = finds.iter().find(|find| find.slot == SiteSlot::Main);
+    match main.and_then(|find| find.name.as_ref()) {
+        Some(name) if base != HOME => name.as_str().to_string(),
+        Some(_) | None => base_name(base),
+    }
+}
+
 pub(super) fn level_name(level: OutpostLevel) -> &'static str {
     match level {
         OutpostLevel::Post => "post",
@@ -103,9 +118,13 @@ pub(super) fn level_name(level: OutpostLevel) -> &'static str {
 /// What a level adds to the one before it.
 pub(super) fn level_brings(level: OutpostLevel) -> &'static str {
     match level {
-        OutpostLevel::Post => "a base: ships launch, mend, refuel and bank here",
-        OutpostLevel::Yard => "a store, and repairs at half the price",
-        OutpostLevel::Beacon => "exact forecasts and free scans around it",
+        OutpostLevel::Post => {
+            "a base: ships launch, mend, refuel and bank here, and nothing near it goes dark"
+        }
+        OutpostLevel::Yard => "a store, repairs at half the price, and more shelter from the dark",
+        OutpostLevel::Beacon => {
+            "exact forecasts and free scans around it, and the most shelter from the dark"
+        }
     }
 }
 
@@ -200,8 +219,14 @@ pub(super) fn seconds(beats: Beats) -> String {
     format!("{}s", millis.div_ceil(1000))
 }
 
-/// What a gun does, a sentence each.
-pub(super) fn gun_does(action: GunAction) -> Vec<String> {
+/// What a gun does, a sentence each, and last the rule it bends.
+pub(super) fn gun_does(gun: &GunSpec) -> Vec<String> {
+    let mut lines = action_does(gun.action);
+    lines.extend(knack_does(gun.knack));
+    lines
+}
+
+fn action_does(action: GunAction) -> Vec<String> {
     match action {
         GunAction::Pulse { shots: 1, hit } => vec![
             "One shot at the room you aim at. A shield layer stops it.".to_string(),
@@ -210,7 +235,7 @@ pub(super) fn gun_does(action: GunAction) -> Vec<String> {
         GunAction::Pulse { shots, hit } => vec![
             format!(
                 "{} shots at the room you aim at, one after another. A layer stops each.",
-                number(shots)
+                opening(&spelled(shots.into()))
             ),
             hit_words(hit, "Each"),
         ],
@@ -233,7 +258,7 @@ pub(super) fn gun_does(action: GunAction) -> Vec<String> {
         GunAction::Scatter { shots, hit } => vec![
             format!(
                 "{} shots at once, each at a room it picks itself. A layer stops each.",
-                number(shots)
+                opening(&spelled(shots.into()))
             ),
             hit_words(hit, "Each"),
         ],
@@ -241,6 +266,33 @@ pub(super) fn gun_does(action: GunAction) -> Vec<String> {
             "Throws {} aboard. A layer stops the whole throw.",
             count(u32::from(motes), "mote", "motes")
         )],
+    }
+}
+
+/// What a gun of the stations does that no other does.
+fn knack_does(knack: Knack) -> Option<String> {
+    match knack {
+        Knack::Plain => None,
+        Knack::WaitsOutside => {
+            Some("Its shots wait outside a shut shell and land when it opens.".to_string())
+        }
+        Knack::TurnsBack => {
+            Some("Fired while a shot is coming at you, it turns the heaviest one back.".to_string())
+        }
+        Knack::Borrows { most } => Some(format!(
+            "A layer it takes down goes up on your shield, {} at most.",
+            spelled(most.0.into())
+        )),
+        Knack::SavesUp { most } => Some(format!(
+            "Held, it saves up to {} shots and fires them together. Cut its power and they are gone.",
+            spelled(most.into())
+        )),
+        Knack::BurnsHull(HullPoints(n)) => Some(format!(
+            "Takes no power. Every shot costs {n} of your own hull."
+        )),
+        Knack::GoesNextDoor => {
+            Some("The rooms behind every door of the one it hits break as well.".to_string())
+        }
     }
 }
 
@@ -329,6 +381,32 @@ pub(super) fn part_does(part: PartId) -> Vec<String> {
             format!("Static crawls to the next room {n}% more slowly.")
         }
         PartEffect::FasterRepair(Percent(n)) => format!("Crew mend rooms {n}% faster."),
+        PartEffect::KeepsStaticOut(system) => format!(
+            "Static never gets into the room of the {}.",
+            system_name(system)
+        ),
+        PartEffect::GunsKeepCharge => {
+            "Guns with no power keep their charge. One you switch off goes on charging, half as fast, while the gun room works."
+                .to_string()
+        }
+        PartEffect::EnginesAtOnce => {
+            "Power you give the engines counts at once, not a level at a time.".to_string()
+        }
+        PartEffect::LayersForCrew => {
+            "A shot that goes through your shield takes a layer down and hurts nobody.".to_string()
+        }
+        PartEffect::StopsLines => {
+            "A line cut across your ship stops in the first room it hits.".to_string()
+        }
+        PartEffect::StaticPowers(most) => {
+            format!(
+                "Every room with static in it gives two power, {} at most.",
+                spelled(most.0.into())
+            )
+        }
+        PartEffect::ChokesBoarders(Health(n)) => {
+            format!("Boarders lose {n} health a beat in the room of a system without power.")
+        }
         PartEffect::Key => "A key. It does nothing in a fight.".to_string(),
         PartEffect::CarriesWrecks => {
             "A wreck's cargo comes along whole, however full the hold is.".to_string()
@@ -362,6 +440,13 @@ pub(super) fn part_does(part: PartId) -> Vec<String> {
     lines
 }
 
+pub(super) fn item_does(item: Item) -> Vec<String> {
+    match item {
+        Item::Gun(gun) => gun_does(gun.spec()),
+        Item::Part(part) => part_does(part),
+    }
+}
+
 /// `needs scanner level 2`, as a greyed choice says it.
 pub(super) fn needs(requirement: Requirement) -> String {
     match requirement {
@@ -375,6 +460,21 @@ pub(super) fn needs(requirement: Requirement) -> String {
             Mastery::Veteran => format!("needs a veteran at {}", at_skill(skill)),
         },
     }
+}
+
+/// What a choice is sure to cost: `2 fuel and a hurt hand`. `None` where
+/// nothing is sure: what only may come is the bet, and not a price.
+pub(super) fn sure_price(outcomes: &[EventOutcome]) -> Option<String> {
+    let prices: Vec<String> = event::sure_prices(outcomes)
+        .into_iter()
+        .map(|price| match price {
+            Price::Fuel(Fuel(n)) => format!("{n} fuel"),
+            Price::Salvage(Salvage(n)) => format!("{n} salvage"),
+            Price::Hull(HullPoints(n)) => format!("{n} hull"),
+            Price::HurtHand => "a hurt hand".to_string(),
+        })
+        .collect();
+    (!prices.is_empty()).then(|| listed(&prices))
 }
 
 /// What a ship is short of for a choice, as the end of a sentence about it.
@@ -408,16 +508,13 @@ pub(super) fn danger_means(danger: Danger) -> &'static str {
 
 // Amounts
 
-/// Small numbers as words, at the start of a sentence.
-fn number(n: u8) -> String {
-    match n {
-        1 => "One".to_string(),
-        2 => "Two".to_string(),
-        3 => "Three".to_string(),
-        4 => "Four".to_string(),
-        5 => "Five".to_string(),
-        n => n.to_string(),
-    }
+/// Small numbers as words, for a sentence.
+fn spelled(n: u32) -> String {
+    const SMALL: [&str; 10] = [
+        "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+    ];
+    let small = (n as usize).checked_sub(1).and_then(|at| SMALL.get(at));
+    small.map_or_else(|| n.to_string(), |word| word.to_string())
 }
 
 /// `a, b and c`.
@@ -484,7 +581,10 @@ pub(super) fn helm_refused(refusal: HelmRefusal) -> String {
         HelmRefusal::NotAdrift => "The ship is not adrift.".to_string(),
         HelmRefusal::Busy => "First deal with what is here.".to_string(),
         HelmRefusal::NotABase { .. } => "There is no base here.".to_string(),
-        HelmRefusal::NoLitWay { to } => format!("No way through the light to {}.", base_name(to)),
+        HelmRefusal::NoLitWay { to } => format!(
+            "Dark lies across the road to {}. Fly the gap and light it.",
+            base_name(to)
+        ),
         HelmRefusal::NeedsRepair => "The hull is broken. Repair it first.".to_string(),
         HelmRefusal::NoCrew => "Nobody is aboard. Hire somebody first.".to_string(),
         HelmRefusal::NoFuel => "Not enough fuel.".to_string(),
@@ -507,10 +607,20 @@ pub(super) fn helm_refused(refusal: HelmRefusal) -> String {
         ),
         HelmRefusal::NothingThere => "There is nothing to find there.".to_string(),
         HelmRefusal::NoSiege => "Nothing is besieging this place.".to_string(),
+        HelmRefusal::NotDim => "The dark is not on this sector.".to_string(),
         HelmRefusal::AlreadyWon => "You have won yours. The rest is for the others.".to_string(),
         HelmRefusal::TriedToday => "You have tried this one today. Tomorrow again.".to_string(),
         HelmRefusal::NotSinging => "That one is silent.".to_string(),
         HelmRefusal::NobodyAdrift => "Nobody is adrift here.".to_string(),
+        HelmRefusal::NoStation => "No counter is open here.".to_string(),
+        HelmRefusal::NotKept => "They do not keep that here.".to_string(),
+        HelmRefusal::NotEnoughSalvage { cost, have } => {
+            format!("It costs {} salvage and the bank has {}.", cost.0, have.0)
+        }
+        HelmRefusal::HoldFull => "The hold has no room for one more thing.".to_string(),
+        HelmRefusal::RoadHome => {
+            "The way home is open: take the ship there, it is free.".to_string()
+        }
     }
 }
 
@@ -526,7 +636,9 @@ pub(super) fn dock_refused(refusal: DockRefusal) -> String {
     match refusal {
         DockRefusal::NotDocked => "Only at a base.".to_string(),
         DockRefusal::NotABase => "This outpost has fallen. The ship can only leave.".to_string(),
-        DockRefusal::NoLitWay => "No way there through the light.".to_string(),
+        DockRefusal::NoLitWay => {
+            "Dark lies across the road there. Fly the gap and light it.".to_string()
+        }
         DockRefusal::NothingToDo => "No need for it.".to_string(),
         DockRefusal::NotEnoughSalvage { cost, have } => {
             format!("That costs {} salvage and you have {}.", cost.0, have.0)
@@ -552,6 +664,9 @@ pub(super) fn outpost_refused(refusal: OutpostRefusal) -> String {
             base_name(to),
             OUTPOST_SPACING.0
         ),
+        OutpostRefusal::OnStation => {
+            "A station stands here. Nobody builds on a keeper's doorstep.".to_string()
+        }
         OutpostRefusal::NotThere => "Fly there first: it is started on the spot.".to_string(),
         OutpostRefusal::NoOutpost => "There is no outpost here.".to_string(),
         OutpostRefusal::FullSize => "This beacon is as big as they get.".to_string(),
@@ -567,10 +682,87 @@ pub(super) fn ending(end: FightEnd, foe: &str) -> String {
     match end {
         FightEnd::Won => format!("{foe} is beaten."),
         FightEnd::Left => format!("You got away. {foe} is still there."),
-        FightEnd::FoeLeft => format!("{foe} got away, and will be back in its nest."),
+        FightEnd::FoeLeft => format!("{foe} got away, and it will be back."),
         FightEnd::HullLost => "The hull gave way.".to_string(),
         FightEnd::CrewLost => "Nobody was left alive aboard.".to_string(),
     }
+}
+
+// The front
+
+/// `three sectors past Cold Lantern`: ground beyond the base nearest to it.
+pub(super) fn sectors_past(scene: &Scene<'_>, sectors: &[Coord], past: Coord) -> String {
+    let n = sectors.len() as u32;
+    format!(
+        "{} {} past {}",
+        spelled(n),
+        match n {
+            1 => "sector",
+            _ => "sectors",
+        },
+        known_as(scene, past)
+    )
+}
+
+// Rumours
+
+/// `north-east of Cold Lantern`: from the base nearest to it.
+fn from_a_base(scene: &Scene<'_>, at: Coord) -> String {
+    let (base, _) = outpost::bases(scene.map()).nearest(at);
+    let along = |to: u8, from: u8| i32::from(to) - i32::from(from);
+    let (across, down) = (along(at.x(), base.x()), along(at.y(), base.y()));
+    // The lesser of the two counts from half of the greater on.
+    let counts = |this: i32, other: i32| this != 0 && this.abs() * 2 >= other.abs();
+    let tall = counts(down, across).then_some(if down < 0 { "north" } else { "south" });
+    let wide = counts(across, down).then_some(if across < 0 { "west" } else { "east" });
+    let base = known_as(scene, base);
+    match (tall, wide) {
+        (Some(tall), Some(wide)) => format!("{tall}-{wide} of {base}"),
+        (Some(way), None) | (None, Some(way)) => format!("{way} of {base}"),
+        (None, None) => format!("close to {base}"),
+    }
+}
+
+/// A rumour, at the moment it is heard. `who` is "You" or "They".
+pub(super) fn heard(scene: &Scene<'_>, who: &str, ring: Ring) -> Said {
+    let place = from_a_base(scene, ring.middle);
+    said(
+        Tone::Good,
+        match ring.reach {
+            Reach::Vague => format!(
+                "{who} heard of a station somewhere {place}. Your chart has a ring round it."
+            ),
+            Reach::Close => format!(
+                "{who} heard more of a station {place}. The ring on your chart is smaller now."
+            ),
+            Reach::Exact => format!(
+                "{who} heard just where a station is: {}, {place}. Your chart has it.",
+                sector_name(ring.middle)
+            ),
+        },
+    )
+}
+
+/// What the rings round a sector say of it. One that is found already
+/// (`is_found`) cannot be what they are about.
+pub(super) fn ringed(rings: &[Ring], is_found: bool) -> Option<Said> {
+    let what = match rings {
+        [] => return None,
+        [_] => "a station".to_string(),
+        [_, ..] => format!("{} stations", spelled(rings.len() as u32)),
+    };
+    let is_exact = rings.iter().any(|ring| ring.reach == Reach::Exact);
+    Some(match (is_found, is_exact) {
+        (true, _) => said(
+            Tone::Faint,
+            format!("You heard of {what} somewhere round here."),
+        ),
+        (false, true) => said(Tone::Good, "You heard that a station is right here."),
+        (false, false) => said(
+            Tone::Good,
+            format!("You heard of {what} somewhere in here."),
+        ),
+    })
 }
 
 // The log
@@ -592,7 +784,7 @@ pub(super) fn deed(scene: &Scene<'_>, line: &LogLine) -> Option<Said> {
         Deed::Scouted { at } => {
             // What is there is told while it is still there.
             let what = match scene.map().chart.survey(*at) {
-                Survey::Dark | Survey::Lit { .. } => ".".to_string(),
+                Survey::Dark | Survey::Lit { .. } | Survey::Taken { .. } => ".".to_string(),
                 Survey::Scouted => match encounter::holds(&scene.map().world, *at).encounter {
                     Encounter::Nest(foe) => format!(": {} nests there.", a(foe.spec().name)),
                     Encounter::Event(_) => ": something waits there.".to_string(),
@@ -611,6 +803,22 @@ pub(super) fn deed(scene: &Scene<'_>, line: &LogLine) -> Option<Said> {
                 Some(site) => format!("{who} lit {} and found {site}.", sector_name(*at)),
                 None => format!("{who} lit {}.", sector_name(*at)),
             },
+        ),
+        Deed::Held { at } => said(
+            own(Tone::Plain),
+            format!("{who} held {} against the dark.", sector_name(*at)),
+        ),
+        Deed::TakenBack { at } => said(
+            own(Tone::Plain),
+            format!("{who} took {} back from the dark.", sector_name(*at)),
+        ),
+        Deed::WentDim { past, sectors } => said(
+            Tone::Bad,
+            format!("The dark is on {}.", sectors_past(scene, sectors, *past)),
+        ),
+        Deed::Lost { past, sectors } => said(
+            Tone::Bad,
+            format!("The dark took {}.", sectors_past(scene, sectors, *past)),
         ),
         Deed::Found { at, slot } => match slot {
             SiteSlot::Main => return None,

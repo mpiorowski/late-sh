@@ -33,7 +33,7 @@ pub(super) fn draw(
     if affairs.is_empty() {
         let words = [
             "Nothing yet that takes more than one captain.",
-            "Outposts, sieges, wrecks and ships that are out show here. An outpost is started on the spot: fly to a lit sector far enough from every base, then press b on the chart.",
+            "Outposts, sieges, ground the dark is on, wrecks and ships that are out show here. An outpost is started on the spot: fly to a lit sector far enough from every base, then press b on the chart.",
         ];
         let width = usize::from(area.width);
         let lines = words

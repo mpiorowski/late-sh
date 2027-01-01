@@ -19,7 +19,8 @@ use super::told::{self, News, Sheet};
 use super::words::{self, Said, Tone, said};
 use crate::app::atlas::base::model::{DockOrder, OutpostState};
 use crate::app::atlas::base::outpost;
-use crate::app::atlas::content::model::Requirement;
+use crate::app::atlas::content::model::{EventOutcome, Requirement};
+use crate::app::atlas::content::stations::Kept;
 use crate::app::atlas::expedition::{Fuel, Salvage};
 use crate::app::atlas::service::command::{CaptainAnswer, CaptainCommand, CaptainDone};
 use crate::app::atlas::ship::captain::Captain;
@@ -126,6 +127,8 @@ pub(super) enum About {
     /// The event at a sector.
     Event(Coord),
     Sheet,
+    /// The picked row of the list in a box.
+    Picked(usize),
 }
 
 /// What is up over the page and takes every key.
@@ -137,6 +140,10 @@ pub(super) enum Over {
     Amount(Amount, Box<Captain>),
     /// Which voice to fight.
     Faces {
+        row: usize,
+    },
+    /// What to buy of the station the ship is at.
+    Counter {
         row: usize,
     },
     Cards(Deck),
@@ -206,7 +213,13 @@ impl Pages {
                 Wants::Typing => true,
                 Wants::Reading | Wants::Waiting => false,
             },
-            Some(Over::Sheet(..) | Over::Sure(..) | Over::Amount(..) | Over::Faces { .. })
+            Some(
+                Over::Sheet(..)
+                | Over::Sure(..)
+                | Over::Amount(..)
+                | Over::Faces { .. }
+                | Over::Counter { .. },
+            )
             | None => false,
         }
     }
@@ -288,6 +301,8 @@ pub(super) struct Choosable {
     pub id: ChoiceId,
     pub label: &'static str,
     pub needs: Option<Requirement>,
+    /// The ways it can turn out.
+    pub outcomes: &'static [EventOutcome],
     /// What stands in its way.
     pub lack: Option<Lack>,
 }
@@ -302,12 +317,14 @@ pub(super) fn choices(scene: &Scene<'_>) -> Vec<Choosable> {
         id: ChoiceId::Bold(number),
         label: choice.label,
         needs: choice.needs,
+        outcomes: choice.outcomes,
         lack: event::lack(choice, scene.ship(), &voyage.cargo),
     });
     bold.chain(std::iter::once(Choosable {
         id: ChoiceId::Safe,
         label: spec.safe.label,
         needs: None,
+        outcomes: spec.safe.outcomes,
         lack: None,
     }))
     .collect()
@@ -427,6 +444,7 @@ impl Pages {
             Act::Launch => helm(HelmOrder::Launch { from: cursor }),
             Act::Jump => helm(HelmOrder::Jump { to: cursor }),
             Act::Dock => helm(HelmOrder::Dock),
+            Act::Hold => helm(HelmOrder::Hold),
             Act::Unlock => helm(HelmOrder::OpenLock),
             Act::Scan | Act::Search => helm(HelmOrder::Scan { at: cursor }),
             Act::Defend => {
@@ -436,9 +454,15 @@ impl Pages {
             Act::Face => {
                 let faces = chart::faces(scene);
                 let row = faces.iter().position(|face| face.refused.is_none());
+                self.read = None;
                 self.over = Some(Over::Faces {
                     row: row.unwrap_or(0),
                 });
+                None
+            }
+            Act::Trade => {
+                self.read = None;
+                self.over = Some(Over::Counter { row: 0 });
                 None
             }
             Act::PassFuel => {
@@ -531,6 +555,21 @@ impl Pages {
                 ));
                 None
             }
+            Act::Tow => {
+                self.over = Some(Over::Sure(
+                    Sure {
+                        words: vec![
+                            say(Tone::Plain, "Have the ship towed home?"),
+                            Row::Pair(said(Tone::Plain, "the tow"), said(Tone::Plain, offer.cost)),
+                            say(Tone::Faint, "Until it is home there is no ship to fly."),
+                        ],
+                        ask: Ask::Command(CaptainCommand::Helm(HelmOrder::TowHome)),
+                        done: String::new(),
+                    },
+                    Box::new(scene.captain.clone()),
+                ));
+                None
+            }
             Act::Abandon => {
                 self.over = Some(Over::Sure(
                     Sure {
@@ -592,12 +631,33 @@ impl Pages {
         }
     }
 
-    /// Whether what is up asks about a captain who is not that any more:
-    /// another session of theirs, or the clock, has changed the ship.
-    pub(super) fn is_out_of_date(&self, scene: &Scene<'_>) -> bool {
+    /// Buy something off the counter, which is put away with it.
+    pub(super) fn buy(&mut self, scene: &Scene<'_>, kept: &Kept) -> Option<Ask> {
+        let order = HelmOrder::Buy { item: kept.item };
+        match scene.try_helm(order) {
+            Err(refusal) => {
+                self.say(Tone::Bad, words::helm_refused(refusal));
+                None
+            }
+            Ok(()) => {
+                self.over = None;
+                Some(Ask::Command(CaptainCommand::Helm(order)))
+            }
+        }
+    }
+
+    /// Why what is up is true no more, in words: another session of theirs,
+    /// or the clock, has changed the ship it asks about, or the dark or the
+    /// end of the atlas has shut the counter.
+    pub(super) fn out_of_date(&self, scene: &Scene<'_>) -> Option<&'static str> {
         match &self.over {
-            Some(Over::Sure(_, of) | Over::Amount(_, of)) => **of != *scene.captain,
-            Some(Over::Sheet(_) | Over::Faces { .. } | Over::Cards(_)) | None => false,
+            Some(Over::Sure(_, of) | Over::Amount(_, of)) => {
+                (**of != *scene.captain).then_some("Your ship has changed since. Look again.")
+            }
+            Some(Over::Counter { .. }) => {
+                scene.counter().is_none().then_some("The counter is shut.")
+            }
+            Some(Over::Sheet(_) | Over::Faces { .. } | Over::Cards(_)) | None => None,
         }
     }
 
@@ -721,7 +781,7 @@ impl Pages {
         scene: &Scene<'_>,
     ) {
         match done {
-            CaptainDone::Helm(told) => match told::helm(told, before, scene) {
+            CaptainDone::Helm { told, heard } => match told::helm(told, heard, before, scene) {
                 News::Line(line) => self.notice = Some(line),
                 News::Sheet(sheet) => self.over = Some(Over::Sheet(sheet)),
                 News::Nothing => {}

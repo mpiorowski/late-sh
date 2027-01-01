@@ -4,31 +4,38 @@ use chrono::Duration;
 use ratatui::layout::Rect;
 use uuid::Uuid;
 
-use super::chart::ACTS;
+use super::chart::{ACTS, Act, offers};
 use super::input::{Reply, handle, handle_escape};
+use super::scene::jumps;
 use super::scenes_test::{
-    DOWN, ENTER, IDA, LARGE, SMALL, Stage, TOMEK, a_busy_house, ago, at_the_end, by_a_nest,
-    command, fitting_on_a_trip, in_an_event, picking_a_voice, spot,
+    DOWN, ENTER, IDA, LARGE, SMALL, Stage, TOMEK, a_busy_house, ago, at_a_cut_off_dock,
+    at_a_station, at_the_end, by_a_nest, command, fitting_on_a_trip, in_an_event, on_a_dim_sector,
+    picking_a_voice, spot, the_front,
 };
 use super::state::{Ask, choices};
 use super::ui::{Drawn, Spot};
 use super::words;
-use crate::app::atlas::base::model::{DockOrder, WareSlot};
+use crate::app::atlas::base::model::{DockOrder, OutpostLevel, OutpostState, WareSlot};
+use crate::app::atlas::base::outpost;
 use crate::app::atlas::content::events::EventId;
 use crate::app::atlas::content::guns::GunId;
 use crate::app::atlas::content::locks::LockId;
 use crate::app::atlas::content::parts::PartId;
 use crate::app::atlas::expedition::{Fuel, RollSeed, Salvage};
+use crate::app::atlas::house::ending;
 use crate::app::atlas::name::SiteName;
 use crate::app::atlas::service::command::{
     CaptainAnswer, CaptainCommand, CaptainDone, CaptainRefusal,
 };
+use crate::app::atlas::ship::captain::Whereabouts;
 use crate::app::atlas::ship::model::Item;
-use crate::app::atlas::unit::{ExpeditionId, SiegeId};
+use crate::app::atlas::unit::{ExpeditionId, Level, SiegeId};
+use crate::app::atlas::voyage::event::Lack;
+use crate::app::atlas::voyage::flight;
 use crate::app::atlas::voyage::model::{
     Cargo, ChoiceId, Expedition, ExpeditionEnd, ExpeditionReport, HelmOrder, Situation, Told,
 };
-use crate::app::atlas::world::{HOME, SiteSlot};
+use crate::app::atlas::world::{Coord, HOME, SiteSlot};
 use crate::app::input::{MouseButton, MouseEvent, MouseEventKind, MouseModifiers, ParsedInput};
 
 const ESC: ParsedInput = ParsedInput::Byte(0x1B);
@@ -345,8 +352,10 @@ fn a_choice_that_cannot_be_paid_is_not_asked_for() {
         event: EventId::HonestScales,
     };
     let lack = choices(&stage.scene())[0].lack.expect("an empty hold");
-    let costs = words::lacks(lack);
-    assert!(costs.contains("salvage"), "{costs}");
+    let Lack::Salvage(cost) = lack else {
+        panic!("it costs salvage: {lack:?}");
+    };
+    let costs = format!("{} salvage, not aboard", cost.0);
     assert!(stage.read(SMALL).contains(&costs), "{}", stage.read(SMALL));
     stage.press(DOWN);
     assert_eq!(stage.press(ENTER), Reply::Taken);
@@ -378,6 +387,22 @@ fn an_outpost_is_started_from_the_ship_that_is_there() {
     assert_eq!(there, at);
 }
 
+/// Nor is one started on a station, and the row says why.
+#[test]
+fn a_station_leaves_no_room_for_an_outpost() {
+    let mut stage = Stage::new();
+    let stations = stage.map().world.stations();
+    let far = stations.iter().find(|one| one.at.distance(HOME).0 > 8);
+    let at = far.expect("most of them are").at;
+    stage.light(at, IDA);
+    stage.turn_to("Chart");
+    stage.look_at(at);
+    assert_eq!(stage.key('b'), Reply::Taken);
+    assert!(!stage.pages.is_reading());
+    let page = stage.read(SMALL);
+    assert!(page.contains("A station stands here"), "{page}");
+}
+
 #[test]
 fn a_report_is_asked_for_from_any_page() {
     let mut stage = a_busy_house();
@@ -394,6 +419,7 @@ fn a_report_is_asked_for_from_any_page() {
         end: ExpeditionEnd::AlreadyLit,
         brought: Cargo::EMPTY,
         finds: Vec::new(),
+        heard: Vec::new(),
     }];
     stage.turn_to("Log");
     assert!(stage.read(SMALL).contains("report"));
@@ -522,9 +548,26 @@ fn no_place_offers_a_key_twice() {
     at_the_wreck.fly_to(spot(-2, 1));
     let mut besieged = a_busy_house();
     besieged.fly_to(spot(6, 1));
-    for stage in [docked, by_a_nest(), at_the_wreck, besieged] {
+    // The base under siege is on a sector that is dim as well.
+    let mut both = the_front();
+    both.map().chart.dim(spot(6, 1));
+    both.fly_to(spot(6, 1));
+    let dim = on_a_dim_sector();
+    let mut station = at_a_station();
+    station.press(ENTER);
+    let cut_off = at_a_cut_off_dock();
+    for stage in [
+        docked,
+        by_a_nest(),
+        at_the_wreck,
+        besieged,
+        both,
+        dim,
+        station,
+        cut_off,
+    ] {
         let scene = stage.scene();
-        for cursor in [scene.at(), spot(1, 1), spot(6, 1), spot(8, 0)] {
+        for cursor in [scene.at(), HOME, spot(1, 1), spot(6, 1), spot(8, 0)] {
             let mut keys: Vec<char> = super::chart::offers(&scene, cursor)
                 .iter()
                 .map(|offer| offer.act.key())
@@ -534,6 +577,123 @@ fn no_place_offers_a_key_twice() {
             keys.dedup();
             assert_eq!(keys.len(), all, "{cursor:?}: {keys:?}");
         }
+    }
+}
+
+/// What an offer takes, in the words of the page, by doing it to a copy of
+/// the captain. `None` where nothing is paid in fuel or time, or the rule
+/// says no.
+fn taken(stage: &Stage, cursor: Coord, act: Act) -> Option<Vec<String>> {
+    let scene = stage.scene();
+    let map = scene.map();
+    let mut captain = stage.captain.clone();
+    let order = match act {
+        Act::Jump => {
+            // One into the dark may light it, which gives the jump back.
+            map.chart.is_lit(cursor).then_some(())?;
+            HelmOrder::Jump { to: cursor }
+        }
+        Act::Scan | Act::Search => HelmOrder::Scan { at: cursor },
+        Act::SendOut => HelmOrder::SendOut {
+            id: ExpeditionId(Uuid::from_u128(9)),
+            target: cursor,
+        },
+        Act::HandOver => HelmOrder::HandOver,
+        Act::Tow => HelmOrder::TowHome,
+        Act::Give => {
+            let all = Salvage(100_000);
+            captain.bank = all;
+            let given = outpost::give(&mut captain, map, cursor, all).ok()?;
+            return Some(vec![format!("{} to go", given.taken.0)]);
+        }
+        Act::Launch
+        | Act::Dock
+        | Act::Defend
+        | Act::Hold
+        | Act::Face
+        | Act::Unlock
+        | Act::Trade
+        | Act::PassFuel
+        | Act::TakeShip
+        | Act::Start
+        | Act::Finds
+        | Act::Abandon => return None,
+    };
+    flight::act(&mut captain, scene.me, map, order, scene.clock, RollSeed(1)).ok()?;
+    let fuel = match stage.captain.ship.tank.0 - captain.ship.tank.0 {
+        0 => "free".to_string(),
+        n => format!("{n} fuel"),
+    };
+    let away = match &captain.whereabouts {
+        Whereabouts::Homeward(homeward) => Some(homeward.lands_at - homeward.left_at),
+        Whereabouts::Expedition(flown) => Some(flown.lands_at - flown.left_at),
+        Whereabouts::Docked { .. } | Whereabouts::Voyage(_) | Whereabouts::Adrift(_) => None,
+    };
+    let hours = away.map(|away| format!("{} hours", away.num_hours()));
+    Some([fuel].into_iter().chain(hours).collect())
+}
+
+/// Out in the light at `at`, with a beacon six sectors out from home.
+fn past_a_beacon(at: Coord) -> Stage {
+    let mut stage = a_busy_house();
+    stage.map().outposts[0].state = OutpostState::Standing {
+        level: OutpostLevel::Beacon,
+        toward_next: Salvage(0),
+    };
+    stage.light(at, IDA);
+    stage.fly_to(at);
+    stage.captain.ship.systems.scanner = Level(3);
+    stage
+}
+
+/// The page quotes what the rule takes, whatever base is near and wherever a
+/// beacon looks, and in a finished atlas too.
+#[test]
+fn every_price_on_the_chart_is_the_one_the_rule_takes() {
+    let mut finished = on_a_dim_sector();
+    finished.map().phase = ending::close(ago(1));
+    // The beacon is at 6,1 from home and looks six sectors far.
+    let (last_seen, first_unseen) = (spot(12, 1), spot(13, 1));
+    let mut seen = Vec::new();
+    for stage in [
+        a_busy_house(),
+        by_a_nest(),
+        on_a_dim_sector(),
+        at_a_cut_off_dock(),
+        past_a_beacon(last_seen),
+        past_a_beacon(first_unseen),
+        finished,
+    ] {
+        let scene = stage.scene();
+        let around = Coord::all().filter(|at| jumps(scene.at(), *at) <= 1);
+        for cursor in around.chain([HOME, spot(6, 1), spot(2, 5), spot(9, 4)]) {
+            for offer in offers(&scene, cursor) {
+                let Some(taken) = taken(&stage, cursor, offer.act) else {
+                    continue;
+                };
+                let quoted = format!(" {} {}", offer.words, offer.cost);
+                for price in taken {
+                    let price = format!(" {price}");
+                    assert!(
+                        quoted.contains(&price),
+                        "{:?} at {cursor:?} takes{price}:{quoted}",
+                        offer.act
+                    );
+                }
+                seen.push(offer.act);
+            }
+        }
+    }
+    for act in [
+        Act::Jump,
+        Act::Scan,
+        Act::Search,
+        Act::SendOut,
+        Act::Give,
+        Act::HandOver,
+        Act::Tow,
+    ] {
+        assert!(seen.contains(&act), "nobody was offered {act:?}");
     }
 }
 

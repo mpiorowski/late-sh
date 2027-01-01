@@ -2,7 +2,7 @@
 //! landed for the mouse, how a sector, a span of time and a number of things
 //! are written, and the colours of a rarity and of a signal.
 
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Days, Duration, NaiveTime, Utc};
 use ratatui::{Frame, layout::Rect, style::Color, text::Line, widgets::Paragraph};
 
 use super::map_ui;
@@ -121,6 +121,13 @@ pub(super) fn time_left(now: DateTime<Utc>, at: DateTime<Utc>) -> String {
         (0, h) => format!("{h}h {minutes}m"),
         (d, h) => format!("{d}d {h}h"),
     }
+}
+
+/// The midnight the next night of the dark falls at (`house/night.rs`).
+pub(super) fn next_night(now: DateTime<Utc>) -> DateTime<Utc> {
+    (now.date_naive() + Days::new(1))
+        .and_time(NaiveTime::MIN)
+        .and_utc()
 }
 
 /// A rarity's own colour, on the card's frame and in the panel.

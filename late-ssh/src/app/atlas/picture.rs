@@ -16,7 +16,10 @@
 
 use std::f32::consts::{PI, TAU};
 
+use super::content::stations::StationId;
 use super::site::SiteKind;
+
+mod station;
 
 /// Cells across, the same as a Dead Channel poster.
 pub const WIDTH: usize = 32;
@@ -92,6 +95,7 @@ pub fn draw(kind: SiteKind, seed: u64) -> Picture {
         SiteKind::Wreck => wreck(&mut rng),
         SiteKind::Ruin => ruin(&mut rng),
         SiteKind::Anomaly => anomaly(&mut rng),
+        SiteKind::Station(station) => station::draw(&mut rng, station),
     }
     .develop()
 }
@@ -112,6 +116,18 @@ fn salt(kind: SiteKind) -> u64 {
         SiteKind::Wreck => 10,
         SiteKind::Ruin => 11,
         SiteKind::Anomaly => 12,
+        SiteKind::Station(StationId::SaltHouse) => 13,
+        SiteKind::Station(StationId::PawnShop) => 14,
+        SiteKind::Station(StationId::CoilWinder) => 15,
+        SiteKind::Station(StationId::WheelHouse) => 16,
+        SiteKind::Station(StationId::ClockMender) => 17,
+        SiteKind::Station(StationId::CountingHouse) => 18,
+        SiteKind::Station(StationId::LockSmith) => 19,
+        SiteKind::Station(StationId::DoorYard) => 20,
+        SiteKind::Station(StationId::LeadWard) => 21,
+        SiteKind::Station(StationId::LetterOffice) => 22,
+        SiteKind::Station(StationId::BoneYard) => 23,
+        SiteKind::Station(StationId::BoilerRoom) => 24,
     }
 }
 

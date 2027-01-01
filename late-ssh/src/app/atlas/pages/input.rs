@@ -239,11 +239,12 @@ const AMOUNT: &[Binding<AmountKey>] = &[
     shown(BACK, AmountKey::Back, "Esc", "no", Always),
 ];
 
-/// `None` leaves them be.
-const FACES: &[Binding<Option<ListKey>>] = &[
+/// Of a box with a list in it: the voices, a station's counter. `None`
+/// leaves them be.
+const LIST: &[Binding<Option<ListKey>>] = &[
     shown(&[Arrow(b'A')], Some(ListKey::Up), "↑↓", "pick", Always),
     quiet(&[Arrow(b'B')], Some(ListKey::Down)),
-    shown(ENTER, Some(ListKey::Use), "Enter", "fight it", Always),
+    shown(ENTER, Some(ListKey::Use), "Enter", "do it", Always),
     shown(BACK, None, "Esc", "not now", Always),
 ];
 
@@ -298,7 +299,11 @@ pub(super) fn hints(pages: &Pages, scene: &Scene<'_>) -> Vec<Hint> {
             },
             Over::Sure(..) => hints_of(SURE),
             Over::Amount(..) => hints_of(AMOUNT),
-            Over::Faces { .. } => hints_of(FACES),
+            Over::Faces { .. } => reworded(hints_of(LIST), "Enter", Some("fight it")),
+            Over::Counter { .. } => match scene.counter() {
+                Some(_) => reworded(hints_of(LIST), "Enter", Some("buy it")),
+                None => hints_of(CLOSE),
+            },
             Over::Cards(deck) => {
                 let turn = match deck.several() {
                     true => hints_of(TURN),
@@ -348,9 +353,9 @@ pub fn handle(pages: &mut Pages, scene: &Scene<'_>, drawn: &Drawn, event: &Parse
     if let ParsedInput::Mouse(mouse) = event {
         return handle_mouse(pages, scene, drawn, *mouse);
     }
-    if pages.is_out_of_date(scene) {
+    if let Some(why) = pages.out_of_date(scene) {
         pages.over = None;
-        pages.say(Tone::Plain, "Your ship has changed since. Look again.");
+        pages.say(Tone::Plain, why);
         return Reply::Taken;
     }
     match pages.over.take() {
@@ -506,6 +511,24 @@ fn is_act(key: u8) -> bool {
         .any(|act| act.key() == char::from(key))
 }
 
+/// What a key does to a box with a list in it.
+enum Picking {
+    To(usize),
+    Use,
+    Close,
+    Nothing,
+}
+
+fn picking(press: Option<Press>, row: usize, total: usize) -> Picking {
+    match press.and_then(|press| find(LIST, press)) {
+        Some(Some(ListKey::Up)) => Picking::To(row.saturating_sub(1)),
+        Some(Some(ListKey::Down)) => Picking::To((row + 1).min(total.saturating_sub(1))),
+        Some(Some(ListKey::Use)) => Picking::Use,
+        Some(None) => Picking::Close,
+        None => Picking::Nothing,
+    }
+}
+
 /// A key while something is up over the page. `Ignored` is one that does
 /// nothing to it.
 fn over_key(
@@ -525,13 +548,7 @@ fn over_key(
             };
             match name_it {
                 None => {
-                    let reply = match press.and_then(|press| find(READ, press)) {
-                        Some(by) => {
-                            pages.read_on(About::Sheet, drawn.reach, by);
-                            Reply::Taken
-                        }
-                        None => Reply::Ignored,
-                    };
+                    let reply = read_box(pages, drawn, About::Sheet, press);
                     (Some(Over::Sheet(sheet)), reply)
                 }
                 Some(None) => (None, Reply::Taken),
@@ -565,31 +582,55 @@ fn over_key(
         },
         Over::Faces { row } => {
             let faces = chart::faces(scene);
-            let last = faces.len().saturating_sub(1);
-            match press.and_then(|press| find(FACES, press)) {
-                Some(Some(ListKey::Up)) => {
-                    let row = row.saturating_sub(1);
-                    (Some(Over::Faces { row }), Reply::Taken)
-                }
-                Some(Some(ListKey::Down)) => {
-                    let row = (row + 1).min(last);
-                    (Some(Over::Faces { row }), Reply::Taken)
-                }
-                Some(Some(ListKey::Use)) => {
+            match picking(press, row, faces.len()) {
+                Picking::To(row) => (Some(Over::Faces { row }), Reply::Taken),
+                Picking::Use => {
                     pages.over = Some(Over::Faces { row });
                     return match faces.get(row) {
                         Some(face) => reply(pages.face(face)),
                         None => Reply::Taken,
                     };
                 }
-                Some(None) => (None, Reply::Taken),
-                None => (Some(Over::Faces { row }), Reply::Ignored),
+                Picking::Close => (None, Reply::Taken),
+                Picking::Nothing => {
+                    let reply = read_box(pages, drawn, About::Picked(row), press);
+                    (Some(Over::Faces { row }), reply)
+                }
+            }
+        }
+        Over::Counter { row } => {
+            let keeps = scene.counter().map_or(&[][..], |counter| counter.keeps);
+            match picking(press, row, keeps.len()) {
+                Picking::To(row) => (Some(Over::Counter { row }), Reply::Taken),
+                Picking::Use => match keeps.get(row) {
+                    Some(kept) => {
+                        pages.over = Some(Over::Counter { row });
+                        return reply(pages.buy(scene, kept));
+                    }
+                    None => (None, Reply::Taken),
+                },
+                Picking::Close => (None, Reply::Taken),
+                Picking::Nothing => {
+                    let reply = read_box(pages, drawn, About::Picked(row), press);
+                    (Some(Over::Counter { row }), reply)
+                }
             }
         }
         Over::Cards(deck) => return card_key(pages, deck, event, press),
     };
     pages.over = over;
     reply
+}
+
+/// Read on in a box whose words do not fit.
+fn read_box(pages: &mut Pages, drawn: &Drawn, about: About, press: Option<Press>) -> Reply {
+    match press.and_then(|press| find(READ, press)) {
+        Some(by) => {
+            pages.read_on(about, drawn.reach, by);
+            Reply::Taken
+        }
+        None => Reply::Ignored,
+    }
 }
 
 fn card_key(
@@ -670,13 +711,21 @@ fn handle_mouse(pages: &mut Pages, scene: &Scene<'_>, drawn: &Drawn, mouse: Mous
         {
             *row = picked;
         }
+        (Some(Over::Counter { row }), Some(Spot::Row(picked)))
+            if scene
+                .counter()
+                .is_some_and(|counter| picked < counter.keeps.len()) =>
+        {
+            *row = picked;
+        }
         (
             Some(
                 Over::Sheet(_)
                 | Over::Sure(..)
                 | Over::Amount(..)
                 | Over::Cards(_)
-                | Over::Faces { .. },
+                | Over::Faces { .. }
+                | Over::Counter { .. },
             ),
             _,
         ) => return Reply::Ignored,

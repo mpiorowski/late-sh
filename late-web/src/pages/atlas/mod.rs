@@ -19,7 +19,7 @@ use axum::{
 };
 use chrono::{DateTime, Utc};
 use late_core::models::atlas_public::{
-    AtlasInk, AtlasPublic, AtlasPublicCell, AtlasPublicFind, AtlasPublicMark,
+    AtlasInk, AtlasPublic, AtlasPublicCell, AtlasPublicFind, AtlasPublicFront, AtlasPublicMark,
     AtlasPublicOutpostState, AtlasPublicPhase, AtlasPublicPicture, AtlasPublicPlace,
     AtlasPublicShips, AtlasPublicSignal, AtlasPublicSite, AtlasPublicSnapshot,
     AtlasPublicVoiceState,
@@ -69,6 +69,8 @@ struct MapPage {
     rows: Vec<Vec<Sector>>,
     legend: Vec<LegendItem>,
     signal: SignalView,
+    /// How the front stands, a sentence each; none while there is none.
+    front: Vec<String>,
     sieges: Vec<SiegeItem>,
     outposts: Vec<OutpostItem>,
     finds: Vec<FindItem>,
@@ -95,6 +97,14 @@ enum Ground {
     Unlit(&'static str),
     /// By its own colours, as a style.
     Lit(String),
+}
+
+/// What the dark did to a sector the house had lit.
+#[derive(Clone, Copy)]
+enum Shade {
+    /// It is on it, and the sector is still lit.
+    Dim,
+    Taken,
 }
 
 struct LegendItem {
@@ -299,6 +309,7 @@ fn map_page(base: &str, atlas: AtlasPublic, now: DateTime<Utc>) -> MapPage {
         rows: sectors(number, &snapshot),
         legend: legend(),
         signal: signal(&snapshot.signal, now),
+        front: front(&snapshot.front, snapshot.phase),
         sieges: snapshot
             .sieges
             .iter()
@@ -421,6 +432,41 @@ fn signal(signal: &AtlasPublicSignal, now: DateTime<Utc>) -> SignalView {
     SignalView { words, voices }
 }
 
+fn front(front: &AtlasPublicFront, phase: AtlasPublicPhase) -> Vec<String> {
+    let sectors = |n| count(n, "sector", "sectors");
+    let (dim, taken) = (front.dim.len(), front.taken.len());
+    let were = match taken {
+        1 => "was",
+        _ => "were",
+    };
+    // Only the dark that was just named can be "it".
+    let who = match dim {
+        0 => "The dark",
+        _ => "It",
+    };
+    let (on, has) = match phase {
+        AtlasPublicPhase::Open => (
+            format!(
+                "The dark is on {}. At night it takes the ones that nobody has held by then and no base shelters.",
+                sectors(dim)
+            ),
+            format!(
+                "{who} has {} that {were} lit before. Whoever wins a fight there lights the place again, and what was named keeps its name.",
+                sectors(taken)
+            ),
+        ),
+        AtlasPublicPhase::Finished { .. } => (
+            format!("The dark was on {} at the end.", sectors(dim)),
+            format!("{who} kept {} that {were} lit before.", sectors(taken)),
+        ),
+    };
+    [(dim, on), (taken, has)]
+        .into_iter()
+        .filter(|(n, _)| *n > 0)
+        .map(|(_, words)| words)
+        .collect()
+}
+
 // The map
 
 fn sectors(number: i64, snapshot: &AtlasPublicSnapshot) -> Vec<Vec<Sector>> {
@@ -432,6 +478,14 @@ fn sectors(number: i64, snapshot: &AtlasPublicSnapshot) -> Vec<Vec<Sector>> {
     for finds in names.values_mut() {
         finds.sort_by_key(|find| find.site.slot);
     }
+    let on = |places: &[AtlasPublicPlace], shade: Shade| {
+        let at = places.iter().map(|at| (at.x.into(), at.y.into()));
+        at.map(|at| (at, shade)).collect::<Vec<_>>()
+    };
+    let shades: HashMap<(usize, usize), Shade> = on(&snapshot.front.dim, Shade::Dim)
+        .into_iter()
+        .chain(on(&snapshot.front.taken, Shade::Taken))
+        .collect();
     let sector = |at: (usize, usize), cell: &AtlasPublicCell| {
         let finds = names.get(&at).map_or(&[][..], Vec::as_slice);
         Sector {
@@ -443,7 +497,7 @@ fn sectors(number: i64, snapshot: &AtlasPublicSnapshot) -> Vec<Vec<Sector>> {
                     .collect::<Vec<_>>()
                     .join(", "),
             }),
-            ..draw(*cell, !finds.is_empty())
+            ..draw(*cell, shades.get(&at).copied(), !finds.is_empty())
         }
     };
     snapshot
@@ -460,26 +514,39 @@ fn sectors(number: i64, snapshot: &AtlasPublicSnapshot) -> Vec<Vec<Sector>> {
 }
 
 /// A sector with no link on it: what the map and the legend share.
-fn draw(cell: AtlasPublicCell, is_named: bool) -> Sector {
-    let (ground, text) = match cell {
-        AtlasPublicCell::Dark => (Ground::Unlit("dark"), "· ".to_string()),
-        AtlasPublicCell::Deep => (Ground::Unlit("deep"), "░ ".to_string()),
-        AtlasPublicCell::Lit { glow, stands } => {
-            let (stands, over) = match stands {
-                Some(AtlasPublicMark::Home) => ('⌂', None),
-                Some(AtlasPublicMark::Outpost) => ('▲', None),
-                Some(AtlasPublicMark::Besieged) => ('▲', Some('!')),
-                Some(AtlasPublicMark::Rising) => ('△', None),
-                Some(AtlasPublicMark::Fallen) => ('▽', None),
-                Some(AtlasPublicMark::Source) => ('◉', None),
-                None => (' ', None),
+fn draw(cell: AtlasPublicCell, shade: Option<Shade>, is_named: bool) -> Sector {
+    let named = is_named.then_some('*');
+    let (ground, text) = match (cell, shade) {
+        (AtlasPublicCell::Dark | AtlasPublicCell::Deep, Some(Shade::Taken)) => {
+            (Ground::Unlit("taken"), format!("∅{}", named.unwrap_or(' ')))
+        }
+        (AtlasPublicCell::Dark, None | Some(Shade::Dim)) => {
+            (Ground::Unlit("dark"), "· ".to_string())
+        }
+        (AtlasPublicCell::Deep, None | Some(Shade::Dim)) => {
+            (Ground::Unlit("deep"), "░ ".to_string())
+        }
+        (AtlasPublicCell::Lit { glow, stands }, shade) => {
+            let glow = glow.unwrap_or(NO_READING);
+            let (glow, dim) = match shade {
+                Some(Shade::Dim) => (dimmed(glow), Some('◐')),
+                Some(Shade::Taken) | None => (glow, None),
             };
-            let named = is_named.then_some('*');
-            let over = over.or(named).unwrap_or(' ');
-            (
-                Ground::Lit(lit_style(glow.unwrap_or(NO_READING))),
-                format!("{stands}{over}"),
-            )
+            let (stands, siege) = match stands {
+                Some(AtlasPublicMark::Home) => (Some('⌂'), None),
+                Some(AtlasPublicMark::Outpost) => (Some('▲'), None),
+                Some(AtlasPublicMark::Besieged) => (Some('▲'), Some('!')),
+                Some(AtlasPublicMark::Rising) => (Some('△'), None),
+                Some(AtlasPublicMark::Fallen) => (Some('▽'), None),
+                Some(AtlasPublicMark::Source) => (Some('◉'), None),
+                None => (None, None),
+            };
+            // The dark has the first place where nothing stands, else the
+            // second.
+            let beside = dim.filter(|_| stands.is_some());
+            let stands = stands.or(dim).unwrap_or(' ');
+            let over = siege.or(beside).or(named).unwrap_or(' ');
+            (Ground::Lit(lit_style(glow)), format!("{stands}{over}"))
         }
     };
     Sector {
@@ -503,24 +570,52 @@ fn legend() -> Vec<LegendItem> {
     };
     let stands = |mark| lit(FAINT, Some(mark));
     [
-        (AtlasPublicCell::Dark, false, "dark"),
-        (AtlasPublicCell::Deep, false, "dark, past the wall"),
-        (lit(FAINT, None), false, "lit, a faint signal"),
-        (lit(LOUD, None), false, "lit, a loud one"),
-        (lit(FAINT, None), true, "named"),
-        (stands(AtlasPublicMark::Home), false, "home"),
-        (stands(AtlasPublicMark::Outpost), false, "outpost"),
-        (stands(AtlasPublicMark::Besieged), false, "under siege"),
-        (stands(AtlasPublicMark::Rising), false, "being built"),
-        (stands(AtlasPublicMark::Fallen), false, "fallen"),
-        (stands(AtlasPublicMark::Source), false, "the source"),
+        (AtlasPublicCell::Dark, None, false, "dark"),
+        (AtlasPublicCell::Deep, None, false, "dark, past the wall"),
+        (lit(FAINT, None), None, false, "lit, a faint signal"),
+        (lit(LOUD, None), None, false, "lit, a loud one"),
+        (
+            lit(LOUD, None),
+            Some(Shade::Dim),
+            false,
+            "the dark is on it",
+        ),
+        (
+            AtlasPublicCell::Dark,
+            Some(Shade::Taken),
+            false,
+            "the dark took it back",
+        ),
+        (lit(FAINT, None), None, true, "named"),
+        (stands(AtlasPublicMark::Home), None, false, "home"),
+        (stands(AtlasPublicMark::Outpost), None, false, "outpost"),
+        (
+            stands(AtlasPublicMark::Besieged),
+            None,
+            false,
+            "under siege",
+        ),
+        (stands(AtlasPublicMark::Rising), None, false, "being built"),
+        (stands(AtlasPublicMark::Fallen), None, false, "fallen"),
+        (stands(AtlasPublicMark::Source), None, false, "the source"),
     ]
     .into_iter()
-    .map(|(cell, is_named, words)| LegendItem {
-        sample: draw(cell, is_named),
+    .map(|(cell, shade, is_named, words)| LegendItem {
+        sample: draw(cell, shade, is_named),
         words,
     })
     .collect()
+}
+
+/// A glow with the dark on it: most of the way to the map's own ground.
+fn dimmed(glow: AtlasInk) -> AtlasInk {
+    const DARK: AtlasInk = AtlasInk(17, 24, 39);
+    let mix = |lit: u8, dark: u8| ((u16::from(lit) * 2 + u16::from(dark) * 3) / 5) as u8;
+    AtlasInk(
+        mix(glow.0, DARK.0),
+        mix(glow.1, DARK.1),
+        mix(glow.2, DARK.2),
+    )
 }
 
 /// The ground in its colour, and black or white on it, whichever shows.

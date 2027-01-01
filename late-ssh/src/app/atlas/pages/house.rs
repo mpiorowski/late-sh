@@ -1,14 +1,16 @@
-//! What the house does together: the Old Signal, a siege, the outposts, and
-//! who is out there. A row each, and everything about the one that is
-//! picked. Pure.
+//! What the house does together: the Old Signal, a siege, the front, the
+//! outposts, and who is out there. A row each, and everything about the one
+//! that is picked. Pure.
 
 use super::chart;
+use super::front;
 use super::rows::{Row, head, pair, say};
 use super::scene::Scene;
 use super::words::{self, Said, Tone, said};
 use crate::app::atlas::base::model::{OutpostLevel, OutpostState};
 use crate::app::atlas::base::outpost;
 use crate::app::atlas::house::model::{OldSignal, OwnedWreck, Siege};
+use crate::app::atlas::records::{Keeper, Kept};
 use crate::app::atlas::service::rows::{ShipOut, Trip};
 use crate::app::atlas::ui::{count, sector_name, time_left};
 use crate::app::atlas::unit::{CaptainId, WreckId};
@@ -16,11 +18,36 @@ use crate::app::atlas::world::Coord;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Affair {
-    Signal { at: Coord },
-    Siege { at: Coord },
-    Outpost { at: Coord },
-    Wreck { id: WreckId, at: Coord },
-    Ship { captain: CaptainId, at: Coord },
+    Signal {
+        at: Coord,
+    },
+    Siege {
+        at: Coord,
+    },
+    /// Lit, with the dark on it.
+    Dim {
+        at: Coord,
+    },
+    /// The dark took it last night.
+    Lost {
+        at: Coord,
+    },
+    /// Won from the dark in the last day.
+    Won {
+        at: Coord,
+        keeper: Keeper,
+    },
+    Outpost {
+        at: Coord,
+    },
+    Wreck {
+        id: WreckId,
+        at: Coord,
+    },
+    Ship {
+        captain: CaptainId,
+        at: Coord,
+    },
 }
 
 impl Affair {
@@ -29,6 +56,9 @@ impl Affair {
         match self {
             Affair::Signal { at }
             | Affair::Siege { at }
+            | Affair::Dim { at }
+            | Affair::Lost { at }
+            | Affair::Won { at, .. }
             | Affair::Outpost { at }
             | Affair::Wreck { at, .. }
             | Affair::Ship { at, .. } => at,
@@ -54,6 +84,14 @@ pub(super) fn affairs(scene: &Scene<'_>) -> Vec<Affair> {
         .iter()
         .filter(|outpost| scene.siege(outpost.at).is_some())
         .map(|outpost| Affair::Siege { at: outpost.at });
+    let dim = front::at_stake(scene)
+        .into_iter()
+        .chain(front::can_wait(scene))
+        .map(|at| Affair::Dim { at });
+    let lost = front::lost(scene).into_iter().map(|at| Affair::Lost { at });
+    let won = front::won(scene)
+        .into_iter()
+        .map(|(at, keeper)| Affair::Won { at, keeper });
     let outposts = map
         .outposts
         .iter()
@@ -74,6 +112,9 @@ pub(super) fn affairs(scene: &Scene<'_>) -> Vec<Affair> {
     signal
         .into_iter()
         .chain(sieges)
+        .chain(dim)
+        .chain(lost)
+        .chain(won)
         .chain(outposts)
         .chain(wrecks)
         .chain(ships)
@@ -114,6 +155,30 @@ pub(super) fn affair_line(scene: &Scene<'_>, affair: Affair) -> (Said, Said) {
                 ),
                 None => said(Tone::Faint, "over"),
             },
+        ),
+        Affair::Dim { at } => (
+            said(Tone::Bad, format!("{} is dim", sector_name(at))),
+            match front::is_at_stake(scene, at) {
+                true => said(
+                    Tone::Bad,
+                    format!("gone in {}", time_left(now, scene.next_night())),
+                ),
+                false => said(Tone::Faint, "sheltered"),
+            },
+        ),
+        Affair::Lost { at } => (
+            said(Tone::Plain, format!("{} went dark", sector_name(at))),
+            said(Tone::Faint, "last night"),
+        ),
+        Affair::Won { at, keeper } => (
+            said(
+                Tone::Good,
+                match keeper.how {
+                    Kept::Held => format!("{} was held", sector_name(at)),
+                    Kept::TookBack => format!("{} was taken back", sector_name(at)),
+                },
+            ),
+            said(Tone::Plain, format!("by {}", scene.whom(keeper.captain))),
         ),
         Affair::Outpost { at } => (
             said(Tone::Plain, words::opening(&words::base_name(at))),
@@ -195,6 +260,15 @@ pub(super) fn affair(scene: &Scene<'_>, affair: Affair) -> Vec<Row> {
             Some(siege) => siege_rows(scene, siege),
             None => vec![say(Tone::Faint, "This one is over.")],
         },
+        Affair::Dim { at } | Affair::Lost { at } => {
+            let mut rows = front_rows(scene);
+            if !rows.is_empty() {
+                rows.push(Row::Gap);
+            }
+            rows.extend(chart::card(scene, at));
+            rows
+        }
+        Affair::Won { at, .. } => chart::card(scene, at),
         Affair::Outpost { at } => outpost_rows(scene, at),
         Affair::Wreck { at, .. } | Affair::Ship { at, .. } => {
             let mut rows = chart::card(scene, at);
@@ -265,6 +339,26 @@ fn siege_rows(scene: &Scene<'_>, siege: &Siege) -> Vec<Row> {
     rows.push(Row::Gap);
     rows.push(head("Every wave is"));
     rows.extend(chart::foe_rows(siege.foe));
+    rows
+}
+
+/// How the house and the dark stand, over the card of one sector of it.
+/// Nothing while a base shelters all that is dim.
+fn front_rows(scene: &Scene<'_>) -> Vec<Row> {
+    let mut rows: Vec<Row> = front::in_a_line(scene)
+        .map(|words| say(Tone::Bad, words))
+        .into_iter()
+        .collect();
+    let lost = front::lost(scene);
+    if !lost.is_empty() {
+        rows.push(say(
+            Tone::Plain,
+            format!("Last night the dark took {}.", front::by_base(scene, &lost)),
+        ));
+    }
+    if !rows.is_empty() {
+        rows.insert(0, head("The front"));
+    }
     rows
 }
 

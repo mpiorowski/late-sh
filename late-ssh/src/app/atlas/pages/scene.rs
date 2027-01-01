@@ -8,7 +8,7 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 
 use crate::app::atlas::base::model::{
     DockOrder, DockRefusal, Good, OutpostRefusal, OutpostState, WareSlot,
@@ -18,10 +18,11 @@ use crate::app::atlas::content::events::EventId;
 use crate::app::atlas::expedition::{RollSeed, Salvage, Survey};
 use crate::app::atlas::house::model::{HouseMap, OutpostOnMap, Siege, WorldPhase};
 use crate::app::atlas::house::siege;
-use crate::app::atlas::records::FindRecord;
+use crate::app::atlas::records::{FindRecord, Keeper};
 use crate::app::atlas::service::rows::HouseSnapshot;
 use crate::app::atlas::ship::captain::{Captain, Whereabouts};
 use crate::app::atlas::ship::model::Ship;
+use crate::app::atlas::ui::next_night;
 use crate::app::atlas::unit::CaptainId;
 use crate::app::atlas::voyage::flight;
 use crate::app::atlas::voyage::hunt::{self, Hunt};
@@ -29,6 +30,8 @@ use crate::app::atlas::voyage::model::{
     Adrift, Cargo, Clock, Expedition, ExpeditionReport, HelmOrder, HelmRefusal, Homeward,
     Situation, Voyage,
 };
+use crate::app::atlas::voyage::rumour::{self, Ring};
+use crate::app::atlas::voyage::station::{self, Counter, KnownStation};
 use crate::app::atlas::world::{Coord, HOME};
 
 /// Everything the pages are drawn from. The session fills it for every
@@ -172,6 +175,42 @@ impl<'a> Scene<'a> {
 
     pub(super) fn finds(&self, at: Coord) -> &'a [FindRecord] {
         self.house.finds.get(&at).map_or(&[], Vec::as_slice)
+    }
+
+    /// Who won a sector from the dark, every time it was.
+    pub(super) fn keepers(&self, at: Coord) -> &'a [Keeper] {
+        self.house.keepers.get(&at).map_or(&[], Vec::as_slice)
+    }
+
+    /// Every station that is found, as far as this captain knows it.
+    pub(super) fn stations(&self) -> Vec<KnownStation<'a>> {
+        station::known(self.map(), &self.house.finds, Some(self.captain))
+    }
+
+    pub(super) fn station(&self, at: Coord) -> Option<KnownStation<'a>> {
+        self.stations().into_iter().find(|station| station.at == at)
+    }
+
+    /// The counter the ship stands at on a trip by hand. One in a sector the
+    /// dark took is shut.
+    pub(super) fn counter(&self) -> Option<Counter> {
+        let Place::Out(voyage) = self.place() else {
+            return None;
+        };
+        let is_open = !self.is_closed() && self.map().chart.is_lit(voyage.at);
+        self.station(voyage.at)
+            .filter(|_| is_open)
+            .and_then(|station| station.counter)
+    }
+
+    /// Where the captain heard that a station is, one ring for each.
+    pub(super) fn rings(&self) -> Vec<Ring> {
+        rumour::rings(self.map(), self.captain)
+    }
+
+    /// When the dark takes what it is on.
+    pub(super) fn next_night(&self) -> DateTime<Utc> {
+        next_night(self.clock.now)
     }
 
     /// Finds of the captain's own in a sector that have no name yet.

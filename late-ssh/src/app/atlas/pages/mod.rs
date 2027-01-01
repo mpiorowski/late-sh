@@ -5,6 +5,7 @@ mod chart_ui;
 mod dock;
 mod dock_ui;
 mod event_ui;
+pub(super) mod front;
 mod house;
 mod house_ui;
 pub mod input;

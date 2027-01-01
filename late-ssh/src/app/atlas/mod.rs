@@ -19,6 +19,8 @@ pub mod picture;
 #[cfg(test)]
 mod picture_test;
 pub mod records;
+#[cfg(test)]
+mod records_test;
 pub mod service;
 pub mod session;
 #[cfg(test)]
