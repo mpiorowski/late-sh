@@ -71,7 +71,7 @@ roster!(
     /// card's, the backtick cycle's, the rollover's, and every board list
     /// that iterates `ALL`. One order, so nothing else lists the dailies.
     DailyPuzzle: LeWord, WordWheel, Quartets, Sudoku, Nonogram, Minesweeper, Netwalk,
-        ChessPuzzle, Solitaire, SlidingPuzzle, RubiksCube
+        ChessPuzzle, Solitaire, Spider, SlidingPuzzle, RubiksCube
 );
 
 roster!(
@@ -152,6 +152,7 @@ impl DailyPuzzle {
             Self::Nonogram => "nonogram",
             Self::Minesweeper => "minesweeper",
             Self::Solitaire => "solitaire",
+            Self::Spider => "spider",
             Self::Netwalk => "netwalk",
             Self::ChessPuzzle => "chess_puzzle",
             Self::WordWheel => "word_wheel",
@@ -168,6 +169,7 @@ impl DailyPuzzle {
             Self::Nonogram => "Nonograms",
             Self::Minesweeper => "Minesweeper",
             Self::Solitaire => "Solitaire",
+            Self::Spider => "Spider",
             Self::Netwalk => "Netwalk",
             Self::ChessPuzzle => "Chess Puzzle",
             Self::WordWheel => "Word Wheel",
@@ -192,6 +194,9 @@ impl DailyPuzzle {
             Self::Solitaire => {
                 Tiers::Keyed(&[("draw-1", Difficulty::Medium), ("draw-3", Difficulty::Hard)])
             }
+            Self::Spider => {
+                Tiers::Keyed(&[("2-suit", Difficulty::Medium), ("4-suit", Difficulty::Hard)])
+            }
         }
     }
 
@@ -205,6 +210,7 @@ impl DailyPuzzle {
             Self::Nonogram => "nonogram_daily_wins",
             Self::Minesweeper => "minesweeper_daily_wins",
             Self::Solitaire => "solitaire_daily_wins",
+            Self::Spider => "spider_daily_wins",
             Self::Netwalk => "netwalk_daily_wins",
             Self::ChessPuzzle => "chess_puzzle_daily_wins",
             Self::WordWheel => "word_wheel_daily_wins",

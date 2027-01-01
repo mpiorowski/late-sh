@@ -11,6 +11,7 @@ use crate::app::arcade::rubiks_cube::svc::RubiksCubeService;
 use crate::app::arcade::sliding_puzzle::svc::SlidingPuzzleService;
 use crate::app::arcade::snake::svc::SnakeService;
 use crate::app::arcade::solitaire::svc::SolitaireService;
+use crate::app::arcade::spider::svc::SpiderService;
 use crate::app::arcade::sudoku::svc::SudokuService;
 use crate::app::arcade::tetris::svc::LaterisService;
 use crate::app::arcade::traffic::svc::TrafficService;
@@ -147,6 +148,7 @@ pub struct State {
     pub sudoku_service: SudokuService,
     pub nonogram_service: NonogramService,
     pub solitaire_service: SolitaireService,
+    pub spider_service: SpiderService,
     pub minesweeper_service: MinesweeperService,
     pub bonsai_service: BonsaiService,
     pub pet_service: PetService,

@@ -20,12 +20,13 @@ fn the_rotation_names_every_daily_once_with_a_board_it_has() {
     }
 }
 
-/// Eleven weeks of rungs: no game inside any seven days twice, Saturday
+/// Twelve weeks of rungs, the whole game-by-weekday cycle (lcm of the
+/// rotation and the week): no game inside any seven days twice, Saturday
 /// the day's game at its hardest, every other day the rotation's board,
 /// and easy Netwalk, the tour's board, never.
 #[test]
 fn a_week_never_repeats_a_game_and_saturday_is_the_hard_night() {
-    let days: Vec<NaiveDate> = (0..77)
+    let days: Vec<NaiveDate> = (0..84)
         .map(|offset| ROTATION_EPOCH + Duration::days(offset))
         .collect();
     let rungs: Vec<Rung> = days.iter().map(|day| rung_for(*day)).collect();

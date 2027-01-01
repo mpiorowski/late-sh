@@ -16,6 +16,7 @@ use crate::app::arcade::rubiks_cube::svc::RubiksCubeService;
 use crate::app::arcade::sliding_puzzle::svc::SlidingPuzzleService;
 use crate::app::arcade::snake::svc::SnakeService;
 use crate::app::arcade::solitaire::svc::SolitaireService;
+use crate::app::arcade::spider::svc::SpiderService;
 use crate::app::arcade::sudoku::svc::SudokuService;
 use crate::app::arcade::tetris::svc::LaterisService;
 use crate::app::arcade::traffic::svc::TrafficService;
@@ -347,6 +348,7 @@ pub fn test_app_state(db: Db, config: Config) -> State {
     let sudoku_service = SudokuService::new(db.clone(), activity_tx.clone());
     let nonogram_service = NonogramService::new(db.clone(), activity_tx.clone());
     let solitaire_service = SolitaireService::new(db.clone(), activity_tx.clone());
+    let spider_service = SpiderService::new(db.clone(), activity_tx.clone());
     let minesweeper_service = MinesweeperService::new(db.clone(), activity_tx.clone());
     let bonsai_service = BonsaiService::new(db.clone(), activity_tx.clone());
     let pet_service = PetService::new(db.clone(), activity_tx.clone());
@@ -427,6 +429,7 @@ pub fn test_app_state(db: Db, config: Config) -> State {
         sudoku_service,
         nonogram_service,
         solitaire_service,
+        spider_service,
         minesweeper_service,
         bonsai_service,
         pet_service,
@@ -702,6 +705,8 @@ fn make_app_with_chat_service_and_permissions(
             broadcast::channel::<ActivityEvent>(64).0,
         ),
         initial_solitaire_games: Vec::new(),
+        spider_service: SpiderService::new(db.clone(), broadcast::channel::<ActivityEvent>(64).0),
+        initial_spider_games: Vec::new(),
         minesweeper_service: MinesweeperService::new(
             db.clone(),
             broadcast::channel::<ActivityEvent>(64).0,
@@ -1036,6 +1041,8 @@ pub fn make_app_with_paired_client(
             broadcast::channel::<ActivityEvent>(64).0,
         ),
         initial_solitaire_games: Vec::new(),
+        spider_service: SpiderService::new(db.clone(), broadcast::channel::<ActivityEvent>(64).0),
+        initial_spider_games: Vec::new(),
         minesweeper_service: MinesweeperService::new(
             db.clone(),
             broadcast::channel::<ActivityEvent>(64).0,

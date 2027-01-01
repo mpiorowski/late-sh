@@ -13,3 +13,6 @@ rustflags = ["-C", "target-feature=+crt-static"]
 # pairing tests) overflows that. 8 MiB matches the main thread; stack pages are
 # committed on use, so the headroom costs nothing.
 RUST_MIN_STACK = "8388608"
+# jemalloc's configure probes compile with -Werror. Nix's glibc enables
+# _FORTIFY_SOURCE, which rejects an unoptimized (-O0) probe.
+CFLAGS = { value = "-O1", force = false }

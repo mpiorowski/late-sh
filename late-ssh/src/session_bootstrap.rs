@@ -22,6 +22,7 @@ pub struct ArcadeSessionPreloads {
     pub initial_sudoku_games: Vec<late_core::models::sudoku::Game>,
     pub initial_nonogram_games: Vec<late_core::models::nonogram::Game>,
     pub initial_solitaire_games: Vec<late_core::models::solitaire::Game>,
+    pub initial_spider_games: Vec<late_core::models::spider::Game>,
     pub initial_minesweeper_games: Vec<late_core::models::minesweeper::Game>,
     pub initial_netwalk_games: Vec<late_core::models::netwalk::Game>,
     pub initial_chess_puzzle_today: Option<crate::app::arcade::chess_puzzle::svc::Today>,
@@ -41,6 +42,7 @@ pub async fn load_arcade_session_preloads(state: &State, user_id: Uuid) -> Arcad
     let sudoku_service = state.sudoku_service.clone();
     let nonogram_service = state.nonogram_service.clone();
     let solitaire_service = state.solitaire_service.clone();
+    let spider_service = state.spider_service.clone();
     let minesweeper_service = state.minesweeper_service.clone();
     let netwalk_service = state.netwalk_service.clone();
     let chess_puzzle_service = state.chess_puzzle_service.clone();
@@ -62,6 +64,7 @@ pub async fn load_arcade_session_preloads(state: &State, user_id: Uuid) -> Arcad
         initial_sudoku_games,
         initial_nonogram_games,
         initial_solitaire_games,
+        initial_spider_games,
         initial_minesweeper_games,
         initial_netwalk_games,
         initial_chess_puzzle_today,
@@ -188,6 +191,15 @@ pub async fn load_arcade_session_preloads(state: &State, user_id: Uuid) -> Arcad
             }
         },
         async {
+            match spider_service.load_games(user_id).await {
+                Ok(games) => games,
+                Err(e) => {
+                    tracing::warn!(error = ?e, "failed to load spider game states");
+                    Vec::new()
+                }
+            }
+        },
+        async {
             match minesweeper_service.load_games(user_id).await {
                 Ok(games) => games,
                 Err(e) => {
@@ -238,6 +250,7 @@ pub async fn load_arcade_session_preloads(state: &State, user_id: Uuid) -> Arcad
         initial_sudoku_games,
         initial_nonogram_games,
         initial_solitaire_games,
+        initial_spider_games,
         initial_minesweeper_games,
         initial_netwalk_games,
         initial_chess_puzzle_today,

@@ -645,6 +645,8 @@ pub enum ArcadeDifficulty {
     Hard,
     DrawOne,
     DrawThree,
+    TwoSuit,
+    FourSuit,
     Single,
 }
 
@@ -1000,6 +1002,7 @@ mod inner {
             ActivityGame::Sshattrick => "sshattrick",
             ActivityGame::Ssnake => "ssnake",
             ActivityGame::Solitaire => "solitaire",
+            ActivityGame::Spider => "spider",
             ActivityGame::Sudoku => "sudoku",
             ActivityGame::TicTacToe => "tictactoe",
             ActivityGame::Lateris => "tetris",
@@ -3249,6 +3252,8 @@ mod inner {
             ArcadeDifficulty::Hard => "hard",
             ArcadeDifficulty::DrawOne => "draw_1",
             ArcadeDifficulty::DrawThree => "draw_3",
+            ArcadeDifficulty::TwoSuit => "two_suit",
+            ArcadeDifficulty::FourSuit => "four_suit",
             ArcadeDifficulty::Single => "single",
         }
     }

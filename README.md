@@ -27,7 +27,7 @@ Read the details in [LICENSE](LICENSE), the plain-English policy in [LICENSING.m
 - Real-time global chat and shared activity feed
 - Audio streaming via Icecast/Liquidsoap, played by the paired CLI or the public `/listen` page
 - Animated ASCII scenes in Home tiles and away screensavers, with random and five-minute randomer modes
-- Terminal games including 2048, Sudoku, Nonograms, Minesweeper, and Solitaire
+- Terminal games including 2048, Sudoku, Nonograms, Minesweeper, Solitaire, and Spider
 - Zork Trilogy door with an autosave and a manual save per edition
 - Web frontend for landing, profiles, and the token-less `/listen` page
 - Companion CLI for local audio playback and synced visualizer data

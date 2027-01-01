@@ -433,6 +433,18 @@ fn arcade_sections() -> Vec<GuideSection> {
             ],
         },
         GuideSection {
+            title: "Spider",
+            body: vec![
+                "hjkl or arrows move focus.".to_string(),
+                "Space or Enter picks up a run, drops it, or deals from the stock.".to_string(),
+                "f deals a row onto every column, wherever the cursor is.".to_string(),
+                "a sends the picked-up run to the best column.".to_string(),
+                "u undoes.".to_string(),
+                "c clears selection.".to_string(),
+                "{ and } scroll the board.".to_string(),
+            ],
+        },
+        GuideSection {
             title: "Le Word",
             body: vec![
                 "a-z types letters.".to_string(),

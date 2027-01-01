@@ -328,6 +328,8 @@ async fn main() -> anyhow::Result<()> {
         db.clone(),
         activity_tx.clone(),
     );
+    let spider_service =
+        late_ssh::app::arcade::spider::svc::SpiderService::new(db.clone(), activity_tx.clone());
     let minesweeper_service = late_ssh::app::arcade::minesweeper::svc::MinesweeperService::new(
         db.clone(),
         activity_tx.clone(),
@@ -587,6 +589,7 @@ async fn main() -> anyhow::Result<()> {
         sudoku_service,
         nonogram_service,
         solitaire_service,
+        spider_service,
         minesweeper_service,
         lateania_service,
         greendragon_service,

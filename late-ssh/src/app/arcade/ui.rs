@@ -46,6 +46,7 @@ pub(crate) fn daily_available(
         | DailyPuzzle::Sudoku
         | DailyPuzzle::Minesweeper
         | DailyPuzzle::Solitaire
+        | DailyPuzzle::Spider
         | DailyPuzzle::Netwalk
         | DailyPuzzle::ChessPuzzle
         | DailyPuzzle::WordWheel
@@ -313,6 +314,7 @@ pub struct ArcadeHubView<'a> {
     pub sudoku_state: &'a super::sudoku::state::State,
     pub nonogram_state: &'a super::nonogram::state::State,
     pub solitaire_state: &'a super::solitaire::state::State,
+    pub spider_state: &'a super::spider::state::State,
     pub minesweeper_state: &'a super::minesweeper::state::State,
     pub netwalk_state: &'a super::netwalk::state::State,
     pub chess_puzzle_state: &'a super::chess_puzzle::state::State,
@@ -617,6 +619,9 @@ fn draw_puzzle(
         }
         DailyPuzzle::Solitaire => {
             super::solitaire::ui::draw_game(frame, area, view.solitaire_state, show_bottom_bar)
+        }
+        DailyPuzzle::Spider => {
+            super::spider::ui::draw_game(frame, area, view.spider_state, show_bottom_bar)
         }
         DailyPuzzle::Netwalk => {
             super::netwalk::ui::draw_game(frame, area, view.netwalk_state, show_bottom_bar)

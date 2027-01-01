@@ -190,6 +190,13 @@ fn handle_puzzle_key(app: &mut App, puzzle: DailyPuzzle, byte: u8) -> bool {
             }
             super::solitaire::input::handle_key(&mut app.solitaire_state, byte)
         }
+        DailyPuzzle::Spider => {
+            if closes_board(byte) {
+                app.arcade.is_playing_game = false;
+                return true;
+            }
+            super::spider::input::handle_key(&mut app.spider_state, byte)
+        }
         DailyPuzzle::Netwalk => {
             if closes_board(byte) {
                 app.arcade.is_playing_game = false;
@@ -287,6 +294,7 @@ fn launch_selected(app: &mut App) {
                 | DailyPuzzle::Nonogram
                 | DailyPuzzle::Minesweeper
                 | DailyPuzzle::Solitaire
+                | DailyPuzzle::Spider
                 | DailyPuzzle::Netwalk
                 | DailyPuzzle::ChessPuzzle
                 | DailyPuzzle::WordWheel
@@ -397,6 +405,7 @@ fn daily_share(app: &App, puzzle: DailyPuzzle) -> Option<ShareCard> {
         DailyPuzzle::Nonogram => super::nonogram::share::from_state(&app.nonogram_state),
         DailyPuzzle::Minesweeper => super::minesweeper::share::from_state(&app.minesweeper_state),
         DailyPuzzle::Solitaire => super::solitaire::share::from_state(&app.solitaire_state),
+        DailyPuzzle::Spider => super::spider::share::from_state(&app.spider_state),
         DailyPuzzle::Netwalk => super::netwalk::share::from_state(&app.netwalk_state),
         DailyPuzzle::ChessPuzzle => super::chess_puzzle::share::from_state(&app.chess_puzzle_state),
         DailyPuzzle::WordWheel => super::word_wheel::share::from_state(&app.word_wheel_state),
@@ -480,6 +489,7 @@ fn handle_puzzle_arrow(app: &mut App, puzzle: DailyPuzzle, key: u8) -> bool {
         DailyPuzzle::Solitaire => {
             super::solitaire::input::handle_arrow(&mut app.solitaire_state, key)
         }
+        DailyPuzzle::Spider => super::spider::input::handle_arrow(&mut app.spider_state, key),
         DailyPuzzle::Netwalk => super::netwalk::input::handle_arrow(&mut app.netwalk_state, key),
         DailyPuzzle::ChessPuzzle => {
             super::chess_puzzle::input::handle_arrow(&mut app.chess_puzzle_state, key)
@@ -525,6 +535,9 @@ pub(crate) fn handle_event(app: &mut App, event: &crate::app::input::ParsedInput
         }
         ArcadeGame::Puzzle(DailyPuzzle::Solitaire) => {
             super::solitaire::input::handle_mouse(&mut app.solitaire_state, area, *mouse)
+        }
+        ArcadeGame::Puzzle(DailyPuzzle::Spider) => {
+            super::spider::input::handle_mouse(&mut app.spider_state, area, *mouse)
         }
         ArcadeGame::Puzzle(DailyPuzzle::Minesweeper) => {
             super::minesweeper::input::handle_mouse(&mut app.minesweeper_state, area, *mouse)

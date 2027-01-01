@@ -26,6 +26,7 @@ pub(crate) const fn activity_game(puzzle: DailyPuzzle) -> ActivityGame {
         DailyPuzzle::Nonogram => ActivityGame::Nonogram,
         DailyPuzzle::Minesweeper => ActivityGame::Minesweeper,
         DailyPuzzle::Solitaire => ActivityGame::Solitaire,
+        DailyPuzzle::Spider => ActivityGame::Spider,
         DailyPuzzle::Netwalk => ActivityGame::Netwalk,
         DailyPuzzle::ChessPuzzle => ActivityGame::ChessPuzzle,
         DailyPuzzle::WordWheel => ActivityGame::WordWheel,
@@ -115,6 +116,7 @@ fn ensure_current_daily(app: &mut App, puzzle: DailyPuzzle) -> bool {
         DailyPuzzle::Nonogram => app.nonogram_state.ensure_current_daily(),
         DailyPuzzle::Minesweeper => app.minesweeper_state.ensure_current_daily(),
         DailyPuzzle::Solitaire => app.solitaire_state.ensure_current_daily(),
+        DailyPuzzle::Spider => app.spider_state.ensure_current_daily(),
         DailyPuzzle::Netwalk => app.netwalk_state.ensure_current_daily(),
         DailyPuzzle::ChessPuzzle => app.chess_puzzle_state.ensure_current_daily(),
         DailyPuzzle::WordWheel => app.word_wheel_state.ensure_current_daily(),
@@ -150,6 +152,7 @@ fn poll_daily_load(app: &mut App, puzzle: DailyPuzzle) -> bool {
         | DailyPuzzle::Nonogram
         | DailyPuzzle::Minesweeper
         | DailyPuzzle::Solitaire
+        | DailyPuzzle::Spider
         | DailyPuzzle::Netwalk => false,
     }
 }

@@ -37,6 +37,13 @@ pub(crate) fn art(game: ArcadeGame) -> &'static [&'static str] {
             "|   A| |   K|",
             "'----' '----'",
         ],
+        ArcadeGame::Puzzle(DailyPuzzle::Spider) => &[
+            " \\   |   / ",
+            "  .-----.  ",
+            " -( o o )- ",
+            "  '-----'  ",
+            " /   |   \\ ",
+        ],
         ArcadeGame::Puzzle(DailyPuzzle::LeWord) => {
             &["[L][A][T][E][R]", "[W][O][R][D][S]", "[_][_][_][_][_]"]
         }

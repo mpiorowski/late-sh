@@ -49,6 +49,7 @@ pub fn lounge_includes(event: &ActivityEvent) -> bool {
             | ActivityGame::Sshattrick
             | ActivityGame::Ssnake
             | ActivityGame::Solitaire
+            | ActivityGame::Spider
             | ActivityGame::Sudoku
             | ActivityGame::TicTacToe
             | ActivityGame::Lateris
@@ -95,6 +96,7 @@ pub fn lounge_includes(event: &ActivityEvent) -> bool {
             | ActivityGame::RubiksCube
             | ActivityGame::SlidingPuzzle
             | ActivityGame::Solitaire
+            | ActivityGame::Spider
             | ActivityGame::Sudoku => true,
             // Score-run games have no daily-win concept; their final scores
             // ride the hidden `GameScored` quest signal, not `GameWon`.

@@ -27,6 +27,7 @@ pub(crate) fn active_daily_stop(app: &App) -> Option<DailyPuzzle> {
         DailyPuzzle::Nonogram => app.nonogram_state.is_daily_active(),
         DailyPuzzle::Minesweeper => app.minesweeper_state.is_daily_active(),
         DailyPuzzle::Solitaire => app.solitaire_state.is_daily_active(),
+        DailyPuzzle::Spider => app.spider_state.is_daily_active(),
         DailyPuzzle::Netwalk => app.netwalk_state.is_daily_active(),
         DailyPuzzle::ChessPuzzle => app.chess_puzzle_state.is_daily_active(),
     };
@@ -51,6 +52,7 @@ fn has_unfinished_daily(app: &App, puzzle: DailyPuzzle) -> bool {
         DailyPuzzle::Nonogram => app.nonogram_state.first_unfinished_daily().is_some(),
         DailyPuzzle::Minesweeper => app.minesweeper_state.first_unfinished_daily().is_some(),
         DailyPuzzle::Solitaire => app.solitaire_state.first_unfinished_daily().is_some(),
+        DailyPuzzle::Spider => app.spider_state.first_unfinished_daily().is_some(),
         DailyPuzzle::Netwalk => app.netwalk_state.has_unfinished_daily(),
         DailyPuzzle::ChessPuzzle => app.chess_puzzle_state.has_unfinished_daily(),
         DailyPuzzle::WordWheel => app.word_wheel_state.has_unfinished_daily(),
@@ -89,6 +91,10 @@ pub(crate) fn open_stop(app: &mut App, puzzle: DailyPuzzle) {
         DailyPuzzle::Solitaire => {
             let index = app.solitaire_state.first_unfinished_daily().unwrap_or(0);
             app.solitaire_state.open_daily(index);
+        }
+        DailyPuzzle::Spider => {
+            let index = app.spider_state.first_unfinished_daily().unwrap_or(0);
+            app.spider_state.open_daily(index);
         }
         DailyPuzzle::Netwalk => {
             app.netwalk_state.ensure_current_daily();

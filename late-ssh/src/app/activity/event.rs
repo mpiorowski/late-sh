@@ -322,6 +322,7 @@ pub enum ActivityGame {
     Sshattrick,
     Ssnake,
     Solitaire,
+    Spider,
     Sudoku,
     TicTacToe,
     Lateris,
@@ -366,6 +367,7 @@ impl ActivityGame {
             | Self::RubiksCube
             | Self::SlidingPuzzle
             | Self::Solitaire
+            | Self::Spider
             | Self::Sudoku => GameFamily::ArcadeDaily,
             Self::Lateris | Self::TwentyFortyEight | Self::Snake | Self::Traffic => {
                 GameFamily::ArcadeScore
@@ -395,6 +397,7 @@ impl ActivityGame {
             Self::Nonogram => Some(DailyPuzzle::Nonogram),
             Self::Minesweeper => Some(DailyPuzzle::Minesweeper),
             Self::Solitaire => Some(DailyPuzzle::Solitaire),
+            Self::Spider => Some(DailyPuzzle::Spider),
             Self::Netwalk => Some(DailyPuzzle::Netwalk),
             Self::ChessPuzzle => Some(DailyPuzzle::ChessPuzzle),
             Self::WordWheel => Some(DailyPuzzle::WordWheel),
@@ -446,6 +449,7 @@ impl ActivityGame {
             Self::Sshattrick => "sshattrick",
             Self::Ssnake => "ssnake",
             Self::Solitaire => "solitaire",
+            Self::Spider => "spider",
             Self::Sudoku => "sudoku",
             Self::TicTacToe => "tictactoe",
             Self::Lateris => "tetris",
@@ -481,6 +485,7 @@ impl ActivityGame {
             Self::Sshattrick => "ssHattrick",
             Self::Ssnake => "Super Snake",
             Self::Solitaire => "Solitaire",
+            Self::Spider => "Spider",
             Self::Sudoku => "Sudoku",
             Self::TicTacToe => "Tic-Tac-Toe",
             Self::Lateris => "Lateris",
@@ -562,6 +567,7 @@ impl ActivityEvent {
             ActivityGame::Sshattrick => "won ssHattrick match",
             ActivityGame::Ssnake => "won Super Snake match",
             ActivityGame::Solitaire => "won Solitaire",
+            ActivityGame::Spider => "won Spider",
             ActivityGame::Sudoku => "solved Sudoku",
             ActivityGame::TicTacToe => "won Tic-Tac-Toe",
             ActivityGame::Lateris => "won Lateris",
@@ -650,6 +656,7 @@ impl ActivityEvent {
             | ActivityGame::Sshattrick
             | ActivityGame::Ssnake
             | ActivityGame::Solitaire
+            | ActivityGame::Spider
             | ActivityGame::Sudoku
             | ActivityGame::TicTacToe
             | ActivityGame::Lateris

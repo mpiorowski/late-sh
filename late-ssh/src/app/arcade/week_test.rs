@@ -122,7 +122,7 @@ fn the_lobby_row_lines_up_seven_badges_and_narrows_to_a_list() {
         " medium     hard               medium    medium     hard     draw-1",
     );
     assert_eq!(rows[8], "   1 ✦");
-    assert_eq!(rows[9], "  11 boards, one a day, all new at 00:00 UTC.");
+    assert_eq!(rows[9], "  12 boards, one a day, all new at 00:00 UTC.");
     for row in &rows[..LOBBY_COLUMN_ROWS] {
         assert!(text_layout::width(row) <= BADGE_ROW_WIDTH, "{row:?}");
     }
@@ -132,7 +132,7 @@ fn the_lobby_row_lines_up_seven_badges_and_narrows_to_a_list() {
     assert_eq!(list[0], "  ✦ today  medium Sudoku           1 ✦");
     assert_eq!(list[1], "  tomorrow hard Netwalk");
     assert_eq!(list[6], "  Sun 15   draw-1 Solitaire");
-    assert_eq!(list[7], "  11 boards, one a day, all new at 00:00 UTC.");
+    assert_eq!(list[7], "  12 boards, one a day, all new at 00:00 UTC.");
 }
 
 /// The lobby's panel: seven badges stacked edge to edge, the day and the
@@ -160,7 +160,7 @@ fn the_panel_stacks_the_week_with_the_day_and_board_beside_each_badge() {
     assert_eq!(rows[33], "│┌─┐ ┌─┐│  draw-1 Solitaire");
     assert_eq!(rows[36], "└───────┘");
     assert_eq!(rows[37], "");
-    assert_eq!(rows[38], "11 boards, one a day,");
+    assert_eq!(rows[38], "12 boards, one a day,");
     assert_eq!(rows[39], "all new at 00:00 UTC.");
     for row in &rows {
         assert!(
