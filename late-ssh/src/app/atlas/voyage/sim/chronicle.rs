@@ -13,6 +13,7 @@ use crate::app::atlas::content::signal::VoiceId;
 use crate::app::atlas::content::stations::StationId;
 use crate::app::atlas::expedition::Salvage;
 use crate::app::atlas::fight::model::FightEnd;
+use crate::app::atlas::fight::pilots::Hand;
 use crate::app::atlas::house::bearing::Bearings;
 use crate::app::atlas::house::model::{Deed, LogLine, OldSignal, OutpostOnMap, Siege};
 use crate::app::atlas::ship::model::Item;
@@ -77,6 +78,11 @@ pub(super) struct Chronicle {
     pub log: Vec<(Day, LogLine)>,
     pub wrongs: Vec<Trouble>,
     pub waits: Waits,
+    /// The days on which somebody left a voice alone because they win next to
+    /// nothing against it.
+    pub given_up: Vec<(Day, Place, VoiceId)>,
+    /// The voices that the plan of the house stopped waiting for.
+    pub moved_on: Vec<(Day, VoiceId)>,
     /// What the trials of ships for the source took, once the run is over.
     pub trials: Tally,
 }
@@ -241,19 +247,26 @@ impl Offer {
 pub(super) struct Fought {
     pub day: Day,
     pub by: Place,
+    pub hand: Hand,
     /// The hull they flew.
     pub design: HullId,
+    /// Whether the ship had all the power and every level there is.
+    pub is_built_up: bool,
     pub out: Out,
     pub foe: FoeId,
     pub stakes: Stakes,
     pub end: FightEnd,
-    /// Fights in a hundred that the trials had said the ship would win, if they
-    /// had it.
+    /// Fights in a hundred that this very ship had been proven to win, if it was.
     pub expected: Option<u32>,
+    /// And what its guns and parts had won in the looks at them, if there were any.
+    pub looked: Option<u32>,
     /// What the ship had of its hull when it began, and what the fight took of
     /// it, both of the whole hull and in percent.
     pub hull: u32,
     pub hull_cost: u32,
+    /// The spikes aboard when it began, of all the ship holds and in percent;
+    /// `None` with no gun aboard that takes them.
+    pub rack: Option<u32>,
     /// What the foe had left of its own at the end, in percent.
     pub foe_hull: u32,
     pub crew_lost: usize,

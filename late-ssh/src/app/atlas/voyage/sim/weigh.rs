@@ -5,10 +5,11 @@
 //! Pure.
 //!
 //! It does not see repairs, healing, static in the ship's own rooms, how
-//! practised the crew is, or what a layer that a borrower takes is worth. Shots
-//! are counted as they come on average, so it does not see that few heavy ones
-//! are more of a gamble than many light ones.
+//! practised the crew is, or what a layer that a borrower takes is worth. The
+//! ship's own shots are counted as they come on average, so it does not see that
+//! few heavy ones are more of a gamble than many light ones.
 
+use super::kit::takes_spikes;
 use crate::app::atlas::content::foes::FoeId;
 use crate::app::atlas::content::guns::GunId;
 use crate::app::atlas::content::hulls::HullId;
@@ -19,7 +20,7 @@ use crate::app::atlas::content::parts::PartId;
 use crate::app::atlas::fight::pilots::{Shows, shows};
 use crate::app::atlas::ship::blueprint::{Area, Blueprint, Tile};
 use crate::app::atlas::ship::model::Ship;
-use crate::app::atlas::unit::{Health, HullPoints, Level, Percent};
+use crate::app::atlas::unit::{Health, HullPoints, Level, Percent, Spikes};
 
 /// Beats of a long fight, which is what the ship's own wear is counted over.
 const A_FIGHT: f64 = 300.0;
@@ -42,9 +43,10 @@ const WOUND: f64 = 1.5;
 const EATS: f64 = 30.0;
 /// The most of a body that static keeps quiet, as a share.
 const HUSHED: f64 = 0.3;
-/// Shots of a hundred that an engine takes the ship out of the way of, and the
-/// most of them.
+/// Shots of a hundred that an engine takes the ship out of the way of, that each
+/// level of a body's tail does, and the most of them, as shares.
 const DODGE: f64 = 0.1;
+const TAIL: f64 = 0.15;
 const DODGE_MOST: f64 = 0.8;
 /// Hull that a shot takes from which it flies about as long as a line does.
 const HEAVY: f64 = 4.0;
@@ -64,6 +66,7 @@ const LEAST_WEAR: f64 = 0.05;
 pub(super) struct Meeting<'a> {
     ship: &'a Ship,
     hull: &'static HullSpec,
+    spikes: Spikes,
     /// The most rooms of the ship that one line crosses.
     own_line: f64,
     foe: &'static FoeSpec,
@@ -84,9 +87,10 @@ struct Bends {
     faster_repair: f64,
 }
 
-/// The guns as they are fired.
+/// The guns as they are fired, and what they leave the ship.
 struct Volley<'a> {
     guns: &'a [GunId],
+    engines: f64,
     /// How fast they charge, in percent.
     speed: f64,
     /// Whether the scanner has power, and the shots go where they are meant to.
@@ -95,15 +99,33 @@ struct Volley<'a> {
 
 /// What the guns do to a foe for each beat.
 struct Pace {
-    /// Hull, by what never runs out and by spikes.
-    steady: f64,
-    spiked: f64,
+    hull: f64,
+    /// Spikes it takes.
     spikes: f64,
     /// Levels off the part that is aimed at, and off any other.
     aimed: f64,
     around: f64,
     /// Rooms that static comes down in.
     noise: f64,
+}
+
+impl Pace {
+    const NONE: Pace = Pace {
+        hull: 0.0,
+        spikes: 0.0,
+        aimed: 0.0,
+        around: 0.0,
+        noise: 0.0,
+    };
+}
+
+/// How a foe is brought down.
+struct Fall {
+    beats: f64,
+    /// The share of them before the last spike was gone.
+    spiked: f64,
+    /// The share of its fire that is left on the whole of them.
+    fire: f64,
 }
 
 /// What a shot meets where it lands.
@@ -127,11 +149,12 @@ struct Shot {
 }
 
 impl<'a> Meeting<'a> {
-    pub(super) fn new(ship: &'a Ship, design: HullId, foe: FoeId) -> Meeting<'a> {
+    pub(super) fn new(ship: &'a Ship, design: HullId, spikes: Spikes, foe: FoeId) -> Meeting<'a> {
         let (hull, spec) = (design.spec(), foe.spec());
         Meeting {
             ship,
             hull,
+            spikes,
             own_line: longest_line(&hull.blueprint) as f64,
             foe: spec,
             shows: shows(foe),
@@ -139,10 +162,31 @@ impl<'a> Meeting<'a> {
         }
     }
 
-    /// How the ship stands with these aboard, in thousandths: 500 is even. All
-    /// its spikes are aboard and everybody it has a berth for.
+    /// How the ship stands with these aboard, in thousandths: 500 is even.
+    /// Everybody it has a berth for is aboard.
     pub(super) fn chance(&self, guns: &[GunId], parts: &[PartId]) -> u32 {
         let bends = parts_do(parts);
+        // Without a spike left the guns that take them are switched off.
+        let dry: Vec<GunId> = guns
+            .iter()
+            .copied()
+            .filter(|gun| !takes_spikes(*gun))
+            .collect();
+        let (all, dry) = (self.manned(guns, &bends), self.manned(&dry, &bends));
+        let Some(fall) = self.falls_in(&all, &dry) else {
+            return 0;
+        };
+        // How many long fights' worth of its fire the ship is in.
+        let long = fall.fire * fall.beats / A_FIGHT;
+        let wear = |volley: &Volley| self.wear(&bends, volley.engines, long);
+        let wear = mixed(fall.spiked, wear(&all), wear(&dry)) * long;
+        // How many of these foes the ship would outlast.
+        let times = 1.0 / wear;
+        (1000.0 * times / (1.0 + times)) as u32
+    }
+
+    /// The guns with somebody at them, and with what power they leave.
+    fn manned<'g>(&self, guns: &'g [GunId], bends: &Bends) -> Volley<'g> {
         let systems = self.ship.systems;
         let fed: u8 = guns.iter().map(|gun| gun.spec().power.0).sum();
         let asked = systems.shields.0 + fed;
@@ -150,51 +194,90 @@ impl<'a> Meeting<'a> {
         let scanner = u8::from(!bends.sees);
         let engines = systems.engines.0.min(left.saturating_sub(scanner));
         let spare = f64::from(left.min(SPARE_MOST)) * SPARE * holds(self.foe.rhythm);
-        let volley = Volley {
+        Volley {
             guns,
+            engines: f64::from(engines),
             speed: MANNED + spare + bends.faster_guns,
             is_aimed: bends.sees || left > 0,
-        };
-        let Some((beats, fire)) = self.falls_in(&volley) else {
-            return 0;
-        };
-        let wear = self.wear(&bends, f64::from(engines)) * fire * beats / A_FIGHT;
-        // How many of these foes the ship would outlast.
-        let times = 1.0 / wear;
-        (1000.0 * times / (1.0 + times)) as u32
+        }
     }
 
-    /// The beats it takes to beat it, and the share of its fire that is left on
-    /// the whole of them. `None` when it never falls.
-    fn falls_in(&self, volley: &Volley) -> Option<(f64, f64)> {
-        if volley.guns.is_empty() {
-            return None;
-        }
-        let whole = self.pace(volley, false);
-        let limp = self.pace(volley, true);
-        let hull = f64::from(self.foe.hull.0);
-        let spikes = f64::from(self.hull.spikes.0);
-        let until_limp = beats_for(self.soft(), whole.aimed + whole.around - self.mends());
-        let mut beats = whole.beats_for(hull, spikes);
-        if beats > until_limp {
-            let gone = whole.takes(until_limp, spikes);
-            let spikes = (spikes - whole.spikes * until_limp).max(0.0);
-            beats = until_limp + limp.beats_for(hull - gone, spikes);
-        }
+    /// How it falls to all of the guns for as long as there are spikes, and then
+    /// to the `dry` ones, that take none. `None` when it never does.
+    fn falls_in(&self, all: &Volley, dry: &Volley) -> Option<Fall> {
+        let (beats, spiked) = self.beats_to_fall(all, dry)?;
+        let [limp, limp_dry] = [all, dry].map(|volley| self.pace(volley, self.soft()));
+        let around = mixed(spiked, limp.around, limp_dry.around);
+        let hushed = mixed(spiked, self.hushed(&limp), self.hushed(&limp_dry));
         let guns = f64::from(self.foe.systems.guns.0);
-        let until_mute = beats_for(guns, limp.around - self.mends());
+        let until_mute = beats_for(guns, around - self.mends());
         let fire = match beats < until_mute {
             true => 1.0 - beats / (2.0 * until_mute),
             false => until_mute / (2.0 * beats),
         };
-        beats
-            .is_finite()
-            .then_some((beats, fire * (1.0 - self.hushed(&limp))))
+        Some(Fall {
+            beats,
+            spiked,
+            fire: fire * (1.0 - hushed),
+        })
+    }
+
+    /// The beats it takes to bring it down, and the share of them before the last
+    /// spike was gone. `None` if they run out of all that marks it. The part they
+    /// go for breaks a level at a time, and with each level of its tail more of
+    /// the shots hit.
+    fn beats_to_fall(&self, all: &Volley, dry: &Volley) -> Option<(f64, f64)> {
+        let mut hull = f64::from(self.foe.hull.0);
+        let mut spikes = f64::from(self.spikes.0);
+        let mut beats = 0.0;
+        // When the last spike was gone.
+        let mut ran_out: Option<f64> = None;
+        let mut broken = 0;
+        // Of the level they work on: what is left to break, and since when.
+        let mut whole = 1.0;
+        let mut level = 0.0;
+        loop {
+            let (volley, is_dry) = match ran_out {
+                Some(_) => (dry, true),
+                None => (all, false),
+            };
+            let pace = self.pace(volley, broken);
+            let breaking = pace.aimed + pace.around;
+            let runs_out = match is_dry {
+                true => f64::INFINITY,
+                false => beats_for(spikes, pace.spikes),
+            };
+            let breaks = match broken == self.soft() {
+                true => f64::INFINITY,
+                false => beats_for(whole, breaking),
+            };
+            let falls = beats_for(hull, pace.hull);
+            let next = breaks.min(runs_out);
+            if falls <= next {
+                let beats = beats + falls;
+                let spiked = ran_out.map_or(1.0, |at| at / beats);
+                return beats.is_finite().then_some((beats, spiked));
+            }
+            hull -= pace.hull * next;
+            spikes = (spikes - pace.spikes * next).max(0.0);
+            beats += next;
+            level += next;
+            if breaks <= next {
+                broken += 1;
+                // While they work on the next one, this one is mended every so
+                // often and has to be broken again.
+                whole = 1.0 + self.mends() * level;
+                level = 0.0;
+            } else {
+                ran_out = Some(beats);
+                whole -= breaking * next;
+            }
+        }
     }
 
     /// The levels of the part to go for: the tail that takes it out of the way,
     /// and the smallest of a foe that has none.
-    fn soft(&self) -> f64 {
+    fn soft(&self) -> u8 {
         let systems = self.foe.systems;
         let others = [systems.guns, systems.shields, systems.scanner];
         let levels = match systems.engines.0 {
@@ -202,9 +285,9 @@ impl<'a> Meeting<'a> {
                 .iter()
                 .map(|level| level.0)
                 .filter(|level| *level > 0),
-            tail => return f64::from(tail),
+            tail => return tail,
         };
-        f64::from(levels.min().unwrap_or(1))
+        levels.min().unwrap_or(1)
     }
 
     /// Levels it mends in a beat. A part makes people quicker at it, and a body
@@ -223,15 +306,18 @@ impl<'a> Meeting<'a> {
         HUSHED * (1.0 - slower) * often / (1.0 + often)
     }
 
-    /// What the guns do to it, whole or with that part broken down: static
+    /// What the guns do to it with so many levels of that part broken: static
     /// takes layers and the tail away, which lets more static in, so it is
     /// asked again until it settles.
-    fn pace(&self, volley: &Volley, is_limp: bool) -> Pace {
-        let mut pace = self.volley(volley, is_limp, 0.0);
-        for _ in 0..2 {
-            pace = self.volley(volley, is_limp, self.hushed(&pace));
+    fn pace(&self, volley: &Volley, broken: u8) -> Pace {
+        if volley.guns.is_empty() {
+            return Pace::NONE;
         }
-        pace.steady += self.hushed(&pace) * self.rooms() / EATS;
+        let mut pace = self.volley(volley, broken, 0.0);
+        for _ in 0..2 {
+            pace = self.volley(volley, broken, self.hushed(&pace));
+        }
+        pace.hull += self.hushed(&pace) * self.rooms() / EATS;
         pace
     }
 
@@ -247,7 +333,7 @@ impl<'a> Meeting<'a> {
     /// The thinnest shots strip the layers for the rest, and lines come last.
     /// Not as it opens: what flies longest was let go first then, and meets
     /// every layer there is.
-    fn volley(&self, volley: &Volley, is_limp: bool, hushed: f64) -> Pace {
+    fn volley(&self, volley: &Volley, broken: u8, hushed: f64) -> Pace {
         let shows = self.shows;
         let [shut, sound, open] = [shows.shut, shows.sound, shows.open].map(f64::from);
         let charge = |gun: GunId| f64::from(gun.spec().charge.0) * 100.0 / volley.speed;
@@ -267,28 +353,19 @@ impl<'a> Meeting<'a> {
             true => ((sound + open) / waits(gun)).max(1.0),
             false => 1.0,
         };
-        let dodged = f64::from(shows.dodges) / 100.0 * (1.0 - hushed);
+        let tail = f64::from(self.foe.systems.engines.0.saturating_sub(broken));
+        let dodged = (TAIL * tail).min(DODGE_MOST) * (1.0 - hushed);
         let there = Landing {
-            hits: match is_limp {
-                true => 1.0,
-                false => 1.0 - dodged,
-            },
+            hits: 1.0 - dodged,
             double: (sound + 2.0 * open) / (sound + open),
-            wound: match is_limp && volley.is_aimed {
+            wound: match broken >= self.soft() && volley.is_aimed {
                 true => WOUND,
                 false => 1.0,
             },
             is_aimed: volley.is_aimed,
             rooms: self.rooms(),
         };
-        let mut pace = Pace {
-            steady: 0.0,
-            spiked: 0.0,
-            spikes: 0.0,
-            aimed: 0.0,
-            around: 0.0,
-            noise: 0.0,
-        };
+        let mut pace = Pace::NONE;
         let most = volley.guns.iter().map(|gun| times(*gun));
         let most = most.fold(0.0, f64::max).ceil() as u32;
         for nth in 0..most {
@@ -394,9 +471,9 @@ impl<'a> Meeting<'a> {
         (power / A_LAYER).max(0.0).ceil()
     }
 
-    /// What a long fight takes of the ship if the foe keeps all its fire, as a
-    /// share of what it has: hull, crew and levels.
-    fn wear(&self, bends: &Bends, engines: f64) -> f64 {
+    /// What each long fight of so many takes of the ship if the foe keeps all its
+    /// fire, as a share of what it has: hull, crew and levels.
+    fn wear(&self, bends: &Bends, engines: f64, long: f64) -> f64 {
         let theirs = parts_do(self.foe.parts);
         let systems = self.ship.systems;
         let hull = f64::from(self.hull.hull.0);
@@ -447,8 +524,9 @@ impl<'a> Meeting<'a> {
             }
         }
         if shots > 0.0 {
-            let layers = up + A_FIGHT / LAYER_BACK + bends.spare_layers;
-            wear += harm * (shots - layers).max(0.0) / shots;
+            // The spare layers are there once, however long it takes.
+            let past = shots * bare(up, shots) - bends.spare_layers / long;
+            wear += harm * past.max(0.0) / shots;
         }
         wear.max(LEAST_WEAR)
     }
@@ -461,7 +539,7 @@ impl Pace {
             true => there.wound,
             false => 1.0,
         };
-        self.steady += shot.hull * there.double * wound * often;
+        self.hull += shot.hull * there.double * wound * often;
         self.noise += shot.leaves_static * often;
         match shot.is_aimed && there.is_aimed {
             true => self.aimed += shot.breaks * often,
@@ -477,7 +555,7 @@ impl Pace {
         };
         let breaks = f64::from(hit.room.0) * often;
         let hull = f64::from(hit.hull.0) * often;
-        self.steady += hull * there.double * (crossed + there.wound - 1.0);
+        self.hull += hull * there.double * (crossed + there.wound - 1.0);
         self.around += breaks * crossed / there.rooms;
         if there.is_aimed {
             self.aimed += breaks;
@@ -488,7 +566,7 @@ impl Pace {
     fn stick(&mut self, hit: Hit, open: f64, shut: f64, there: &Landing) {
         let fired = open + shut;
         let hull = f64::from(hit.hull.0) * there.hits * there.wound;
-        self.spiked += hull * (open * there.double + shut / 2.0);
+        self.hull += hull * (open * there.double + shut / 2.0);
         self.spikes += fired;
         self.noise += f64::from(hit.leaves_static.0) / 100.0 * there.hits * fired;
         let breaks = f64::from(hit.room.0) * there.hits * fired;
@@ -501,34 +579,27 @@ impl Pace {
     /// All of it for each of so many beats.
     fn over(self, beats: f64) -> Pace {
         Pace {
-            steady: self.steady / beats,
-            spiked: self.spiked / beats,
+            hull: self.hull / beats,
             spikes: self.spikes / beats,
             aimed: self.aimed / beats,
             around: self.around / beats,
             noise: self.noise / beats,
         }
     }
+}
 
-    /// The beats it takes to bring this much hull down with so many spikes.
-    fn beats_for(&self, hull: f64, spikes: f64) -> f64 {
-        let beats = beats_for(hull, self.steady + self.spiked);
-        if self.spikes == 0.0 || self.spikes * beats <= spikes {
-            return beats;
-        }
-        let until_out = spikes / self.spikes;
-        until_out + beats_for(hull - self.takes(until_out, spikes), self.steady)
-    }
+/// What holds for a share of the time, and what for the rest of it.
+fn mixed(share: f64, one: f64, rest: f64) -> f64 {
+    one * share + rest * (1.0 - share)
+}
 
-    /// The hull it brings down in so many beats. After the last of its spikes
-    /// there is only what never runs out.
-    fn takes(&self, beats: f64, spikes: f64) -> f64 {
-        let stuck_for = match self.spikes > 0.0 {
-            true => beats.min(spikes / self.spikes),
-            false => 0.0,
-        };
-        self.steady * beats + self.spiked * stuck_for
-    }
+/// How often a shot finds none of so many layers up, with so many shots in a long
+/// fight. Layers come back one by one and shots come by luck, so a few get past
+/// even where more layers come back than are shot away.
+fn bare(layers: f64, shots: f64) -> f64 {
+    let back = A_FIGHT / LAYER_BACK / shots;
+    let each = (0..=layers as i32).map(|up| back.powi(up));
+    1.0 / each.sum::<f64>()
 }
 
 /// How long so much takes at a pace: for ever at none.

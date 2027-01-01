@@ -8,6 +8,8 @@ mod dark_test;
 mod house;
 mod kit;
 mod kit_test;
+mod lists;
+mod lists_test;
 mod outfit;
 mod outfit_test;
 mod ready;

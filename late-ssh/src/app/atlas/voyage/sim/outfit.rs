@@ -20,6 +20,7 @@ use crate::app::atlas::house::model::OutpostOnMap;
 use crate::app::atlas::ship::blueprint::System;
 use crate::app::atlas::ship::captain::Captain;
 use crate::app::atlas::ship::model::{Item, Ship};
+use crate::app::atlas::unit::Spikes;
 use crate::app::atlas::voyage::hunt;
 use crate::app::atlas::voyage::model::HelmOrder;
 use crate::app::atlas::world::{Coord, Distance, HOME};
@@ -43,7 +44,7 @@ impl House {
         let before = wealth(&one.captain);
         let done = dock::act(&mut one.captain, &self.map, order, today);
         let change = wealth(&one.captain) - before;
-        if change < 0 && is_for_the_ship(order) {
+        if change < 0 && is_for_the_ship(order) && flow != Some(Flow::Spikes) {
             one.built_on = self.day;
         }
         if let Some(flow) = flow {
@@ -104,6 +105,7 @@ impl House {
             && is_cut_off(self, at)
         {
             self.mend(player);
+            self.fill_rack(player);
             self.cross_over(player, at);
         }
         let Some(at) = self.docked_at(player) else {
@@ -129,6 +131,58 @@ impl House {
         self.dock(player, DockOrder::MoveTo { base: HOME });
         self.mend(player);
         self.sign_on(player);
+        self.fill_rack(player);
+    }
+
+    /// One bundle of spikes after another at the store they are docked at, until
+    /// the rack is full, for a ship with a gun aboard that takes them. What a trip
+    /// needs stays in the bank.
+    pub(super) fn fill_rack(&mut self, player: Place) {
+        let ship = &self.players[player].captain.ship;
+        let takes_them = ship.guns.iter().any(|gun| takes_spikes(*gun));
+        if !takes_them || is_racked(ship) {
+            return;
+        }
+        let Some((ware, _)) = self.docked_at(player).and_then(|at| self.bundle(at)) else {
+            return;
+        };
+        let order = DockOrder::Buy { ware };
+        while !is_racked(&self.players[player].captain.ship)
+            && self.leaves(player, order, PUT_BY)
+            && self.dock(player, order)
+        {}
+    }
+
+    /// The same for a ship that they only think of: what will be in its rack once
+    /// they have filled it at this base out of what is in the bank now.
+    pub(super) fn rack_up(&self, player: Place, at: Coord, ship: &mut Ship) {
+        if is_racked(ship) {
+            return;
+        }
+        let Some((_, Bundle { spikes, price })) = self.bundle(at) else {
+            return;
+        };
+        let bank = self.players[player].captain.bank;
+        let mut left = bank.0.saturating_sub(PUT_BY.0);
+        while !is_racked(ship) && left >= price.0 {
+            stowage::add_spikes(ship, spikes);
+            left -= price.0;
+        }
+    }
+
+    /// The spikes that a base sells today, if it has a store.
+    fn bundle(&self, at: Coord) -> Option<(WareSlot, Bundle)> {
+        let stock = store::stock(&self.map, at, self.now.date_naive())?;
+        (0..)
+            .map(WareSlot)
+            .zip(stock.wares)
+            .find_map(|(slot, ware)| match ware.good {
+                Good::Spikes(spikes) => {
+                    let price = ware.price;
+                    Some((slot, Bundle { spikes, price }))
+                }
+                Good::Item(_) | Good::Crew(_) | Good::Design(_) => None,
+            })
     }
 
     /// Whoever comes aboard here for nothing.
@@ -218,6 +272,16 @@ struct Purse {
     job: Job,
     put_by: Salvage,
     is_ready: bool,
+}
+
+/// Spikes as a store sells them.
+struct Bundle {
+    spikes: Spikes,
+    price: Salvage,
+}
+
+fn is_racked(ship: &Ship) -> bool {
+    ship.spikes >= ship.design.spec().spikes
 }
 
 /// Whether what an order costs makes the ship better, and does not only keep
@@ -311,8 +375,8 @@ impl House {
         }
     }
 
-    /// The best guns for the job of all they have, and the parts there is room
-    /// for. What is of no more use is sold.
+    /// The best guns for the job of all they have, the parts there is room for, and
+    /// the spikes for those guns. What is of no more use is sold.
     pub(super) fn fit(&mut self, player: Place, job: &Job) {
         let hand = self.hand(player);
         let captain = &self.players[player].captain;
@@ -349,6 +413,7 @@ impl House {
             }
         }
         self.players[player].fitted_for = job.foes.clone();
+        self.fill_rack(player);
     }
 
     fn fit_in(&mut self, player: Place, item: Item) {
@@ -440,19 +505,11 @@ impl House {
 fn wants(captain: &Captain, good: &Good, hand: Hand, purse: &Purse) -> bool {
     let ship = &captain.ship;
     let spec = ship.design.spec();
-    let is_by_chance = kit::goes_by_chance(hand, &purse.job);
     match good {
         Good::Item(item) => !purse.is_ready && kit::is_of_use(captain, *item, hand, &purse.job),
-        // For the source all it holds, for a gun that they may not fly with
-        // until then.
-        Good::Spikes(_) if is_by_chance => {
-            let spare = guns_among(&captain.locker);
-            let mut guns = ship.guns.iter().chain(&spare);
-            guns.any(|gun| takes_spikes(*gun)) && ship.spikes < spec.spikes
-        }
-        Good::Spikes(_) => {
-            ship.guns.iter().any(|gun| takes_spikes(*gun)) && ship.spikes.0 * 2 < spec.spikes.0
-        }
+        // Those are bought by the rack, for the guns that are fitted
+        // ([`House::fill_rack`]).
+        Good::Spikes(_) => false,
         Good::Crew(_) => stowage::has_berth(ship),
         Good::Design(design) => {
             let new = design.spec();

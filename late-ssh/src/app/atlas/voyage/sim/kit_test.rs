@@ -12,8 +12,11 @@ use crate::app::atlas::expedition::{Salvage, ShipPoints};
 use crate::app::atlas::fight::pilots::Hand;
 use crate::app::atlas::ship::captain::Captain;
 use crate::app::atlas::ship::model::{Item, Ship, SystemLevels};
-use crate::app::atlas::unit::{CaptainId, Level};
+use crate::app::atlas::unit::{CaptainId, Level, Spikes};
 use crate::app::atlas::world::{World, WorldSeed};
+
+/// Of a barge.
+const A_FULL_RACK: Spikes = Spikes(12);
 
 /// In the first ship, with a gun room that feeds two big guns.
 fn captain() -> Captain {
@@ -126,8 +129,8 @@ fn an_answer_is_fitted_before_anything_else() {
 }
 
 /// The knocks that hang outside the shut shell pass its layers and leave them
-/// up. It is open for one volley, which does not get through all of them, so
-/// what goes beside the knock is a gun that no layer stops.
+/// up. It is open for one volley, and too few of that find it to get through
+/// them, so what goes beside the knock is a gun that no layer stops.
 #[test]
 fn what_no_layer_stops_goes_beside_the_patient_knock() {
     let owned = [
@@ -183,6 +186,7 @@ fn a_ship_for_the_source_is_put_together_within_the_purse() {
         let outfit = Outfit::new(
             &captain.ship,
             HullId::Barge,
+            A_FULL_RACK,
             &have,
             Salvage(purse),
             &whisper,
@@ -226,7 +230,14 @@ fn a_short_list_has_more_on_it_than_the_estimate_likes() {
         won([GunId::Scatter, GunId::TwinPulse]),
         won([GunId::Splinter, GunId::Splinter]),
     ];
-    let outfit = Outfit::new(&captain.ship, HullId::Barge, &have, Salvage(0), &hum);
+    let outfit = Outfit::new(
+        &captain.ship,
+        HullId::Barge,
+        A_FULL_RACK,
+        &have,
+        Salvage(0),
+        &hum,
+    );
     let list: Vec<Vec<GunId>> = outfit
         .short_list(&winners)
         .into_iter()
@@ -244,6 +255,42 @@ fn a_short_list_has_more_on_it_than_the_estimate_likes() {
     assert_eq!(times(&outfit.best().guns), 1, "{list:?}");
 }
 
+/// Parts are looked at with the guns: the same guns are on the list with one set
+/// of parts and with another, and what has to be aboard is in both.
+#[test]
+fn a_short_list_has_the_same_guns_with_other_parts() {
+    let mut captain = captain();
+    build_up(&mut captain.ship);
+    captain.ship.design = HullId::Barge;
+    captain.ship.guns = vec![GunId::Torch, GunId::BigHush];
+    let curtain = PartId::LeadCurtain;
+    captain.locker = [
+        curtain,
+        PartId::LoadingRail,
+        PartId::SparePlates,
+        PartId::HotStart,
+    ]
+    .map(Item::Part)
+    .to_vec();
+    let have = owned(&captain);
+    let whisper = job(FoeId::Whisper, &[Item::Part(curtain)]);
+    let outfit = Outfit::new(
+        &captain.ship,
+        HullId::Barge,
+        A_FULL_RACK,
+        &have,
+        Salvage(0),
+        &whisper,
+    );
+    let list = outfit.short_list(&[]);
+    let both = [GunId::Torch, GunId::BigHush];
+    let mut with: Vec<&Rig> = list.iter().collect();
+    with.retain(|rig| both.iter().all(|gun| rig.guns.contains(gun)));
+    with.retain(|rig| rig.parts.contains(&curtain));
+    assert!(with.len() > 1, "{list:?}");
+    assert!(with.iter().all(|rig| rig.parts.len() == 3), "{list:?}");
+}
+
 /// Whether the answer is worth its slot is for the trials to say, so there is
 /// something on the list with it and something without.
 #[test]
@@ -254,7 +301,14 @@ fn a_short_list_has_something_without_the_answer() {
     captain.ship.guns = vec![GunId::Splinter, GunId::Splinter, GunId::PatientKnock];
     let have = owned(&captain);
     let click = job(FoeId::Click, &[Item::Gun(GunId::PatientKnock)]);
-    let outfit = Outfit::new(&captain.ship, HullId::Barge, &have, Salvage(0), &click);
+    let outfit = Outfit::new(
+        &captain.ship,
+        HullId::Barge,
+        A_FULL_RACK,
+        &have,
+        Salvage(0),
+        &click,
+    );
     let list = outfit.short_list(&[]);
     let has_it = |rig: &Rig| rig.guns.contains(&GunId::PatientKnock);
     assert!(list.iter().any(has_it), "{list:?}");
@@ -279,7 +333,14 @@ fn a_ship_that_is_known_is_put_together_as_it_was() {
     };
     let hum = job(FoeId::Hum, &[]);
     let with = |purse| {
-        let outfit = Outfit::new(&captain.ship, HullId::Barge, &have, Salvage(purse), &hum);
+        let outfit = Outfit::new(
+            &captain.ship,
+            HullId::Barge,
+            A_FULL_RACK,
+            &have,
+            Salvage(purse),
+            &hum,
+        );
         outfit.as_it_is(&flown)
     };
     assert_eq!(with(39), None);
@@ -304,8 +365,32 @@ fn a_shot_that_waits_outside_is_counted_once() {
     assert_eq!(guns, [GunId::Stutter, GunId::Hammer]);
 }
 
-/// A part that the fight shows comes first, then whatever fights, and what only
-/// earns has the slot that is left.
+/// What hangs outside a shut shell adds up over all the time that is shut, though
+/// it is shut for less than the knock takes to charge with nobody at it.
+#[test]
+fn the_knock_counts_against_a_shell_that_is_not_shut_for_long() {
+    let owned = [GunId::TwinPulse, GunId::HeavyPulse, GunId::PatientKnock];
+    let ship = captain().ship;
+    for foe in [FoeId::TestCard, FoeId::Snow] {
+        let guns = best_guns(&ship, &owned, Hand::Timing, &job(foe, &[]));
+        assert_eq!(guns, [GunId::TwinPulse, GunId::PatientKnock], "{foe:?}");
+    }
+}
+
+/// Nobody goes to a voice with an empty slot because all they have is of no use
+/// there.
+#[test]
+fn guns_that_stand_no_chance_are_fitted_all_the_same() {
+    let mut ship = captain().ship;
+    ship.design = HullId::Barge;
+    build_up(&mut ship);
+    let owned = [GunId::Splinter; 2];
+    let guns = best_guns(&ship, &owned, Hand::Timing, &job(FoeId::Click, &[]));
+    assert_eq!(guns, owned);
+}
+
+/// A part that the fight shows comes first, then whatever fights there, which a
+/// storm sail does not, and what does nothing has the slot that is left.
 #[test]
 fn a_part_for_the_source_comes_before_one_that_earns() {
     let mut captain = captain();
@@ -313,7 +398,7 @@ fn a_part_for_the_source_comes_before_one_that_earns() {
     captain.ship.guns = vec![GunId::Stutter, GunId::Torch];
     let claw = PartId::DiggingClaw;
     captain.ship.parts = vec![claw];
-    captain.locker = [PartId::HotStart, PartId::FireDoors]
+    captain.locker = [PartId::StormSail, PartId::HotStart, PartId::FireDoors]
         .map(Item::Part)
         .to_vec();
     let carrier = job(FoeId::Carrier, &[]);

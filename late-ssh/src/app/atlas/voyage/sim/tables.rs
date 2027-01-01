@@ -67,13 +67,7 @@ pub(super) fn habit(seat: Seat) -> String {
                 Days::Weekends => "weekends",
                 Days::FirstWeek => "one week, then gone",
             };
-            let hand = match hand {
-                Hand::Careless => "careless",
-                Hand::Autopilot => "autopilot",
-                Hand::Aim => "aims",
-                Hand::Timing => "aims and times",
-            };
-            format!("{days}, {hand}")
+            format!("{days}, {}", flies(hand))
         }
     };
     let joins = match seat.joins.0 {
@@ -84,6 +78,15 @@ pub(super) fn habit(seat: Seat) -> String {
         .leaves
         .map_or(String::new(), |day| format!(", stops after day {}", day.0));
     format!("{habit}{joins}{leaves}")
+}
+
+pub(super) fn flies(hand: Hand) -> &'static str {
+    match hand {
+        Hand::Careless => "careless",
+        Hand::Autopilot => "autopilot",
+        Hand::Aim => "aims",
+        Hand::Timing => "aims and times",
+    }
 }
 
 fn is_won(fought: &&Fought) -> bool {

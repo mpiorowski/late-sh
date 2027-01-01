@@ -1,27 +1,34 @@
 use super::chronicle::{Dark, Day, Flow};
 use super::house::House;
 use super::kit::{self, Rig};
+use super::outfit::PUT_BY;
 use super::ready::OnShelf;
 use super::roster::house;
-use super::trials::{Cap, Trials, Tried};
+use super::source::NEXT_TO_NOTHING;
+use super::trials::{Cap, Case, Flier, Proven, Score, Trials, Tried, brings};
 use crate::app::atlas::base::model::{Good, OutpostLevel, OutpostState, Ware, WareSlot};
 use crate::app::atlas::base::{store, stowage};
 use crate::app::atlas::content::foes::FoeId;
 use crate::app::atlas::content::guns::GunId;
 use crate::app::atlas::content::hulls::HullId;
 use crate::app::atlas::content::parts::PartId;
+use crate::app::atlas::content::signal::VoiceId;
 use crate::app::atlas::expedition::{Salvage, ShipPoints};
+use crate::app::atlas::fight::model::FightEnd;
 use crate::app::atlas::house::model::OutpostOnMap;
 use crate::app::atlas::house::signal;
 use crate::app::atlas::ship::captain::Captain;
-use crate::app::atlas::ship::model::{Item, Practice, Skill, SystemLevels};
-use crate::app::atlas::unit::Level;
+use crate::app::atlas::ship::model::{CrewMember, Item, Practice, Skill, SystemLevels};
+use crate::app::atlas::unit::{Level, Spikes};
+use crate::app::atlas::voyage::model::{Facing, SharedFight};
 use crate::app::atlas::world::{Coord, Dice, HOME, Stream, WorldSeed};
 
 const FULL_HOUSE: u32 = 8;
+/// Of a barge, and of a knife.
+const A_FULL_RACK: Spikes = Spikes(12);
 
-/// Somebody alone at home in a barge with nothing left to build and a full
-/// crew, and `bearings` of the house's. Nothing is flown for them: they go by
+/// Somebody alone at home in a barge with nothing left to build, a full crew and
+/// a full rack, and `bearings` of the house's. Nothing is flown for them: they go by
 /// what a test puts into the table, and by the estimate without it.
 fn in_a_barge(seat: &str, bearings: u32) -> House {
     let seats = house(seat).expect("it is a house");
@@ -47,6 +54,7 @@ fn in_a_barge(seat: &str, bearings: u32) -> House {
     captain.designs.push(HullId::Barge);
     ship.design = HullId::Barge;
     ship.hull = HullId::Barge.spec().hull;
+    ship.spikes = A_FULL_RACK;
     ship.reactor = ShipPoints::CAP;
     ship.systems = SystemLevels {
         guns: Level(8),
@@ -169,28 +177,58 @@ fn a_hull_off_the_shelf_is_moved_into_at_once() {
     assert!(captain.ship.crew.len() <= berths);
 }
 
-/// What the trials found of a ship with these guns in this hull, the same against
-/// every one of `foes`.
-fn found(foes: &[FoeId], design: HullId, guns: &[GunId], won: u32) -> Vec<Tried> {
-    let each = foes.iter().map(|foe| Tried {
-        foe: *foe,
-        design,
-        rig: Rig {
-            guns: guns.to_vec(),
-            parts: Vec::new(),
-        },
-        like: Vec::new(),
+/// Of a hundred fights.
+fn score(won: u32) -> Score {
+    Score {
         fights: 100,
         won,
         worn: 5000,
+    }
+}
+
+/// What the looks at a ship with these guns in this hull came to, the same against
+/// every one of `foes`, by a hand that keeps time and with a full rack.
+fn found(foes: &[FoeId], design: HullId, guns: &[GunId], won: u32) -> Vec<Tried> {
+    let each = foes.iter().map(|foe| Tried {
+        case: Case {
+            flier: Flier::Times,
+            foe: *foe,
+            design,
+        },
+        rig: just(guns),
+        spikes: match guns.iter().any(|gun| kit::takes_spikes(*gun)) {
+            true => A_FULL_RACK,
+            false => Spikes(0),
+        },
+        score: score(won),
+    });
+    each.collect()
+}
+
+fn just(guns: &[GunId]) -> Rig {
+    Rig {
+        guns: guns.to_vec(),
+        parts: Vec::new(),
+    }
+}
+
+/// What it was proven to win in the ship of the one captain there is.
+fn proven(house: &House, foes: &[FoeId], design: HullId, guns: &[GunId], won: u32) -> Vec<Proven> {
+    let boat = house.by_tonight(0, design);
+    let each = foes.iter().map(|foe| Proven {
+        flier: Flier::Times,
+        foe: *foe,
+        ship: brings(&boat, &just(guns)),
+        score: score(won),
     });
     each.collect()
 }
 
 const PULSES: [GunId; 4] = [GunId::LightPulse; 4];
 
-/// The table has the last word on the guns, where the estimate would have all
-/// four of them, and on the hull.
+/// The table has the word on the guns, where the estimate would have all four of
+/// them, and on the hull. A proof of both hulls goes before the looks, and with none
+/// to be had the looks have it.
 #[test]
 fn the_table_is_believed_before_the_estimate() {
     let mut house = in_a_barge("daily:timing", 40);
@@ -217,9 +255,222 @@ fn the_table_is_believed_before_the_estimate() {
     ]
     .concat();
     assert_eq!(house.pick_hull(0, &jobs, &[]), Some(knife));
+    assert_eq!(house.trials.tally().by_looks, 1);
+    let theirs = proven(&house, &foes, barge, &PULSES[..2], 20);
+    let with = |won: u32| {
+        let knife = proven(&house, &foes, knife, &PULSES[..3], won);
+        [&theirs[..], &knife].concat()
+    };
+    let (poor, good) = (with(25), with(50));
+    house.trials.proven = poor;
+    assert_eq!(house.pick_hull(0, &jobs, &[]), None);
+    house.trials.proven = good;
+    assert_eq!(house.pick_hull(0, &jobs, &[]), Some(knife));
     house.move_into(0, knife);
     assert_eq!(house.put_together(0, &jobs[0]).guns, PULSES[..3]);
-    assert_eq!(house.trials.tally().by_estimate, 0);
+    let told = house.trials.tally();
+    assert_eq!((told.by_looks, told.by_estimate), (1, 0));
+}
+
+/// The crew that finds a berth, somebody new in every one that is empty, and as
+/// many spikes as they can pay for and there is room for.
+#[test]
+fn a_ship_is_judged_by_what_they_will_have_in_it() {
+    let mut house = in_a_barge("daily:timing", 40);
+    let ship = &mut house.players[0].captain.ship;
+    ship.crew.pop();
+    ship.spikes = Spikes(4);
+    let mut has = |design: HullId, bank: u32| {
+        house.players[0].captain.bank = Salvage(bank);
+        let boat = house.by_tonight(0, design);
+        let is_new = |hand: &&CrewMember| hand.skills.repair == Practice::ABLE;
+        let new = boat.crew.iter().filter(is_new).count();
+        (boat.design, boat.crew.len(), new, boat.spikes)
+    };
+    let (barge, knife) = (HullId::Barge, HullId::Knife);
+    assert_eq!(has(barge, PUT_BY.0), (barge, 4, 1, Spikes(4)));
+    assert_eq!(has(barge, PUT_BY.0 + 6), (barge, 4, 1, Spikes(7)));
+    assert_eq!(has(barge, 400), (barge, 4, 1, A_FULL_RACK));
+    assert_eq!(has(knife, PUT_BY.0), (knife, 3, 0, Spikes(4)));
+}
+
+/// The guns for a voice are picked for the rack they can pay for, and it is filled
+/// for those guns as soon as they are in.
+#[test]
+fn a_captain_goes_to_a_voice_with_a_full_rack() {
+    let mut house = in_a_barge("daily:timing", 40);
+    let captain = &mut house.players[0].captain;
+    arm(captain);
+    captain.ship.spikes = Spikes(3);
+    captain.bank = Salvage(100);
+    let job = house.ahead(0).swap_remove(0);
+    let splinters = [GunId::Splinter; 2];
+    house.trials.tried = found(&job.foes, HullId::Barge, &splinters, 60);
+    house.trials.proven = proven(&house, &job.foes, HullId::Barge, &splinters, 50);
+    house.fit(0, &job);
+    let captain = &house.players[0].captain;
+    assert_eq!(captain.ship.guns, splinters);
+    assert_eq!(captain.ship.spikes, A_FULL_RACK);
+    // The ship that was proven is the one that leaves.
+    let known = house.trials.proof(Flier::Times, job.foes[0], &captain.ship);
+    assert_eq!(known.map(|figure| figure.won), Some(50));
+}
+
+/// What a hand that keeps time does well with is no word on what one that only
+/// aims should fly.
+#[test]
+fn everybody_goes_by_what_a_hand_like_theirs_did() {
+    let picks = |seat: &str| {
+        let mut house = in_a_barge(seat, 40);
+        arm(&mut house.players[0].captain);
+        let jobs = house.ahead(0);
+        let job = &jobs[0];
+        let tried = |flier: Flier, guns: [GunId; 2], won: u32| {
+            let mut tried = found(&job.foes, HullId::Barge, &guns, won);
+            for one in &mut tried {
+                one.case.flier = flier;
+            }
+            tried
+        };
+        let (torch, splinters) = ([GunId::Stutter, GunId::Torch], [GunId::Splinter; 2]);
+        house.trials.tried = [
+            tried(Flier::Times, torch, 60),
+            tried(Flier::Times, splinters, 20),
+            tried(Flier::Aims, torch, 20),
+            tried(Flier::Aims, splinters, 60),
+        ]
+        .concat();
+        house.put_together(0, job).guns
+    };
+    assert_eq!(picks("daily:timing"), [GunId::Stutter, GunId::Torch]);
+    assert_eq!(picks("daily:aim"), [GunId::Splinter; 2]);
+}
+
+/// The guns they have were never tried in the barge, and a poor pair off the shelf
+/// was. That says nothing against theirs, so the estimate has the word on both
+/// hulls, and by that the same two guns do no better in the knife.
+#[test]
+fn what_was_never_tried_is_not_taken_for_bad() {
+    let mut house = in_a_barge("daily:timing", 40);
+    let theirs = [GunId::Needle, GunId::PatientKnock];
+    let captain = &mut house.players[0].captain;
+    captain.designs.push(HullId::Knife);
+    captain.bank = JUST_ENOUGH;
+    captain.ship.guns = theirs.to_vec();
+    captain.locker.clear();
+    let jobs = house.ahead(0);
+    let foes: Vec<FoeId> = jobs.iter().map(|job| job.foes[0]).collect();
+    house.trials.tried = [
+        found(&foes, HullId::Barge, &PULSES[..2], 5),
+        found(&foes, HullId::Knife, &theirs, 20),
+    ]
+    .concat();
+    let shelf = [0, 1].map(|slot| OnShelf {
+        base: HOME,
+        slot: WareSlot(slot),
+        ware: Ware {
+            good: Good::Item(Item::Gun(GunId::LightPulse)),
+            price: Salvage(5),
+        },
+    });
+    assert_eq!(house.pick_hull(0, &jobs, &shelf), None);
+    assert_eq!(house.trials.tally().by_estimate, 1);
+}
+
+/// Whoever has the guns that a hand like theirs won with flies those, whatever the
+/// estimate makes of them, though nobody has looked at any ship yet.
+#[test]
+fn a_winner_is_copied_before_anything_unknown() {
+    let picks = |won_with: Option<[GunId; 2]>| {
+        let mut house = in_a_barge("daily:timing", 40);
+        arm(&mut house.players[0].captain);
+        let job = house.ahead(0).swap_remove(0);
+        if let Some(guns) = won_with {
+            let by = Some(Flier::Times);
+            house.trials.note_win(by, job.foes[0], &just(&guns));
+        }
+        let guns = house.put_together(0, &job).guns;
+        (guns, house.trials.tally().by_estimate)
+    };
+    let (thought_best, by_estimate) = picks(None);
+    assert_eq!(by_estimate, 1);
+    let pairs = [[GunId::Stutter, GunId::Torch], [GunId::Splinter; 2]];
+    let other = pairs.into_iter().find(|pair| thought_best != pair);
+    let other = other.expect("it is one of them at most");
+    assert_eq!(picks(Some(other)), (other.to_vec(), 0));
+}
+
+/// Whoever wins next to nothing against a voice with the best they have leaves it
+/// alone, and that is written down. A ship that nobody has tried is worth a try.
+#[test]
+fn nobody_goes_at_a_voice_they_do_not_stand_a_chance_against() {
+    let [hum, click, whisper, carrier] = VoiceId::ALL;
+    let faces = |won: Option<u32>| {
+        let mut house = in_a_barge("daily:timing", 40);
+        house.map.bearings.fix();
+        let captain = &mut house.players[0].captain;
+        captain.bank = Salvage(0);
+        arm_lightly(captain);
+        // The hum and the whisper have had their fight today, and the carrier is
+        // for later.
+        let today = house.now.date_naive();
+        let tried = [hum, whisper].map(|voice| (today, SharedFight::Voice { voice }));
+        captain.today.tried.extend(tried);
+        let others = [hum, whisper, carrier].map(VoiceId::foe);
+        house.trials.tried = found(&others, HullId::Barge, &PULSES[..2], 50);
+        if let Some(won) = won {
+            // However good it looked.
+            let click = [click.foe()];
+            let looked = found(&click, HullId::Barge, &PULSES[..2], 50);
+            house.trials.tried.extend(looked);
+            house.trials.proven = proven(&house, &click, HullId::Barge, &PULSES[..2], won);
+        }
+        house.get_ready(0);
+        (house.to_face(0), house.told.given_up)
+    };
+    let goes = (Some(Facing::Voice(click)), Vec::new());
+    assert_eq!(faces(Some(NEXT_TO_NOTHING)), goes);
+    assert_eq!(faces(None), goes);
+    let stays = (None, vec![(Day(41), 0, click)]);
+    assert_eq!(faces(Some(NEXT_TO_NOTHING - 1)), stays);
+}
+
+/// After a week they go at it once more with the ship they have, and if that is
+/// still as bad they are away for another.
+#[test]
+fn nobody_stays_away_from_a_voice_for_ever() {
+    let [hum, click, whisper, _] = VoiceId::ALL;
+    let mut house = in_a_barge("daily:timing", 40);
+    house.map.bearings.fix();
+    let captain = &mut house.players[0].captain;
+    captain.bank = Salvage(0);
+    arm_lightly(captain);
+    // It is the same noon all along, and the click is all that is left for it.
+    let today = house.now.date_naive();
+    let tried = [hum, whisper].map(|voice| (today, SharedFight::Voice { voice }));
+    captain.today.tried.extend(tried);
+    let foes = VoiceId::ALL.map(VoiceId::foe);
+    house.trials.tried = found(&foes, HullId::Barge, &PULSES[..2], 50);
+    house.trials.proven = proven(&house, &[click.foe()], HullId::Barge, &PULSES[..2], 0);
+    let mut faces = |day: u32| {
+        house.day = Day(day);
+        house.get_ready(0);
+        let faces = house.to_face(0);
+        if faces.is_some() && day > 48 {
+            house.judge_the_voice(0, click, FightEnd::Left);
+        }
+        faces
+    };
+    for day in 41..48 {
+        assert_eq!(faces(day), None, "day {day}");
+    }
+    assert_eq!(faces(48), Some(Facing::Voice(click)));
+    assert_eq!(
+        faces(49),
+        Some(Facing::Voice(click)),
+        "it was not fought yet"
+    );
+    assert_eq!(faces(50), None);
 }
 
 /// What one voice was shopped for is spent when they come to the next: the hammer
@@ -236,23 +487,18 @@ fn a_hull_is_not_bought_for_twice_with_one_purse() {
         let jobs = house.ahead(0);
         let foes: Vec<FoeId> = jobs.iter().map(|job| job.foes[0]).collect();
         let pulse = GunId::LightPulse;
-        house.trials.tried = [
-            found(&foes, HullId::Barge, &PULSES[..2], 20),
-            found(&foes, HullId::Knife, &PULSES, 20),
-            found(
-                &foes[..1],
-                HullId::Knife,
-                &[pulse, pulse, pulse, GunId::Hammer],
-                60,
-            ),
-            found(
-                &foes[1..2],
-                HullId::Knife,
-                &[pulse, pulse, pulse, GunId::Torch],
-                60,
-            ),
-        ]
-        .concat();
+        let hammer = [pulse, pulse, pulse, GunId::Hammer];
+        let torch = [pulse, pulse, pulse, GunId::Torch];
+        let ships = [
+            (&foes[..], HullId::Barge, &PULSES[..2], 20),
+            (&foes[..], HullId::Knife, &PULSES[..], 20),
+            (&foes[..1], HullId::Knife, &hammer[..], 60),
+            (&foes[1..2], HullId::Knife, &torch[..], 60),
+        ];
+        let looked = ships.map(|(foes, design, guns, won)| found(foes, design, guns, won));
+        let proofs = ships.map(|(foes, design, guns, won)| proven(&house, foes, design, guns, won));
+        house.trials.tried = looked.concat();
+        house.trials.proven = proofs.concat();
         let shelf = [GunId::Hammer, GunId::Torch].map(|gun| OnShelf {
             base: HOME,
             slot: WareSlot(0),

@@ -3,8 +3,9 @@
 //! is hardest for the house first, once a day each and however often they lose
 //! ([`in_order`]), and the house keeps to a plan ([`is_held`]). Whoever aims or
 //! keeps time stays away from a voice for a few days while its answer is there
-//! to be bought. What they fly with is for the fitting to say, and they face what
-//! they were fitted out for.
+//! to be bought, and for a week at a time from one that the best they have is
+//! proven to win next to nothing against ([`NEXT_TO_NOTHING`]). What they fly with is for the fitting to say,
+//! and they face what they were fitted out for.
 
 use chrono::{DateTime, TimeDelta, Utc};
 
@@ -38,6 +39,17 @@ const LONGEST_WAIT: u32 = 4;
 /// another.
 const NO_HELP: u32 = 3;
 
+/// Days for which nobody goes back to a voice that they win next to nothing
+/// against, unless they have something better before.
+const TRY_AGAIN: u32 = 7;
+
+/// Fights in a hundred under which nobody goes at a voice, if the best they have is
+/// proven to be that bad. They fight it once a day and it forgets its wins after 14
+/// (`house::signal`), so for whoever wins fewer than one in 14 the last win is
+/// gone before the next. Of ships that win 15 in a hundred, about one in twenty
+/// is proven to be this bad.
+pub(super) const NEXT_TO_NOTHING: u32 = 7;
+
 /// The fights of the house against one voice, and how many it won.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Bouts {
@@ -52,6 +64,39 @@ pub(super) enum Wait {
     Since(Day),
     /// They have waited for as long as they do.
     Over,
+}
+
+/// Whether somebody leaves a voice alone because they win next to nothing against
+/// it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Away {
+    No,
+    Since(Day),
+    /// They have been away for long enough, and go at it once whatever is proven.
+    TriesAgain,
+}
+
+/// How long the plan of the house has waited for a voice. It does not wait for
+/// ever: for one that nobody has fought for longer than anybody waits for its answer
+/// ([`LONGEST_WAIT`]), or won against for as long as a win is safe ([`SAFE_FOR`]),
+/// it is over until somebody wins against it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Patience {
+    /// The day of the last fight with it, and of the last one won; the day on which
+    /// the wait began if there was none since.
+    fought: Day,
+    won: Day,
+    is_over: bool,
+}
+
+impl Patience {
+    pub(super) fn since(day: Day) -> Patience {
+        Patience {
+            fought: day,
+            won: day,
+            is_over: false,
+        }
+    }
 }
 
 /// How somebody stands with the answer to a voice.
@@ -77,21 +122,23 @@ pub(super) struct Weighed {
     pub is_urgent: bool,
     /// How often in a row it has beaten them.
     pub losses: u32,
+    /// They win next to nothing against it.
+    pub is_given_up: bool,
 }
 
 /// The voices they go for, the first one first, of what is `singing` from the
 /// hardest for the house to the easiest: the hardest, but after one that is to be
 /// finished before it forgets, and before those that beat them so often in a row
-/// that they are no help there. None that the house holds back, none whose answer
-/// they wait for, and none whose answer they left behind, which is for the next
-/// trip.
+/// that they are no help there. None that the house holds back or they have given
+/// up, none whose answer they wait for, and none whose answer they left behind,
+/// which is for the next trip.
 pub(super) fn in_order(mut singing: Vec<Weighed>) -> Vec<VoiceId> {
     singing.retain(|one| {
         let is_for_now = match one.answer {
             Answer::Settled => true,
             Answer::LeftBehind | Answer::Awaited => false,
         };
-        is_for_now && !one.is_held
+        is_for_now && !one.is_held && !one.is_given_up
     });
     singing.sort_by_key(|one| (!one.is_urgent, one.losses >= NO_HELP));
     singing.into_iter().map(|one| one.voice).collect()
@@ -108,7 +155,8 @@ pub(super) fn in_order(mut singing: Vec<Weighed>) -> Vec<VoiceId> {
 ///   for a week then, which is what they have left.
 /// - The easiest comes last: while the hardest is more than one win short, nobody
 ///   starts on the easiest. Whoever is of no use against the hardest goes for the
-///   next hardest.
+///   next hardest. Once the house has lost its [`Patience`] with the hardest it is
+///   the next hardest that the easiest waits for, and after the third nothing.
 ///
 /// A voice that takes a single win, as in a house of six or fewer, is never held
 /// back.
@@ -116,14 +164,18 @@ fn is_held(
     signal: &OldSignal,
     voice: VoiceId,
     hardest_first: &[VoiceId; 4],
+    patience: &[Patience; 4],
     now: DateTime<Utc>,
 ) -> bool {
-    let [hardest, .., easiest] = hardest_first;
+    let [harder @ .., easiest] = hardest_first;
+    let mut harder = harder.iter();
+    let waited_for = harder.find(|voice| !patience[**voice as usize].is_over);
     let is_last_win = missing(signal, voice) == 1
         && !is_time_to_finish(signal)
         && !is_about_to_go(signal, voice, now);
-    let is_early =
-        voice == *easiest && held(signal, voice) == Some(0) && missing(signal, *hardest) > 1;
+    let is_early = voice == *easiest
+        && held(signal, voice) == Some(0)
+        && waited_for.is_some_and(|hardest| missing(signal, *hardest) > 1);
     is_last_win || is_early
 }
 
@@ -180,9 +232,13 @@ impl House {
                     } else {
                         Answer::Settled
                     },
-                    is_held: is_held(signal, voice, &hardest_first, self.now),
+                    is_held: is_held(signal, voice, &hardest_first, &self.patience, self.now),
                     is_urgent,
                     losses: one.outsung[voice as usize],
+                    is_given_up: match one.given_up[voice as usize] {
+                        Away::Since(_) => true,
+                        Away::No | Away::TriesAgain => false,
+                    },
                 }
             })
             .collect()
@@ -256,6 +312,65 @@ impl House {
                     told.in_vain += 1;
                 }
                 Wait::Over => unreachable!("nobody waits any more"),
+            }
+        }
+    }
+
+    /// Every morning, how long the plan has waited for each voice. Before the fix,
+    /// and while a voice is silent, nobody waits for it.
+    pub(super) fn mind_the_plan(&mut self) {
+        let (today, is_known) = (self.day, self.knows_source());
+        for voice in VoiceId::ALL {
+            let sings = held(&self.map.signal, voice).is_some();
+            let one = &mut self.patience[voice as usize];
+            if !is_known || !sings {
+                *one = Patience::since(today);
+                continue;
+            }
+            let [fought, won] = [one.fought, one.won].map(|day| today.0 - day.0);
+            let is_over = fought > LONGEST_WAIT || i64::from(won) > SAFE_FOR.num_days();
+            if is_over && !one.is_over {
+                one.is_over = true;
+                self.told.moved_on.push((today, voice));
+            }
+        }
+    }
+
+    /// Which voices they leave alone until they have something better, or for a
+    /// week. One that nothing is proven of for them is worth a try. What would have
+    /// kept them away in any case is not written down.
+    pub(super) fn give_up(&mut self, player: Place) {
+        let design = self.players[player].captain.ship.design;
+        let boat = self.by_tonight(player, design);
+        for voice in VoiceId::ALL {
+            let facing = Facing::Voice(voice);
+            let since = match self.players[player].given_up[voice as usize] {
+                Away::No => None,
+                Away::Since(day) => Some(day),
+                Away::TriesAgain => continue,
+            };
+            let is_hopeless = self.sings_for(player, facing) && {
+                let job = self.job_at_source(player, facing);
+                self.is_hopeless(player, &boat, &job)
+            };
+            let away = match (is_hopeless, since) {
+                (false, _) => Away::No,
+                (true, None) => Away::Since(self.day),
+                (true, Some(day)) if self.day.0 - day.0 < TRY_AGAIN => Away::Since(day),
+                (true, Some(_)) => Away::TriesAgain,
+            };
+            self.players[player].given_up[voice as usize] = away;
+        }
+        if !self.knows_source() {
+            return;
+        }
+        for one in self.weigh(player) {
+            let is_for_that = match one.answer {
+                Answer::Settled => one.is_given_up && !one.is_held,
+                Answer::LeftBehind | Answer::Awaited => false,
+            };
+            if is_for_that {
+                self.told.given_up.push((self.day, player, one.voice));
             }
         }
     }
@@ -381,9 +496,15 @@ impl House {
         }
     }
 
-    /// How the last fight with a voice ended, and whether the whole house gets
+    /// How somebody's fight with a voice ended, and whether the whole house gets
     /// nowhere against it.
-    pub(super) fn judge_the_voice(&mut self, voice: VoiceId, end: FightEnd) {
+    pub(super) fn judge_the_voice(&mut self, player: Place, voice: VoiceId, end: FightEnd) {
+        self.players[player].given_up[voice as usize] = Away::No;
+        let patience = &mut self.patience[voice as usize];
+        patience.fought = self.day;
+        if end == FightEnd::Won {
+            *patience = Patience::since(self.day);
+        }
         let bouts = &mut self.bouts[voice as usize];
         bouts.fights += 1;
         bouts.won += usize::from(end == FightEnd::Won);

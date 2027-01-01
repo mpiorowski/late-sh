@@ -173,21 +173,29 @@ fn in_short(run: &Run) -> String {
     .concat()
 }
 
-/// What it took to find out which ship does best at the source, and how often the
-/// cap on that left a captain without what they asked for.
+/// What it took to find out which ship does best at the source, what one proof for
+/// all who fly the same ship has saved, and what the cap has left to something less
+/// than a proof or a look.
 fn trials(told: &Chronicle) -> String {
     let Tally {
         entries,
         fights,
+        proven,
+        proofs,
         took,
+        known,
         unflown,
+        unsure,
+        unproven,
+        by_looks,
         by_estimate,
-        not_twice,
     } = told.trials;
     format!(
-        "ships tried for the source, outside the world: {entries} entries, {fights} fights, \
-         {:.1} s; {unflown} more were asked for and never flown, {by_estimate} choices were left \
-         to the estimate, and {not_twice} between two that were close had no second look",
+        "ships tried for the source, outside the world: {entries} looked at in {fights} fights \
+         and {proven} proven in {proofs}, {:.1} s; {known} times the same ship was proven before, \
+         and {unproven} times there was no proof to be had; {unflown} more were asked about and \
+         never flown, and {unsure} of the best of a list had no whole look; {by_looks} choices of a \
+         hull were left to the looks, and {by_estimate} choices of any kind to the estimate",
         took.as_secs_f64()
     )
 }

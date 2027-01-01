@@ -26,7 +26,7 @@ use crate::app::atlas::fight::pilots::{Hand, Shows, shows};
 use crate::app::atlas::ship::blueprint::System;
 use crate::app::atlas::ship::captain::{Captain, Whereabouts};
 use crate::app::atlas::ship::model::{Item, Ship};
-use crate::app::atlas::unit::{HullPoints, Level};
+use crate::app::atlas::unit::{HullPoints, Level, Spikes};
 use crate::app::atlas::voyage::encounter::{self, Belt};
 
 /// What a ship is fitted out for.
@@ -353,12 +353,19 @@ fn rated_guns(
 pub(super) fn rig(captain: &Captain, hand: Hand, job: &Job) -> Rig {
     let (ship, have) = (&captain.ship, owned(captain));
     match goes_by_chance(hand, job) {
-        true => Outfit::new(ship, ship.design, &have, Salvage(0), job).best(),
+        true => with_a_full_rack(ship, &have, job).best(),
         false => Rig {
             guns: everyday_guns(ship, have, hand, job),
             parts: best_parts(ship, &loose(captain), &job.first),
         },
     }
+}
+
+/// Out of what they have, by whoever has yet to get ready: they think that they
+/// will have all the spikes the ship holds by then.
+fn with_a_full_rack<'a>(ship: &'a Ship, have: &'a [Kept], job: &'a Job) -> Outfit<'a> {
+    let design = ship.design;
+    Outfit::new(ship, design, design.spec().spikes, have, Salvage(0), job)
 }
 
 fn everyday_guns(ship: &Ship, mut have: Vec<Kept>, hand: Hand, job: &Job) -> Vec<GunId> {
@@ -376,7 +383,7 @@ fn everyday_guns(ship: &Ship, mut have: Vec<Kept>, hand: Hand, job: &Job) -> Vec
 fn best_rate(ship: &Ship, have: Vec<Kept>, hand: Hand, job: &Job) -> Rate {
     match goes_by_chance(hand, job) {
         true => {
-            let outfit = Outfit::new(ship, ship.design, &have, Salvage(0), job);
+            let outfit = with_a_full_rack(ship, &have, job);
             let rig = outfit.best();
             Rate {
                 first: firsts(&rig.guns, &job.first),
@@ -419,10 +426,13 @@ pub(super) fn is_clearly_better(now: u32, then: u32) -> bool {
     then * 20 > now * 21
 }
 
-/// Sets of guns on a short list for being the best by the estimate, and for
-/// having won already.
-const BY_ESTIMATE: usize = 3;
+/// Sets of guns on a short list for being the best by the estimate, which ranks
+/// them poorly, and for having won already.
+const BY_ESTIMATE: usize = 8;
 const COPIED: usize = 3;
+/// How many of the first are on it with other parts as well: those are worth as
+/// much as the guns.
+const WITH_OTHER_PARTS: usize = 4;
 
 /// What a ship for the source is put together from: this hull, and what the
 /// purse pays for out of `have`. A spike gun or a jammer is as good as any other
@@ -443,15 +453,17 @@ impl<'a> Outfit<'a> {
     pub(super) fn new(
         ship: &'a Ship,
         design: HullId,
+        spikes: Spikes,
         have: &'a [Kept],
         purse: Salvage,
         job: &'a Job,
     ) -> Outfit<'a> {
         let foes = job.foes.iter();
+        let meeting = |foe: &FoeId| Meeting::new(ship, design, spikes, *foe);
         Outfit {
             spec: design.spec(),
             power: ship.systems.guns,
-            meetings: foes.map(|foe| Meeting::new(ship, design, *foe)).collect(),
+            meetings: foes.map(meeting).collect(),
             have,
             purse,
             first: &job.first,
@@ -471,8 +483,15 @@ impl<'a> Outfit<'a> {
 
     /// The best by the estimate, guns and parts for each other.
     pub(super) fn best(&self) -> Rig {
-        let guns = self.sets(&[]).swap_remove(0).guns;
-        self.with_parts(guns, &[])
+        let mut sets = self.sets(&[]);
+        // Of sets that stand no chance at all the one with the most guns, and not
+        // the smallest: nobody leaves a slot empty for that.
+        let if_lost = |set: &Rated| match set.rate.worth {
+            0 => set.guns.len(),
+            _ => 0,
+        };
+        sets.sort_by_key(|set| Reverse((set.rate, if_lost(set))));
+        self.with_parts(sets.swap_remove(0).guns, &[])
     }
 
     /// The best by the estimate of all but what has to be aboard; `None` if there
@@ -494,6 +513,37 @@ impl<'a> Outfit<'a> {
         Some(outfit.best()).filter(|rig| !rig.guns.is_empty())
     }
 
+    /// The same guns without the part that the estimate makes the most of, and
+    /// with what it would have in place of that. `None` if there is nothing to have
+    /// there.
+    fn with_other_parts(&self, rig: &Rig) -> Option<Rig> {
+        let is_first = |part: PartId| self.first.contains(&Item::Part(part));
+        let mut parts = rig.parts.iter().copied();
+        let best = parts.find(|part| fights_at_source(*part) && !is_first(*part))?;
+        let mut have = self.have.to_vec();
+        have.retain(|kept| kept.item != Item::Part(best));
+        let outfit = Outfit {
+            spec: self.spec,
+            power: self.power,
+            meetings: self.meetings.clone(),
+            have: &have,
+            purse: self.purse,
+            first: self.first,
+        };
+        let fighting = |rig: &Rig| {
+            let parts = rig.parts.iter();
+            parts.filter(|part| fights_at_source(**part)).count()
+        };
+        let other = outfit.with_parts(rig.guns.clone(), &[]);
+        Some(other).filter(|other| fighting(other) >= fighting(rig))
+    }
+
+    /// What of a rig out of these is still to be paid.
+    pub(super) fn price(&self, rig: &Rig) -> u32 {
+        let items: Vec<Item> = rig.items().collect();
+        costs(&items, self.have).expect("it was put together out of these")
+    }
+
     /// A ship with just these guns, and of the parts that fight just these, if
     /// all of it can be had. What only earns stays in the slots that are left.
     pub(super) fn as_it_is(&self, rig: &Rig) -> Option<Rig> {
@@ -509,7 +559,7 @@ impl<'a> Outfit<'a> {
         for kept in self.have {
             if let Item::Part(part) = kept.item
                 && kept.price == Salvage(0)
-                && !fights(part)
+                && !fights_at_source(part)
                 && !parts.contains(&part)
             {
                 parts.push(part);
@@ -523,7 +573,8 @@ impl<'a> Outfit<'a> {
     }
 
     /// What is worth a look in real fights: what the house has won with, the
-    /// best few by the estimate, the best of each hunch, and the best that does
+    /// best few by the estimate, the first of them with other parts too, the best
+    /// of each hunch, and the best that does
     /// without what has to be aboard: whether it has to be is for them to say.
     pub(super) fn short_list(&self, winners: &[Rig]) -> Vec<Rig> {
         let slots = usize::from(self.spec.gun_slots);
@@ -540,7 +591,16 @@ impl<'a> Outfit<'a> {
         // Of two that the estimate gives as little, the one with more guns.
         sets.sort_by_key(|set| Reverse((set.rate, set.guns.len())));
         shorten(&mut sets, BY_ESTIMATE, &Hunch::ALL);
-        let thought_of = sets.into_iter().map(|set| self.with_parts(set.guns, &[]));
+        let thought_of: Vec<Rig> = sets
+            .into_iter()
+            .map(|set| self.with_parts(set.guns, &[]))
+            .collect();
+        let other_parts: Vec<Rig> = thought_of
+            .iter()
+            .take(WITH_OTHER_PARTS)
+            .filter_map(|rig| self.with_other_parts(rig))
+            .collect();
+        let thought_of = thought_of.into_iter().chain(other_parts);
         let mut list: Vec<Rig> = Vec::new();
         for mut rig in copied.chain(thought_of).chain(self.best_without()) {
             in_order(&mut rig.guns);
@@ -637,7 +697,7 @@ fn pick_parts(
         }
     }
     others.retain(|part| !parts.contains(part) && cost(&[*part]) == Some(0));
-    others.sort_by_key(|part| !fights(*part));
+    others.sort_by_key(|part| !fights_at_source(*part));
     parts.extend(others);
     parts.truncate(slots);
     parts
@@ -686,11 +746,13 @@ fn bite(guns: &[GunId], foe: Shows) -> u32 {
                 let each = reaches(tells(hit));
                 if waits_outside(spec.knack) {
                     // As often in a round as it charges while that is shut, and
-                    // double if it opens after.
+                    // double if it opens after. Somebody at the guns makes its
+                    // charge shorter and the volley's by as much, so that is the
+                    // same with nobody there.
                     let double = 1 + u32::from(foe.open > 0);
-                    let hung = u32::from(shots) * (foe.shut / spec.charge.0);
                     let hit = reaches(worth(hit, spec.knack, foe) * double);
-                    through += hit * hung * volley / round(foe);
+                    let shut = hit * u32::from(shots) * foe.shut;
+                    through += shut * volley / (spec.charge.0 * round(foe));
                 }
                 let times = saved(spec.knack, volley / spec.charge.0);
                 stopped.extend((0..u32::from(shots) * times).map(|_| each));
@@ -807,11 +869,35 @@ pub(super) fn is_built_up(ship: &Ship) -> bool {
     steps_left(ship) == 0
 }
 
+/// Where a part does anything in a fight.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Tells {
+    Anywhere,
+    /// Where the air is not calm, which it always is at the source.
+    InAStorm,
+    Nowhere,
+}
+
 /// Whether a part does anything in a fight.
 pub(super) fn fights(part: PartId) -> bool {
+    match tells(part) {
+        Tells::Anywhere | Tells::InAStorm => true,
+        Tells::Nowhere => false,
+    }
+}
+
+/// Whether it does in one at the source.
+pub(super) fn fights_at_source(part: PartId) -> bool {
+    match tells(part) {
+        Tells::Anywhere => true,
+        Tells::InAStorm | Tells::Nowhere => false,
+    }
+}
+
+fn tells(part: PartId) -> Tells {
     match part.spec().effect {
-        PartEffect::HalvesCondition
-        | PartEffect::FreeScanner(_)
+        PartEffect::HalvesCondition => Tells::InAStorm,
+        PartEffect::FreeScanner(_)
         | PartEffect::SpareLayers(_)
         | PartEffect::FasterGuns(_)
         | PartEffect::FasterDrive(_)
@@ -823,12 +909,12 @@ pub(super) fn fights(part: PartId) -> bool {
         | PartEffect::LayersForCrew
         | PartEffect::StopsLines
         | PartEffect::StaticPowers(_)
-        | PartEffect::ChokesBoarders(_) => true,
+        | PartEffect::ChokesBoarders(_) => Tells::Anywhere,
         PartEffect::Key
         | PartEffect::CarriesWrecks
         | PartEffect::MoreSalvage(_)
         | PartEffect::SlipsPast(_)
-        | PartEffect::BiggerTank(_) => false,
+        | PartEffect::BiggerTank(_) => Tells::Nowhere,
     }
 }
 

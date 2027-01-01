@@ -11,7 +11,7 @@ use crate::app::atlas::content::signal::VoiceId;
 use crate::app::atlas::expedition::ShipPoints;
 use crate::app::atlas::ship::blueprint::{Area, Blueprint, RoomPlan, RoomUse};
 use crate::app::atlas::ship::model::{Item, Ship, SystemLevels};
-use crate::app::atlas::unit::{CaptainId, Level};
+use crate::app::atlas::unit::{CaptainId, Level, Spikes};
 use crate::app::atlas::world::{World, WorldSeed};
 
 /// With nothing left to build.
@@ -31,7 +31,8 @@ fn ship() -> Ship {
 }
 
 fn stands(ship: &Ship, design: HullId, voice: VoiceId, guns: &[GunId], parts: &[PartId]) -> u32 {
-    Meeting::new(ship, design, voice.foe()).chance(guns, parts)
+    let spikes = design.spec().spikes;
+    Meeting::new(ship, design, spikes, voice.foe()).chance(guns, parts)
 }
 
 /// A room of one tile, for a drawing nobody sees.
@@ -101,7 +102,7 @@ fn a_jammer_is_worth_something_beside_a_gun() {
 
 /// Slots count for what can be put into them: the same two guns do no better in
 /// a small hull with room for four. The click takes a pair of its own, as next
-/// to nothing gets through its layers.
+/// to nothing gets past its tail and its layers.
 #[test]
 fn slots_are_worth_the_guns_in_them() {
     let ship = ship();
@@ -119,8 +120,9 @@ fn slots_are_worth_the_guns_in_them() {
 }
 
 /// Two needles have twelve spikes and the click more hull than those bring down,
-/// so it never falls, however well they began. Whatever the guns are, nobody wins
-/// more than always.
+/// so it never falls, however well they began. Nor does it to two splinters, whose
+/// static goes with the last spike. Whatever the guns are, nobody wins more than
+/// always.
 #[test]
 fn a_spike_that_is_not_there_does_nothing() {
     let ship = ship();
@@ -129,10 +131,12 @@ fn a_spike_that_is_not_there_does_nothing() {
         .filter(|gun| store::worth(Item::Gun(*gun)).is_some());
     let sold: Vec<GunId> = sold.collect();
     for design in HullId::ALL {
-        let needles = [GunId::Needle, GunId::Needle];
-        assert_eq!(stands(&ship, design, VoiceId::Click, &needles, &[]), 0);
+        for spikes in [[GunId::Needle; 2], [GunId::Splinter; 2]] {
+            let click = stands(&ship, design, VoiceId::Click, &spikes, &[]);
+            assert_eq!(click, 0, "{design:?} {spikes:?}");
+        }
         for voice in VoiceId::ALL {
-            let meeting = Meeting::new(&ship, design, voice.foe());
+            let meeting = Meeting::new(&ship, design, design.spec().spikes, voice.foe());
             for (place, one) in sold.iter().enumerate() {
                 for other in &sold[place..] {
                     let chance = meeting.chance(&[*one, *other], &[]);
@@ -141,4 +145,15 @@ fn a_spike_that_is_not_there_does_nothing() {
             }
         }
     }
+}
+
+/// Two splinters with three spikes are two splinters with none before long.
+#[test]
+fn a_rack_that_is_nearly_empty_shows() {
+    let ship = ship();
+    let stands = |spikes: u8| {
+        let meeting = Meeting::new(&ship, HullId::Barge, Spikes(spikes), VoiceId::Whisper.foe());
+        meeting.chance(&[GunId::Splinter; 2], &[PartId::LongEar])
+    };
+    assert!(stands(3) < stands(12));
 }
