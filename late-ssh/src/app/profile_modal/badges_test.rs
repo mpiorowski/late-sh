@@ -136,49 +136,70 @@ fn every_award_is_listed() {
     );
 }
 
-/// Every badge is listed however many there are: the rows wrap to the
-/// width, and nothing is folded into a "+N more".
+fn award(category: &str, year: i32, month: u32) -> late_core::models::profile_award::ProfileAward {
+    late_core::models::profile_award::ProfileAward {
+        id: uuid::Uuid::now_v7(),
+        user_id: uuid::Uuid::now_v7(),
+        category: category.to_string(),
+        period_month: chrono::NaiveDate::from_ymd_opt(year, month, 1).expect("valid month"),
+        rank: 1,
+        score_value: 0,
+        awarded_at: chrono::Utc::now(),
+    }
+}
+
+fn line_text(line: &ratatui::text::Line<'_>) -> String {
+    line.spans.iter().map(|span| span.content.as_ref()).collect()
+}
+
+/// One row per month, newest first: the month in the left column, that
+/// month's badges spelled out (`[SIG - Old Signal]`) in the right.
+#[test]
+fn badge_lines_group_by_month_and_spell_out_codes() {
+    let awards = vec![
+        award("deadchannel_old_signal", 2026, 11),
+        award("artboard", 2025, 3),
+        award("darkroom_escape", 2026, 11),
+    ];
+    let lines: Vec<String> = badges::badge_lines(&awards, 200)
+        .iter()
+        .map(line_text)
+        .collect();
+    assert_eq!(
+        lines,
+        vec![
+            "Nov'26  [SIG - Old Signal]  [ADE - A Dark Room Escape]".to_string(),
+            "Mar'25  [ART1 - Artboard Gallery]".to_string(),
+        ]
+    );
+}
+
+/// Every badge is listed however many there are: a month's badges wrap to
+/// the width under their column, and nothing is folded into a "+N more".
 #[test]
 fn badge_lines_wrap_to_the_width_and_keep_every_badge() {
-    use chrono::{NaiveDate, Utc};
-    use late_core::models::profile_award::ProfileAward;
-    use uuid::Uuid;
-
-    let awards: Vec<ProfileAward> = (0..12)
-        .map(|index| ProfileAward {
-            id: Uuid::now_v7(),
-            user_id: Uuid::now_v7(),
-            category: "artboard".to_string(),
-            period_month: NaiveDate::from_ymd_opt(2025, 1 + (index % 12) as u32, 1)
-                .expect("valid month"),
-            rank: 1,
-            score_value: 0,
-            awarded_at: Utc::now(),
-        })
+    let awards: Vec<_> = MILESTONE_AWARD_CATEGORIES
+        .iter()
+        .map(|category| award(category, 2026, 1))
         .collect();
     let width = 40;
     let lines = badges::badge_lines(&awards, width);
-    assert!(
-        lines.len() > 1,
-        "twelve badges do not fit one 40-column row"
-    );
-    for line in &lines {
-        let text: String = line
-            .spans
-            .iter()
-            .map(|span| span.content.as_ref())
-            .collect();
+    assert!(lines.len() > 1, "a month of milestones does not fit one row");
+    for (index, line) in lines.iter().enumerate() {
+        let text = line_text(line);
         assert!(
             text.chars().count() <= width,
             "a badge row overflows the width: {text:?}"
         );
+        if index == 0 {
+            assert!(text.starts_with("Jan'26  "), "month column missing: {text:?}");
+        } else {
+            assert!(text.starts_with("        ["), "continuation not indented: {text:?}");
+        }
     }
-    let rendered: String = lines
-        .iter()
-        .flat_map(|line| line.spans.iter().map(|span| span.content.as_ref()))
-        .collect();
+    let rendered: String = lines.iter().map(line_text).collect();
     for award in &awards {
-        let badge = format!("[{} {}]", award.badge(), award.month_label());
-        assert!(rendered.contains(&badge), "{badge} was folded away");
+        let code = format!("[{} - ", award.badge());
+        assert!(rendered.contains(&code), "{code} was folded away");
     }
 }

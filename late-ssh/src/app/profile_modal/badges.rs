@@ -1,8 +1,10 @@
 //! Earned-award list for the profile.
 //!
 //! Profile awards are stored permanently, and the profile shows every one of
-//! them: wrapped onto as many rows as the width needs, never folded into a
-//! "+N more". The badges are the reason to scroll down that far.
+//! them, grouped into one row per month (newest first): the month in the
+//! left column, that month's badges in the right, each spelled out as
+//! `[CODE - Name]` and wrapped under the column as the width needs. Never
+//! folded into a "+N more". The badges are the reason to scroll down that far.
 
 use crate::app::common::text_layout;
 
@@ -14,36 +16,76 @@ use ratatui::{
 
 use crate::app::common::theme;
 
+/// One badge as the profile spells it: the code, then the name it stands for.
+pub(crate) fn badge_text(award: &ProfileAward) -> String {
+    format!("[{} - {}]", award.badge(), award.label())
+}
+
 pub(crate) fn badge_lines(awards: &[ProfileAward], width: usize) -> Vec<Line<'static>> {
     let badge_style = Style::default()
         .fg(theme::AMBER_GLOW())
         .add_modifier(Modifier::BOLD);
+    let month_style = Style::default().fg(theme::TEXT_DIM());
     const GAP: &str = "  ";
 
+    // Group by month, newest first. The query already orders this way; the
+    // stable sort keeps its within-month order (rank, then category).
+    let mut sorted: Vec<&ProfileAward> = awards.iter().collect();
+    sorted.sort_by(|a, b| b.period_month.cmp(&a.period_month));
+    let mut groups: Vec<(String, Vec<&ProfileAward>)> = Vec::new();
+    for award in sorted {
+        match groups.last_mut() {
+            Some((_, group)) if group[0].period_month == award.period_month => group.push(award),
+            _ => groups.push((award.month_label(), vec![award])),
+        }
+    }
+
+    let label_width = groups
+        .iter()
+        .map(|(label, _)| text_layout::width(label))
+        .max()
+        .unwrap_or(0);
+    let indent = label_width + GAP.len();
+    let column = width.saturating_sub(indent).max(1);
+
     let mut lines = Vec::new();
-    let mut spans: Vec<Span<'static>> = Vec::new();
-    let mut used = 0usize;
-    for award in awards {
-        let text = format!("[{} {}]", award.badge(), award.month_label());
-        let text_width = text_layout::width(&text);
-        let needed = if spans.is_empty() {
-            text_width
-        } else {
-            used + GAP.len() + text_width
-        };
-        if !spans.is_empty() && needed > width {
-            lines.push(Line::from(std::mem::take(&mut spans)));
-            used = 0;
+    for (label, group) in groups {
+        let mut rows: Vec<Vec<Span<'static>>> = Vec::new();
+        let mut spans: Vec<Span<'static>> = Vec::new();
+        let mut used = 0usize;
+        for award in group {
+            let mut text = badge_text(award);
+            if text_layout::width(&text) > column {
+                // Too long for the column even alone: shorten the name, keep the code.
+                let code = award.badge();
+                let room = column.saturating_sub(text_layout::width(&code) + 5);
+                text = format!("[{code} - {}]", text_layout::ellipsize(award.label(), room));
+            }
+            let text_width = text_layout::width(&text);
+            if !spans.is_empty() && used + GAP.len() + text_width > column {
+                rows.push(std::mem::take(&mut spans));
+                used = 0;
+            }
+            if !spans.is_empty() {
+                spans.push(Span::raw(GAP));
+                used += GAP.len();
+            }
+            spans.push(Span::styled(text, badge_style));
+            used += text_width;
         }
         if !spans.is_empty() {
-            spans.push(Span::raw(GAP));
-            used += GAP.len();
+            rows.push(spans);
         }
-        spans.push(Span::styled(text, badge_style));
-        used += text_width;
-    }
-    if !spans.is_empty() {
-        lines.push(Line::from(spans));
+        for (index, row) in rows.into_iter().enumerate() {
+            let lead = if index == 0 {
+                Span::styled(format!("{label:<label_width$}{GAP}"), month_style)
+            } else {
+                Span::raw(" ".repeat(indent))
+            };
+            let mut line = vec![lead];
+            line.extend(row);
+            lines.push(Line::from(line));
+        }
     }
     lines
 }
