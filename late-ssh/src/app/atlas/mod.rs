@@ -5,6 +5,7 @@ pub mod content;
 pub mod expedition;
 #[cfg(test)]
 mod expedition_test;
+pub mod fight;
 mod map_ui;
 pub mod name;
 #[cfg(test)]
