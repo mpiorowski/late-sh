@@ -97,15 +97,16 @@ pub(super) static HUM: FoeSpec = FoeSpec {
 };
 
 /// - beats the plain approach: while it is wound nothing marks it, and when
-///   it strikes there are five layers in front of whatever you fire at it.
-/// - clock: it winds, shut and silent, for a long time; then it strikes,
-///   twice as fast as before, and only then is it open, for as long as one
-///   volley takes. However many guns there are, each fires once, and most of
-///   that is spent on the layers.
+///   it strikes there are three layers in front of whatever you fire at it,
+///   and it turns out of the way of eight shots in ten.
+/// - clock: it winds, shut and silent; then it strikes, twice as fast as
+///   before, and only then is it open, for as long as one volley takes. Its
+///   own guns fire one slow volley a round too, so it is a long fight.
 /// - two ways: shots that wait outside while it winds, and come down all
-///   together, past the layers, when it opens. Or spikes, while it winds.
-/// - weak point: the key in its back, three levels: it stops turning out of
-///   the way, and nothing winds it up again.
+///   together, past the layers, when it opens. Or spikes as it opens: no
+///   layer stops them, but a ship has only so many.
+/// - weak point: the key in its back, six levels: each one that breaks lets
+///   more shots hit, until the click has mended it.
 pub(super) static CLICK: FoeSpec = FoeSpec {
     name: "the click",
     blurb: "one of these for every second since the beginning",
@@ -138,30 +139,30 @@ pub(super) static CLICK: FoeSpec = FoeSpec {
             door(Tile { x: 13, y: 10 }, 2, 3),
         ],
     },
-    hull: HullPoints(95),
+    hull: HullPoints(137),
     reactor: Power(24),
     systems: SystemLevels {
         guns: Level(9),
-        shields: Level(9),
-        engines: Level(3),
+        shields: Level(5),
+        engines: Level(6),
         scanner: Level(0),
         medbay: Level(0),
     },
-    guns: &[GunId::Stare, GunId::Tick, GunId::Tick, GunId::Tick],
+    guns: &[GunId::Stare, GunId::Stare, GunId::Stare, GunId::Stare],
     parts: &[PartId::LongEar, PartId::WetBlanket],
     spikes: Spikes(0),
     habit: Habit::Hunts(System::Shields),
     rhythm: &[
         Phase {
             name: "winding",
-            lasts: Beats(70),
+            lasts: Beats(40),
             fire: Fire::Holds,
             guard: Guard::Shut,
             air: Air::Clear,
         },
         Phase {
             name: "striking",
-            lasts: Beats(30),
+            lasts: Beats(20),
             fire: Fire::Pours,
             guard: Guard::Open,
             air: Air::Clear,
