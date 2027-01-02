@@ -8,6 +8,13 @@ use crate::app::{
     state::App,
 };
 
+/// Pasted bytes into the gradient fields. The paste markers go first: split
+/// reads can leave `[200~`/`[201~` behind, and their digits would otherwise
+/// pass the hex filter.
+fn custom_gradient_paste_text(pasted: &[u8]) -> String {
+    crate::app::input::sanitize_paste_markers(&String::from_utf8_lossy(pasted))
+}
+
 /// Peel one shop layer off a bare Esc: an open style picker or room-effect
 /// confirm cancels and the hub stays up. Returns false when there is nothing
 /// to peel, letting the caller close the hub.
@@ -59,6 +66,37 @@ pub(crate) fn handle_input(app: &mut App, event: &ParsedInput) -> bool {
         return true;
     }
     if app.shop_state.pending_username_effect().is_some() {
+        let custom_selected = app
+            .shop_state
+            .pending_username_effect()
+            .is_some_and(|pending| pending.custom_selected());
+        if custom_selected {
+            match event {
+                ParsedInput::Byte(b'\t') => {
+                    app.shop_state.switch_custom_gradient_field();
+                    return true;
+                }
+                ParsedInput::Byte(0x7F | 0x08) => {
+                    app.shop_state.backspace_custom_gradient();
+                    return true;
+                }
+                ParsedInput::Paste(pasted) => {
+                    for ch in custom_gradient_paste_text(pasted).chars() {
+                        app.shop_state.push_custom_gradient_char(ch);
+                    }
+                    return true;
+                }
+                ParsedInput::Char(ch) if *ch == '#' || ch.is_ascii_hexdigit() => {
+                    app.shop_state.push_custom_gradient_char(*ch);
+                    return true;
+                }
+                ParsedInput::Byte(byte) if *byte == b'#' || byte.is_ascii_hexdigit() => {
+                    app.shop_state.push_custom_gradient_char(*byte as char);
+                    return true;
+                }
+                _ => {}
+            }
+        }
         match event {
             ParsedInput::Arrow(b'D')
             | ParsedInput::Byte(b'h' | b'H' | b'k' | b'K')
@@ -258,3 +296,7 @@ fn cut_sprout(app: &mut App) {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "input_test.rs"]
+mod input_test;

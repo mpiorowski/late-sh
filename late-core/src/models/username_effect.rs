@@ -59,7 +59,8 @@ impl GlowColor {
     }
 }
 
-/// The buyer-picked color pair for the Name Gradient effect.
+/// The buyer-picked color pair for the Name Gradient effect: six presets and
+/// a buyer-written pair of `#RRGGBB` endpoints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum GradientPair {
     Sunset,
@@ -68,6 +69,7 @@ pub enum GradientPair {
     Forest,
     Candy,
     Flare,
+    Custom { start: [u8; 3], end: [u8; 3] },
 }
 
 impl GradientPair {
@@ -88,12 +90,28 @@ impl GradientPair {
             Self::Forest => "forest",
             Self::Candy => "candy",
             Self::Flare => "flare",
+            Self::Custom { .. } => "custom",
         }
     }
 
     pub fn parse_slug(slug: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|pair| pair.slug() == slug)
     }
+}
+
+/// Parse a `#RRGGBB` color, case-insensitive hex after the required `#`.
+pub fn parse_hex_color(text: &str) -> Option<[u8; 3]> {
+    let hex = text.strip_prefix('#')?;
+    if hex.len() != 6 || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    let channel = |index: usize| u8::from_str_radix(&hex[index..index + 2], 16).ok();
+    Some([channel(0)?, channel(2)?, channel(4)?])
+}
+
+/// Canonical lowercase `#rrggbb` form of an RGB color, matching `parse_hex_color`.
+pub fn format_hex_color(rgb: [u8; 3]) -> String {
+    format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2])
 }
 
 /// A purchased username effect, as persisted in the effect row payload. Glow
@@ -123,6 +141,11 @@ impl UsernameEffect {
     pub fn slug(self) -> String {
         match self {
             Self::Glow(color) => format!("glow:{}", color.slug()),
+            Self::Gradient(GradientPair::Custom { start, end }) => format!(
+                "gradient:custom:{}:{}",
+                format_hex_color(start),
+                format_hex_color(end)
+            ),
             Self::Gradient(pair) => format!("gradient:{}", pair.slug()),
             Self::Shimmer => "shimmer".to_string(),
         }
@@ -132,6 +155,12 @@ impl UsernameEffect {
     pub fn to_payload(self) -> Value {
         match self {
             Self::Glow(color) => json!({"variant": "glow", "color": color.slug()}),
+            Self::Gradient(GradientPair::Custom { start, end }) => json!({
+                "variant": "gradient",
+                "color": "custom",
+                "start": format_hex_color(start),
+                "end": format_hex_color(end),
+            }),
             Self::Gradient(pair) => json!({"variant": "gradient", "color": pair.slug()}),
             Self::Shimmer => json!({"variant": "shimmer"}),
         }
@@ -144,6 +173,11 @@ impl UsernameEffect {
         let color = payload.get("color").and_then(Value::as_str);
         match variant {
             "glow" => Some(Self::Glow(GlowColor::parse_slug(color?)?)),
+            "gradient" if color == Some("custom") => {
+                let start = parse_hex_color(payload.get("start")?.as_str()?)?;
+                let end = parse_hex_color(payload.get("end")?.as_str()?)?;
+                Some(Self::Gradient(GradientPair::Custom { start, end }))
+            }
             "gradient" => Some(Self::Gradient(GradientPair::parse_slug(color?)?)),
             "shimmer" => Some(Self::Shimmer),
             _ => None,

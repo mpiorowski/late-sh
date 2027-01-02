@@ -69,11 +69,50 @@ pub(crate) struct PendingUsernameEffect {
     pub duration_secs: i64,
     pub options: Vec<UsernameEffect>,
     pub selected: usize,
+    /// The buyer-written pair offered as one extra option after the presets
+    /// on a gradient item.
+    pub custom: Option<CustomGradientDraft>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CustomGradientField {
+    Start,
+    End,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CustomGradientDraft {
+    pub start: String,
+    pub end: String,
+    pub focused: CustomGradientField,
+}
+
+impl CustomGradientDraft {
+    pub(crate) fn effect(&self) -> Option<UsernameEffect> {
+        let start = late_core::models::username_effect::parse_hex_color(&self.start)?;
+        let end = late_core::models::username_effect::parse_hex_color(&self.end)?;
+        Some(UsernameEffect::Gradient(GradientPair::Custom {
+            start,
+            end,
+        }))
+    }
 }
 
 impl PendingUsernameEffect {
+    pub(crate) fn option_count(&self) -> usize {
+        self.options.len() + usize::from(self.custom.is_some())
+    }
+
+    pub(crate) fn custom_selected(&self) -> bool {
+        self.custom.is_some() && self.selected >= self.options.len()
+    }
+
     pub(crate) fn selected_effect(&self) -> Option<UsernameEffect> {
-        self.options.get(self.selected).copied()
+        if self.custom_selected() {
+            self.custom.as_ref()?.effect()
+        } else {
+            self.options.get(self.selected).copied()
+        }
     }
 }
 
@@ -420,6 +459,13 @@ impl ShopState {
             if options.is_empty() {
                 return Some(Banner::error("This effect is not available"));
             }
+            let custom = (item.username_effect_variant.as_deref() == Some("gradient")).then(|| {
+                CustomGradientDraft {
+                    start: String::new(),
+                    end: String::new(),
+                    focused: CustomGradientField::Start,
+                }
+            });
             self.pending_username_effect = Some(PendingUsernameEffect {
                 duration_secs: item.rental_duration(),
                 sku: item.sku,
@@ -427,6 +473,7 @@ impl ShopState {
                 price_chips: item.price_chips,
                 options,
                 selected: 0,
+                custom,
             });
             return Some(Banner::success("Pick a style"));
         }
@@ -529,7 +576,7 @@ impl ShopState {
 
     pub(crate) fn cycle_pending_username_effect(&mut self, delta: isize) {
         if let Some(pending) = &mut self.pending_username_effect {
-            let len = pending.options.len();
+            let len = pending.option_count();
             if len > 0 {
                 pending.selected =
                     (pending.selected as isize + delta).rem_euclid(len as isize) as usize;
@@ -538,6 +585,12 @@ impl ShopState {
     }
 
     pub(crate) fn confirm_pending_username_effect(&mut self) -> Option<Banner> {
+        if let Some(pending) = &self.pending_username_effect
+            && pending.custom_selected()
+            && pending.selected_effect().is_none()
+        {
+            return Some(Banner::error("Type #RRGGBB for the start and end colors"));
+        }
         let pending = self.pending_username_effect.take()?;
         let effect = pending.selected_effect()?;
         self.service
@@ -546,6 +599,58 @@ impl ShopState {
             "Activating {}",
             pending.item_name
         )))
+    }
+
+    /// Type one character into the focused hex field of the custom gradient.
+    /// Only `#` and hex digits fit, capped at `#RRGGBB`'s seven characters.
+    pub(crate) fn push_custom_gradient_char(&mut self, ch: char) {
+        let Some(pending) = &mut self.pending_username_effect else {
+            return;
+        };
+        if !pending.custom_selected() {
+            return;
+        }
+        let Some(draft) = &mut pending.custom else {
+            return;
+        };
+        if ch != '#' && !ch.is_ascii_hexdigit() {
+            return;
+        }
+        let field = match draft.focused {
+            CustomGradientField::Start => &mut draft.start,
+            CustomGradientField::End => &mut draft.end,
+        };
+        if field.len() < 7 {
+            field.push(ch);
+        }
+    }
+
+    pub(crate) fn backspace_custom_gradient(&mut self) {
+        let Some(pending) = &mut self.pending_username_effect else {
+            return;
+        };
+        let Some(draft) = &mut pending.custom else {
+            return;
+        };
+        match draft.focused {
+            CustomGradientField::Start => {
+                draft.start.pop();
+            }
+            CustomGradientField::End => {
+                draft.end.pop();
+            }
+        }
+    }
+
+    pub(crate) fn switch_custom_gradient_field(&mut self) {
+        if let Some(pending) = &mut self.pending_username_effect
+            && let Some(draft) = &mut pending.custom
+        {
+            draft.focused = match draft.focused {
+                CustomGradientField::Start => CustomGradientField::End,
+                CustomGradientField::End => CustomGradientField::Start,
+            };
+        }
     }
 
     pub(crate) fn cancel_pending_username_effect(&mut self) -> Option<Banner> {

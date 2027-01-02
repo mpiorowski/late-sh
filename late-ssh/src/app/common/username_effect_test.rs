@@ -49,6 +49,18 @@ fn glow_and_gradient_resolve_ignore_phase() {
 }
 
 #[test]
+fn custom_gradient_resolves_its_hex_colors() {
+    let effect = UsernameEffect::Gradient(GradientPair::Custom {
+        start: [18, 52, 86],
+        end: [255, 0, 170],
+    });
+    assert_eq!(
+        resolve(effect, 0),
+        NameStyle::TwoTone(Color::Rgb(18, 52, 86), Color::Rgb(255, 0, 170))
+    );
+}
+
+#[test]
 fn directory_set_expire_replace() {
     let directory = new_directory();
     let user = Uuid::now_v7();
