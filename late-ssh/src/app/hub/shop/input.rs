@@ -8,6 +8,13 @@ use crate::app::{
     state::App,
 };
 
+/// Pasted bytes into the gradient fields. The paste markers go first: split
+/// reads can leave `[200~`/`[201~` behind, and their digits would otherwise
+/// pass the hex filter.
+fn custom_gradient_paste_text(pasted: &[u8]) -> String {
+    crate::app::input::sanitize_paste_markers(&String::from_utf8_lossy(pasted))
+}
+
 /// Peel one shop layer off a bare Esc: an open style picker or room-effect
 /// confirm cancels and the hub stays up. Returns false when there is nothing
 /// to peel, letting the caller close the hub.
@@ -74,7 +81,7 @@ pub(crate) fn handle_input(app: &mut App, event: &ParsedInput) -> bool {
                     return true;
                 }
                 ParsedInput::Paste(pasted) => {
-                    for ch in String::from_utf8_lossy(pasted).chars() {
+                    for ch in custom_gradient_paste_text(pasted).chars() {
                         app.shop_state.push_custom_gradient_char(ch);
                     }
                     return true;
@@ -289,3 +296,7 @@ fn cut_sprout(app: &mut App) {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "input_test.rs"]
+mod input_test;
