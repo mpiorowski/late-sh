@@ -33,7 +33,7 @@
 
 ### Startup lifecycle
 1. `sweep_orphan_playing` (`svc.rs`) marks any `status='playing'` row older than `now - 1h` as `failed` with `error = "orphan playing row swept at startup"`.
-2. `resume_from_db` (`svc.rs`) reads the lone `playing` row (if any). If `started_at + duration` still in the future, broadcasts a fresh `LoadVideo` with the correct `offset_ms` and re-arms the playback timer. Otherwise marks it `played` and advances.
+2. `resume_from_db` (`svc.rs`) reads the lone `playing` row (if any). If `started_at + duration` still in the future, broadcasts a fresh `LoadVideo` and re-arms the playback timer (clients find the offset from `queue_update.current.started_at_ms`). Otherwise marks it `played` and advances.
 3. Service is then driven purely by inbound chat submissions, browser player_state reports, and timer fires.
 
 ### State machine

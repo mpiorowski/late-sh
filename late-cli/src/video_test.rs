@@ -462,6 +462,27 @@ fn streams_play_without_ytdlp_and_with_nothing_else_missing() {
     assert!(!can_play_streams(&[VideoBlocker::Multiplexer]));
 }
 
+/// The queue is heard before it is seen: only mpv, yt-dlp and the platform
+/// decide whether mpv plays it.
+#[test]
+fn the_queue_plays_wherever_mpv_and_ytdlp_are() {
+    assert!(can_play_queue(&[]));
+    assert!(can_play_queue(&[
+        VideoBlocker::NotNative,
+        VideoBlocker::Multiplexer,
+        VideoBlocker::NotKitty,
+        VideoBlocker::NoPixelSize,
+    ]));
+    for missing in [
+        VideoBlocker::Platform,
+        VideoBlocker::NoMpv,
+        VideoBlocker::MpvTooOld,
+        VideoBlocker::NoYtDlp,
+    ] {
+        assert!(!can_play_queue(&[VideoBlocker::NotKitty, missing]));
+    }
+}
+
 #[test]
 fn every_control_maps_to_its_mpv_command() {
     let cases = [

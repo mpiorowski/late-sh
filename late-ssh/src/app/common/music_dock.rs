@@ -3,14 +3,15 @@ use crate::app::common::text_layout;
 use ratatui::{
     Frame,
     layout::Rect,
-    style::{Modifier, Style},
+    style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::Paragraph,
+    widgets::{Block, Paragraph},
 };
 
 use super::theme;
 use crate::app::audio::{
     client_state::ClientAudioState,
+    picture::PictureSeat,
     svc::{QueueItemView, QueueSnapshot},
 };
 use crate::app::chat::state::ActiveFriend;
@@ -33,6 +34,15 @@ pub(crate) const MUSIC_DOCK_HEIGHT: u16 = 13;
 const MUSIC_QUEUE_HEIGHT: u16 = 4;
 // YouTube detail rows: progress, skip meter, `next` header, the queue rows.
 const MUSIC_YOUTUBE_DETAIL_HEIGHT: u16 = 3 + MUSIC_QUEUE_HEIGHT;
+// The detail rows that stay over the queue's picture: progress and the skip
+// meter. The picture takes the `next` header and the queue rows under them.
+const MUSIC_PICTURE_KEPT_DETAIL: u16 = 2;
+const MUSIC_PICTURE_ROWS: u16 = MUSIC_YOUTUBE_DETAIL_HEIGHT - MUSIC_PICTURE_KEPT_DETAIL;
+// 16:9 in `MUSIC_PICTURE_ROWS` rows of cells twice as tall as wide.
+const MUSIC_PICTURE_COLS: u16 = 18;
+// On YouTube: volume and its keys, the radio title, the youtube title and
+// its track, then the kept detail rows.
+const MUSIC_PICTURE_TOP: u16 = 5 + MUSIC_PICTURE_KEPT_DETAIL;
 /// Conservative lower bound on any marquee rail width on a Home tile. Real
 /// rails are 22-24 columns; using the smaller bound means overflow (and so
 /// "still animating") can only be over-reported, never missed.
@@ -114,6 +124,18 @@ pub(crate) struct MusicStageProps<'a> {
     /// Free-running frame counter driving the marquee on now-playing rows
     /// too long for the rail.
     pub marquee_tick: usize,
+    /// The seat for the YouTube queue's picture, when this frame may show
+    /// it (`audio/picture.rs`); the paired CLI draws into it.
+    pub picture: Option<PictureSeat<'a>>,
+}
+
+/// What sits under the YouTube track's progress and skip rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum YoutubeRows {
+    /// The `next` list.
+    Queue,
+    /// The queue's picture, drawn by the paired CLI; the rows are blank.
+    Picture,
 }
 
 /// The music dock: volume, the two sources as an accordion in the fixed order
@@ -143,11 +165,50 @@ fn draw_music_dock(frame: &mut Frame, area: Rect, props: &MusicStageProps<'_>) {
     if area.width == 0 || area.height == 0 {
         return;
     }
-    let lines = music_stage_lines(area.width, props);
-    frame.render_widget(Paragraph::new(lines), area);
+    let picture = picture_rect(area, props.source)
+        .filter(|rect| props.picture.is_some_and(|seat| seat.claim(*rect)));
+    let rows = match picture {
+        Some(_) => YoutubeRows::Picture,
+        None => YoutubeRows::Queue,
+    };
+    frame.render_widget(
+        Paragraph::new(music_stage_lines(area.width, props, rows)),
+        area,
+    );
+    // Black under the picture: mpv letterboxes inside the rectangle, and
+    // the frame's first moments have nothing drawn yet.
+    if let Some(rect) = picture {
+        frame.render_widget(
+            Block::default().style(Style::default().bg(Color::Black)),
+            rect,
+        );
+    }
 }
 
-fn music_stage_lines(width: u16, props: &MusicStageProps<'_>) -> Vec<Line<'static>> {
+/// Where the queue's picture goes in a dock at `area`: over the `next`
+/// list, centered. Only on YouTube, the one source whose rows it replaces,
+/// and only in a tile that holds the whole dock.
+fn picture_rect(area: Rect, source: AudioSource) -> Option<Rect> {
+    match source {
+        AudioSource::Youtube => {}
+        AudioSource::Radio => return None,
+    }
+    if area.height < MUSIC_DOCK_HEIGHT || area.width < MUSIC_PICTURE_COLS {
+        return None;
+    }
+    Some(Rect::new(
+        area.x + (area.width - MUSIC_PICTURE_COLS) / 2,
+        area.y + MUSIC_PICTURE_TOP,
+        MUSIC_PICTURE_COLS,
+        MUSIC_PICTURE_ROWS,
+    ))
+}
+
+fn music_stage_lines(
+    width: u16,
+    props: &MusicStageProps<'_>,
+    rows: YoutubeRows,
+) -> Vec<Line<'static>> {
     let source = props.source;
     let station_label = props.selected_station.label();
     let mut lines = Vec::with_capacity(MUSIC_DOCK_HEIGHT as usize);
@@ -197,6 +258,10 @@ fn music_stage_lines(width: u16, props: &MusicStageProps<'_>) -> Vec<Line<'stati
     match source {
         AudioSource::Youtube => {
             let mut detail = youtube_detail_lines(width, props.queue, props.marquee_tick);
+            match rows {
+                YoutubeRows::Queue => {}
+                YoutubeRows::Picture => detail.truncate(MUSIC_PICTURE_KEPT_DETAIL as usize),
+            }
             let missing = MUSIC_YOUTUBE_DETAIL_HEIGHT as usize - detail.len();
             pad_blank_lines(&mut detail, missing as u16);
             lines.extend(detail);
@@ -207,9 +272,12 @@ fn music_stage_lines(width: u16, props: &MusicStageProps<'_>) -> Vec<Line<'stati
     // The footer names the active source's own action first; `v+x` is on
     // both so the row never loses the way across. Labels stay short enough
     // for both groups to fit a 21-column rail.
-    let footer: &[(&str, &str)] = match source {
-        AudioSource::Radio => &[("v+r", "tune"), ("v+x", "source")],
-        AudioSource::Youtube => &[("v+v", "queue"), ("v+x", "source")],
+    // Under the picture `v+p` takes `v+x`'s place: it is the way back to
+    // the list the picture covers, and the rail has room for two.
+    let footer: &[(&str, &str)] = match (source, rows) {
+        (AudioSource::Radio, _) => &[("v+r", "tune"), ("v+x", "source")],
+        (AudioSource::Youtube, YoutubeRows::Queue) => &[("v+v", "queue"), ("v+x", "source")],
+        (AudioSource::Youtube, YoutubeRows::Picture) => &[("v+v", "queue"), ("v+p", "list")],
     };
     lines.push(keybind_row_line(width, footer));
     lines

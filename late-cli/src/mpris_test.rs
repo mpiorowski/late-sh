@@ -10,6 +10,7 @@ fn desktop_media_selects_metadata_for_each_source() {
         channel: Some("A channel".to_string()),
         duration_ms: Some(123_000),
         started_at_ms: Some(10_000),
+        is_stream: false,
     });
     media.source = Some(MediaSource::Youtube);
 

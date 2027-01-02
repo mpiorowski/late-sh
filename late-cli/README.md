@@ -103,6 +103,7 @@ use your normal `~/.ssh/config`, agent, and default identity discovery.
 --audio-base-url <url>     Audio stream URL
 --audio-output-device <n>  Audio output device name (default: system default)
 --api-base-url <url>       API URL for WebSocket pairing
+--youtube-player <player>  YouTube queue player: auto (default), mpv, or webview
 --no-mpris                 Don't publish playback to Linux desktop media (MPRIS)
 -v, --verbose              Debug logging (file-backed on interactive terminals)
 ```
@@ -123,7 +124,8 @@ verbose = false
 ```
 
 Supported file keys are `ssh-target`, `ssh-port`, `ssh-user`, `ssh-mode`, `key`,
-`audio-base-url`, `api-base-url`, `audio-output-device`, `mpris`, and `verbose`.
+`audio-base-url`, `api-base-url`, `audio-output-device`, `youtube-player`,
+`mpris`, and `verbose`.
 TUI keybinds, themes, layouts, and other in-app preferences are saved
 server-side, not in the CLI config file.
 
@@ -162,6 +164,21 @@ For debugging, `late --verbose` writes parent CLI logs to a file when stderr is
 an interactive terminal, so debug output does not corrupt the TUI. The startup
 notice prints the path. Set `LATE_LOG_STDERR=1` to log to stderr anyway,
 or redirect stderr with `late -v 2>late-debug.log`.
+
+The shared YouTube queue plays through your own `mpv` (0.36 or newer) and
+`yt-dlp` when both are installed, with no extra window; in a Kitty-graphics
+terminal outside tmux/screen the track's video shows in Home's music tile
+(`v` then `p` swaps it for the queue list). Without them, `late` uses its
+embedded webview helper. It also falls back to the helper for the rest of that
+run when mpv cannot play the first track it tries or fails two different tracks
+in a row; one bad track among good ones is only skipped. `--youtube-player mpv|webview|auto` (or
+`LATE_YOUTUBE_PLAYER`, or `youtube-player` in the config file) picks one
+yourself. The queue's sound is one mpv and its picture another, so showing or
+hiding the picture never touches what you hear. They log to `queue.log` and
+`queue-picture.log` in `$XDG_STATE_HOME/late/` or `~/.local/state/late/`
+(override with `LATE_QUEUE_LOG` and `LATE_QUEUE_PICTURE_LOG`). A stale
+`yt-dlp` is the usual reason mpv stops playing YouTube: update it, and make
+sure the new one is the first on your `PATH`.
 
 The embedded YouTube helper writes WebKit/GStreamer stderr to
 `$XDG_STATE_HOME/late/webview.log` or `~/.local/state/late/webview.log` by

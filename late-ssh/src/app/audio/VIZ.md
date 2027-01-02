@@ -65,10 +65,13 @@ dancing band would be claiming playback that cannot exist. The strip points
 at the `?` guide instead, which is where both the CLI install and
 `late.sh/listen` live. The sibling volume row already rendered `—` here.
 
-YouTube plays inside a cross-origin iframe in the `late-webview` helper, where
-the page cannot read the samples. On Linux the CLI records the helper's own
-PipeWire stream instead and sends its spectrum as ordinary `viz` frames (`late-webview/CONTEXT.md`),
-so nothing here tells YouTube apart from Icecast. Where that capture cannot
+YouTube plays in the CLI's own mpv, or inside a cross-origin iframe in the
+`late-webview` helper, where the page cannot read the samples. Either way the
+sound never passes through the CLI's decoder, so on Linux the CLI records
+that player's own PipeWire stream and sends its spectrum as ordinary `viz`
+frames (`late-webview/CONTEXT.md`, "YouTube spectrum"; mpv's stream carries
+the same owner tag under its own id, `sh.late.queue`), so nothing here tells
+YouTube apart from Icecast. Where that capture cannot
 run (Windows, macOS, a host without `pw-dump`/`pw-record`) YouTube stays
 `Ambient`. The pet's `music_playing` reads pairing and mute only, so `Live`
 and `Ambient` both count as music.

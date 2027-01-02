@@ -32,7 +32,7 @@ use super::stream_view::{Canvas, StreamFeed, StreamSound, StreamTicket};
 /// The first mpv release with `--vo=kitty`.
 const MIN_MPV: (u32, u32) = (0, 36);
 /// How long a fresh mpv gets to open its IPC socket before the play fails.
-const IPC_CONNECT_DEADLINE: Duration = Duration::from_secs(5);
+pub(super) const IPC_CONNECT_DEADLINE: Duration = Duration::from_secs(5);
 const IPC_REPLY_TIMEOUT: Duration = Duration::from_millis(500);
 /// How long `quit` gets before the child is killed.
 const QUIT_GRACE: Duration = Duration::from_millis(500);
@@ -104,6 +104,23 @@ pub(super) fn can_play_streams(blockers: &[VideoBlocker]) -> bool {
     })
 }
 
+/// Whether the YouTube queue can play through mpv (`youtube.rs`): mpv and
+/// yt-dlp on a platform with mpv's IPC socket. The queue is heard before it
+/// is seen, so nothing about the terminal blocks it; its picture needs the
+/// whole `video` capability.
+pub(super) fn can_play_queue(blockers: &[VideoBlocker]) -> bool {
+    blockers.iter().all(|blocker| match blocker {
+        VideoBlocker::NotNative
+        | VideoBlocker::Multiplexer
+        | VideoBlocker::NotKitty
+        | VideoBlocker::NoPixelSize => true,
+        VideoBlocker::Platform
+        | VideoBlocker::NoMpv
+        | VideoBlocker::MpvTooOld
+        | VideoBlocker::NoYtDlp => false,
+    })
+}
+
 /// The Kitty-graphics terminals the CLI recognizes from its env, the same
 /// hints it forwards for images. The server's own detection is the second
 /// opinion.
@@ -164,7 +181,7 @@ impl TtySize {
     }
 
     #[cfg(unix)]
-    fn read() -> Option<Self> {
+    pub(super) fn read() -> Option<Self> {
         use nix::libc;
 
         let mut winsize = libc::winsize {
@@ -187,7 +204,7 @@ impl TtySize {
     }
 
     #[cfg(not(unix))]
-    fn read() -> Option<Self> {
+    pub(super) fn read() -> Option<Self> {
         None
     }
 
@@ -335,16 +352,40 @@ pub(super) struct VideoUpdate {
 }
 
 /// Everything a play needs from the machine, found once at startup.
+#[derive(Debug, Clone)]
 pub(super) struct VideoTools {
-    mpv: PathBuf,
+    pub(super) mpv: PathBuf,
     /// `LATE_YTDLP_BIN`; otherwise mpv finds `yt-dlp` on `PATH` itself.
-    ytdlp_override: Option<PathBuf>,
+    pub(super) ytdlp_override: Option<PathBuf>,
     /// Shared-memory frames, when the terminal reads them.
-    use_shm: bool,
+    pub(super) use_shm: bool,
     /// Fallback when the tty cannot be read again at spawn.
-    startup_tty: Option<TtySize>,
-    ipc_path: PathBuf,
-    log_path: PathBuf,
+    pub(super) startup_tty: Option<TtySize>,
+    pub(super) ipc_path: PathBuf,
+    pub(super) log_path: PathBuf,
+}
+
+impl VideoTools {
+    /// The same machine for the YouTube queue's mpv (`youtube.rs`), which
+    /// runs beside a video's: its own socket and its own log, so neither
+    /// unlinks or truncates the other's.
+    pub(super) fn for_queue(&self) -> Self {
+        Self {
+            ipc_path: runtime_socket_path("late-queue"),
+            log_path: state_log_path("LATE_QUEUE_LOG", "queue.log"),
+            ..self.clone()
+        }
+    }
+
+    /// The same tools for the queue's picture, a second mpv beside the
+    /// queue's sound: again its own socket and its own log.
+    pub(super) fn for_queue_picture(&self) -> Self {
+        Self {
+            ipc_path: runtime_socket_path("late-queue-picture"),
+            log_path: state_log_path("LATE_QUEUE_PICTURE_LOG", "queue-picture.log"),
+            ..self.clone()
+        }
+    }
 }
 
 pub(super) struct VideoProbe {
@@ -372,7 +413,7 @@ pub(super) fn probe(ssh_mode: SshMode, platform: &str) -> VideoProbe {
             ytdlp_override,
             use_shm: use_shared_memory(&vars),
             startup_tty: tty,
-            ipc_path: ipc_socket_path(),
+            ipc_path: runtime_socket_path("late-video"),
             log_path: state_log_path("LATE_VIDEO_LOG", "video.log"),
         },
     }
@@ -513,9 +554,10 @@ fn nonempty_env_path(key: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-fn ipc_socket_path() -> PathBuf {
+/// One mpv's IPC socket, named for its player and this process.
+fn runtime_socket_path(player: &str) -> PathBuf {
     let dir = nonempty_env_path("XDG_RUNTIME_DIR").unwrap_or_else(env::temp_dir);
-    dir.join(format!("late-video-{}.sock", std::process::id()))
+    dir.join(format!("{player}-{}.sock", std::process::id()))
 }
 
 /// Where a respawned mpv picks up after a geometry change.
@@ -637,7 +679,7 @@ pub(super) fn mpv_args(launch: &MpvLaunch<'_>) -> Vec<OsString> {
 }
 
 /// `--flag=<path>`, the path kept as the OS gave it.
-fn path_arg(flag: &str, path: &Path) -> OsString {
+pub(super) fn path_arg(flag: &str, path: &Path) -> OsString {
     let mut arg = OsString::from(flag);
     arg.push(path);
     arg
@@ -942,7 +984,7 @@ fn sequence_end(bytes: &[u8]) -> SequenceEnd {
 
 /// Read mpv's stdout until it closes, writing what each read completes to
 /// the tty as one write under the stdout lock.
-fn spawn_relay(mut from_mpv: ChildStdout) -> JoinHandle<()> {
+pub(super) fn spawn_relay(mut from_mpv: ChildStdout) -> JoinHandle<()> {
     std::thread::spawn(move || {
         let mut filter = TtyFilter::default();
         let mut buf = [0u8; 16 * 1024];
@@ -984,7 +1026,7 @@ fn connect_ipc_stream(_path: &Path) -> std::future::Ready<io::Result<IpcStream>>
     )))
 }
 
-enum IpcReply {
+pub(super) enum IpcReply {
     Success(Value),
     /// mpv refused: a property not available yet, a seek past the end.
     Error,
@@ -998,14 +1040,14 @@ struct IpcMessage {
     data: Value,
 }
 
-struct MpvIpc {
+pub(super) struct MpvIpc {
     reader: BufReader<ReadHalf<IpcStream>>,
     writer: WriteHalf<IpcStream>,
     next_request_id: u64,
 }
 
 impl MpvIpc {
-    async fn connect(path: &Path) -> io::Result<Self> {
+    pub(super) async fn connect(path: &Path) -> io::Result<Self> {
         let (reader, writer) = tokio::io::split(connect_ipc_stream(path).await?);
         Ok(Self {
             reader: BufReader::new(reader),
@@ -1014,7 +1056,7 @@ impl MpvIpc {
         })
     }
 
-    async fn request(&mut self, mut message: Value) -> io::Result<IpcReply> {
+    pub(super) async fn request(&mut self, mut message: Value) -> io::Result<IpcReply> {
         let request_id = self.next_request_id;
         self.next_request_id += 1;
         message["request_id"] = json!(request_id);
@@ -1054,7 +1096,7 @@ impl MpvIpc {
         }
     }
 
-    async fn property(&mut self, name: &str) -> io::Result<Option<Value>> {
+    pub(super) async fn property(&mut self, name: &str) -> io::Result<Option<Value>> {
         match self
             .request(json!({ "command": ["get_property", name] }))
             .await?
@@ -1076,7 +1118,7 @@ impl MpvIpc {
     }
 }
 
-enum IpcLink {
+pub(super) enum IpcLink {
     Waiting { since: Instant },
     Connected(MpvIpc),
 }
@@ -1196,6 +1238,12 @@ impl VideoPlayer {
             tools,
             current: None,
         }
+    }
+
+    /// Whether a play holds the player, drawn or not. The terminal's
+    /// picture is its while one does: the queue's waits (`youtube.rs`).
+    pub(super) fn holds_play(&self) -> bool {
+        self.current.is_some()
     }
 
     /// Whether the house audio must be silent: a video plays, or a stream

@@ -33,8 +33,8 @@ changing a domain.
 | `late-ssh` | SSH server (russh, port 2222), the TUI, HTTP API (4000), embedded IRC (6667 dev, 6697 TLS prod) | `late-ssh/CONTEXT.md` |
 | `late-core` | Models, migrations, DB pool, shared helpers | `late-core/CONTEXT.md` |
 | `late-web` | Web pages (axum, port 3000): landing, `/listen`, gallery, profiles, The Late Edition (`/paper`, with RSS), the bulletin (`/bulletin`), `/stream` proxy, `/live` | `late-web/CONTEXT.md` |
-| `late-cli` | The `late` companion: launches SSH, plays audio locally, pairs over WS, voice | `late-cli/CONTEXT.md` |
-| `late-webview` | The CLI's YouTube helper process (keeps WebKitGTK out of `late`) | `late-webview/CONTEXT.md` |
+| `late-cli` | The `late` companion: launches SSH, plays audio locally (the YouTube queue through the user's mpv), pairs over WS, voice | `late-cli/CONTEXT.md` |
+| `late-webview` | The CLI's fallback YouTube player, a helper process (keeps WebKitGTK out of `late`) | `late-webview/CONTEXT.md` |
 | `late-{nethack,dcss,brogue,usurper,dopewars,bashquest,codekeep,zork}` | Standalone door hosts, one pod each | the door's context under `late-ssh/src/app/door/` |
 | `infra/` | Terraform for the RKE2 cluster, Liquidsoap/Icecast config | `infra/README.md`, `infra/RUNBOOK.md` |
 
@@ -180,8 +180,8 @@ otherwise.
 | `late-ssh/CONTEXT.md` | Session shell: SSH lifecycle, render loop, terminal output, pair WS, per-device settings, config, activity feed, notifications, presence, global keys |
 | `late-core/CONTEXT.md` | Model rules, migrations, users and keys, the chip ledger, test DB helpers |
 | `late-web/CONTEXT.md` | Web routes, templates, `/listen`, stream proxy, gallery and profile pages |
-| `late-cli/CONTEXT.md` | The `late` binary: SSH modes, token handshake, audio pipeline, voice (the pair protocol in `PAIRING.md`, installers in `DISTRIBUTION.md`, terminal video in `VIDEO.md`) |
-| `late-webview/CONTEXT.md` | The YouTube helper process: lifecycle, mute/volume, troubleshooting, the Linux spectrum capture |
+| `late-cli/CONTEXT.md` | The `late` binary: SSH modes, token handshake, audio pipeline, the YouTube queue's mpv, voice (the pair protocol in `PAIRING.md`, installers in `DISTRIBUTION.md`, terminal video in `VIDEO.md`) |
+| `late-webview/CONTEXT.md` | The fallback YouTube helper process: lifecycle, mute/volume, troubleshooting, the Linux spectrum capture |
 | `late-ssh/src/ircd/CONTEXT.md` | Embedded IRC server: token auth, room/DM projection, IRCv3 caps, history, moderation |
 | `DESIGN_GUIDE.md` | TUI conventions: layout, spacing, text roles, palette, modals, forms, hit geometry |
 | `chat` | Rooms, DMs, composer, message actions, Showcase/Work feeds, the house's headlines (`headline.rs` lists every one, and which of them the bulletin lists); the composer, every slash command and key in `COMMANDS.md`, rendering in `RENDERING.md`, read marks in `MARKS.md`, room data and the rail in `ROOMS.md` |
@@ -190,7 +190,7 @@ otherwise.
 | `chat/news` | Shared links, the News room, the reader, where a story's watch position is kept |
 | `chat/cyberspace` | The cyberspace.online client and its rail entry |
 | `video` | The watch player: a News story, a chat YouTube link or a live stream played in the terminal by the paired CLI's mpv, the setup box, the session's one play on the CLI, a stream's picture and sound (F4, F5) |
-| `audio` | Radio, YouTube queue and booth, source selection, `/listen` snapshot; the queue service in `QUEUE.md`, the equalizer in `VIZ.md`, the music dock in `STAGE.md`, the stations in `STATIONS.md` |
+| `audio` | Radio, YouTube queue and booth, source selection, the queue picture's seat in the music tile, `/listen` snapshot; the queue service in `QUEUE.md`, the equalizer in `VIZ.md`, the music dock in `STAGE.md`, the stations in `STATIONS.md` |
 | `voice` | LiveKit voice rooms, TUI voice controls, pair-WS voice messages |
 | `stream` | `/golive` and `/watch` streams, the stream registry, the late-web live pages (staff and streamer tools in `MODERATION.md`) |
 | `live` | The live strip (`now`), the headline of Home's `now` tile, and the live rows under it (rows and keys in `PANEL.md`) |

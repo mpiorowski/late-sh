@@ -346,6 +346,7 @@ fn client_state_advertises_video_when_nothing_blocks_it() {
     let payload = client_state_payload(&client_info(vec![]), false, 30);
     let capabilities = payload["capabilities"].as_array().unwrap();
     assert!(capabilities.contains(&json!("video")));
+    assert!(capabilities.contains(&json!("queue_picture")));
     assert!(capabilities.contains(&json!("video_stream")));
     assert!(capabilities.contains(&json!("stream_sound")));
     assert!(payload.get("video_blockers").is_none());
@@ -361,8 +362,101 @@ fn client_state_sends_blockers_instead_of_video() {
     );
     let capabilities = payload["capabilities"].as_array().unwrap();
     assert!(!capabilities.contains(&json!("video")));
+    assert!(!capabilities.contains(&json!("queue_picture")));
     assert!(!capabilities.contains(&json!("stream_sound")));
     assert_eq!(payload["video_blockers"], json!(["not_kitty", "no_mpv"]));
+}
+
+/// The queue broadcast every paired socket gets: the CLI plays from it.
+#[test]
+fn the_queue_broadcast_deserializes_from_its_wire_names() {
+    let load = serde_json::from_str::<PairControlMessage>(
+        r#"{
+            "event": "load_video",
+            "item_id": "0198c0de-0000-7000-8000-000000000001",
+            "video_id": "r6L-GUOAhGo",
+            "is_stream": true
+        }"#,
+    )
+    .unwrap();
+    let PairControlMessage::LoadVideo {
+        item_id,
+        video_id,
+        is_stream,
+    } = load
+    else {
+        panic!("expected load_video");
+    };
+    assert_eq!(item_id, "0198c0de-0000-7000-8000-000000000001");
+    assert_eq!(video_id, "r6L-GUOAhGo");
+    assert!(is_stream);
+
+    for (wire, expected) in [
+        ("youtube", QueueMode::Youtube),
+        ("icecast", QueueMode::Icecast),
+    ] {
+        let message = serde_json::from_str::<PairControlMessage>(&format!(
+            r#"{{ "event": "source_changed", "audio_mode": "{wire}" }}"#
+        ))
+        .unwrap();
+        let PairControlMessage::SourceChanged { audio_mode } = message else {
+            panic!("expected source_changed");
+        };
+        assert_eq!(audio_mode, expected);
+    }
+}
+
+/// A live queue item says so in `queue_update`; a server from before the
+/// field means a track with an end.
+#[test]
+fn queue_update_carries_whether_the_current_item_is_live() {
+    let current = |extra: &str| {
+        let message = serde_json::from_str::<PairControlMessage>(&format!(
+            r#"{{
+                "event": "queue_update",
+                "current": {{ "id": "item-1", "video_id": "video-1"{extra} }}
+            }}"#
+        ))
+        .unwrap();
+        let PairControlMessage::QueueUpdate {
+            current: Some(current),
+        } = message
+        else {
+            panic!("expected queue update with a current track");
+        };
+        queue_snapshot(&current)
+    };
+    assert!(current(r#", "is_stream": true"#).is_stream);
+    assert!(!current("").is_stream);
+}
+
+#[test]
+fn the_queue_pictures_seat_deserializes_from_its_wire_names() {
+    let place = serde_json::from_str::<PairControlMessage>(
+        r#"{ "event": "queue_place", "left": 3, "top": 10, "cols": 18, "rows": 5 }"#,
+    )
+    .unwrap();
+    let PairControlMessage::QueuePlace {
+        left,
+        top,
+        cols,
+        rows,
+    } = place
+    else {
+        panic!("expected queue_place");
+    };
+    assert_eq!((left, top, cols, rows), (3, 10, 18, 5));
+
+    let hide = serde_json::from_str::<PairControlMessage>(r#"{ "event": "queue_hide" }"#).unwrap();
+    assert!(matches!(hide, PairControlMessage::QueueHide));
+}
+
+#[test]
+fn the_youtube_player_is_reported_as_its_own_event() {
+    assert_eq!(
+        youtube_player_payload(YoutubePlayer::Mpv),
+        json!({ "event": "youtube_player", "player": "mpv" })
+    );
 }
 
 /// A `video_play` without `start_s` is from a server that predates

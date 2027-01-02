@@ -121,6 +121,11 @@ impl AudioState {
         self.snapshot_rx.borrow().clone()
     }
 
+    /// Whether anything plays on YouTube now: a queue item or the fallback.
+    pub(crate) fn queue_mode(&self) -> super::svc::AudioMode {
+        self.snapshot_rx.borrow().audio_mode
+    }
+
     pub fn youtube_source_count(&self) -> usize {
         self.service.youtube_source_count()
     }

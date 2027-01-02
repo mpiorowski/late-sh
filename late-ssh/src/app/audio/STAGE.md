@@ -2,7 +2,7 @@
 
 The music dock (`common/music_dock.rs`, Home's music tile): the fixed-height accordion, the active-source rule, the title-bar tags, and the helpers behind it. Part of the audio domain; the rest is `CONTEXT.md`, the station table is `STATIONS.md`.
 
-Renders the audio domain into Home's music tile as a **fixed-height accordion**: a dock that is always exactly `MUSIC_DOCK_HEIGHT = 13` rows. The two sources sit in the fixed order radio → youtube (radio leads because it is the default source), and each source's rows sit directly under its own title bar. `v+x` toggles the source. Entry point: `draw_music_tile` (props bundled in `MusicStageProps`), which draws the dock through `draw_music_dock` once the tile is `MUSIC_DOCK_HEIGHT` rows and eighteen columns, and the track over the station in a shorter tile. The line builder is `music_stage_lines(width, props)`. The equalizer band is Home's separate `visualizer` tile, `MUSIC_VIZ_HEIGHT = 3` rows in the stock Home.
+Renders the audio domain into Home's music tile as a **fixed-height accordion**: a dock that is always exactly `MUSIC_DOCK_HEIGHT = 13` rows. The two sources sit in the fixed order radio → youtube (radio leads because it is the default source), and each source's rows sit directly under its own title bar. `v+x` toggles the source. Entry point: `draw_music_tile` (props bundled in `MusicStageProps`), which draws the dock through `draw_music_dock` once the tile is `MUSIC_DOCK_HEIGHT` rows and eighteen columns, and the track over the station in a shorter tile. The line builder is `music_stage_lines(width, props, rows)`. The equalizer band is Home's separate `visualizer` tile, `MUSIC_VIZ_HEIGHT = 3` rows in the stock Home.
 
 **Product rules (user requirements):**
 1. **Both title bars always show their listener count.** That is the "what's everyone tuned to" board.
@@ -24,6 +24,8 @@ Renders the audio domain into Home's music tile as a **fixed-height accordion**:
 | 10  | `youtube` title bar + count | queue row 3 |
 | 11  | youtube track (dim) | queue row 4 |
 | 12  | footer `v+r tune  v+x source` | footer `v+v queue  v+x source` |
+
+**The queue's picture.** When the paired CLI plays the queue through mpv and can draw (`picture.rs`, `CONTEXT.md` §17), rows 7-11 on youtube are the track's video instead of the `next` list: `draw_music_dock` claims the frame's `PictureSeat` for an 18 by 5 rectangle (16:9 in five rows of cells twice as tall as wide), centered in the tile, paints it black, and the CLI draws into it. Rows 0-6 do not move and the dock stays 13 rows. The footer then reads `v+v queue  v+p list`: `v+p` (`input.rs::handle_music_suffix`) swaps the picture and the list for the session (banner `Queue picture: on` / `off`; a CLI that cannot draw it is told what it takes). Radio rows, a tile too short for the dock, and a second music tile on the page take no seat.
 
 Track rows (`dock_track_line`): the active source's track renders `TEXT_BRIGHT` bold, the youtube peek on radio `TEXT_DIM`. Track text per source:
 - **youtube**: `youtube_track_text(queue)`: `Channel - Title` for the current item (falls back to `by <submitter> - Title`, then bare title); `fallback stream` when nothing is submitted (the fallback is the steady state, never "queue empty").
@@ -63,11 +65,13 @@ No copy anywhere reads "queue empty". The user has pushed back on that wording m
 - Source/station selection lives in `users.settings` (`audio_source`, `radio_station`, `radio_slots`), mirrored on `App` and threaded through `DrawContext` into `MusicStageProps` as `source` / `selected_radio_station` / `radio_slots`.
 - `paired_client: Option<&ClientAudioState>`: for `volume_percent` and `muted` (vol row only).
 - `youtube_source_count` / `radio_source_count`: counts from active users' cached `audio_source`. Pair presence is ignored; offline users are excluded.
+- `picture: Option<PictureSeat>`: the frame's offer of the queue picture's seat (`picture::offered`), `None` when this frame may not show it.
 - `radio_now_playing: Option<&str>`: preformatted track text for the selected station from the `RadioMetaService` map or the house now-playing map, looked up in `app/render.rs` via `stations::station_now_playing`.
 
 ### Internal helpers (all in `music_dock.rs`)
 
-- `music_stage_lines(width, props)`: the whole-dock line builder; unit tests assert directly against its output.
+- `music_stage_lines(width, props, rows)`: the whole-dock line builder; unit tests assert directly against its output. `rows` is `YoutubeRows::{Queue, Picture}`: what sits under the progress and skip rows.
+- `picture_rect(area, source)`: where the queue's picture goes in a dock at `area`.
 - `stage_title_line(area_w, label, tag, active)`: shared title-bar renderer. Label is always lowercase. Active → amber bold label + amber-dim tag; inactive → italic faint label + tag.
 - `dock_track_line(width, track, active, tick)`: a track row (bright bold when active, dim when not), marquee-scrolled when longer than the rail.
 - `station_heading_line(width, station)`: the heading naming the current station and crediting its provider.
@@ -80,11 +84,11 @@ No copy anywhere reads "queue empty". The user has pushed back on that wording m
 - `queue_next_line(idx, item, width, tick)`: number flush at column 0 (no leading indent) to maximize title width.
 - `home_marquee_scrolling`: tells the render gate whether any marquee row is animating; it must mirror which track rows the current source renders while a music tile is up, and the friends row while a presence tile is up.
 
-Tests (`music_dock_test.rs`): `music_stage_height_is_constant`, `on_radio_the_stage_reads_radio_then_its_stations_then_the_youtube_peek`, `on_youtube_radio_collapses_to_its_title_bar`, `both_title_bars_keep_their_listener_counts`, `an_off_slot_station_lights_no_slot_row_and_credits_its_own_provider`, `the_radio_track_row_prefers_live_metadata`.
+Tests (`music_dock_test.rs`): `music_stage_height_is_constant`, `on_radio_the_stage_reads_radio_then_its_stations_then_the_youtube_peek`, `on_youtube_radio_collapses_to_its_title_bar`, `both_title_bars_keep_their_listener_counts`, `an_off_slot_station_lights_no_slot_row_and_credits_its_own_provider`, `the_radio_track_row_prefers_live_metadata`, `the_picture_takes_the_next_list_and_nothing_above_it_moves`, `radio_and_a_short_tile_take_no_seat`, `a_second_music_tile_keeps_its_list`.
 
 ### Cross-cuts
 
 - There is no genre-vote row.
 - `v+1`..`v+5` tune to the station pinned in that slot while Radio is the source (`input.rs::handle_music_suffix`); on YouTube the digit is swallowed. The choice persists to `users.settings.radio_station` and confirms with a `Station: <label>` banner.
 - `va`/`vb`/`vc`/`vd` are reserved for active Home poll votes before music dispatch; numeric selectors must stay available even when a poll is visible.
-- v+x toggles radio and youtube through `app/state.rs::toggle_paired_playback_source` → `AudioService::persist_audio_source`, which updates every paired registry entry for the user and broadcasts `PairControlMessage::SetPlaybackSource { source, stream_url, station }`. Radio retargets direct-stream playback to the selected station (a house station resolves against the Icecast base URL); YouTube silences native output and starts the embedded webview helper on capable CLI builds.
+- v+x toggles radio and youtube through `app/state.rs::toggle_paired_playback_source` → `AudioService::persist_audio_source`, which updates every paired registry entry for the user and broadcasts `PairControlMessage::SetPlaybackSource { source, stream_url, station }`. Radio retargets direct-stream playback to the selected station (a house station resolves against the Icecast base URL); YouTube silences native output and the CLI plays the queue through its mpv, or the embedded webview helper (`CONTEXT.md` §17).

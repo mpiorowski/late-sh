@@ -1,9 +1,10 @@
-//! Linux capture of the YouTube helper's audio for the TUI equalizer.
+//! Linux capture of the YouTube queue's audio for the TUI equalizer.
 //!
-//! YouTube plays inside the `late-webview` helper's WebKitGTK iframe, so its
-//! samples never pass through `late`'s own output. At spawn the parent tags
-//! the helper's environment, and every audio stream WebKit opens carries
-//! that tag plus this `late` process as its owner. A worker finds the tagged
+//! YouTube plays in another process, the queue's mpv or the `late-webview`
+//! helper's WebKitGTK iframe, so its samples never pass through `late`'s
+//! own output. At spawn the parent tags that player's environment, and
+//! every audio stream it opens carries that tag plus this `late` process as
+//! its owner. A worker finds the tagged
 //! stream in `pw-dump`, records just that stream with `pw-record`, and feeds
 //! the same analyzer the native output uses. Both tools ship with PipeWire;
 //! without them the TUI keeps its ambient band.
@@ -28,8 +29,13 @@ use tracing::{info, warn};
 
 use super::{ANALYZER_RING_SAMPLES, VizSample, analyzer::spawn_playback_analyzer_thread};
 
-/// Stream property naming the player; the helper's Wayland app id.
+/// Stream property naming the webview helper; also its Wayland app id.
 const HELPER_APP_ID: &str = "sh.late.youtube";
+/// Stream property naming the queue's mpv. Its own id and never the helper's:
+/// the sound server remembers mute and volume per id and puts them back on
+/// the next stream that carries it, and WebKit mutes its stream whenever the
+/// helper is muted, so an mpv under the helper's id starts silent.
+const QUEUE_APP_ID: &str = "sh.late.queue";
 /// Stream property naming the `late` process that spawned the helper, so
 /// two sessions on one desktop never capture each other's player.
 const OWNER_PROP: &str = "late.webview.owner";
@@ -45,14 +51,24 @@ const DISCOVERY_INTERVAL: Duration = Duration::from_secs(1);
 /// opens. `PULSE_PROP` covers WebKit's PulseAudio sink (what it uses today,
 /// through pipewire-pulse); `PIPEWIRE_PROPS` covers a native PipeWire sink.
 pub(crate) fn helper_stream_env(owner: u32) -> [(&'static str, String); 2] {
+    stream_env(HELPER_APP_ID, owner)
+}
+
+/// Environment for the queue's mpv, tagging its audio stream the same way
+/// under its own id.
+pub(crate) fn queue_stream_env(owner: u32) -> [(&'static str, String); 2] {
+    stream_env(QUEUE_APP_ID, owner)
+}
+
+fn stream_env(app_id: &str, owner: u32) -> [(&'static str, String); 2] {
     [
         (
             "PULSE_PROP",
-            format!("application.id={HELPER_APP_ID} {OWNER_PROP}={owner}"),
+            format!("application.id={app_id} {OWNER_PROP}={owner}"),
         ),
         (
             "PIPEWIRE_PROPS",
-            format!("{{ application.id = {HELPER_APP_ID} {OWNER_PROP} = {owner} }}"),
+            format!("{{ application.id = {app_id} {OWNER_PROP} = {owner} }}"),
         ),
     ]
 }
@@ -226,8 +242,8 @@ struct HelperStream {
 }
 
 /// The `object.serial` to record from a `pw-dump` document: an audio output
-/// stream tagged as this owner's helper, a running one before an idle one,
-/// then the newest.
+/// stream tagged as this owner's helper or queue mpv, a running one before an
+/// idle one, then the newest.
 pub(crate) fn find_helper_stream(
     dump: &[u8],
     owner: u32,
@@ -245,7 +261,7 @@ fn helper_stream(object: &Value, owner: u32) -> Option<HelperStream> {
     let props = &info["props"];
     let is_helper_stream = object["type"] == "PipeWire:Interface:Node"
         && props["media.class"] == "Stream/Output/Audio"
-        && props["application.id"] == HELPER_APP_ID
+        && (props["application.id"] == HELPER_APP_ID || props["application.id"] == QUEUE_APP_ID)
         && is_owner(&props[OWNER_PROP], owner);
     if !is_helper_stream {
         return None;

@@ -41,7 +41,9 @@ fn stage_lines_with(
             youtube_source_count: 3,
             radio_source_count: 1,
             marquee_tick: 0,
+            picture: None,
         },
+        YoutubeRows::Queue,
     )
 }
 
@@ -240,4 +242,180 @@ fn an_overflowing_friends_row_scrolls_only_while_the_presence_tile_is_up() {
 
     assert!(home_marquee_scrolling(&inputs(true)));
     assert!(!home_marquee_scrolling(&inputs(false)));
+}
+
+fn queue_item(n: u128, title: &str) -> QueueItemView {
+    QueueItemView {
+        id: uuid::Uuid::from_u128(n),
+        video_id: format!("video-{n}"),
+        title: Some(title.to_string()),
+        channel: Some("A Channel".to_string()),
+        duration_ms: Some(180_000),
+        started_at_ms: None,
+        is_stream: false,
+        submitter: "mat".to_string(),
+        submitter_id: uuid::Uuid::from_u128(99),
+        vote_score: 0,
+        unskippable: false,
+        queued_at: chrono::DateTime::UNIX_EPOCH,
+        thumbnail: None,
+    }
+}
+
+/// A track playing with two more behind it.
+fn playing_queue() -> QueueSnapshot {
+    QueueSnapshot {
+        audio_mode: crate::app::audio::svc::AudioMode::Youtube,
+        current: Some(queue_item(1, "Now")),
+        queue: vec![queue_item(2, "Second"), queue_item(3, "Third")],
+        history: Vec::new(),
+        skip_progress: None,
+    }
+}
+
+const TILE: Rect = Rect {
+    x: 2,
+    y: 1,
+    width: 21,
+    height: MUSIC_DOCK_HEIGHT,
+};
+
+/// The picture's rectangle in [`TILE`]: over the `next` list, centered.
+const TILE_PICTURE: Rect = Rect {
+    x: 3,
+    y: 8,
+    width: 18,
+    height: 5,
+};
+
+/// Draw music tiles at `tiles` in one frame and return the screen's rows
+/// with the cells drawn black.
+fn draw_tiles(
+    tiles: &[Rect],
+    source: AudioSource,
+    queue: &QueueSnapshot,
+    picture: Option<PictureSeat<'_>>,
+) -> (Vec<String>, Vec<(u16, u16)>) {
+    let (width, height) = (60, 16);
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("terminal");
+    terminal
+        .draw(|frame| {
+            for tile in tiles {
+                draw_music_tile(
+                    frame,
+                    *tile,
+                    &MusicStageProps {
+                        paired_client: None,
+                        queue,
+                        source,
+                        selected_station: station("chillsynth"),
+                        radio_slots: RadioSlots::default(),
+                        radio_now_playing: None,
+                        youtube_source_count: 3,
+                        radio_source_count: 1,
+                        marquee_tick: 0,
+                        picture,
+                    },
+                );
+            }
+        })
+        .expect("draw");
+    let buffer = terminal.backend().buffer();
+    let rows = (0..height)
+        .map(|y| (0..width).map(|x| buffer[(x, y)].symbol()).collect())
+        .collect();
+    let black = (0..height)
+        .flat_map(|y| (0..width).map(move |x| (x, y)))
+        .filter(|&(x, y)| buffer[(x, y)].bg == Color::Black)
+        .collect();
+    (rows, black)
+}
+
+/// The rows of the tile at `tile`, cut out of the screen.
+fn tile_rows(rows: &[String], tile: Rect) -> Vec<String> {
+    rows[tile.y as usize..(tile.y + tile.height) as usize]
+        .iter()
+        .map(|row| {
+            row.chars()
+                .skip(tile.x as usize)
+                .take(tile.width as usize)
+                .collect::<String>()
+                .trim_end()
+                .to_string()
+        })
+        .collect()
+}
+
+fn told(picture: &mut crate::app::audio::picture::QueuePicture) -> Option<PairControlMessage> {
+    picture.after_frame(Some(1)).map(|seat| seat.control())
+}
+
+use crate::app::audio::picture::QueuePicture;
+use crate::paired_clients::PairControlMessage;
+
+#[test]
+fn the_picture_takes_the_next_list_and_nothing_above_it_moves() {
+    let queue = playing_queue();
+    let (plain, no_black) = draw_tiles(&[TILE], AudioSource::Youtube, &queue, None);
+    let plain = tile_rows(&plain, TILE);
+    assert_eq!(plain[7], "next ⌄");
+    assert_eq!(plain[12], "v+v queue  v+x source");
+    assert_eq!(no_black, Vec::new());
+
+    let mut picture = QueuePicture::default();
+    let (shown, black) = draw_tiles(&[TILE], AudioSource::Youtube, &queue, Some(picture.seat()));
+    let shown = tile_rows(&shown, TILE);
+
+    assert_eq!(shown.len(), MUSIC_DOCK_HEIGHT as usize);
+    assert_eq!(shown[..7], plain[..7]);
+    assert_eq!(shown[7..12], ["", "", "", "", ""]);
+    assert_eq!(shown[12], "v+v queue  v+p list");
+    // Black exactly under the picture, and that rectangle is the seat.
+    let expected: Vec<(u16, u16)> = (TILE_PICTURE.y..TILE_PICTURE.y + TILE_PICTURE.height)
+        .flat_map(|y| (TILE_PICTURE.x..TILE_PICTURE.x + TILE_PICTURE.width).map(move |x| (x, y)))
+        .collect();
+    assert_eq!(black, expected);
+    assert_eq!(
+        told(&mut picture),
+        Some(PairControlMessage::QueuePlace {
+            left: TILE_PICTURE.x,
+            top: TILE_PICTURE.y,
+            cols: TILE_PICTURE.width,
+            rows: TILE_PICTURE.height,
+        })
+    );
+}
+
+#[test]
+fn radio_and_a_short_tile_take_no_seat() {
+    let queue = playing_queue();
+    let mut picture = QueuePicture::default();
+
+    let (plain, _) = draw_tiles(&[TILE], AudioSource::Radio, &queue, None);
+    let (offered, black) = draw_tiles(&[TILE], AudioSource::Radio, &queue, Some(picture.seat()));
+    assert_eq!(offered, plain);
+    assert_eq!(black, Vec::new());
+    assert_eq!(told(&mut picture), None);
+
+    let short = Rect { height: 9, ..TILE };
+    let (_, black) = draw_tiles(&[short], AudioSource::Youtube, &queue, Some(picture.seat()));
+    assert_eq!(black, Vec::new());
+    assert_eq!(told(&mut picture), None);
+}
+
+#[test]
+fn a_second_music_tile_keeps_its_list() {
+    let queue = playing_queue();
+    let picture = QueuePicture::default();
+    let second = Rect { x: 30, ..TILE };
+    let (rows, _) = draw_tiles(
+        &[TILE, second],
+        AudioSource::Youtube,
+        &queue,
+        Some(picture.seat()),
+    );
+    assert_eq!(tile_rows(&rows, TILE)[7], "");
+    assert_eq!(tile_rows(&rows, TILE)[12], "v+v queue  v+p list");
+    assert_eq!(tile_rows(&rows, second)[7], "next ⌄");
+    assert_eq!(tile_rows(&rows, second)[12], "v+v queue  v+x source");
 }

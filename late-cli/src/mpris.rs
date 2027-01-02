@@ -114,6 +114,9 @@ pub(super) struct YoutubeTrack {
     pub(super) duration_ms: Option<i64>,
     #[serde(default)]
     pub(super) started_at_ms: Option<i64>,
+    /// A live item: no end and no offset (`youtube.rs`).
+    #[serde(default)]
+    pub(super) is_stream: bool,
 }
 
 #[derive(Debug, Deserialize, Clone)]

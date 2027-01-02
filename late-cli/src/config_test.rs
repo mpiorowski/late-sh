@@ -128,6 +128,48 @@ fn ssh_mode_parser_accepts_supported_values() {
 }
 
 #[test]
+fn youtube_player_parser_accepts_supported_values_only() {
+    assert_eq!(
+        YoutubePlayerChoice::parse("auto").unwrap(),
+        YoutubePlayerChoice::Auto
+    );
+    assert_eq!(
+        YoutubePlayerChoice::parse("mpv").unwrap(),
+        YoutubePlayerChoice::Mpv
+    );
+    assert_eq!(
+        YoutubePlayerChoice::parse("webview").unwrap(),
+        YoutubePlayerChoice::Webview
+    );
+    assert_eq!(
+        YoutubePlayerChoice::parse("vlc").unwrap_err().to_string(),
+        "invalid youtube player 'vlc'; expected 'auto', 'mpv', or 'webview'"
+    );
+}
+
+#[test]
+fn youtube_player_comes_from_the_file_and_the_arguments() {
+    let file_layer = parse_config_layer("youtube-player = \"webview\"\n").unwrap();
+    assert_eq!(
+        file_layer.youtube_player,
+        Some(YoutubePlayerChoice::Webview)
+    );
+    let (_, arg_layer) =
+        parse_arg_layer(["--youtube-player".to_string(), "mpv".to_string()]).unwrap();
+    let config = resolve_config(file_layer, ConfigLayer::default(), arg_layer);
+    assert_eq!(config.youtube_player, YoutubePlayerChoice::Mpv);
+    assert_eq!(
+        resolve_config(
+            ConfigLayer::default(),
+            ConfigLayer::default(),
+            ConfigLayer::default()
+        )
+        .youtube_player,
+        YoutubePlayerChoice::Auto
+    );
+}
+
+#[test]
 fn config_defaults_to_native_ssh_mode() {
     let config = Config::from_args(Vec::<String>::new()).unwrap();
     assert_eq!(config.ssh_mode, SshMode::Native);

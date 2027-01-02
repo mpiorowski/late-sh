@@ -79,3 +79,11 @@ fn video_blockers_parse_from_the_cli_wire_names() {
     }
     assert_eq!(VideoBlocker::parse("no_gpu"), None);
 }
+
+#[test]
+fn the_queue_picture_capability_parses_from_its_wire_name() {
+    assert_eq!(
+        Capability::parse("queue_picture"),
+        Some(Capability::QueuePicture)
+    );
+}

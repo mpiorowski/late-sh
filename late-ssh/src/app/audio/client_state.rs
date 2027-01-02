@@ -141,6 +141,9 @@ pub enum Capability {
     /// A native-mode CLI that can take a drain handoff (`app/handoff`) and
     /// dial the new pod on its own.
     Reconnect,
+    /// The CLI can draw the YouTube queue's picture where the TUI seats it
+    /// (`queue_place`, `audio/picture.rs`): everything `video` needs.
+    QueuePicture,
 }
 
 impl Capability {
@@ -158,7 +161,46 @@ impl Capability {
             "video_stream" => Some(Self::VideoStream),
             "stream_sound" => Some(Self::StreamSound),
             "reconnect" => Some(Self::Reconnect),
+            "queue_picture" => Some(Self::QueuePicture),
             _ => None,
+        }
+    }
+}
+
+/// Which player a paired CLI plays the YouTube queue through, as it says in
+/// its `youtube_player` event (`late-cli/src/youtube.rs` owns the choice):
+/// the user's own mpv, or the webview helper and why.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum YoutubePlayer {
+    Mpv,
+    /// No usable mpv or yt-dlp on the machine.
+    WebviewNoTools,
+    /// mpv was tried and given up on: a stale yt-dlp, usually.
+    WebviewAfterFailure,
+    /// The user's own setting.
+    WebviewForced,
+}
+
+impl YoutubePlayer {
+    /// `None` for a string this server does not know, from a CLI newer than
+    /// the server: the caller drops it with a warn.
+    pub fn parse(wire: &str) -> Option<Self> {
+        match wire {
+            "mpv" => Some(Self::Mpv),
+            "webview_no_tools" => Some(Self::WebviewNoTools),
+            "webview_after_failure" => Some(Self::WebviewAfterFailure),
+            "webview_forced" => Some(Self::WebviewForced),
+            _ => None,
+        }
+    }
+
+    /// The wire name, which is the metric label too.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Mpv => "mpv",
+            Self::WebviewNoTools => "webview_no_tools",
+            Self::WebviewAfterFailure => "webview_after_failure",
+            Self::WebviewForced => "webview_forced",
         }
     }
 }

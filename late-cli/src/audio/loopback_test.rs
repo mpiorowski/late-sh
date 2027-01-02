@@ -41,9 +41,29 @@ fn picks_this_owners_helper_stream_and_ignores_other_players() {
             "running",
             json!({ "application.name": "Google Chrome" }),
         ),
-        // Another late session's helper on the same desktop.
-        stream_node(300, "running", helper_props(json!("9999"))),
+        // Another late session's helper on the same desktop, and the
+        // newer of the two: only the owner tells them apart.
+        stream_node(400, "running", helper_props(json!("9999"))),
         stream_node(329, "running", helper_props(json!("4242"))),
+    ];
+    assert_eq!(find(objects), Some(329));
+}
+
+#[test]
+fn picks_this_owners_queue_mpv_stream() {
+    let objects = vec![
+        // Another late session's queue on the same desktop, and the newer
+        // of the two: only the owner tells them apart.
+        stream_node(
+            400,
+            "running",
+            json!({ "application.id": QUEUE_APP_ID, OWNER_PROP: 9999 }),
+        ),
+        stream_node(
+            329,
+            "running",
+            json!({ "application.id": QUEUE_APP_ID, OWNER_PROP: 4242 }),
+        ),
     ];
     assert_eq!(find(objects), Some(329));
 }
@@ -95,6 +115,26 @@ fn helper_env_tags_both_pulse_and_pipewire_clients_with_the_owner() {
             (
                 "PIPEWIRE_PROPS",
                 "{ application.id = sh.late.youtube late.webview.owner = 4242 }".to_string()
+            ),
+        ]
+    );
+}
+
+/// The sound server restores mute and volume by `application.id`, and WebKit
+/// leaves the helper's stream muted, so mpv must never carry the helper's id.
+#[test]
+fn queue_env_tags_mpv_under_its_own_id_not_the_helpers() {
+    let env = queue_stream_env(OWNER);
+    assert_eq!(
+        env,
+        [
+            (
+                "PULSE_PROP",
+                "application.id=sh.late.queue late.webview.owner=4242".to_string()
+            ),
+            (
+                "PIPEWIRE_PROPS",
+                "{ application.id = sh.late.queue late.webview.owner = 4242 }".to_string()
             ),
         ]
     );

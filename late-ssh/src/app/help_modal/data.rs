@@ -288,7 +288,7 @@ fn pair_help_lines(listen_url: &str) -> Vec<String> {
         "Install `late` / Listen Anywhere".to_string(),
         "".to_string(),
         "Recommended: install the native CLI and run `late` instead of `ssh late.sh`.".to_string(),
-        "That gives one process for SSH, local Icecast audio, YouTube webview fallback, voice rooms, and OS clipboard image reads.".to_string(),
+        "That gives one process for SSH, local Icecast audio, the YouTube queue, voice rooms, and OS clipboard image reads.".to_string(),
         "".to_string(),
         "Install".to_string(),
         format!("  linux / macos / termux   {SHELL_INSTALL_COMMAND}"),
@@ -299,7 +299,7 @@ fn pair_help_lines(listen_url: &str) -> Vec<String> {
         "".to_string(),
         "What `late` unlocks".to_string(),
         "  audio       radio playback and visualizer on your machine".to_string(),
-        "  youtube     embedded webview hosts the shared queue locally".to_string(),
+        "  youtube     the shared queue plays through your mpv + yt-dlp, or an embedded webview".to_string(),
         "  clipboard   /paste-image reads your OS clipboard image into chat".to_string(),
         "  voice       talk in voice rooms with your mic (linux + windows; plain SSH only shows status)".to_string(),
         "  desktop     now playing shows in your desktop media widget (linux)".to_string(),
@@ -1535,6 +1535,7 @@ fn overview_lines() -> Vec<String> {
         "  v then v          open the Music Booth (submit + queue + votes)",
         "  v then x          switch audio source: Radio ⇄ YouTube",
         "  v then s          skip-vote the current YouTube track",
+        "  v then p          YouTube: the track's video in the music tile, or the queue list (late CLI with mpv)",
         "  v then 1..5       tune to a pinned station (radio active)",
         "  v then r          open Stations: every radio, live now-playing, pin to v1..v5",
         "  w, m, + / - and the v music prefix are off on the Artboard: that page",
@@ -2383,6 +2384,14 @@ Tune a station
 
 Swap which source you hear
   v then x          switch your paired client between Radio and YouTube. Your choice is saved per-user, so a refresh keeps it.
+
+See the YouTube track
+  With mpv 0.36+ and yt-dlp installed, the late CLI plays the queue through them, and in a Kitty-graphics terminal
+  (kitty, Ghostty, WezTerm, Konsole, Rio; no tmux or screen) Home's music tile shows the track's video where the
+  next-up list was.
+  v then p          swap the video and the list; kept for the session
+  A live stream or a video you watch takes the picture while it is up. Without mpv or yt-dlp the CLI plays the
+  queue in its webview window instead (the CLI YouTube tab).
 
 Music Booth (v then v)
 
